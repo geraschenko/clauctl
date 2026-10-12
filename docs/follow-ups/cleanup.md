@@ -1,3 +1,2 @@
 - replace throws with Results (neverthrow)
-- add rendering of attachment session entries to the TUI. These should get a new glyph (maybe one that looks like a paperclip). When it's the body of a file, it should say something like "attached <path-to-file>". When it's a little reminder for the assistant, it should render the reminder. There should be a display section in clauctl's settings.json for controling whether attachments are shown.
 - update `format` to show more tool call/result infromation (maybe show the description text for Bash calls?) and attachment information.
