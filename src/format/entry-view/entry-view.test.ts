@@ -120,20 +120,26 @@ test("tool results: named through the tool-name map, error glyph, content size",
   });
   assert.deepEqual(viewOf(result(false)), [
     "⤷",
-    // TDC: I liked "[tool: ok]" as a default when there's no output. "[tool]" makes it look too much like a tool _call_.
-    "[tool]",
+    "[tool: abc]",
     3 + '{"type":"image"}'.length + 2,
   ]);
   const toolCalls = new Map([["t1", { name: "Read", input: {} }]]);
   assert.deepEqual(viewOf(result(true), toolCalls).slice(0, 2), [
     "✗",
-    "[Read → error]",
+    "[Read → error: abc]",
   ]);
   // A failure in a later or malformed (id-less) block marks the entry too.
-  for (const failed of [
-    { type: "tool_result", tool_use_id: "t2", content: "x", is_error: true },
-    { type: "tool_result", content: "x", is_error: true },
-  ]) {
+  // The row shows the failing block (t2's call is unknown here).
+  for (const [failed, summary] of [
+    [
+      { type: "tool_result", tool_use_id: "t2", content: "x", is_error: true },
+      "[tool → error: x]",
+    ],
+    [
+      { type: "tool_result", content: "x", is_error: true },
+      "[Read: ok → error]",
+    ],
+  ] as const) {
     const entry: SessionEntry = {
       type: "user",
       message: {
@@ -144,11 +150,7 @@ test("tool results: named through the tool-name map, error glyph, content size",
         ],
       },
     };
-    assert.deepEqual(viewOf(entry, toolCalls).slice(0, 2), [
-      "✗",
-      // TDC: Do we know what the error is? If so, let's include it.
-      "[Read → error]",
-    ]);
+    assert.deepEqual(viewOf(entry, toolCalls).slice(0, 2), ["✗", summary]);
   }
 });
 

@@ -52,10 +52,10 @@ function parsePositiveInteger(input: string): number {
 }
 
 const formatFlags = {
-  toolResults: enumFlag("Tool body display (summary|full)", [
-    "summary",
-    "full",
-  ]),
+  toolResults: enumFlag(
+    "Tool call and result level (one-line|collapsed|expanded)",
+    ["one-line", "collapsed", "expanded"],
+  ),
   maxToolArgChars: parsedFlag(
     "Maximum tool argument characters",
     parsePositiveInteger,

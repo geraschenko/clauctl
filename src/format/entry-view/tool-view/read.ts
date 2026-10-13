@@ -1,5 +1,6 @@
 // claude 2.1.211's Read rendering: "Read N lines" from the structured
-// result's file.numLines; Read is in READ_ONLY_TOOLS, so Reads fold into
+// result's file.numLines, expanded followed by the file contents (the
+// result text); Read is in READ_ONLY_TOOLS, so Reads fold into
 // "Thought for Ns, read 2 files" lines. The header path carries the
 // requested line range (a decided divergence from claude, which shows the
 // bare path — docs/specs/tui-rendering-parity.md).
@@ -7,7 +8,7 @@
 import type { FileReadOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import type { ReadInput } from "./generated.ts";
 import { abbreviatePath, stringArg } from "./args.ts";
-import { summarizedBody } from "./default-tool-view.ts";
+import { defaultToolView, renderOneLine } from "./default-tool-view.ts";
 import type { ToolView } from "./tool-view.ts";
 
 function numberArg(args: unknown, key: string): number | undefined {
@@ -44,26 +45,49 @@ function readLineCount(structured: unknown): number | undefined {
 }
 
 export const readView: ToolView<ReadInput> = {
-  header(args, context) {
+  render(args, level, context, result) {
     const path = stringArg(args, "file_path");
-    return path === undefined
-      ? {}
-      : { arg: `${abbreviatePath(path, context.cwd)}${lineRangeSuffix(args)}` };
-  },
-  headerLink(args) {
-    return stringArg(args, "file_path");
-  },
-  body(args, level, context, result) {
+    const header =
+      path === undefined
+        ? {}
+        : {
+            arg: `${abbreviatePath(path, context.cwd)}${lineRangeSuffix(args)}`,
+          };
+    if (level === "one-line") {
+      return renderOneLine(
+        header,
+        result,
+        readView.render(args, "collapsed", context, result),
+      );
+    }
     const count =
       result === undefined || result.isError
         ? undefined
         : readLineCount(result.toolUseResult);
-    const summary =
-      count === undefined
-        ? undefined
-        : `Read ${context.style.bold(String(count))} line${count === 1 ? "" : "s"}`;
-    // TDC: Why? If we read a file, expanded view should show the file contents, not some generic json.
-    return summarizedBody(summary, args, level, context, result);
+    if (result === undefined || count === undefined) {
+      return {
+        ...defaultToolView.render(args, level, context, result),
+        header,
+      };
+    }
+    const summary = {
+      text: `Read ${context.style.bold(String(count))} line${count === 1 ? "" : "s"}`,
+      kind: "result" as const,
+    };
+    const contents = result.content.trim();
+    return level === "collapsed"
+      ? { header, body: [summary], nextLevelShowsMore: contents !== "" }
+      : {
+          header,
+          body:
+            contents === ""
+              ? [summary]
+              : [summary, { text: contents, kind: "result" }],
+          nextLevelShowsMore: false,
+        };
+  },
+  headerLink(args) {
+    return stringArg(args, "file_path");
   },
   foldLabel(count, style) {
     return `read ${style.bold(String(count))} file${count === 1 ? "" : "s"}`;

@@ -19,7 +19,7 @@ import type { RenderAssistant, RenderToolResult } from "./render-types.ts";
 import { renderAssistant, toolResultsOf, userText } from "./sdk-render.ts";
 import { oneLine, truncateText } from "../core/generated/text.ts";
 import type { ToolCall } from "../core/session/track-tool-calls.ts";
-import { type BodyLevel, UNKNOWN_TOOL_CALL } from "./entry-view/index.ts";
+import { UNKNOWN_TOOL_CALL } from "./entry-view/index.ts";
 import { toolTextLines } from "./tool-text.ts";
 import type { MessageFormatOptions } from "./types.ts";
 
@@ -53,11 +53,6 @@ export function annotation(content: string): string {
   return `[${truncateText(oneLine(content), ANNOTATION_CHARS)}]`;
 }
 
-/** The body level `--tool-results` selects. */
-export function toolResultLevel(options: MessageFormatOptions): BodyLevel {
-  return options.toolResults === "full" ? "expanded" : "collapsed";
-}
-
 /** A result rendered through its call's view. */
 export function toolResultText(
   result: RenderToolResult,
@@ -66,7 +61,7 @@ export function toolResultText(
 ): string {
   return toolTextLines(
     formatState.toolCalls.get(result.toolCallId) ?? UNKNOWN_TOOL_CALL,
-    toolResultLevel(options),
+    options.toolResults,
     options.maxToolArgChars,
     result,
   ).join("\n");
@@ -107,11 +102,7 @@ export function assistantBody(
       const call: ToolCall = { name: block.name, input: block.arguments };
       formatState.toolCalls.set(block.id, call);
       lines.push(
-        ...toolTextLines(
-          call,
-          toolResultLevel(options),
-          options.maxToolArgChars,
-        ),
+        ...toolTextLines(call, options.toolResults, options.maxToolArgChars),
       );
     } else if (block.type === "text" && block.text !== "") {
       lines.push(block.text);

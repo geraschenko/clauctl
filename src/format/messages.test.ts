@@ -13,7 +13,7 @@ import { formatSdkMessage, newFormatState } from "./sdk-message.ts";
 import type { MessageFormatOptions } from "./types.ts";
 
 const OPTIONS: MessageFormatOptions = {
-  toolResults: "summary",
+  toolResults: "collapsed",
   maxToolArgChars: 120,
 };
 
@@ -117,7 +117,16 @@ test("tool call without preferred keys shows truncated JSON", () => {
     [assistant([toolUse("t1", "Custom", { alpha: "x".repeat(200) })])],
     { maxToolArgChars: 20 },
   );
-  assert.equal(output, `== assistant ==\n[Custom: {"alpha":"xxxxxxxxx…]\n`);
+  assert.equal(output, `== assistant ==\n[Custom: {"alpha":…]\n`);
+});
+
+test("an expanded tool header is not clipped to maxToolArgChars", () => {
+  const path = `src/${"x".repeat(40)}.ts`;
+  const output = formatBody(
+    [assistant([toolUse("t1", "Read", { file_path: path })])],
+    { maxToolArgChars: 20, toolResults: "expanded" },
+  );
+  assert.equal(output, `== assistant ==\n[Read: ${path}]\n`);
 });
 
 test("tool results are named by the preceding tool_use id", () => {
@@ -132,23 +141,61 @@ test("tool result with no known call falls back to 'tool'", () => {
   assert.match(format([toolResult("mystery", "x")]), /^\[tool\]\n⤷ x$/mu);
 });
 
-test("--tool-results full shows the whole result text", () => {
-  const output = format(
-    [assistant([toolUse("t1", "Read", {})]), toolResult("t1", "a\nb\nc")],
-    { toolResults: "full" },
-  );
-  assert.match(output, /^\[Read\]\n⤷ \{\}\n\n {2}a\n {2}b\n {2}c$/mu);
-});
-
-test("--tool-results full shows a pending call's args below its header", () => {
+test("--tool-results one-line shows the call and a result row, no bodies", () => {
   const output = formatBody(
-    [assistant([toolUse("t1", "Grep", { pattern: "x" })])],
-    { toolResults: "full" },
+    [
+      assistant([toolUse("t1", "Edit", { file_path: "a.ts" })]),
+      toolResult("t1", "line1\nline2"),
+    ],
+    { toolResults: "one-line" },
   );
   assert.equal(
     output,
-    '== assistant ==\n[Grep: pattern: x]\n⤷ {\n    "pattern": "x"\n  }\n',
+    "== assistant ==\n[Edit: a.ts]\n\n[Edit: 2 lines, 11 bytes]\n",
   );
+});
+
+test("--tool-results expanded shows the whole result text", () => {
+  const output = format(
+    [assistant([toolUse("t1", "Read", {})]), toolResult("t1", "a\nb\nc")],
+    { toolResults: "expanded" },
+  );
+  assert.match(output, /^\[Read\]\n⤷ a\n {2}b\n {2}c$/mu);
+});
+
+test("--tool-results expanded shows a pending call's args below its header", () => {
+  const output = formatBody(
+    [assistant([toolUse("t1", "Grep", { pattern: "x", glob: "*.ts" })])],
+    { toolResults: "expanded" },
+  );
+  assert.equal(
+    output,
+    '== assistant ==\n[Grep: pattern: x]\n⤷ {\n    "pattern": "x",\n    "glob": "*.ts"\n  }\n',
+  );
+});
+
+test("collapsed, AskUserQuestion's answers and notes are never cut", () => {
+  const notes = "n".repeat(40);
+  const output = formatBody(
+    [
+      assistant([
+        toolUse("t1", "AskUserQuestion", {
+          questions: [
+            { question: "Cats or dogs?", options: [{ label: "Cats" }] },
+          ],
+        }),
+      ]),
+      {
+        ...toolResult("t1", "answered"),
+        toolUseResult: {
+          answers: { "Cats or dogs?": "Dogs" },
+          annotations: { "Cats or dogs?": { notes } },
+        },
+      },
+    ],
+    { maxToolArgChars: 20 },
+  );
+  assert.match(output, new RegExp(`^ {2,}${notes}$`, "mu"));
 });
 
 test("a collapsed error result shows its first line", () => {
@@ -361,21 +408,15 @@ test("a bash call whose result never arrives renders without a summary", () => {
   assert.equal(output, "== assistant ==\n[Bash true]\n");
 });
 
-test("--tool-results full disables coalescing", () => {
+test("--tool-results expanded disables coalescing", () => {
   const output = formatBody(
     [
       assistant([toolUse("r1", "Read", { file_path: "a.ts" })]),
       toolResult("r1", "ok"),
     ],
-    { toolResults: "full" },
+    { toolResults: "expanded" },
   );
-  assert.equal(
-    output,
-    "== assistant ==\n[Read: a.ts]\n" +
-      '⤷ {\n    "file_path": "a.ts"\n  }\n\n' +
-      "== assistant ==\n[Read: a.ts]\n" +
-      '⤷ {\n    "file_path": "a.ts"\n  }\n\n  ok\n',
-  );
+  assert.equal(output, "== assistant ==\n[Read: a.ts]\n\n[Read: a.ts]\n⤷ ok\n");
 });
 
 test("repeated assistant headers are suppressed until raw text intervenes", () => {

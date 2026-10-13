@@ -139,7 +139,8 @@ function genericPermissionView(
     title: () => displayName ?? toolName,
     question: () => PROCEED,
     body(args, context) {
-      const arg = toolViewFor(toolName).header(args, context).arg;
+      const arg = toolViewFor(toolName).render(args, "one-line", context).header
+        .arg;
       return [
         arg === undefined ? toolName : `${toolName}(${arg})`,
         ...Object.entries(args).map(

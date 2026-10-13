@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { stripAnsi } from "../../core/generated/text.ts";
 import { test } from "node:test";
 import { Container } from "@earendil-works/pi-tui";
 import { KeybindingsManager, setKeybindings } from "@earendil-works/pi-tui";
@@ -122,6 +123,12 @@ test("READ_ONLY_TOOLS without a bespoke view fold with a generic clause", () => 
   const collapsed = renderedText(container);
   // Capitalized: the run has no thinking clause to lead with.
   assert.match(collapsed, /Used Grep 2 times \(ctrl\+o to expand\)/);
+  // Exactly the width the full line needs with padding: the hint is cut in,
+  // not wrapped below.
+  assert.match(
+    stripAnsi(container.render(38).join("\n")),
+    /^ {2}Used Grep 2 tim… \(ctrl\+o to expand\) *$/mu,
+  );
   assert.doesNotMatch(collapsed, /match/);
 });
 
@@ -136,7 +143,8 @@ test("an errored read-only call does not fold", () => {
   const text = renderedText(container);
   assert.match(text, /Grep/);
   assert.match(text, /permission denied/);
-  assert.doesNotMatch(text, /ctrl\+o to expand/);
+  // Unfolded: the call's own header, not a fold line.
+  assert.match(text, /^▸ Grep\(pattern: z\)$/mu);
 });
 
 test("a result for an unknown toolCallId is dropped", () => {
@@ -471,7 +479,7 @@ test("appendEntry renders a hook_additional_context attachment once, under the t
   renderer.appendEntry(hookEntry);
   assert.equal(container.children.length, items, "no item of its own");
   const text = renderedText(container);
-  assert.doesNotMatch(text, /ctrl\+o to expand/);
+  assert.match(text, /^▸ Read\(\/tmp\/x\)$/mu, "unfolded");
   assert.doesNotMatch(text, /The user approved|PostToolUse/);
   assert.equal(text.split("zebra feedback").length, 2, "rendered once");
   assert.ok(text.indexOf("Read") < text.indexOf("zebra feedback"));

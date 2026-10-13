@@ -151,7 +151,7 @@ export function toolResultBlocks(
  *  joined mid-turn, a resumed session's earlier calls). */
 export const UNKNOWN_TOOL_CALL: ToolCall = { name: "tool", input: undefined };
 
-/** The resolved one-line header of the entry's first result, marked failed
+/** The one-line result header of the entry's first (failed, if any) result, marked failed
  *  per `isError` (the classifier's verdict over all its result blocks). The
  *  entry's `toolUseResult` is the live `tool_use_result` (pinned by
  *  tests/sdk/ask-user-question.test.ts, 4.1). */
@@ -165,12 +165,15 @@ function toolResultSummary(
     isRecord(entry.message) ? entry.message.content : undefined,
     entry.toolUseResult,
   );
-  const first = results[0];
+  // A failed entry shows its failure, wherever the failing block is.
+  const first =
+    (isError ? results.find((r) => r.isError) : undefined) ?? results[0];
   const call =
     (first === undefined ? undefined : toolCalls.get(first.toolCallId)) ??
     UNKNOWN_TOOL_CALL;
-  const header = toolViewFor(call.name).header(
+  const { header } = toolViewFor(call.name).render(
     call.input,
+    "one-line",
     { cwd: entryCwd(entry), style: PLAIN_STYLE },
     first,
   );
@@ -231,7 +234,7 @@ function toolCallPart(
   maxChars: number,
 ): string {
   const name = typeof block.name === "string" ? block.name : "tool";
-  const header = toolViewFor(name).header(block.input, {
+  const { header } = toolViewFor(name).render(block.input, "one-line", {
     cwd,
     style: PLAIN_STYLE,
   });

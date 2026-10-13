@@ -1,13 +1,13 @@
 /**
- * Per-tool transcript rendering: how each tool's header, body (collapsed
- * and expanded), and fold-line contribution look. claude-derived code — the views replicate
+ * Per-tool transcript rendering: how each tool's header and body look at
+ * each expansion level, and its fold-line contribution. claude-derived code — the views replicate
  * claude 2.1.211's rendering (formats captured by scripts/tui-parity/) and
  * are keyed by the generated input types (generated.ts), so they are updated
  * against fresh captures when the bundled claude version changes. Tools
  * without a view (including MCP and legacy tools of older claude versions)
  * render through defaultToolView, as claude itself does for unknown tools.
  * The session tree shares the views: an entry view's tool-call summary is
- * the view's header (src/format/entry-view/entry-view.ts).
+ * the view's "one-line" header (src/format/entry-view/entry-view.ts).
  */
 
 import type { RenderToolResult } from "../../render-types.ts";
@@ -23,14 +23,15 @@ export interface ToolHeader {
   /** The one argument that identifies the call (Bash command, Read path);
    *  absent when the tool has none. */
   readonly arg?: string;
-  /** Short result-derived outcome (Edit's `+3 -1`); absent while pending.
-   *  One-line renderings show it; the TUI header does not yet. */
+  /** Short result-derived outcome (Edit's `+3 -1`, `error: <first line>`);
+   *  absent while pending. One-line renderings show it; the TUI header
+   *  does not yet. */
   readonly outcome?: string;
 }
 
-/** The two levels at which a tool's body renders. */
-// TDC: is there a better name for this? Maybe "DetailLevel" or "ExpansionLevel"? It seems like the header should be affected by this as well as the body.
-export type BodyLevel = "collapsed" | "expanded";
+/** How much of an element is shown. "one-line": the header alone, body
+ *  empty by convention (tree rows, the permission dialog). */
+export type ExpansionLevel = "one-line" | "collapsed" | "expanded";
 
 /** One block of a tool's body. */
 export interface ToolBlock {
@@ -38,28 +39,38 @@ export interface ToolBlock {
   /** "result": a ⤷ block (error-styled for a collapsed error result);
    *  "plain": unstyled, every line hanging (Edit's diff). */
   readonly kind: "result" | "plain";
+  /** A user's or assistant's words: sinks never cut its lines, at any
+   *  level (the view still chooses what to include). */
+  readonly isConversation?: true;
+}
+
+export interface ToolRendering {
+  readonly header: ToolHeader;
+  /** Empty at "one-line". */
+  readonly body: readonly ToolBlock[];
+  /** Rendering at the next level up would show more; always false at
+   *  "expanded". */
+  readonly nextLevelShowsMore: boolean;
 }
 
 /** What a view needs beyond its arguments: the agent's cwd for path
- *  abbreviation, the `Style` applied last to styled fragments, and the
- *  hint telling the user how to expand a collapsed body. */
+ *  abbreviation and the `Style` applied last to styled fragments. */
 export interface ToolViewContext {
   readonly cwd: string | undefined;
   readonly style: Style;
-  /** "(ctrl+o to expand)", built by the TUI from its `app.tools.expand`
-   *  binding; absent outside the TUI and when unbound. */
-  // TDC: if we can avoid passing this in, instead tacking it on the end in the TUI code, that'd be better. See other comments.
-  readonly expandHint?: string;
 }
 
 export interface ToolView<A> {
-  /** `result` is absent while the call is pending. The header is the same
-   *  at every body level. */
-  header(
+  /** `result` is absent while the call is pending. Given a result at
+   *  "one-line", the header summarizes the result, not the call. By
+   *  convention each level carries every piece of information the level
+   *  below does, not necessarily as a text prefix. */
+  render(
     args: A,
+    level: ExpansionLevel,
     context: ToolViewContext,
     result?: RenderToolResult,
-  ): ToolHeader;
+  ): ToolRendering;
   /** The TUI shows nothing for the call while pending (a dialog presents
    *  it); `format` and the tree ignore this. */
   readonly hiddenWhilePending?: true;
@@ -68,16 +79,6 @@ export interface ToolView<A> {
    *  hyperlink-capable terminal (and the arg fits on a single header
    *  line). Undefined/absent → plain text. */
   headerLink?(args: A): string | undefined;
-  /** The blocks under the header; `result` is absent while pending. By
-   *  convention "expanded" carries every piece of information "collapsed"
-   *  does, not necessarily as a text prefix. Views wanting the generic
-   *  forms delegate to `defaultToolView.body`. */
-  body(
-    args: A,
-    level: BodyLevel,
-    context: ToolViewContext,
-    result?: RenderToolResult,
-  ): ToolBlock[];
   /** Fold-line contribution, e.g. (2) => "read 2 files"; absent → the
    *  generic "used Name N times" clause. */
   foldLabel?(count: number, style: Style): string;

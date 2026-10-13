@@ -6,6 +6,7 @@ import {
   resetCapabilitiesCache,
   setCapabilities,
   setKeybindings,
+  visibleWidth,
 } from "@earendil-works/pi-tui";
 import { stripAnsi } from "../../core/generated/text.ts";
 import { CLAUCTL_KEYBINDINGS } from "../keybindings.ts";
@@ -54,7 +55,7 @@ test("Bash header: description on the header line, command beneath it", () => {
   );
   assert.deepEqual(plainLines(component, 80), [
     "▸ Bash(List files)",
-    "      ls -la /tmp",
+    "      ls -la /tmp (ctrl+o to expand)",
   ]);
   // The command line truncates to the width rather than wrapping.
   assert.deepEqual(plainLines(component, 12), [
@@ -103,10 +104,38 @@ test("AskUserQuestion renders nothing until it resolves, then its outcome header
     toolUseResult: undefined,
   });
   assert.deepEqual(plainLines(component, 80), [
-    // TDC: this seems bad, right? If the body shows the questions, let's not show them in the header as well.
-    "▸ AskUserQuestion, user declined(· Cats or dogs?)",
+    "▸ AskUserQuestion, user declined",
+    // Options without descriptions or previews: expanded adds nothing.
     "  ✗  · Cats or dogs? (Cats / Dogs)",
   ]);
+});
+
+test("a header cut to the width earns the expand hint", () => {
+  const component = new ToolExecutionComponent(
+    "Bash",
+    { description: "Long", command: "x".repeat(100) },
+    undefined,
+  );
+  const lines = plainLines(component, 60);
+  assert.equal(lines.length, 2);
+  assert.match(lines[1] ?? "", /^ {6}x+… \(ctrl\+o to expand\)$/u);
+});
+
+test("an expanded header wraps in full instead of cutting", () => {
+  const path = `/${"segment".repeat(30)}.ts`;
+  const plain = new ToolExecutionComponent(
+    "Read",
+    { file_path: path },
+    undefined,
+  );
+  assert.equal(plainLines(plain, 60).length, 2);
+  plain.setExpanded(true);
+  const plainExpanded = plainLines(plain, 60);
+  assert.ok(plainExpanded.length > 2);
+  assert.equal(
+    plainExpanded.map((line) => line.trimStart()).join(""),
+    `▸ Read(${path})`,
+  );
 });
 
 test("collapsed result: one source line shown, more counted, errors with ✗", () => {
@@ -148,9 +177,12 @@ test("collapsed result: one source line shown, more counted, errors with ✗", (
     "▸ Grep",
     "  ✗  grep: bad pattern (ctrl+o to expand)",
   ]);
-  // Expanded: the args JSON and the full result under ⤷ regardless.
+  // Expanded: the full result under ⤷ regardless; empty args show nothing.
   component.setExpanded(true);
-  assert.equal(plainLines(component, 80)[1], "  ⤷  {}");
+  assert.deepEqual(plainLines(component, 80).slice(1), [
+    "  ⤷  grep: bad pattern",
+    "     usage: grep …",
+  ]);
 });
 
 test("only a collapsed error result is error-styled", () => {
@@ -161,10 +193,15 @@ test("only a collapsed error result is error-styled", () => {
     isError: true,
     toolUseResult: undefined,
   });
-  const collapsed = resultBlockLines("boom", 80, ERROR_RESULT_BLOCK_STYLE);
+  const collapsed = resultBlockLines(
+    "boom",
+    80,
+    ERROR_RESULT_BLOCK_STYLE,
+    "truncate",
+  ).lines;
   assert.deepEqual(component.render(80).slice(-collapsed.length), collapsed);
   component.setExpanded(true);
-  const expanded = resultBlockLines("{}\n\nboom", 80, RESULT_BLOCK_STYLE);
+  const expanded = resultBlockLines("boom", 80, RESULT_BLOCK_STYLE).lines;
   assert.deepEqual(component.render(80).slice(-expanded.length), expanded);
 });
 
@@ -279,6 +316,42 @@ test("wrapHeaderArg: word wrap, embedded newlines, truncation flag", () => {
   });
 });
 
+test("wrapHeaderArg: measures display columns, breaks only between graphemes", () => {
+  // Wide chars take two columns each. "日本語です": Japanese, "it is
+  // Japanese".
+  assert.deepEqual(wrapHeaderArg("日本語です", 4, 4, 5), {
+    lines: ["日本", "語で", "す"],
+    truncated: false,
+  });
+  // A grapheme wider than the line still advances, whole. "👍🏽": thumbs-up
+  // emoji plus a skin-tone modifier, two code points in one grapheme.
+  assert.deepEqual(wrapHeaderArg("👍🏽x", 1, 1, 5), {
+    lines: ["👍🏽", "x"],
+    truncated: false,
+  });
+});
+
+test("an expanded wide-char header fits the width on every line", () => {
+  // "日本語": Japanese for "Japanese language".
+  const path = `/${"日本語".repeat(20)}.ts`;
+  const component = new ToolExecutionComponent(
+    "Read",
+    { file_path: path },
+    undefined,
+  );
+  for (const expanded of [false, true]) {
+    component.setExpanded(expanded);
+    const lines = plainLines(component, 30);
+    assert.ok(lines.every((line) => visibleWidth(line) <= 30));
+    if (expanded) {
+      assert.equal(
+        lines.map((line) => line.trimStart()).join(""),
+        `▸ Read(${path})`,
+      );
+    }
+  }
+});
+
 test("resultBlockLines: a wrapped line's continuations keep its leading whitespace", () => {
   const style = {
     glyph: "⤷",
@@ -290,7 +363,7 @@ test("resultBlockLines: a wrapped line's continuations keep its leading whitespa
     "· Q\n → A\n   one two three four",
     21,
     style,
-  ).map((line) => line.trimEnd());
+  ).lines.map((line) => line.trimEnd());
   assert.deepEqual(lines, [
     "  ⤷  · Q",
     "      → A",

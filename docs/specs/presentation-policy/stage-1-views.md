@@ -1,7 +1,8 @@
 # Stage 1: views — `format` and the tree render tools through ToolView
 
 > Stage 1 of docs/specs/presentation-policy.md ("Implementation order").
-> Status: **approved by Anton 2026-10-12; implementing**
+> Status: **implemented** (commit 016575f); superseded in part by
+> stage-1.5-level-aware-views.md.
 > (2026-10-12, task 9f746fa4).
 >
 > The user manages all git operations; implementing agents must not

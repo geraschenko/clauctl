@@ -31,9 +31,12 @@ import {
   Container,
   getCapabilities,
   hyperlink,
+  sliceByColumn,
+  truncateToWidth,
+  visibleWidth,
 } from "@earendil-works/pi-tui";
 import { truncateToVisualLines } from "@earendil-works/pi-coding-agent";
-import { oneLinePrefix, truncateText } from "../../core/generated/text.ts";
+import { oneLinePrefix } from "../../core/generated/text.ts";
 import { ANSI_STYLE, PLAIN_STYLE, type Style } from "../../format/style.ts";
 import type { RenderToolResult } from "../../format/render-types.ts";
 import {
@@ -43,6 +46,7 @@ import {
 } from "../../format/glyphs.ts";
 import { expandHint } from "../keybindings.ts";
 import { CachedLinesComponent } from "./cached-lines.ts";
+import { hintFits, withExpandHint } from "./expand-hint-line.ts";
 import {
   toolViewFor,
   type ToolBlock,
@@ -91,14 +95,23 @@ export function wrapHeaderArg(
       for (;;) {
         const cap = capacity();
         const candidate = current === "" ? rest : `${current} ${rest}`;
-        if (candidate.length <= cap) {
+        if (visibleWidth(candidate) <= cap) {
           current = candidate;
           break;
         }
         if (current === "") {
-          // A word longer than the whole line: hard-break it.
-          current = rest.slice(0, cap);
-          rest = rest.slice(cap);
+          // A word longer than the whole line: hard-break it at a grapheme
+          // boundary, at least one grapheme so a too-wide one still moves on.
+          const fitted = sliceByColumn(rest, 0, cap, true);
+          current =
+            fitted === ""
+              ? ([
+                  ...new Intl.Segmenter(undefined, {
+                    granularity: "grapheme",
+                  }).segment(rest),
+                ][0]?.segment ?? "")
+              : fitted;
+          rest = rest.slice(current.length);
         }
         // Flush the full line; the loop retries `rest` on the next one.
         if (!push()) {
@@ -180,24 +193,43 @@ export class ToolExecutionComponent extends CachedLinesComponent {
     if (this.result === undefined && this.view.hiddenWhilePending) {
       return [];
     }
-    const context: ToolViewContext = {
-      cwd: this.cwd,
-      style: ANSI_STYLE,
-      expandHint: expandHint("to expand"),
-    };
-    const header = this.view.header(this.args, context, this.result);
-    const blocks = this.view.body(
+    const context: ToolViewContext = { cwd: this.cwd, style: ANSI_STYLE };
+    const { header, body, nextLevelShowsMore } = this.view.render(
       this.args,
       this.expanded ? "expanded" : "collapsed",
       context,
       this.result,
     );
+    const drawnHeader = this.headerLines(header, width);
+    let headerLines = drawnHeader.lines;
+    let bodyLines: string[] = [];
+    let didCut = drawnHeader.didCut;
+    for (const block of body) {
+      const drawnBlock = this.blockLines(block, width);
+      bodyLines.push(...drawnBlock.lines);
+      didCut ||= drawnBlock.didCut;
+    }
+    if (!this.expanded && (nextLevelShowsMore || didCut)) {
+      const hint = expandHint("to expand");
+      const lastBlock = body.at(-1);
+      if (lastBlock === undefined) {
+        headerLines = withExpandHint(headerLines, hint, width, true);
+      } else {
+        bodyLines = withExpandHint(
+          bodyLines,
+          hint,
+          width,
+          lastBlock.isConversation !== true,
+          " ".repeat(RESULT_CONTINUATION_INDENT),
+        );
+      }
+    }
     return [
       "",
-      ...this.headerLines(header, width),
-      ...blocks.flatMap((block) => this.blockLines(block, width)),
-      ...this.hookContexts.flatMap((text) =>
-        resultBlockLines(text, width, HOOK_CONTEXT_BLOCK_STYLE),
+      ...headerLines,
+      ...bodyLines,
+      ...this.hookContexts.flatMap(
+        (text) => resultBlockLines(text, width, HOOK_CONTEXT_BLOCK_STYLE).lines,
       ),
     ];
   }
@@ -212,7 +244,7 @@ export class ToolExecutionComponent extends CachedLinesComponent {
     }
     if (!this.expanded) {
       const hint = expandHint("to expand");
-      return hint === undefined
+      return hint === undefined || !hintFits(hint, width - 2)
         ? ownLines
         : [...ownLines, ANSI_STYLE.grey(`  ${hint}`)];
     }
@@ -224,26 +256,31 @@ export class ToolExecutionComponent extends CachedLinesComponent {
     ];
   }
 
-  private headerLines(header: ToolHeader, width: number): string[] {
+  /** `didCut`: header text was lost to the width or the line limit. */
+  private headerLines(header: ToolHeader, width: number): BlockLines {
     const name = header.name ?? this.toolName;
     if (header.description !== undefined) {
-      const lines = this.wrappedHeaderLines(
-        name,
-        header.description,
-        width,
-      ).lines;
-      if (header.arg !== undefined) {
-        const argCapacity = Math.max(0, width - HEADER_CONTINUATION_INDENT);
-        lines.push(
-          " ".repeat(HEADER_CONTINUATION_INDENT) +
-            truncateText(oneLinePrefix(header.arg, argCapacity), argCapacity),
-        );
+      const wrapped = this.wrappedHeaderLines(name, header.description, width);
+      if (header.arg === undefined) {
+        return { lines: wrapped.lines, didCut: wrapped.truncated };
       }
-      return lines;
+      const argCapacity = Math.max(0, width - HEADER_CONTINUATION_INDENT);
+      const argLine = truncateToWidth(
+        oneLinePrefix(header.arg, argCapacity),
+        argCapacity,
+        "…",
+      );
+      return {
+        lines: [
+          ...wrapped.lines,
+          " ".repeat(HEADER_CONTINUATION_INDENT) + argLine,
+        ],
+        didCut: wrapped.truncated || argLine !== header.arg,
+      };
     }
     const arg = header.arg;
     if (arg === undefined) {
-      return [this.headerPrefix(ANSI_STYLE, name)];
+      return { lines: [this.headerPrefix(ANSI_STYLE, name)], didCut: false };
     }
     const wrapped = this.wrappedHeaderLines(name, arg, width);
     // OSC 8 file link around the arg, like claude — only when the arg fits
@@ -262,11 +299,14 @@ export class ToolExecutionComponent extends CachedLinesComponent {
       wrapped.fitsOnOneLine &&
       !argHasControlChars
     ) {
-      return [
-        `${this.headerPrefix(ANSI_STYLE, name)}(${hyperlink(arg, pathToFileURL(linkPath).href)})`,
-      ];
+      return {
+        lines: [
+          `${this.headerPrefix(ANSI_STYLE, name)}(${hyperlink(arg, pathToFileURL(linkPath).href)})`,
+        ],
+        didCut: false,
+      };
     }
-    return wrapped.lines;
+    return { lines: wrapped.lines, didCut: wrapped.truncated };
   }
 
   /** `▸ Name`: the glyph in the result state's color (pending grey), the
@@ -281,19 +321,20 @@ export class ToolExecutionComponent extends CachedLinesComponent {
     return `${glyphColor(TOOL_CALL_GLYPH)} ${style.bold(name)}`;
   }
 
-  /** `▸ Name(text)` wrapped to HEADER_MAX_LINES, "…)"-truncated past
-   *  them; `fitsOnOneLine` when `(text)` came through untouched. */
+  /** `▸ Name(text)` wrapped — collapsed to HEADER_MAX_LINES, "…)"-truncated
+   *  past them; expanded in full. `fitsOnOneLine` when `(text)` came
+   *  through untouched. */
   private wrappedHeaderLines(
     name: string,
     text: string,
     width: number,
-  ): { lines: string[]; fitsOnOneLine: boolean } {
-    const prefixWidth = this.headerPrefix(PLAIN_STYLE, name).length;
+  ): { lines: string[]; fitsOnOneLine: boolean; truncated: boolean } {
+    const prefixWidth = visibleWidth(this.headerPrefix(PLAIN_STYLE, name));
     const wrapped = wrapHeaderArg(
       `(${text})`,
       width - prefixWidth,
       width - HEADER_CONTINUATION_INDENT,
-      HEADER_MAX_LINES,
+      this.expanded ? Infinity : HEADER_MAX_LINES,
     );
     // A single untruncated line is the input unchanged: the leading "("
     // keeps the first word non-empty, so wrapHeaderArg rejoins every
@@ -306,24 +347,28 @@ export class ToolExecutionComponent extends CachedLinesComponent {
     );
     if (wrapped.truncated) {
       // Truncation implies the max-line count was reached, so the last line
-      // is always an unstyled continuation line — safe to slice by chars.
+      // is always an unstyled continuation line — safe to slice by column.
       const last = lines.length - 1;
-      lines[last] = `${lines[last]!.slice(0, Math.max(0, width - 2))}…)`;
+      lines[last] =
+        `${sliceByColumn(lines[last]!, 0, Math.max(0, width - 2), true)}…)`;
     }
-    return { lines, fitsOnOneLine };
+    return { lines, fitsOnOneLine, truncated: wrapped.truncated };
   }
 
   /** A result block is error-styled for an error result while collapsed
-   *  (claude styles only the collapsed summary); a plain block hangs. */
-  private blockLines(block: ToolBlock, width: number): string[] {
+   *  (claude styles only the collapsed summary); a plain block hangs.
+   *  Collapsed, lines are cut to the width, except conversation text. */
+  private blockLines(block: ToolBlock, width: number): BlockLines {
+    const layout =
+      this.expanded || block.isConversation === true ? "wrap" : "truncate";
     if (block.kind === "plain") {
-      return resultBlockLines(block.text, width, undefined);
+      return resultBlockLines(block.text, width, undefined, layout);
     }
     const style =
       this.result?.isError === true && !this.expanded
         ? ERROR_RESULT_BLOCK_STYLE
         : RESULT_BLOCK_STYLE;
-    return resultBlockLines(block.text, width, style);
+    return resultBlockLines(block.text, width, style, layout);
   }
 }
 
@@ -366,31 +411,52 @@ export function resultBlockLines(
   text: string,
   width: number,
   style: ResultBlockStyle | undefined,
-): string[] {
+  layout: "wrap" | "truncate" = "wrap",
+): BlockLines {
   const capacity = Math.max(1, width - RESULT_CONTINUATION_INDENT);
+  let didCut = false;
   // A source line's wrapped continuations keep its leading whitespace, so
   // indented text (an AskUserQuestion note under its answer) stays aligned.
   const visualLines = text.split("\n").flatMap((sourceLine) => {
     const leading = /^[ \t]*/.exec(sourceLine)?.[0] ?? "";
     const hanging = leading.length < capacity / 2 ? leading : "";
+    if (layout === "truncate") {
+      const room = capacity - hanging.length;
+      const rest = sourceLine.slice(hanging.length);
+      if (visibleWidth(rest) <= room) {
+        return [hanging + rest];
+      }
+      didCut = true;
+      return [hanging + truncateToWidth(rest, room, "…")];
+    }
     const wrapped = truncateToVisualLines(
       sourceLine.slice(hanging.length),
       Number.MAX_SAFE_INTEGER,
       capacity - hanging.length,
       0,
     ).visualLines;
+    // Wrapping pads to the width; unpadded, an expand hint fits beside it.
     return (wrapped.length === 0 ? [""] : wrapped).map(
-      (line) => hanging + line,
+      (line) => hanging + line.trimEnd(),
     );
   });
   const indent = " ".repeat(RESULT_CONTINUATION_INDENT);
   if (style === undefined) {
-    return visualLines.map((line) => indent + line);
+    return { lines: visualLines.map((line) => indent + line), didCut };
   }
   const lines = visualLines.length === 0 ? [""] : visualLines;
-  return lines.map((line, index) =>
-    index === 0
-      ? style.glyphColor(`  ${style.glyph}  `) + style.textColor(line)
-      : indent + style.textColor(line),
-  );
+  return {
+    lines: lines.map((line, index) =>
+      index === 0
+        ? style.glyphColor(`  ${style.glyph}  `) + style.textColor(line)
+        : indent + style.textColor(line),
+    ),
+    didCut,
+  };
+}
+
+/** A block's drawn lines; `didCut`: a line lost text to the width. */
+export interface BlockLines {
+  readonly lines: string[];
+  readonly didCut: boolean;
 }

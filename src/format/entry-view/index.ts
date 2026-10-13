@@ -7,7 +7,7 @@ export {
   PREFERRED_ARG_KEYS,
   READ_ONLY_TOOLS,
   stringArg,
-  type BodyLevel,
+  type ExpansionLevel,
   type ToolBlock,
   type ToolHeader,
   type ToolInputMap,

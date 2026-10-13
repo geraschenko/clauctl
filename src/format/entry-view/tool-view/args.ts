@@ -8,6 +8,7 @@
 import { homedir } from "node:os";
 import { isAbsolute, normalize, resolve } from "node:path";
 import { oneLine, truncateText } from "../../../core/generated/text.ts";
+import { isRecord } from "../../../core/generated/util.ts";
 
 /** Defensive string-field read: generated types describe the schema, but a
  *  wire payload can take any shape, and views must never crash on one. */
@@ -61,6 +62,21 @@ export function identifyingArgs(args: unknown): string {
   return preferred.length > 0
     ? preferred.join(", ")
     : (JSON.stringify(args) ?? "{}");
+}
+
+/** Whether the one-line header shows every argument verbatim (each a
+ *  preferred key with a string value that `oneLine` leaves unchanged), so
+ *  the args JSON would repeat it. */
+export function identifyingArgsShowAll(args: unknown): boolean {
+  return (
+    isRecord(args) &&
+    Object.entries(args).every(
+      ([key, value]) =>
+        PREFERRED_ARG_KEYS.includes(key) &&
+        typeof value === "string" &&
+        oneLine(value) === value,
+    )
+  );
 }
 
 /** `identifyingArgs` on one line, truncated to `maxChars`: the coalesced-run

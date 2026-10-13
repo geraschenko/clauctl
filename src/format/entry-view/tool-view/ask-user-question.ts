@@ -1,8 +1,9 @@
 // AskUserQuestion rendering, after claude's (docs/specs/ask-user-question.md,
 // Behaviour 8) but closer to a conversational turn
 // (docs/specs/presentation-policy/stage-1-views.md, "AskUserQuestion"):
-// hidden in the TUI while pending (the dialog presents the call); the
-// questions as the header arg and the answers as its outcome; one `· `
+// hidden in the TUI while pending (the dialog presents the call); in one
+// line the questions as the header arg and the answers as its outcome,
+// otherwise the outcome as the header name over one `· `
 // block per question with its option labels (collapsed) or its options'
 // descriptions and previews (expanded), followed once answered by the
 // answer and the user's notes in full (claude omits the notes).
@@ -12,7 +13,7 @@ import { isRecord } from "../../../core/generated/util.ts";
 import type { RenderToolResult } from "../../render-types.ts";
 import { defaultToolView } from "./default-tool-view.ts";
 import type { AskUserQuestionInput } from "./generated.ts";
-import type { BodyLevel, ToolHeader, ToolView } from "./tool-view.ts";
+import type { ExpansionLevel, ToolHeader, ToolView } from "./tool-view.ts";
 
 /** The CLI's answer to input that fails the tool's schema; the rejected
  *  call stays in the transcript (pinned by
@@ -80,13 +81,13 @@ function answersOf(
   };
 }
 
-function optionalString(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value !== "" ? value : undefined;
 }
 
 function questionLines(
   { question, options }: AskUserQuestionInput["questions"][number],
-  level: BodyLevel,
+  level: Exclude<ExpansionLevel, "one-line">,
   answer: Answer | undefined,
 ): string[] {
   const lines =
@@ -95,8 +96,8 @@ function questionLines(
       : [
           `· ${question}`,
           ...options.flatMap((option) => {
-            const description = optionalString(option.description);
-            const preview = optionalString(option.preview);
+            const description = nonEmptyString(option.description);
+            const preview = nonEmptyString(option.preview);
             return [
               description === undefined
                 ? `   - ${option.label}`
@@ -116,52 +117,86 @@ function questionLines(
   return lines;
 }
 
+/** The one-line header: the questions, and once answered the answers. */
+function oneLineHeader(
+  args: AskUserQuestionInput,
+  result: RenderToolResult | undefined,
+  answerOf: ((question: string) => Answer | undefined) | undefined,
+): ToolHeader {
+  const arg = args.questions.map(({ question }) => `· ${question}`).join(" ");
+  if (result === undefined) {
+    return { arg };
+  }
+  const answers = args.questions.flatMap(
+    ({ question }) => answerOf?.(question)?.text ?? [],
+  );
+  return {
+    name: outcomeName(result),
+    arg,
+    ...(answers.length === 0 ? {} : { outcome: answers.join(" · ") }),
+  };
+}
+
+function outcomeName(result: RenderToolResult): string {
+  return result.isError
+    ? "AskUserQuestion, user declined"
+    : "AskUserQuestion, user answered";
+}
+
 export const askUserQuestionView: ToolView<AskUserQuestionInput> = {
   hiddenWhilePending: true,
-  header(args, _context, result) {
+  render(args, level, context, result) {
     if (
       !isWellFormed(args) ||
       (result !== undefined && isRejectedInput(result))
     ) {
-      return INVALID_INPUT_HEADER;
-    }
-    const arg = args.questions.map(({ question }) => `· ${question}`).join(" ");
-    if (result === undefined) {
-      return { arg };
-    }
-    const answerOf = result.isError
-      ? undefined
-      : answersOf(result.toolUseResult);
-    const answers = args.questions.flatMap(
-      ({ question }) => answerOf?.(question)?.text ?? [],
-    );
-    return {
-      name: result.isError
-        ? "AskUserQuestion, user declined"
-        : "AskUserQuestion, user answered",
-      arg,
-      ...(answers.length === 0 ? {} : { outcome: answers.join(" · ") }),
-    };
-  },
-  body(args, level, context, result) {
-    if (
-      !isWellFormed(args) ||
-      (result !== undefined && isRejectedInput(result))
-    ) {
-      return defaultToolView.body(args, level, context, result);
+      const rendering = defaultToolView.render(args, level, context, result);
+      // A result row keeps the generic result summary (`→ error: …`).
+      return {
+        ...rendering,
+        header:
+          level === "one-line" && result !== undefined
+            ? { ...rendering.header, ...INVALID_INPUT_HEADER }
+            : INVALID_INPUT_HEADER,
+      };
     }
     const answerOf =
       result === undefined || result.isError
         ? () => undefined
         : answersOf(result.toolUseResult);
+    if (level === "one-line") {
+      return {
+        header: oneLineHeader(args, result, answerOf),
+        body: [],
+        // Collapsed lists each question's options: at least two, per the
+        // SDK's `@minItems 2` (sdk-tools.d.ts).
+        nextLevelShowsMore: true,
+      };
+    }
+    const header = result === undefined ? {} : { name: outcomeName(result) };
     if (answerOf === undefined) {
-      return defaultToolView.body(args, level, context, result);
+      return {
+        ...defaultToolView.render(args, level, context, result),
+        header,
+      };
     }
     const text = args.questions
       .flatMap((question) =>
         questionLines(question, level, answerOf(question.question)),
       )
       .join("\n");
-    return [{ text, kind: "result" }];
+    return {
+      header,
+      body: [{ text, kind: "result", isConversation: true }],
+      nextLevelShowsMore:
+        level === "collapsed" &&
+        args.questions.some(({ options }) =>
+          options.some(
+            (option) =>
+              nonEmptyString(option.description) !== undefined ||
+              nonEmptyString(option.preview) !== undefined,
+          ),
+        ),
+    };
   },
 };

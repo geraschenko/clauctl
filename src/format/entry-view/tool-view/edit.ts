@@ -9,7 +9,7 @@ import type { FileEditOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js
 import type { Style } from "../../style.ts";
 import type { EditInput } from "./generated.ts";
 import { abbreviatePath, stringArg } from "./args.ts";
-import { defaultToolView } from "./default-tool-view.ts";
+import { defaultToolView, renderOneLine } from "./default-tool-view.ts";
 import type { RenderToolResult } from "../../render-types.ts";
 import type { ToolView } from "./tool-view.ts";
 
@@ -149,24 +149,31 @@ function changedHunks(
 }
 
 export const editView: ToolView<EditInput> = {
-  header(args, context, result) {
+  render(args, level, context, result) {
     const path = stringArg(args, "file_path");
-    // TDC: It seems odd that we have to call changedHunks in both header and body, duplicating work. Does this suggest that header and body should be computed jointly? Is there ever a situation where we want one and not the other?
-    const counts = changedHunks(result)?.counts;
-    return {
-      ...(path === undefined ? {} : { arg: abbreviatePath(path, context.cwd) }),
-      ...(counts === undefined
-        ? {}
-        : { outcome: `+${counts.added} -${counts.removed}` }),
-    };
-  },
-  headerLink(args) {
-    return stringArg(args, "file_path");
-  },
-  body(args, level, context, result) {
+    const arg =
+      path === undefined ? {} : { arg: abbreviatePath(path, context.cwd) };
     const changed = changedHunks(result);
+    if (level === "one-line") {
+      const rendering = renderOneLine(
+        arg,
+        result,
+        editView.render(args, "collapsed", context, result),
+      );
+      return changed === undefined
+        ? rendering
+        : {
+            ...rendering,
+            header: {
+              arg: `+${changed.counts.added} -${changed.counts.removed}`,
+            },
+          };
+    }
     if (changed === undefined) {
-      return defaultToolView.body(args, level, context, result);
+      return {
+        ...defaultToolView.render(args, level, context, result),
+        header: arg,
+      };
     }
     const { added, removed } = changed.counts;
     const parts: string[] = [];
@@ -182,15 +189,22 @@ export const editView: ToolView<EditInput> = {
         ),
       );
     }
-    // TODO(presentation policy stage 2): the diff becomes expanded-only once
+    // TODO(presentation policy stage 3): the diff becomes expanded-only once
     // `tool:Edit` defaults to expanded (docs/specs/presentation-policy.md).
-    return [
-      { text: parts.join(", "), kind: "result" },
-      {
-        text: formatStructuredPatch(changed.hunks, context.style),
-        kind: "plain",
-      },
-    ];
+    return {
+      header: { ...arg, outcome: `+${added} -${removed}` },
+      body: [
+        { text: parts.join(", "), kind: "result" },
+        {
+          text: formatStructuredPatch(changed.hunks, context.style),
+          kind: "plain",
+        },
+      ],
+      nextLevelShowsMore: false,
+    };
+  },
+  headerLink(args) {
+    return stringArg(args, "file_path");
   },
   foldLabel(count, style) {
     return `edited ${style.bold(String(count))} file${count === 1 ? "" : "s"}`;

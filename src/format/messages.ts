@@ -44,7 +44,7 @@ import type { MessageFormatOptions } from "./types.ts";
  *  and everything tail renders with — shared so tail's formatted output is
  *  byte-equal to its `--json` output piped through `format`. */
 export const DEFAULT_MESSAGE_FORMAT_OPTIONS: MessageFormatOptions = {
-  toolResults: "summary",
+  toolResults: "collapsed",
   maxToolArgChars: DEFAULT_FORMAT_WIDTH,
 };
 
@@ -292,7 +292,7 @@ function hasRawTextLine(body: string): boolean {
  * sequence whole.
  *
  * Runs of thinking, read-only tool calls, and Bash calls coalesce into one
- * compact block unless `toolResults` is "full" (full detail was asked for).
+ * compact block unless `toolResults` is "expanded" (full detail was asked for).
  * `push()` returns "" for records joining the run; the breaker's `push()` —
  * or `end()` at EOF — emits the completed block first, then the breaker's
  * own block.
@@ -328,7 +328,7 @@ export class MessageFormatter {
     if (typeof record.uuid === "string") {
       this.lastUuid = record.uuid;
     }
-    if (this.options.toolResults !== "full" && this.absorbIntoRun(record)) {
+    if (this.options.toolResults !== "expanded" && this.absorbIntoRun(record)) {
       return "";
     }
     let output = this.flushRun();

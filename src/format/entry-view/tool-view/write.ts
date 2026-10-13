@@ -1,7 +1,7 @@
 // claude 2.1.280's Write rendering: success is "Wrote N lines to <path>"
 // (the path cwd-relative, unlike the ~-abbreviated header) with the written
 // content as a line-numbered preview hanging beneath it, truncated past the
-// first 10 lines by a "… +N lines (ctrl+o to expand)" marker (every line
+// first 10 lines by a "… +N lines" marker (the TUI appends the expand hint) (every line
 // when expanded); a collapsed error is a fixed message (the raw error text
 // is in the generic expanded form). Formats captured
 // in scripts/tui-parity/out/{readonly-fold,write-preview}.claude.txt.
@@ -12,7 +12,7 @@ import { normalize, relative, resolve } from "node:path";
 import type { FileWriteOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import type { WriteInput } from "./generated.ts";
 import { abbreviatePath, stringArg } from "./args.ts";
-import { defaultToolView } from "./default-tool-view.ts";
+import { defaultToolView, renderOneLine } from "./default-tool-view.ts";
 import type { ToolView } from "./tool-view.ts";
 
 /** The SDK's FileWriteOutput filePath/content, validated; undefined on any
@@ -37,23 +37,35 @@ function writtenFile(
 const PREVIEW_LINES = 10;
 
 export const writeView: ToolView<WriteInput> = {
-  header(args, context) {
-    const path = stringArg(args, "file_path");
-    return path === undefined ? {} : { arg: abbreviatePath(path, context.cwd) };
-  },
-  headerLink(args) {
-    return stringArg(args, "file_path");
-  },
-  body(args, level, context, result) {
+  render(args, level, context, result) {
+    const filePath = stringArg(args, "file_path");
+    const header =
+      filePath === undefined
+        ? {}
+        : { arg: abbreviatePath(filePath, context.cwd) };
+    if (level === "one-line") {
+      return renderOneLine(
+        header,
+        result,
+        writeView.render(args, "collapsed", context, result),
+      );
+    }
     if (result?.isError === true && level === "collapsed") {
-      return [{ text: "Error writing file", kind: "result" }];
+      return {
+        header,
+        body: [{ text: "Error writing file", kind: "result" }],
+        nextLevelShowsMore: true,
+      };
     }
     const written =
       result === undefined || result.isError
         ? undefined
         : writtenFile(result.toolUseResult);
     if (written === undefined) {
-      return defaultToolView.body(args, level, context, result);
+      return {
+        ...defaultToolView.render(args, level, context, result),
+        header,
+      };
     }
     const count = written.lines.length;
     // The CLI records filePath as the call gave it (absolute, "fruit.txt",
@@ -69,7 +81,7 @@ export const writeView: ToolView<WriteInput> = {
     // Number field sized by the full count, not the shown maximum (the two
     // coincide in the captures; full count matches claude's Edit sizing).
     const numberWidth = 1 + String(count).length;
-    // TODO(presentation policy stage 2): collapsed becomes the summary only
+    // TODO(presentation policy stage 3): collapsed becomes the summary only
     // once `tool:Write` defaults to expanded
     // (docs/specs/presentation-policy.md).
     const shown =
@@ -82,18 +94,19 @@ export const writeView: ToolView<WriteInput> = {
     const hidden = count - shown.length;
     if (hidden > 0) {
       const marker = `… +${hidden} lines`;
-      preview.push(
-        context.style.dim(
-          context.expandHint === undefined
-            ? marker
-            : `${marker} ${context.expandHint}`,
-        ),
-      );
+      preview.push(context.style.dim(marker));
     }
-    return [
-      { text: summary, kind: "result" },
-      { text: preview.join("\n"), kind: "plain" },
-    ];
+    return {
+      header,
+      body: [
+        { text: summary, kind: "result" },
+        { text: preview.join("\n"), kind: "plain" },
+      ],
+      nextLevelShowsMore: hidden > 0,
+    };
+  },
+  headerLink(args) {
+    return stringArg(args, "file_path");
   },
   foldLabel(count) {
     return `wrote ${count} file${count === 1 ? "" : "s"}`;

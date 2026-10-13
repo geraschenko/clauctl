@@ -501,8 +501,7 @@ test("all shows every node, with the tool call and result glyphs", () => {
     render(toolSession(), { filter: "all" }),
     "❯  00000001 Run a tool\n" +
       "▸  00000002 [Bash]\n" +
-      // TDC: I kind of dislike that the result looks just like the call, especially since the results always appear right under the calls (so it's not like the duplication helps the user identify what this is a result for). Let's brainstorm some other ways the too present the results. Can we do something like "[Bash: 5 lines, 45 bytes]" here, or does something about our new formatting scheme prohibit that? If the result is a single line, I'd prefer to just include the line. In the case of a Bash error, I'd like to include the first line of stderr, and perhaps the exit code.
-      "⤷  00000003 [Bash]\n" +
+      "⤷  00000003 [Bash: ok]\n" +
       "●  00000004 Done\n" +
       `[cursor: ${uuid(4)}]\n`,
   );
@@ -513,7 +512,7 @@ test("size column: char counts right-aligned at the width on every row", () => {
     render(toolSession(), { filter: "all", width: 40, sizes: true }),
     "❯  00000001 Run a tool                10\n" +
       "▸  00000002 [Bash]\n" +
-      "⤷  00000003 [Bash]                     2\n" +
+      "⤷  00000003 [Bash: ok]                 2\n" +
       "●  00000004 Done                       4\n" +
       `[cursor: ${uuid(4)}]\n`,
   );
@@ -632,8 +631,8 @@ test("summary: user text, compact summary, tool results", () => {
       ],
     },
   });
-  assert.equal(summaryOf(result(false)), "⤷  [tool]");
-  assert.equal(summaryOf(result(true)), "✗  [tool → error]");
+  assert.equal(summaryOf(result(false)), "⤷  [tool: output]");
+  assert.equal(summaryOf(result(true)), "✗  [tool → error: output]");
 });
 
 test("summary: attachments carry their type and the attachment view's text", () => {

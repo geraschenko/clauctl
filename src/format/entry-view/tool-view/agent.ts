@@ -1,13 +1,14 @@
-// claude 2.1.211's Agent (subagent) rendering: the description as the
-// header arg and "Done (2 tool uses · 16.8k tokens · 14s)" from the
-// structured result's totals. The minute-range duration format is
-// unobserved in captures; "Nm Ss" is our reading of it.
+// claude's Agent (subagent) rendering: the subagent type and the description as
+// the header arg and "Done (2 tool uses · 16.8k tokens · 14s)" from the
+// structured result's totals; the prompt's first line collapsed, the full
+// prompt expanded. The minute-range duration format is unobserved in captures;
+// "Nm Ss" is our reading of it.
 
 import type { AgentOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import type { AgentInput } from "./generated.ts";
 import { stringArg } from "./args.ts";
-import { summarizedBody } from "./default-tool-view.ts";
-import type { ToolView } from "./tool-view.ts";
+import { defaultToolView, renderOneLine } from "./default-tool-view.ts";
+import type { ToolBlock, ToolView } from "./tool-view.ts";
 
 interface AgentTotals {
   toolUses: number;
@@ -56,25 +57,75 @@ function formatDuration(durationMs: number): string {
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
+function doneSummary(totals: AgentTotals): string {
+  return (
+    `Done (${totals.toolUses} tool use${totals.toolUses === 1 ? "" : "s"}` +
+    ` · ${formatTokenCount(totals.tokens)} tokens` +
+    ` · ${formatDuration(totals.durationMs)})`
+  );
+}
+
 export const agentView: ToolView<AgentInput> = {
-  header(args) {
-    // TDC: Let's also show subagent_type in the header
-    const description = stringArg(args, "description");
-    return description === undefined ? {} : { arg: description };
-  },
-  body(args, level, context, result) {
+  render(args, level, context, result) {
+    const arg = [
+      stringArg(args, "subagent_type"),
+      stringArg(args, "description"),
+    ]
+      .filter((part) => part !== undefined)
+      .join(" — ");
+    const header = arg === "" ? {} : { arg };
     const totals =
       result === undefined || result.isError
         ? undefined
         : agentTotals(result.toolUseResult);
-    const summary =
+    if (level === "one-line") {
+      const rendering = renderOneLine(
+        header,
+        result,
+        agentView.render(args, "collapsed", context, result),
+      );
+      return totals === undefined
+        ? rendering
+        : { ...rendering, header: { arg: doneSummary(totals) } };
+    }
+    const prompt = stringArg(args, "prompt") ?? "";
+    const summary: ToolBlock[] =
       totals === undefined
+        ? []
+        : [{ text: doneSummary(totals), kind: "result" }];
+    const renderedResult =
+      result === undefined
         ? undefined
-        : `Done (${totals.toolUses} tool use${totals.toolUses === 1 ? "" : "s"}` +
-          ` · ${formatTokenCount(totals.tokens)} tokens` +
-          ` · ${formatDuration(totals.durationMs)})`;
-    // TDC: When expanded, I want the body to show the subagent prompt. When collapsed, I want to show perhaps the first line or first 100 characters of the prompt. Maybe the way it should work is that when the level is "collapsed", the TUI should truncate the body rather than wrapping it. Then we wouldn't have to pick an arbitrary cutoff here.
-    return summarizedBody(summary, args, level, context, result);
+        : defaultToolView.render(undefined, level, context, result);
+    const resultBody = renderedResult?.body ?? [];
+    if (level === "collapsed") {
+      const [firstLine = ""] = prompt.split("\n");
+      return {
+        header,
+        body: [
+          ...(firstLine === ""
+            ? []
+            : [{ text: firstLine, kind: "plain" as const }]),
+          ...(totals === undefined ? resultBody : summary),
+        ],
+        // Expanded adds the prompt's later lines, and the result content
+        // that the Done line or its collapsed summary stands in for.
+        nextLevelShowsMore:
+          prompt.includes("\n") ||
+          (totals === undefined
+            ? renderedResult?.nextLevelShowsMore === true
+            : result?.content.trim() !== ""),
+      };
+    }
+    return {
+      header,
+      body: [
+        ...summary,
+        ...(prompt === "" ? [] : [{ text: prompt, kind: "plain" as const }]),
+        ...resultBody,
+      ],
+      nextLevelShowsMore: false,
+    };
   },
   foldLabel(count) {
     return `ran ${count} agent${count === 1 ? "" : "s"}`;

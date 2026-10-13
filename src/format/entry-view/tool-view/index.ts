@@ -1,9 +1,13 @@
-export { collapsedOutputSummary } from "./default-tool-view.ts";
+export {
+  collapsedOutputSummary,
+  resultSummaryHeader,
+} from "./default-tool-view.ts";
 export {
   READ_ONLY_TOOLS,
-  type BodyLevel,
+  type ExpansionLevel,
   type ToolBlock,
   type ToolHeader,
+  type ToolRendering,
   type ToolView,
   type ToolViewContext,
 } from "./tool-view.ts";

@@ -1,9 +1,9 @@
 import type { AgentState, AgentEvent } from "../core/protocol/index.ts";
+import type { ExpansionLevel } from "./entry-view/index.ts";
 
 export interface MessageFormatOptions {
-  // TDC: why do we have two sets of terminology. Let's use "collapsed" and "expanded" here.
-  /** The tool body level: "summary" collapsed, "full" expanded. */
-  toolResults: "summary" | "full";
+  /** The level tool calls and results render at. */
+  toolResults: ExpansionLevel;
   maxToolArgChars: number;
 }
 

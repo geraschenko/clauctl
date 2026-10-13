@@ -6,6 +6,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { READ_ONLY_TOOLS, toolViewFor } from "../../format/entry-view/index.ts";
 import { ANSI_STYLE } from "../../format/style.ts";
+import { withExpandHint } from "../components/expand-hint-line.ts";
 import { expandHint } from "../keybindings.ts";
 import { displayThinkingSeconds, hasThinking } from "./thinking.ts";
 import type { TranscriptItem } from "./transcript-item.ts";
@@ -92,17 +93,27 @@ export function foldRunComponent(run: TranscriptItem[]): Component | undefined {
   const container = new Container();
   container.addChild(new Spacer(1));
   container.addChild(text);
-  // setText drops Text's wrap cache, so it runs only when the hint changes.
-  let shownHint: string | undefined | null = null;
+  // setText drops Text's wrap cache, so it runs only when the hint or the
+  // width changes.
+  let renderedFor: { hint: string | undefined; width: number } | undefined;
   return {
     render(width) {
       const hint = expandHint("to expand");
-      if (hint !== shownHint) {
-        shownHint = hint;
-        text.setText(
-          // TDC: this seems like a logical place to truncate so that there's room for the hint, but I'm not sure I'm understanding everything properly. Evaluate critically please.
-          ` ${ANSI_STYLE.grey(hint === undefined ? line : `${line} ${hint}`)}`,
+      if (
+        renderedFor === undefined ||
+        renderedFor.hint !== hint ||
+        renderedFor.width !== width
+      ) {
+        renderedFor = { hint, width };
+        // The hint is cut into the line rather than wrapped below it; Text's
+        // one-column side padding and the leading space leave width - 3.
+        const [lineWithHint = line] = withExpandHint(
+          [line],
+          hint,
+          width - 3,
+          true,
         );
+        text.setText(` ${ANSI_STYLE.grey(lineWithHint)}`);
       }
       return container.render(width);
     },

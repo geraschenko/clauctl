@@ -11,7 +11,9 @@
 
 import { collapsedOutputSummary } from "../../format/entry-view/index.ts";
 import { expandHint } from "../keybindings.ts";
+import { countLines } from "../../core/generated/text.ts";
 import { CachedLinesComponent } from "./cached-lines.ts";
+import { withExpandHint } from "./expand-hint-line.ts";
 import { RESULT_BLOCK_STYLE, resultBlockLines } from "./tool-execution.ts";
 import { userPromptLines } from "./user-message.ts";
 
@@ -46,14 +48,15 @@ export class UserCommandComponent extends CachedLinesComponent {
     }
     if (this.output !== undefined) {
       const content = this.output.trim();
+      const drawn = resultBlockLines(
+        this.expanded ? content : collapsedOutputSummary(content),
+        width,
+        RESULT_BLOCK_STYLE,
+      ).lines;
       lines.push(
-        ...resultBlockLines(
-          this.expanded
-            ? content
-            : collapsedOutputSummary(content, expandHint("to expand")),
-          width,
-          RESULT_BLOCK_STYLE,
-        ),
+        ...(!this.expanded && countLines(content) > 1
+          ? withExpandHint(drawn, expandHint("to expand"), width, true)
+          : drawn),
       );
     }
     return lines;

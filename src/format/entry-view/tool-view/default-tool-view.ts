@@ -8,85 +8,101 @@
 import { countLines } from "../../../core/generated/text.ts";
 import { isRecord } from "../../../core/generated/util.ts";
 import type { RenderToolResult } from "../../render-types.ts";
-import { identifyingArgs } from "./args.ts";
-import type {
-  BodyLevel,
-  ToolBlock,
-  ToolView,
-  ToolViewContext,
-} from "./tool-view.ts";
+import { identifyingArgs, identifyingArgsShowAll } from "./args.ts";
+import type { ToolHeader, ToolRendering, ToolView } from "./tool-view.ts";
 
-/** The collapse rule: one source line → the content; else `N lines`,
- *  followed by the expand hint when there is one. Plain text — the hint is
- *  not dimmed (a block's text is rendered uniformly). */
-export function collapsedOutputSummary(
-  content: string,
-  expandHint: string | undefined,
-): string {
+/** The collapse rule: one source line → the content; else `N lines`. */
+export function collapsedOutputSummary(content: string): string {
   const lineCount = countLines(content);
-  if (lineCount <= 1) {
-    return content;
-  }
-  return expandHint === undefined
-    ? `${lineCount} lines`
-    : `${lineCount} lines ${expandHint}`;
+  return lineCount <= 1 ? content : `${lineCount} lines`;
 }
 
-/** A collapsed error: its first line, followed by the expand hint when
- *  more lines are hidden. */
-function collapsedError(
-  content: string,
-  expandHint: string | undefined,
-): string {
-  const [firstLine = "", ...rest] = content.split("\n");
-  // TDC: if we truncate in the TUI on "collapsed", then the expand hint will get truncated, which is no good. This suggests that the expand hint should actually be part of the truncation logic: truncate the line so that there's room for the expand hint. This seems better, since it means that we don't have to pass the expand hint down to the tool view.
-  return rest.length === 0 || expandHint === undefined
-    ? firstLine
-    : `${firstLine} ${expandHint}`;
+/** A result row's header (a result at "one-line"): success summarized in
+ *  `arg` — `ok` for no output, the line itself, else `N lines, B bytes` —
+ *  and an error as `error: <first line>` in `outcome`. */
+export function resultSummaryHeader(result: RenderToolResult): ToolHeader {
+  const content = result.content.replace(/\n+$/, "");
+  if (result.isError) {
+    const firstLine = content.trim().split("\n")[0] ?? "";
+    return { outcome: firstLine === "" ? "error" : `error: ${firstLine}` };
+  }
+  if (content.trim() === "") {
+    return { arg: "ok" };
+  }
+  const lineCount = countLines(content);
+  return lineCount === 1
+    ? { arg: content }
+    : {
+        arg: `${lineCount} lines, ${Buffer.byteLength(result.content, "utf8")} bytes`,
+      };
+}
+
+/** A "one-line" rendering: the call's header, or the result row's when a
+ *  result is given. `collapsedRendering` is the view's own collapsed rendering:
+ *  it shows more than a result row when it has the call's description or
+ *  arg or a plain block, and more than a pending call's header when it
+ *  has any body text. */
+export function renderOneLine(
+  callHeader: ToolHeader,
+  result: RenderToolResult | undefined,
+  collapsedRendering: ToolRendering,
+): ToolRendering {
+  return {
+    header: result === undefined ? callHeader : resultSummaryHeader(result),
+    body: [],
+    nextLevelShowsMore:
+      result === undefined
+        ? collapsedRendering.body.some((block) => block.text.trim() !== "")
+        : collapsedRendering.header.description !== undefined ||
+          collapsedRendering.header.arg !== undefined ||
+          collapsedRendering.body.some((block) => block.kind === "plain"),
+  };
+}
+
+function genericCallHeader(args: unknown): ToolHeader {
+  // undefined: a result whose call is unknown.
+  return args === undefined ||
+    (isRecord(args) && Object.keys(args).length === 0)
+    ? {}
+    : { arg: identifyingArgs(args) };
 }
 
 export const defaultToolView: ToolView<unknown> = {
-  header(args) {
-    // undefined: a result whose call is unknown.
-    return args === undefined ||
-      (isRecord(args) && Object.keys(args).length === 0)
-      ? {}
-      : { arg: identifyingArgs(args) };
-  },
-  body(args, level, context, result) {
+  render(args, level, context, result) {
+    const header = genericCallHeader(args);
+    if (level === "one-line") {
+      return renderOneLine(
+        header,
+        result,
+        defaultToolView.render(args, "collapsed", context, result),
+      );
+    }
+    const argsJson =
+      header.arg === undefined || identifyingArgsShowAll(args)
+        ? undefined
+        : JSON.stringify(args, null, 2);
+    const content = result?.content.trim();
     if (level === "expanded") {
-      const text = [JSON.stringify(args, null, 2), result?.content.trim()]
+      const text = [argsJson, content]
         .filter((part) => part !== undefined && part !== "")
         .join("\n\n");
-      return [{ text, kind: "result" }];
+      return {
+        header,
+        body: text === "" ? [] : [{ text, kind: "result" }],
+        nextLevelShowsMore: false,
+      };
     }
-    if (result === undefined) {
-      return [];
-    }
-    const content = result.content.trim();
-    const text = result.isError
-      ? collapsedError(content, context.expandHint)
-      : collapsedOutputSummary(content, context.expandHint);
-    return [{ text, kind: "result" }];
+    const contentLineCount = countLines(content ?? "");
+    const text =
+      result === undefined || content === undefined
+        ? undefined
+        : result.isError
+          ? (content.split("\n")[0] ?? "")
+          : collapsedOutputSummary(content);
+    return {
+      header,
+      body: text === undefined ? [] : [{ text, kind: "result" }],
+      nextLevelShowsMore: argsJson !== undefined || contentLineCount > 1,
+    };
   },
 };
-
-/** A view's body when it has its own collapsed `summary`: collapsed is the
- *  summary, expanded the summary followed by the generic expanded body, so
- *  the summary's information survives expansion. An undefined summary (the
- *  view cannot read its result) falls back to the generic body. */
-export function summarizedBody(
-  summary: string | undefined,
-  args: unknown,
-  level: BodyLevel,
-  context: ToolViewContext,
-  result: RenderToolResult | undefined,
-): ToolBlock[] {
-  if (summary === undefined) {
-    return defaultToolView.body(args, level, context, result);
-  }
-  const summaryBlock: ToolBlock = { text: summary, kind: "result" };
-  return level === "collapsed"
-    ? [summaryBlock]
-    : [summaryBlock, ...defaultToolView.body(args, level, context, result)];
-}

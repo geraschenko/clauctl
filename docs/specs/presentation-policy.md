@@ -43,12 +43,19 @@ and `format` does not share the TUI's tool rendering:
 Every element has a **presentation level**:
 
 ```ts
-type Presentation = "hidden" | "folded" | "collapsed" | "expanded";
+type Presentation =
+  | "hidden"
+  | "coalesced"
+  | "one-line"
+  | "collapsed"
+  | "expanded";
 ```
 
 - hidden: not shown.
-- folded: one clause in a fold line, together with consecutive folded
-  elements.
+- coalesced: one clause in a coalesced line, together with consecutive
+  coalesced elements.
+- one-line: the element's header alone, on its own line. Consecutive
+  coalesced and one-line elements form one compact run.
 - collapsed: header plus the collapsed body.
 - expanded: header plus the expanded body.
 
@@ -58,7 +65,7 @@ as its own source. A later source's match wins over an earlier one's,
 whatever their specificity; within one source the most specific rule
 wins: exact (`tool:Read`, `attachment:file`), then family (`tool:*`,
 `attachment:*`), then `*`. So `--show '*=collapsed'` overrides the
-default `tool:Read=folded`, and `--show '*=hidden' --show tool:Bash=collapsed`
+default `tool:Read=coalesced`, and `--show '*=hidden' --show tool:Bash=collapsed`
 shows only Bash.
 
 Kinds:
@@ -66,9 +73,9 @@ Kinds:
 - one per entry classification in `entryViewFor`
   (src/format/entry-view/entry-view-for.ts): prompt, user text, assistant
   text, thinking, compact boundary, compact summary, other (bookkeeping);
-  exact names are settled in stage 2;
+  exact names are settled in stage 3;
 - `tool:<Name>` for every tool in `toolViews`
-  (tool-view/tool-view-for.ts) and every read-only tool (folded by
+  (tool-view/tool-view-for.ts) and every read-only tool (coalesced by
   default, so the default policy takes over from `READ_ONLY_TOOLS`), plus
   `tool:*`. A call and its result are one `tool:<Name>` element;
 - `attachment:<type>` for every type in the attachment-view registry
@@ -79,18 +86,18 @@ Kinds:
 The entry's kind comes from the classification `entryViewFor` already
 makes; it is not computed a second time.
 
-The built-in default is detailed: read-only tools folded, most tools
+The built-in default is detailed: read-only tools coalesced, most tools
 collapsed, a few expanded (Edit, Write). Named presets exist; `--show` selects
-one. The conversation preset (stage 2) shows `tool:AskUserQuestion`, both the
+one. The conversation preset (stage 3) shows `tool:AskUserQuestion`, both the
 call and its result, alongside prompts and assistant text: it is a turn of
 the conversation (see AskUserQuestion below).
 
 ### Flags
 
 - `--show <kind>=<level>`, repeatable, applied in order:
-  `--show 'attachment:*=hidden' --show tool:Edit=folded`. `--show
+  `--show 'attachment:*=hidden' --show tool:Edit=coalesced`. `--show
   '*=collapsed'` shows everything (the common `format tree` case). A
-  preset is selectable through `--show` (syntax: stage 2).
+  preset is selectable through `--show` (syntax: stage 3).
 - `--show` replaces `--tool-results` and the tree's element filters.
 - `--full-tree` selects the full tree (every occurrence, linked by the
   file's `parentUuid`s and boundary relinks) instead of the display
@@ -113,56 +120,71 @@ interface ToolHeader {
   readonly name?: string;
   readonly description?: string;
   readonly arg?: string;
-  /** Short result-derived outcome ("+10 -2", "3L, 45B"); absent while
-   *  pending. */
+  /** Short result-derived outcome (Edit's "+3 -1", "error: <first line>");
+   *  absent while pending. */
   readonly outcome?: string;
 }
 
+type ExpansionLevel = "one-line" | "collapsed" | "expanded";
+
 interface ToolBlock {
   readonly text: string;
-  /** "result": the ⤷ summary block (error-styled for an error result);
+  /** "result": a ⤷ block (error-styled for a collapsed error result);
    *  "plain": unstyled (Edit's diff). */
   readonly kind: "result" | "plain";
+  /** Conversation text (AskUserQuestion's answers and notes): sinks never
+   *  cut it. */
+  readonly isConversation?: true;
+}
+
+interface ToolRendering {
+  readonly header: ToolHeader;
+  readonly body: readonly ToolBlock[];
+  /** The next level shows something this one does not; the TUI's expand
+   *  hint follows it. */
+  readonly nextLevelShowsMore: boolean;
 }
 
 interface ToolView<A> {
-  /** Every non-hidden level; varies with pending vs resolved, not with
-   *  the level. */
-  header(args: A, context: ToolViewContext, result?: RenderToolResult): ToolHeader;
+  render(
+    args: A,
+    level: ExpansionLevel,
+    context: ToolViewContext,
+    result?: RenderToolResult,
+  ): ToolRendering;
   /** The TUI hides the call while its dialog presents it; `format`
    *  ignores this. */
   readonly hiddenWhilePending?: true;
   headerLink?(args: A): string | undefined;
-  body(
-    args: A,
-    level: "collapsed" | "expanded",
-    context: ToolViewContext,
-    result?: RenderToolResult,
-  ): ToolBlock[];
   /** The count phrase of a fold line ("read 2 files"). */
   foldLabel?(count: number, style: Style): string;
 }
 ```
 
-- `header` never returns undefined. Hiding a pending AskUserQuestion is
-  TUI behaviour, published as `hiddenWhilePending`.
-- `body` replaces `resultSummary` and `resultBody`. By convention, the
-  expanded body carries every piece of information the collapsed body
-  does (not necessarily as a text prefix: the collapsed body may hold a
-  stand-in such as `Read 42 lines` that the expanded body replaces with
-  the content). The generic expanded form (JSON args plus full content)
-  moves from `ToolExecutionComponent` into `defaultToolView.body`; views
-  that want the generic rule delegate to it.
+- One `render` returns a level's header, body and `nextLevelShowsMore`
+  together, so the hint cannot disagree with what the levels show.
+  "one-line" has an empty body: given a result, its header summarizes the
+  result (the tree's result rows); otherwise it is the call's header.
+- Hiding a pending AskUserQuestion is TUI behaviour, published as
+  `hiddenWhilePending`.
+- By convention, the expanded body carries every piece of information the
+  collapsed body does (not necessarily as a text prefix: the collapsed
+  body may hold a stand-in such as `Read 42 lines` that the expanded body
+  replaces with the content). The generic expanded form (JSON args plus
+  full content) is `defaultToolView`'s; views that want the generic rule
+  delegate to it.
+- The TUI owns the expand hint: shown when `nextLevelShowsMore` or when it
+  cut a line to the width (stage-1.5 spec, Q4/Q8/Q9).
 - Edit's collapsed body is its outcome (`Added 11 lines, removed 1
   line`); the diff is expanded only, and Edit defaults to expanded. Its
   expanded form no longer shows the JSON arguments: the TUI is for
   reading, and the entry or session file has the exact arguments.
   Write follows Edit: its preview is expanded only, and Write defaults
-  to expanded (both from stage 2).
+  to expanded (both from stage 3).
 - `format` keeps what it shows today: a call without a view still shows
   its identifying arguments, and an error result says so in plain text.
 - The one-line header (name, description, arg, outcome) is a call's
-  folded clause and its tree line; one shared function renders it.
+  coalesced clause and its tree line; one shared function renders it.
 - `EntryView` changes with it: tool-call and tool-result summaries come
   from the one-line header, which needs call id → {name, input} instead
   of call id → name.
@@ -172,7 +194,7 @@ interface ToolView<A> {
 `AttachmentView` mirrors `ToolView`: today's one-line `summary` becomes
 `header(payload) → string` (the tree and `format entries` line), and
 `body(payload, level, …)` gives the collapsed and expanded forms with
-the same convention as `ToolView.body`. Stage 1 does only the rename; `body`
+the same convention as `ToolView`'s bodies. Stage 1 does only the rename; `body`
 arrives with its first consumer, after a pass over every attachment
 type deciding each one's collapsed and expanded body (e.g. `file`'s
 expanded body is the full file).
@@ -201,19 +223,19 @@ AskUserQuestion is closer to a conversational turn than to a tool call.
   the result block later with one. AskUserQuestion's call is never held
   back (see Non-goals).
 - Coalesced runs stay: thinking, read-only and Bash activity keep their
-  compact run lines until stage 3 drives folds from the policy.
+  compact run lines until stage 4 drives folds from the policy.
 
 ### Tree
 
-- Every element kind can be shown, folded or hidden through `--show`.
-- Folded entries render as one **fold line** (stage 3): the glyph `⋮`
+- Every element kind can be shown, coalesced or hidden through `--show`.
+- Folded entries render as one **fold line** (stage 4): the glyph `⋮`
   (several entries collapsed vertically into one line), the fold text,
   and the run's first uuid. A run spans only a straight chain; a fork or
   merge point ends it.
 
 ### TUI and settings
 
-- Folds become a level: "expand folds" (folded → collapsed) is a
+- Folds become a level: "expand folds" (coalesced → collapsed) is a
   separate action from ctrl+o (everything expanded). A user who folds
   Edit sees, e.g., `Read 3 files, Edited 2 files`. Collapsed Edit shows
   its header and `⤷  Added 11 lines, removed 1 line` without the diff.
@@ -246,18 +268,31 @@ written when the stage starts.
 1. **Views.** The `ToolView` and `EntryView` changes above; the shared
    one-line header; tree call tracking (id → {name, input});
    `format messages`/`events` and the pending-ask line through the views;
-   AskUserQuestion as a turn; the `AttachmentView` change. Until stage 2,
+   AskUserQuestion as a turn; the `AttachmentView` change. Until stage 3,
    `--tool-results summary` and `full` map to collapsed and expanded, and
    `none` is removed.
-2. **Policy.** `Presentation`, the policy and its lookup, the kinds, the
+   1.5. **Level-aware views.** `ToolView.render(args, level, ctx, result)`
+   returns header, body and `nextLevelShowsMore` together over
+   `"one-line" | "collapsed" | "expanded"`; the TUI owns the expand hint;
+   budgeted one-line headers; tree result rows summarize the result
+   (presentation-policy/stage-1.5-level-aware-views.md).
+2. **Level-aware entry views.** Every entry renders at `"one-line" |
+   "collapsed" | "expanded"` the way `ToolView.render` does, so any kind
+   can take any level once the policy exists. `ExpansionLevel` moves up to
+   src/format/entry-view/. `AttachmentView` gains a body for every
+   attachment type.
+   The TUI transcript renders entries through these views; `format
+   messages` renders at levels like the TUI.
+3. **Policy.** `Presentation`, the policy and its lookup, the kinds, the
    default and presets, `--show`, `--full-tree`. Run membership in `format
-   messages` becomes "the element's level is folded" (run lines keep
-   their text); an explicit non-folded level takes an element out of
-   runs.
-3. **Folds.** The fold-line content (count phrase vs listed one-line
+   messages` becomes "the element's level is coalesced or one-line" (run lines keep
+   their text); an explicit collapsed or expanded level takes an element out of
+   runs. Edit's diff and Write's preview become expanded-only, with
+   Edit and Write defaulting to expanded.
+4. **Folds.** The fold-line content (count phrase vs listed one-line
    headers), then folds driven by it in the TUI, `format messages` and
    the tree (fold lines); "expand folds".
-4. **Settings.** The settings file's policy and `/settings`.
+5. **Settings.** The settings file's policy and `/settings`.
 
 ## Non-goals
 
@@ -278,16 +313,55 @@ written when the stage starts.
 - Open for stage 1: whether AskUserQuestion's call line repeats the
   questions that its body lists below it (truncated line, complete body),
   or drops the arg when a body follows.
-- Open for stage 2: the exact kind names; preset names and syntax; how a
+- Open for stage 3: the exact kind names; preset names and syntax; how a
   policy applies to a tree entry in practice (one CLI content block per
   assistant entry makes most entries one element).
-- Open for stage 2: who owns the level of content rendered inside a tool
+- Open for stage 3: who owns the level of content rendered inside a tool
   (hook context, an `attachment:hook_additional_context`; a subagent's
   nested transcript).
-- Open for stage 3: tree fold lines in interactive `/tree`, where rows
+- Stage 2 derisk with Anton (2026-10-13), agreed so far:
+  - Policy levels become five: `hidden | coalesced | one-line | collapsed
+    | expanded` ("folded" renamed "coalesced", the messages.ts term).
+    one-line: the element's header alone on its own line; coalesced:
+    a clause merged with coalesced neighbours. A run is a sequence of
+    consecutive compact (coalesced or one-line) elements; this is what
+    `format messages` does with Bash today (its own `command (3L, 45B)`
+    line inside a run). `ExpansionLevel` (`one-line | collapsed |
+    expanded`) stays the render argument and moves to
+    src/format/entry-view/. Stage 4 renames the TUI's fold vocabulary
+    (`fold-run.ts`, fold line, "expand folds", `foldLabel` →
+    `coalescedLabel`).
+  - Default `tool:Bash=collapsed` (the TUI's form); per-sink preset
+    defaults (TUI vs `format`) stay a stage 3 option.
+  - Sinks: the TUI transcript renders through the level-aware views;
+    `format messages` supports every level and the same `--show`;
+    `format entries` is one-line and shows everything; `format tree` and
+    `/tree` are one-line but honour hiding (enables interactive per-entry
+    expansion later). `--filter` stays until stage 3.
+  - Not MessageRecord: `entryToSessionMessage`/`MessageProjector` drop
+    isMeta and sidechain (subagent) entries, attachments (incl.
+    queued_command prompts, hook context), `isCompactSummary`,
+    `parentUuid`, non-boundary system entries. Direction (Anton agreed):
+    piece views (prompt text, assistant text, thinking, tool, attachment)
+    as the single rendering source, with two thin decomposers (session
+    entry → pieces = `entryViewFor`'s classification; SDK message →
+    pieces), each documenting what its source lacks.
+  - Today there are two render paths sharing only ToolView/AttachmentView:
+    EntryView (tree, `/tree`, `format entries`; one-line, session entries)
+    and sdk-render.ts (`RenderAssistant`, `UserTurnView`; TUI and `format
+    messages`; entry-user-views.ts adapts entries into it). Next: survey
+    both paths to components, then the type design.
+  - Views never know their sink: blocks carry semantic kinds (e.g.
+    `"markdown"` for assistant text); the TUI renders markdown, `format`
+    prints it, like width truncation. Open: entry blocks share `ToolBlock`
+    or get their own type.
+  - Edit/Write expanded-only and their expanded defaults: stage 3.
+  - Folded→collapsed toggle key: ctrl+y placeholder (ctrl+i is Tab,
+    ctrl+u is readline); ctrl+t toggles thinking coalesced↔expanded.
+- Open for stage 4: tree fold lines in interactive `/tree`, where rows
   are selection targets (cursor, leaf highlight, picking a relinked
   occurrence).
-- Open for stage 3: whether a fold line uses the view's count phrase
+- Open for stage 4: whether a fold line uses the view's count phrase
   (TUI, claude parity) or the listed one-line headers (`format`), and
   whether that is itself a policy choice.
 
@@ -307,5 +381,8 @@ written when the stage starts.
       ToolView; `body(level)` with the information convention; Edit diff
       expanded-only; `· …` question separators; `⋮` fold glyph;
       `--full-tree`).
-- [ ] Stage 1 spec: drafted at presentation-policy/stage-1-views.md;
-      open questions A–H with Anton.
+- [x] Stage 1: presentation-policy/stage-1-views.md, implemented (016575f).
+- [x] Stage 1.5: presentation-policy/stage-1.5-level-aware-views.md,
+      implemented (level-aware `ToolView.render`).
+- [ ] Stage 2 (level-aware entry views): derisking; the
+      entry-view.ts TDC. The edit.ts/write.ts TODOs belong to stage 3.

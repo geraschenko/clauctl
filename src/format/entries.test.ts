@@ -98,9 +98,9 @@ test("tool results name their tool once trackToolCalls saw the call", () => {
     },
   };
   const toolCalls = new Map<string, ToolCall>();
-  assert.match(line(resultEntry, {}, toolCalls), / user {7}\[tool\] +3$/u);
+  assert.match(line(resultEntry, {}, toolCalls), / user {7}\[tool: ok!\] +3$/u);
   trackToolCalls(call, toolCalls);
-  assert.match(line(resultEntry, {}, toolCalls), / user {7}\[Read\] +3$/u);
+  assert.match(line(resultEntry, {}, toolCalls), / user {7}\[Read: ok!\] +3$/u);
 });
 
 test("bookkeeping types get concise summaries", () => {

@@ -8,28 +8,107 @@
 import type { WebSearchOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import type { WebSearchInput } from "./generated.ts";
 import { stringArg } from "./args.ts";
-import { summarizedBody } from "./default-tool-view.ts";
-import type { ToolView } from "./tool-view.ts";
+import { isRecord } from "../../../core/generated/util.ts";
+import { defaultToolView, renderOneLine } from "./default-tool-view.ts";
+import type { ToolBlock, ToolView } from "./tool-view.ts";
+
+/** The structured result's `results` as text blocks: each link list one
+ *  `title — url` line per hit, each commentary string as is; undefined
+ *  when `results` is not an array. Elements of neither shape are skipped.
+ *  The shape is the SDK's `WebSearchOutput`, kept in sync by tsc against
+ *  the installed SDK (Q17 of
+ *  docs/specs/presentation-policy/stage-1.5-level-aware-views.md). */
+function resultBlocks(
+  structured: Partial<WebSearchOutput> | null | undefined,
+): ToolBlock[] | undefined {
+  const results: unknown = structured?.results;
+  if (!Array.isArray(results)) {
+    return undefined;
+  }
+  return results.flatMap((element: unknown): ToolBlock[] => {
+    if (typeof element === "string") {
+      return element.trim() === ""
+        ? []
+        : [{ text: element.trim(), kind: "result" }];
+    }
+    if (!isRecord(element) || !Array.isArray(element.content)) {
+      return [];
+    }
+    const lines = element.content.flatMap((hit: unknown) => {
+      const title =
+        isRecord(hit) && typeof hit.title === "string" ? hit.title : undefined;
+      const url =
+        isRecord(hit) && typeof hit.url === "string" ? hit.url : undefined;
+      const line = [title, url]
+        .filter((part) => part !== undefined)
+        .join(" — ");
+      return line === "" ? [] : [line];
+    });
+    return lines.length === 0
+      ? []
+      : [{ text: lines.join("\n"), kind: "result" }];
+  });
+}
 
 export const webSearchView: ToolView<WebSearchInput> = {
-  header(args) {
+  render(args, level, context, result) {
     const query = stringArg(args, "query");
-    return query === undefined
-      ? { name: "Web Search" }
-      : { name: "Web Search", arg: `"${query}"` };
-  },
-  body(args, level, context, result) {
+    const header =
+      query === undefined
+        ? { name: "Web Search" }
+        : { name: "Web Search", arg: `"${query}"` };
+    if (level === "one-line") {
+      return renderOneLine(
+        header,
+        result,
+        webSearchView.render(args, "collapsed", context, result),
+      );
+    }
     const structured =
       result === undefined || result.isError
         ? undefined
         : (result.toolUseResult as Partial<WebSearchOutput> | null | undefined);
     const duration = structured?.durationSeconds;
     const count = structured?.searchCount;
-    const summary =
+    const summary: ToolBlock[] =
       typeof duration !== "number" || typeof count !== "number"
+        ? []
+        : [
+            {
+              text: `Did ${count} search${count === 1 ? "" : "es"} in ${Math.round(duration)}s`,
+              kind: "result",
+            },
+          ];
+    const genericRendering =
+      result === undefined
         ? undefined
-        : `Did ${count} search${count === 1 ? "" : "es"} in ${Math.round(duration)}s`;
-    // TDC: is generic json a good presentation here? I doubt it. Let's find some examples.
-    return summarizedBody(summary, args, level, context, result);
+        : defaultToolView.render(undefined, level, context, result);
+    const linkAndCommentaryBlocks = resultBlocks(structured);
+    if (level === "collapsed") {
+      return summary.length === 0
+        ? {
+            header,
+            body: genericRendering?.body ?? [],
+            nextLevelShowsMore:
+              genericRendering?.nextLevelShowsMore === true ||
+              (linkAndCommentaryBlocks?.length ?? 0) > 0,
+          }
+        : {
+            header,
+            body: summary,
+            nextLevelShowsMore:
+              linkAndCommentaryBlocks === undefined
+                ? result?.content.trim() !== ""
+                : linkAndCommentaryBlocks.length > 0,
+          };
+    }
+    return {
+      header,
+      body: [
+        ...summary,
+        ...(linkAndCommentaryBlocks ?? genericRendering?.body ?? []),
+      ],
+      nextLevelShowsMore: false,
+    };
   },
 };

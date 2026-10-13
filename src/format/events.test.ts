@@ -8,7 +8,7 @@ import type { MessageFormatOptions, TailRecord } from "./types.ts";
 import { uuidN } from "../test-support/uuids.ts";
 
 const OPTIONS: MessageFormatOptions = {
-  toolResults: "summary",
+  toolResults: "collapsed",
   maxToolArgChars: 120,
 };
 
@@ -422,7 +422,7 @@ test("a snapshot's pending AskUserQuestion lists every question below the attrib
     [
       "[snapshot: working]",
       "[task t1: survey]",
-      "[pending permission toolu_q: [AskUserQuestion: · Cats or dogs? · Which color?] (task t1)]",
+      "[pending permission toolu_q: [AskUserQuestion] (task t1)]",
       "⤷ · Cats or dogs? (Cats / Dogs)",
       "  · Which color? (Red)",
       "",
@@ -455,7 +455,7 @@ test("a pending AskUserQuestion shows its questions and option labels", () => {
     output,
     [
       `[event ${uuidN(20)}]`,
-      "[permission requested toolu_q: [AskUserQuestion: · Cats or dogs?]]",
+      "[permission requested toolu_q: [AskUserQuestion]]",
       "⤷ · Cats or dogs? (Cats / Dogs)",
       "",
     ].join("\n"),
