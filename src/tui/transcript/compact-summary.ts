@@ -5,6 +5,7 @@ import {
   Spacer,
 } from "@earendil-works/pi-tui";
 import { formatTokens } from "../components/footer.ts";
+import { expandHint } from "../keybindings.ts";
 import { getMarkdownTheme } from "../theme.ts";
 import { bannerComponent } from "./banner.ts";
 
@@ -12,14 +13,13 @@ import { bannerComponent } from "./banner.ts";
  *  (ctrl+o to see full summary)" line while collapsed, the markdown-rendered
  *  summary when expanded. */
 export class CompactSummaryComponent implements Component {
-  private readonly collapsedView: Component;
   private readonly expandedView: Component;
   private expanded = false;
+  /** The collapsed banner and the hint it was built with. */
+  private collapsedView:
+    { hint: string | undefined; banner: Component } | undefined;
 
   constructor(text: string) {
-    this.collapsedView = bannerComponent({
-      text: "Compacted (ctrl+o to see full summary)",
-    });
     const container = new Container();
     container.addChild(new Spacer(1));
     container.addChild(new Markdown(text, 2, 0, getMarkdownTheme()));
@@ -33,9 +33,19 @@ export class CompactSummaryComponent implements Component {
   invalidate(): void {}
 
   render(width: number): string[] {
-    return (this.expanded ? this.expandedView : this.collapsedView).render(
-      width,
-    );
+    if (this.expanded) {
+      return this.expandedView.render(width);
+    }
+    const hint = expandHint("to see full summary");
+    if (this.collapsedView === undefined || this.collapsedView.hint !== hint) {
+      this.collapsedView = {
+        hint,
+        banner: bannerComponent({
+          text: hint === undefined ? "Compacted" : `Compacted ${hint}`,
+        }),
+      };
+    }
+    return this.collapsedView.banner.render(width);
   }
 }
 

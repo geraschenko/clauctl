@@ -7,6 +7,7 @@
 // must arrive verbatim.
 
 import assert from "node:assert/strict";
+import type { UUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,6 +23,11 @@ import {
   type QuestionAnswer,
 } from "../../src/tui/question-dialog.ts";
 import { permissionRequestOf } from "../../src/core/protocol-server/index.ts";
+import {
+  readSessionEntries,
+  sessionFilePath,
+} from "../../src/core/session/file.ts";
+import { isRecord } from "../../src/core/generated/util.ts";
 import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
@@ -35,6 +41,24 @@ interface ObservedResult {
   content: string;
   isError: boolean;
   toolUseResult: unknown;
+  /** The session entry's `toolUseResult` for the same tool_result. */
+  persistedToolUseResult: unknown;
+}
+
+/** The `toolUseResult` of the session entry carrying `toolUseId`'s result. */
+function persistedToolUseResult(filePath: string, toolUseId: string): unknown {
+  const entry = readSessionEntries(filePath).find(
+    (candidate) =>
+      isRecord(candidate.message) &&
+      Array.isArray(candidate.message.content) &&
+      candidate.message.content.some(
+        (block: unknown) =>
+          isRecord(block) &&
+          block.type === "tool_result" &&
+          block.tool_use_id === toolUseId,
+      ),
+  );
+  return entry?.toolUseResult;
 }
 
 /** The text of a tool_result block's content (a string or text blocks). */
@@ -61,7 +85,8 @@ async function answerAsk(
   const configDir = makeConfigDir(`ask-user-question-${caseName}`);
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
   let toolUseId: string | undefined;
-  let observed: ObservedResult | undefined;
+  let observed: Omit<ObservedResult, "persistedToolUseResult"> | undefined;
+  let sessionId: string | undefined;
   const q = query({
     prompt,
     options: {
@@ -83,6 +108,7 @@ async function answerAsk(
   });
   try {
     for await (const msg of q) {
+      sessionId = msg.session_id;
       if (msg.type === "user" && Array.isArray(msg.message.content)) {
         for (const block of msg.message.content) {
           if (block.type === "tool_result" && block.tool_use_id === toolUseId) {
@@ -96,14 +122,20 @@ async function answerAsk(
       }
       if (observed !== undefined || msg.type === "result") break;
     }
+    if (observed === undefined || sessionId === undefined) {
+      throw new Error(`${caseName}: no AskUserQuestion tool_result`);
+    }
+    return {
+      ...observed,
+      persistedToolUseResult: persistedToolUseResult(
+        sessionFilePath(configDir, cwd, sessionId as UUID),
+        toolUseId!,
+      ),
+    };
   } finally {
     q.close();
     rmSync(cwd, { recursive: true, force: true });
   }
-  if (observed === undefined) {
-    throw new Error(`${caseName}: no AskUserQuestion tool_result`);
-  }
-  return observed;
 }
 
 const chosen = (index: number): QuestionAnswer => ({
@@ -120,6 +152,9 @@ test("4.1 answers: a non-error result naming question and answer; tool_use_resul
   assert.deepEqual((result.toolUseResult as { answers?: unknown }).answers, {
     "Do you prefer cats or dogs?": "Dogs",
   });
+  // Session entries carry the same structured result as `toolUseResult`:
+  // what entry-view's tool result headers and replayed tool views read.
+  assert.deepEqual(result.persistedToolUseResult, result.toolUseResult);
 });
 
 test("4.2 annotations: preview and notes reach the result text and tool_use_result", async () => {

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionEntry } from "./file.ts";
-import { trackToolNames } from "./track-tool-names.ts";
+import { type ToolCall, trackToolCalls } from "./track-tool-calls.ts";
 
-test("trackToolNames records well-formed tool_use blocks only", () => {
+test("trackToolCalls records well-formed tool_use blocks only", () => {
   const call: SessionEntry = {
     type: "assistant",
     message: {
@@ -14,8 +14,8 @@ test("trackToolNames records well-formed tool_use blocks only", () => {
       ],
     },
   };
-  const toolNames = new Map<string, string>();
-  trackToolNames(call, toolNames);
-  trackToolNames({ type: "user", message: { content: "x" } }, toolNames);
-  assert.deepEqual([...toolNames], [["t1", "Bash"]]);
+  const toolCalls = new Map<string, ToolCall>();
+  trackToolCalls(call, toolCalls);
+  trackToolCalls({ type: "user", message: { content: "x" } }, toolCalls);
+  assert.deepEqual([...toolCalls], [["t1", { name: "Bash", input: {} }]]);
 });

@@ -7,7 +7,7 @@
 import type { FileReadOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import type { ReadInput } from "./generated.ts";
 import { abbreviatePath, stringArg } from "./args.ts";
-import { defaultToolView } from "./default-tool-view.ts";
+import { summarizedBody } from "./default-tool-view.ts";
 import type { ToolView } from "./tool-view.ts";
 
 function numberArg(args: unknown, key: string): number | undefined {
@@ -53,14 +53,17 @@ export const readView: ToolView<ReadInput> = {
   headerLink(args) {
     return stringArg(args, "file_path");
   },
-  resultSummary(args, result, context) {
-    const count = result.isError
-      ? undefined
-      : readLineCount(result.toolUseResult);
-    if (count === undefined) {
-      return defaultToolView.resultSummary(args, result, context);
-    }
-    return `Read ${context.style.bold(String(count))} line${count === 1 ? "" : "s"}`;
+  body(args, level, context, result) {
+    const count =
+      result === undefined || result.isError
+        ? undefined
+        : readLineCount(result.toolUseResult);
+    const summary =
+      count === undefined
+        ? undefined
+        : `Read ${context.style.bold(String(count))} line${count === 1 ? "" : "s"}`;
+    // TDC: Why? If we read a file, expanded view should show the file contents, not some generic json.
+    return summarizedBody(summary, args, level, context, result);
   },
   foldLabel(count, style) {
     return `read ${style.bold(String(count))} file${count === 1 ? "" : "s"}`;

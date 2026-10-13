@@ -2,8 +2,7 @@
 
 > Status: **overview; stage specs to be written under
 > docs/specs/presentation-policy/ as each stage starts.** Derisked with
-> Anton 2026-10-12 (task 9f746fa4). Supersedes
-> docs/follow-ups/format-messages-tool-views.md; related:
+> Anton 2026-10-12 (task 9f746fa4). Related:
 > docs/follow-ups/click-to-expand.md (expansion levels).
 >
 > The user manages all git operations; implementing agents must not
@@ -81,8 +80,10 @@ The entry's kind comes from the classification `entryViewFor` already
 makes; it is not computed a second time.
 
 The built-in default is detailed: read-only tools folded, most tools
-collapsed, a few expanded (Edit). Named presets exist; `--show` selects
-one.
+collapsed, a few expanded (Edit, Write). Named presets exist; `--show` selects
+one. The conversation preset (stage 2) shows `tool:AskUserQuestion`, both the
+call and its result, alongside prompts and assistant text: it is a turn of
+the conversation (see AskUserQuestion below).
 
 ### Flags
 
@@ -156,7 +157,8 @@ interface ToolView<A> {
   line`); the diff is expanded only, and Edit defaults to expanded. Its
   expanded form no longer shows the JSON arguments: the TUI is for
   reading, and the entry or session file has the exact arguments.
-  Write's preview: stage 1.
+  Write follows Edit: its preview is expanded only, and Write defaults
+  to expanded (both from stage 2).
 - `format` keeps what it shows today: a call without a view still shows
   its identifying arguments, and an error result says so in plain text.
 - The one-line header (name, description, arg, outcome) is a call's
@@ -170,7 +172,10 @@ interface ToolView<A> {
 `AttachmentView` mirrors `ToolView`: today's one-line `summary` becomes
 `header(payload) → string` (the tree and `format entries` line), and
 `body(payload, level, …)` gives the collapsed and expanded forms with
-the same convention as `ToolView.body`.
+the same convention as `ToolView.body`. Stage 1 does only the rename; `body`
+arrives with its first consumer, after a pass over every attachment
+type deciding each one's collapsed and expanded body (e.g. `file`'s
+expanded body is the full file).
 
 ### AskUserQuestion
 

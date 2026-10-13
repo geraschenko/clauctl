@@ -10,6 +10,7 @@
 // bare ⤷ block.
 
 import { collapsedOutputSummary } from "../../format/entry-view/index.ts";
+import { expandHint } from "../keybindings.ts";
 import { CachedLinesComponent } from "./cached-lines.ts";
 import { RESULT_BLOCK_STYLE, resultBlockLines } from "./tool-execution.ts";
 import { userPromptLines } from "./user-message.ts";
@@ -35,7 +36,7 @@ export class UserCommandComponent extends CachedLinesComponent {
   }
 
   protected cacheKey(): readonly unknown[] {
-    return [this.output, this.expanded];
+    return [this.output, this.expanded, expandHint("to expand")];
   }
 
   protected computeLines(width: number): string[] {
@@ -47,7 +48,9 @@ export class UserCommandComponent extends CachedLinesComponent {
       const content = this.output.trim();
       lines.push(
         ...resultBlockLines(
-          this.expanded ? content : collapsedOutputSummary(content),
+          this.expanded
+            ? content
+            : collapsedOutputSummary(content, expandHint("to expand")),
           width,
           RESULT_BLOCK_STYLE,
         ),

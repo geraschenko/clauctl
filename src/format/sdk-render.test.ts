@@ -10,6 +10,7 @@ import {
   foldStreamEvent,
   renderAssistant,
   toolResultsOf,
+  toolResultsOfContent,
   userText,
   userTurnViews,
   userTurnViewsFromText,
@@ -246,6 +247,22 @@ test("toolResultsOf extracts tool_result blocks with text flattening", () => {
     { toolCallId: "tu_1", content: "plain output", isError: false },
     { toolCallId: "tu_2", content: "line one\nline two", isError: true },
   ]);
+});
+
+test("toolResultsOfContent attributes the structured result only to a sole tool_result block", () => {
+  const structured = { answers: {} };
+  const valid = { type: "tool_result", tool_use_id: "tu_1", content: "x" };
+  assert.equal(
+    toolResultsOfContent([valid], structured)[0]?.toolUseResult,
+    structured,
+  );
+  // A malformed second block (no id) still makes the attribution ambiguous.
+  const results = toolResultsOfContent(
+    [valid, { type: "tool_result", content: "y" }],
+    structured,
+  );
+  assert.equal(results.length, 1);
+  assert.equal(results[0]?.toolUseResult, undefined);
 });
 
 test("toolResultsOf is empty for plain user turns", () => {

@@ -10,7 +10,7 @@ interface TodoReminderPayload {
 }
 
 export const todoReminderView: AttachmentView<TodoReminderPayload> = {
-  summary(payload) {
+  header(payload) {
     const content = isRecord(payload) ? payload.content : undefined;
     const count =
       numberField(payload, "itemCount") ??

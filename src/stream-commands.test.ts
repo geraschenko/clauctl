@@ -255,7 +255,7 @@ const ASKING_STATE: AgentState = {
 };
 
 const ASK_LISTED =
-  /stopped on a permission ask:\n\[pending permission toolu_ask: Bash/;
+  /stopped on a permission ask:\n\[pending permission toolu_ask: \[Bash/;
 
 test("wait exits 4 listing the asks when stopped on an ask, input-needed included", async () => {
   await withAgent(ASKING_STATE, [], false, async (agentId) => {
@@ -326,7 +326,7 @@ test("status shows input-needed and the pending asks of a live agent", async () 
     assert.equal(text.proc.exitCode, 0, text.stderr);
     assert.match(
       text.stdoutChunks.join(""),
-      /input-needed: yes\n {2}\[pending permission toolu_ask: Bash/,
+      /input-needed: yes\n {2}\[pending permission toolu_ask: \[Bash/,
     );
     const json = await runCommand(["status", "-t", agentId, "--json"]);
     const [probe] = JSON.parse(json.stdoutChunks.join("")) as {

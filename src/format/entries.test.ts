@@ -4,7 +4,10 @@ import { CanonicalEntryFilter } from "../core/session/entry-stream.ts";
 import type { SessionEntry } from "../core/session/file.ts";
 import { formatEntryLine, type EntryFormatOptions } from "./entries.ts";
 import { decodeFormatInput, type FormatInput } from "./input.ts";
-import { trackToolNames } from "../core/session/track-tool-names.ts";
+import {
+  type ToolCall,
+  trackToolCalls,
+} from "../core/session/track-tool-calls.ts";
 
 const OPTIONS: EntryFormatOptions = {
   timestamps: false,
@@ -19,12 +22,12 @@ const UUID_DISPLAY = "7f3f2c9e";
 function line(
   entry: Record<string, unknown>,
   options: Partial<EntryFormatOptions> = {},
-  toolNames: ReadonlyMap<string, string> = new Map(),
+  toolCalls: ReadonlyMap<string, ToolCall> = new Map(),
 ): string {
   return formatEntryLine(
     entry as SessionEntry,
     { ...OPTIONS, ...options },
-    toolNames,
+    toolCalls,
   );
 }
 
@@ -77,7 +80,7 @@ test("assistant content renders thinking, tool calls and text", () => {
   );
 });
 
-test("tool results name their tool once trackToolNames saw the call", () => {
+test("tool results name their tool once trackToolCalls saw the call", () => {
   const call = {
     uuid: UUID,
     type: "assistant",
@@ -94,10 +97,10 @@ test("tool results name their tool once trackToolNames saw the call", () => {
       content: [{ type: "tool_result", tool_use_id: "t1", content: "ok!" }],
     },
   };
-  const toolNames = new Map<string, string>();
-  assert.match(line(resultEntry, {}, toolNames), / user {7}tool: ok +3$/u);
-  trackToolNames(call, toolNames);
-  assert.match(line(resultEntry, {}, toolNames), / user {7}Read: ok +3$/u);
+  const toolCalls = new Map<string, ToolCall>();
+  assert.match(line(resultEntry, {}, toolCalls), / user {7}\[tool\] +3$/u);
+  trackToolCalls(call, toolCalls);
+  assert.match(line(resultEntry, {}, toolCalls), / user {7}\[Read\] +3$/u);
 });
 
 test("bookkeeping types get concise summaries", () => {
@@ -204,13 +207,13 @@ async function formatEntriesInput(input: FormatInput): Promise<string> {
     return "";
   }
   const filter = new CanonicalEntryFilter();
-  const toolNames = new Map<string, string>();
+  const toolCalls = new Map<string, ToolCall>();
   let output = "";
   for await (const entry of input.records) {
     const accepted = filter.accept(entry);
     if (accepted !== undefined) {
-      output += `${formatEntryLine(accepted, OPTIONS, toolNames)}\n`;
-      trackToolNames(accepted, toolNames);
+      output += `${formatEntryLine(accepted, OPTIONS, toolCalls)}\n`;
+      trackToolCalls(accepted, toolCalls);
     }
   }
   return output;

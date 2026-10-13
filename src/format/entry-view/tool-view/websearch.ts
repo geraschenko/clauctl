@@ -8,7 +8,7 @@
 import type { WebSearchOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import type { WebSearchInput } from "./generated.ts";
 import { stringArg } from "./args.ts";
-import { defaultToolView } from "./default-tool-view.ts";
+import { summarizedBody } from "./default-tool-view.ts";
 import type { ToolView } from "./tool-view.ts";
 
 export const webSearchView: ToolView<WebSearchInput> = {
@@ -18,15 +18,18 @@ export const webSearchView: ToolView<WebSearchInput> = {
       ? { name: "Web Search" }
       : { name: "Web Search", arg: `"${query}"` };
   },
-  resultSummary(args, result, context) {
-    const structured = result.isError
-      ? undefined
-      : (result.toolUseResult as Partial<WebSearchOutput> | null | undefined);
+  body(args, level, context, result) {
+    const structured =
+      result === undefined || result.isError
+        ? undefined
+        : (result.toolUseResult as Partial<WebSearchOutput> | null | undefined);
     const duration = structured?.durationSeconds;
     const count = structured?.searchCount;
-    if (typeof duration !== "number" || typeof count !== "number") {
-      return defaultToolView.resultSummary(args, result, context);
-    }
-    return `Did ${count} search${count === 1 ? "" : "es"} in ${Math.round(duration)}s`;
+    const summary =
+      typeof duration !== "number" || typeof count !== "number"
+        ? undefined
+        : `Did ${count} search${count === 1 ? "" : "es"} in ${Math.round(duration)}s`;
+    // TDC: is generic json a good presentation here? I doubt it. Let's find some examples.
+    return summarizedBody(summary, args, level, context, result);
   },
 };

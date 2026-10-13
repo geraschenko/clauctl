@@ -10,7 +10,7 @@ interface SkillListingPayload {
 }
 
 export const skillListingView: AttachmentView<SkillListingPayload> = {
-  summary(payload) {
+  header(payload) {
     const names = isRecord(payload) ? payload.names : undefined;
     const count =
       numberField(payload, "skillCount") ??

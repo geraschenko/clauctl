@@ -17,11 +17,11 @@
 // glyphs (claude draws `●` and `⎿ `+nbsp; ours come from glyphs.ts so the
 // transcript and the session tree agree), the two-line Bash header and
 // the collapse rule — decided divergences, see docs/specs/
-// tree-presentation.md and docs/specs/tui-rendering-parity.md. A view's
-// resultBody (the Edit diff) hangs beneath the ⤷ block in both toggle
-// states, as claude renders it. Expanded shows pretty-printed args + full
-// result, plus the nested subagent transcript, which stays hidden while
-// collapsed behind the "(ctrl+o to expand)" hint line. pi lineage: the
+// tree-presentation.md and docs/specs/tui-rendering-parity.md. The body is
+// the view's blocks at the toggle's level: ⤷ blocks, and plain blocks (the
+// Edit diff) hanging beneath them, as claude renders them. Expanded also
+// shows the nested subagent transcript, which stays hidden while collapsed
+// behind the "(ctrl+o to expand)" hint line (the key from the keybindings). pi lineage: the
 // Component/Container shapes and truncateToVisualLines.
 
 import { isAbsolute } from "node:path";
@@ -41,9 +41,11 @@ import {
   TOOL_RESULT_ERROR_GLYPH,
   TOOL_RESULT_GLYPH,
 } from "../../format/glyphs.ts";
+import { expandHint } from "../keybindings.ts";
 import { CachedLinesComponent } from "./cached-lines.ts";
 import {
   toolViewFor,
+  type ToolBlock,
   type ToolHeader,
   type ToolView,
   type ToolViewContext,
@@ -56,8 +58,6 @@ const HEADER_CONTINUATION_INDENT = 6;
 /** Result lines after the first hang under the summary text, past the
  *  RESULT_PREFIX columns. */
 const RESULT_CONTINUATION_INDENT = 5;
-// TODO: whoa, the expand hint is not tied to the keyboard shortcut. We'll have to fix that.
-const EXPAND_HINT = "(ctrl+o to expand)";
 
 /**
  * Word-wrap `text` (claude's header wrap: break at embedded newlines and
@@ -117,7 +117,7 @@ export class ToolExecutionComponent extends CachedLinesComponent {
   private readonly subagentContainer = new Container();
   private readonly toolName: string;
   private readonly args: unknown;
-  private readonly context: ToolViewContext;
+  private readonly cwd: string | undefined;
   private readonly view: ToolView<unknown>;
   private expanded = false;
   private result?: RenderToolResult;
@@ -127,7 +127,7 @@ export class ToolExecutionComponent extends CachedLinesComponent {
     super();
     this.toolName = toolName;
     this.args = args;
-    this.context = { cwd, style: ANSI_STYLE };
+    this.cwd = cwd;
     this.view = toolViewFor(toolName);
   }
 
@@ -168,16 +168,34 @@ export class ToolExecutionComponent extends CachedLinesComponent {
   }
 
   protected cacheKey(): readonly unknown[] {
-    return [this.expanded, this.result, this.hookContexts.length];
+    return [
+      this.expanded,
+      this.result,
+      this.hookContexts.length,
+      expandHint("to expand"),
+    ];
   }
 
   protected computeLines(width: number): string[] {
-    const header = this.view.header(this.args, this.context, this.result);
-    if (header === undefined) return [];
+    if (this.result === undefined && this.view.hiddenWhilePending) {
+      return [];
+    }
+    const context: ToolViewContext = {
+      cwd: this.cwd,
+      style: ANSI_STYLE,
+      expandHint: expandHint("to expand"),
+    };
+    const header = this.view.header(this.args, context, this.result);
+    const blocks = this.view.body(
+      this.args,
+      this.expanded ? "expanded" : "collapsed",
+      context,
+      this.result,
+    );
     return [
       "",
       ...this.headerLines(header, width),
-      ...this.bodyLines(width),
+      ...blocks.flatMap((block) => this.blockLines(block, width)),
       ...this.hookContexts.flatMap((text) =>
         resultBlockLines(text, width, HOOK_CONTEXT_BLOCK_STYLE),
       ),
@@ -193,7 +211,10 @@ export class ToolExecutionComponent extends CachedLinesComponent {
       return ownLines;
     }
     if (!this.expanded) {
-      return [...ownLines, ANSI_STYLE.grey(`  ${EXPAND_HINT}`)];
+      const hint = expandHint("to expand");
+      return hint === undefined
+        ? ownLines
+        : [...ownLines, ANSI_STYLE.grey(`  ${hint}`)];
     }
     return [
       ...ownLines,
@@ -292,44 +313,17 @@ export class ToolExecutionComponent extends CachedLinesComponent {
     return { lines, fitsOnOneLine };
   }
 
-  private bodyLines(width: number): string[] {
-    if (this.result === undefined) {
-      return this.expanded
-        ? resultBlockLines(this.argsJson(), width, RESULT_BLOCK_STYLE)
-        : [];
+  /** A result block is error-styled for an error result while collapsed
+   *  (claude styles only the collapsed summary); a plain block hangs. */
+  private blockLines(block: ToolBlock, width: number): string[] {
+    if (block.kind === "plain") {
+      return resultBlockLines(block.text, width, undefined);
     }
-    const resultBody = this.view.resultBody?.(
-      this.args,
-      this.result,
-      this.context,
-    );
-    const bodyLines =
-      resultBody === undefined
-        ? []
-        : resultBlockLines(resultBody, width, undefined);
-    if (this.expanded) {
-      return [
-        ...resultBlockLines(
-          `${this.argsJson()}\n\n${this.result.content.trim()}`,
-          width,
-          RESULT_BLOCK_STYLE,
-        ),
-        ...bodyLines,
-      ];
-    }
-    const summary = this.view.resultSummary(
-      this.args,
-      this.result,
-      this.context,
-    );
-    const style = this.result.isError
-      ? ERROR_RESULT_BLOCK_STYLE
-      : RESULT_BLOCK_STYLE;
-    return [...resultBlockLines(summary, width, style), ...bodyLines];
-  }
-
-  private argsJson(): string {
-    return JSON.stringify(this.args, null, 2) ?? "";
+    const style =
+      this.result?.isError === true && !this.expanded
+        ? ERROR_RESULT_BLOCK_STYLE
+        : RESULT_BLOCK_STYLE;
+    return resultBlockLines(block.text, width, style);
   }
 }
 
@@ -366,7 +360,7 @@ const HOOK_CONTEXT_BLOCK_STYLE: ResultBlockStyle = {
 /** A ⤷-block: `text` wrapped to the result capacity, the first line after
  *  the `  ⤷  ` prefix (an empty text still shows it), the rest hanging at
  *  RESULT_CONTINUATION_INDENT. An undefined style draws no glyph — every
- *  line hangs, claude's placement of a resultBody diff. Shared with the
+ *  line hangs, claude's placement of an Edit diff. Shared with the
  *  local-command blocks. */
 export function resultBlockLines(
   text: string,

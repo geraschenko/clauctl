@@ -8,7 +8,7 @@ import { allowFeedbackContext } from "../../../core/protocol/index.ts";
 const WIDTH = 80;
 
 function summaryOf(type: string, payload: unknown): string {
-  return attachmentViewFor(type).summary(payload, WIDTH);
+  return attachmentViewFor(type).header(payload, WIDTH);
 }
 
 test("oneLinePrefix: collapses whitespace and stops at maxChars + 1", () => {
@@ -70,7 +70,7 @@ test("hook_success: event, exit code and first output line", () => {
   );
   // The whole composed line is bounded, prefix included.
   assert.equal(
-    attachmentViewFor("hook_success").summary(
+    attachmentViewFor("hook_success").header(
       { hookEvent: "Stop", exitCode: 0, stdout: "x".repeat(100) },
       10,
     ).length,
@@ -78,7 +78,7 @@ test("hook_success: event, exit code and first output line", () => {
   );
   // The bound is by code points and never leaves a split surrogate pair.
   assert.equal(
-    attachmentViewFor("hook_success").summary(
+    attachmentViewFor("hook_success").header(
       { hookEvent: "S", exitCode: 0, stdout: "😀".repeat(20) },
       12,
     ),

@@ -46,7 +46,7 @@ export function hasUuid(entry: SessionEntry): entry is UuidEntry {
  *  wire shape. `tool_use_result` (the entry's camelCase `toolUseResult`) is
  *  declared on SDKUserMessage but not on SessionMessage; replayed user
  *  messages carry it so tool views see the same structured results live and
- *  replayed. */
+ *  replayed (equality pinned by tests/sdk/ask-user-question.test.ts, 4.1). */
 export type SessionMessageOnWire = SessionMessage & {
   timestamp?: string;
   tool_use_result?: unknown;

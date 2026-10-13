@@ -2,15 +2,23 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import {
+  KeybindingsManager,
   resetCapabilitiesCache,
   setCapabilities,
+  setKeybindings,
 } from "@earendil-works/pi-tui";
 import { stripAnsi } from "../../core/generated/text.ts";
+import { CLAUCTL_KEYBINDINGS } from "../keybindings.ts";
 import {
+  ERROR_RESULT_BLOCK_STYLE,
+  RESULT_BLOCK_STYLE,
   resultBlockLines,
   ToolExecutionComponent,
   wrapHeaderArg,
 } from "./tool-execution.ts";
+
+// The TUI hints read clauctl's keybindings (runInteractive installs them).
+setKeybindings(new KeybindingsManager(CLAUCTL_KEYBINDINGS, {}));
 
 function withHyperlinks<T>(hyperlinks: boolean, body: () => T): T {
   setCapabilities({ images: null, trueColor: false, hyperlinks });
@@ -95,7 +103,8 @@ test("AskUserQuestion renders nothing until it resolves, then its outcome header
     toolUseResult: undefined,
   });
   assert.deepEqual(plainLines(component, 80), [
-    "▸ AskUserQuestion, user declined",
+    // TDC: this seems bad, right? If the body shows the questions, let's not show them in the header as well.
+    "▸ AskUserQuestion, user declined(· Cats or dogs?)",
     "  ✗  · Cats or dogs? (Cats / Dogs)",
   ]);
 });
@@ -129,9 +138,61 @@ test("collapsed result: one source line shown, more counted, errors with ✗", (
     "▸ Grep",
     "  ✗  grep: src: No such file",
   ]);
+  component.updateResult({
+    toolCallId: "t",
+    content: "grep: bad pattern\nusage: grep …",
+    isError: true,
+    toolUseResult: undefined,
+  });
+  assert.deepEqual(plainLines(component, 80), [
+    "▸ Grep",
+    "  ✗  grep: bad pattern (ctrl+o to expand)",
+  ]);
   // Expanded: the args JSON and the full result under ⤷ regardless.
   component.setExpanded(true);
   assert.equal(plainLines(component, 80)[1], "  ⤷  {}");
+});
+
+test("only a collapsed error result is error-styled", () => {
+  const component = new ToolExecutionComponent("Grep", {}, undefined);
+  component.updateResult({
+    toolCallId: "t",
+    content: "boom",
+    isError: true,
+    toolUseResult: undefined,
+  });
+  const collapsed = resultBlockLines("boom", 80, ERROR_RESULT_BLOCK_STYLE);
+  assert.deepEqual(component.render(80).slice(-collapsed.length), collapsed);
+  component.setExpanded(true);
+  const expanded = resultBlockLines("{}\n\nboom", 80, RESULT_BLOCK_STYLE);
+  assert.deepEqual(component.render(80).slice(-expanded.length), expanded);
+});
+
+test("the expand hint follows the current app.tools.expand binding", () => {
+  const component = new ToolExecutionComponent("Grep", {}, undefined);
+  component.updateResult({
+    toolCallId: "t",
+    content: "a\nb",
+    isError: false,
+    toolUseResult: undefined,
+  });
+  try {
+    setKeybindings(
+      new KeybindingsManager(CLAUCTL_KEYBINDINGS, {
+        "app.tools.expand": "ctrl+e",
+      }),
+    );
+    assert.equal(
+      plainLines(component, 80)[1],
+      "  ⤷  2 lines (ctrl+e to expand)",
+    );
+    setKeybindings(
+      new KeybindingsManager(CLAUCTL_KEYBINDINGS, { "app.tools.expand": [] }),
+    );
+    assert.equal(plainLines(component, 80)[1], "  ⤷  2 lines");
+  } finally {
+    setKeybindings(new KeybindingsManager(CLAUCTL_KEYBINDINGS, {}));
+  }
 });
 
 test("header path is an OSC 8 file link when hyperlinks are supported", () => {

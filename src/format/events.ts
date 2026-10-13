@@ -26,27 +26,35 @@ import {
 import { compactionMetadata } from "../core/session/file.ts";
 import { DEFAULT_MESSAGE_FORMAT_OPTIONS } from "./messages.ts";
 import { userText } from "./sdk-render.ts";
+import { toolTextLines } from "./tool-text.ts";
 import {
   annotation,
   formatSdkMessage,
-  formatToolArguments,
   newFormatState,
   type FormatState,
 } from "./sdk-message.ts";
 import type { MessageFormatOptions, TailRecord } from "./types.ts";
 
-/** `<toolUseId>: <tool summary>` (+ ` (task <taskId>)` for a task's ask);
- *  the summary is the tail's own `[tool:…]` argument form. */
-function askDetail(
+/** `[<label> <toolUseId>: <one-line header> (task <taskId>)]`, then the
+ *  call's collapsed pending body (an AskUserQuestion's questions and
+ *  option labels, enough to answer it). */
+function askText(
+  label: string,
   request: PermissionRequest,
   taskId: string | undefined,
   options: MessageFormatOptions,
 ): string {
-  const args = formatToolArguments(request.input, options.maxToolArgChars);
-  const summary =
-    args === "" ? request.toolName : `${request.toolName} ${args}`;
+  const [header, ...body] = toolTextLines(
+    { name: request.toolName, input: request.input },
+    // Entries are formatted one-entry-per-line, so always use the collapsed
+    // version.
+    "collapsed",
+    options.maxToolArgChars,
+  );
   const suffix = taskId === undefined ? "" : ` (task ${taskId})`;
-  return `${request.toolUseId}: ${summary}${suffix}`;
+  return [`[${label} ${request.toolUseId}: ${header}${suffix}]`, ...body].join(
+    "\n",
+  );
 }
 
 function resolutionText(resolution: PermissionResolution): string {
@@ -92,14 +100,14 @@ function agentStateChunk(
   return lines.join("\n");
 }
 
-/** `[pending permission <toolUseId>: <tool summary>]`; `taskId` absent for
- *  the main agent. */
+/** `[pending permission <toolUseId>: <header>]` and the call's pending
+ *  body (askText); `taskId` absent for the main agent. */
 export function pendingAskLine(
   request: PermissionRequest,
   taskId: string | undefined,
   options: MessageFormatOptions = DEFAULT_MESSAGE_FORMAT_OPTIONS,
 ): string {
-  return `[pending permission ${askDetail(request, taskId, options)}]`;
+  return askText("pending permission", request, taskId, options);
 }
 
 /** One `pendingAskLine` per pending ask, in `allPendingAsks` order. */
@@ -229,7 +237,7 @@ function eventBodyChunks(
     // snapshot line.
     case "permissionRequested":
       return [
-        `[permission requested ${askDetail(event.request, undefined, options)}]`,
+        askText("permission requested", event.request, undefined, options),
       ];
     case "permissionResolved":
       return [

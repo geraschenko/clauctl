@@ -15,7 +15,6 @@ import type { MessageFormatOptions } from "./types.ts";
 const OPTIONS: MessageFormatOptions = {
   toolResults: "summary",
   maxToolArgChars: 120,
-  maxErrorLines: 10,
 };
 
 let uuidCounter = 0;
@@ -109,7 +108,7 @@ test("assistant renders thinking marker, tool call, and text", () => {
   ]);
   assert.equal(
     output,
-    "== assistant ==\n[thinking]\n[tool:Read file_path: src/foo.ts]\nReading the file.\n",
+    "== assistant ==\n[thinking]\n[Read: src/foo.ts]\nReading the file.\n",
   );
 });
 
@@ -118,7 +117,7 @@ test("tool call without preferred keys shows truncated JSON", () => {
     [assistant([toolUse("t1", "Custom", { alpha: "x".repeat(200) })])],
     { maxToolArgChars: 20 },
   );
-  assert.equal(output, `== assistant ==\n[tool:Custom {"alpha":"xxxxxxxxx…]\n`);
+  assert.equal(output, `== assistant ==\n[Custom: {"alpha":"xxxxxxxxx…]\n`);
 });
 
 test("tool results are named by the preceding tool_use id", () => {
@@ -126,19 +125,11 @@ test("tool results are named by the preceding tool_use id", () => {
     assistant([toolUse("t1", "Edit", { file_path: "a.ts" })]),
     toolResult("t1", "line1\nline2"),
   ]);
-  assert.match(output, /\[Edit:ok 2 lines, 11 bytes\]/u);
+  assert.match(output, /^\[Edit: a\.ts\]\n⤷ 2 lines$/mu);
 });
 
 test("tool result with no known call falls back to 'tool'", () => {
-  assert.match(format([toolResult("mystery", "x")]), /\[tool:ok /u);
-});
-
-test("--tool-results none drops results entirely", () => {
-  const output = format(
-    [assistant([toolUse("t1", "Read", {})]), toolResult("t1", "text")],
-    { toolResults: "none" },
-  );
-  assert.doesNotMatch(output, /Read:ok/u);
+  assert.match(format([toolResult("mystery", "x")]), /^\[tool\]\n⤷ x$/mu);
 });
 
 test("--tool-results full shows the whole result text", () => {
@@ -146,19 +137,27 @@ test("--tool-results full shows the whole result text", () => {
     [assistant([toolUse("t1", "Read", {})]), toolResult("t1", "a\nb\nc")],
     { toolResults: "full" },
   );
-  assert.match(output, /\[Read:ok 3 lines, 5 bytes\]\na\nb\nc/u);
+  assert.match(output, /^\[Read\]\n⤷ \{\}\n\n {2}a\n {2}b\n {2}c$/mu);
 });
 
-test("error results show a snippet capped at --max-error-lines", () => {
-  const output = format(
-    [
-      assistant([toolUse("t1", "Bash", {})]),
-      toolResult("t1", "e1\ne2\ne3\ne4", true),
-    ],
-    { maxErrorLines: 2 },
+test("--tool-results full shows a pending call's args below its header", () => {
+  const output = formatBody(
+    [assistant([toolUse("t1", "Grep", { pattern: "x" })])],
+    { toolResults: "full" },
   );
-  assert.match(output, /\[Bash:error 4 lines, 11 bytes\]\ne1\ne2\n/u);
-  assert.doesNotMatch(output, /e3/u);
+  assert.equal(
+    output,
+    '== assistant ==\n[Grep: pattern: x]\n⤷ {\n    "pattern": "x"\n  }\n',
+  );
+});
+
+test("a collapsed error result shows its first line", () => {
+  const output = format([
+    assistant([toolUse("t1", "Grep", { pattern: "x" })]),
+    toolResult("t1", "e1\ne2\ne3", true),
+  ]);
+  assert.match(output, /^\[Grep: pattern: x → error\]\n⤷ e1$/mu);
+  assert.doesNotMatch(output, /e2/u);
 });
 
 test("result renders as a one-liner", () => {
@@ -217,16 +216,6 @@ test("queued input renders as a truncated one-line annotation", () => {
   assert.match(output, /^\[queued: start x+…\]\n$/u);
 });
 
-test("a render-dropped record still advances the cursor", () => {
-  // A results-only user message renders nothing under --tool-results none,
-  // but it was consumed, so resuming after it is correct.
-  const results = toolResult("t1", "text");
-  assert.equal(
-    format([user("hi"), results], { toolResults: "none" }),
-    `== user ==\nhi\n\n[cursor: ${results.uuid}]\n`,
-  );
-});
-
 test("empty stream renders nothing, uuid-less stream gets no cursor", () => {
   assert.equal(format([]), "");
   assert.equal(
@@ -257,7 +246,7 @@ test("mixed text and tool_result content renders both", () => {
   ]);
   assert.equal(
     output,
-    "== user ==\ninterrupted by user\n\n== assistant ==\n[tool:ok 1 lines, 7 bytes]\n",
+    "== user ==\ninterrupted by user\n\n== assistant ==\n[tool]\n⤷ partial\n",
   );
 });
 
@@ -330,7 +319,7 @@ test("a failed tool result breaks the run and renders normally", () => {
   ]);
   assert.equal(
     output,
-    "== assistant ==\n[Read a.ts]\n\n[Read:error 1 lines, 4 bytes]\nboom\n",
+    "== assistant ==\n[Read a.ts]\n\n[Read: a.ts → error]\n⤷ boom\n",
   );
 });
 
@@ -372,17 +361,6 @@ test("a bash call whose result never arrives renders without a summary", () => {
   assert.equal(output, "== assistant ==\n[Bash true]\n");
 });
 
-test("--tool-results none coalesces bash without result summaries", () => {
-  const output = formatBody(
-    [
-      assistant([toolUse("b1", "Bash", { command: "ls" })]),
-      toolResult("b1", "one\ntwo"),
-    ],
-    { toolResults: "none" },
-  );
-  assert.equal(output, "== assistant ==\n[Bash ls]\n");
-});
-
 test("--tool-results full disables coalescing", () => {
   const output = formatBody(
     [
@@ -393,7 +371,10 @@ test("--tool-results full disables coalescing", () => {
   );
   assert.equal(
     output,
-    "== assistant ==\n[tool:Read file_path: a.ts]\n\n[Read:ok 1 lines, 2 bytes]\nok\n",
+    "== assistant ==\n[Read: a.ts]\n" +
+      '⤷ {\n    "file_path": "a.ts"\n  }\n\n' +
+      "== assistant ==\n[Read: a.ts]\n" +
+      '⤷ {\n    "file_path": "a.ts"\n  }\n\n  ok\n',
   );
 });
 
@@ -406,19 +387,17 @@ test("repeated assistant headers are suppressed until raw text intervenes", () =
   ]);
   assert.equal(
     output,
-    "== assistant ==\n[tool:Edit file_path: a.ts]\n\n" +
-      "[Edit:ok 1 lines, 4 bytes]\n\n" +
-      "All set\n\n" +
+    "== assistant ==\n[Edit: a.ts]\n\n" +
+      "[Edit: a.ts]\n⤷ done\n\n" +
+      // A ⤷ result block is not bracketed, so it counts as raw text.
+      "== assistant ==\nAll set\n\n" +
       "== assistant ==\nMore\n",
   );
 });
 
 test("a tool result directly after a user message gets an assistant header", () => {
   const output = formatBody([user("go"), toolResult("t9", "hi")]);
-  assert.equal(
-    output,
-    "== user ==\ngo\n\n== assistant ==\n[tool:ok 1 lines, 2 bytes]\n",
-  );
+  assert.equal(output, "== user ==\ngo\n\n== assistant ==\n[tool]\n⤷ hi\n");
 });
 
 test("a run is held back and flushed with the breaker's chunk", () => {

@@ -13,7 +13,7 @@ interface HookSuccessPayload {
 }
 
 export const hookSuccessView: AttachmentView<HookSuccessPayload> = {
-  summary(payload, maxChars) {
+  header(payload, maxChars) {
     const head = `${stringField(payload, "hookEvent") ?? ""} exit ${numberField(payload, "exitCode") ?? "?"}`;
     const output =
       stringField(payload, "stdout") ?? stringField(payload, "content") ?? "";

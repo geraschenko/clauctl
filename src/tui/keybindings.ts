@@ -17,6 +17,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { clauctlConfigDir } from "../core/config-dir.ts";
 import {
+  getKeybindings,
   TUI_KEYBINDINGS,
   type Keybinding,
   type KeybindingDefinitions,
@@ -142,6 +143,14 @@ export function keyHints(
     const label = keyLabel(keybindings, keybinding);
     return label === undefined ? [] : [`${label} ${text}`];
   });
+}
+
+/** `(<key> <text>)` for the current `app.tools.expand` binding ("(ctrl+o
+ *  to expand)"); undefined when unbound. Read at render time, so a
+ *  keybindings reload shows on the next render. */
+export function expandHint(text: string): string | undefined {
+  const label = keyLabel(getKeybindings(), "app.tools.expand");
+  return label === undefined ? undefined : `(${label} ${text})`;
 }
 
 /** <clauctlConfigDir()>/keybindings.json */

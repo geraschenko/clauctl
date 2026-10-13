@@ -2,17 +2,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionEntry } from "../../core/session/file.ts";
 import { entryViewFor } from "./entry-view-for.ts";
+import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 
 const WIDTH = 80;
-const NO_TOOLS: ReadonlyMap<string, string> = new Map();
+const NO_TOOLS: ReadonlyMap<string, ToolCall> = new Map();
 
 /** `<glyph> <summary> <size>` of an entry, the shape every sink derives. */
 function viewOf(
   entry: SessionEntry,
-  toolNames: ReadonlyMap<string, string> = NO_TOOLS,
+  toolCalls: ReadonlyMap<string, ToolCall> = NO_TOOLS,
 ): [string, string, number] {
   const view = entryViewFor(entry);
-  return [view.glyph, view.summary(entry, toolNames, WIDTH), view.size(entry)];
+  return [view.glyph, view.summary(entry, toolCalls, WIDTH), view.size(entry)];
 }
 
 function userEntry(
@@ -119,13 +120,57 @@ test("tool results: named through the tool-name map, error glyph, content size",
   });
   assert.deepEqual(viewOf(result(false)), [
     "⤷",
-    "tool: ok",
+    // TDC: I liked "[tool: ok]" as a default when there's no output. "[tool]" makes it look too much like a tool _call_.
+    "[tool]",
     3 + '{"type":"image"}'.length + 2,
   ]);
-  const toolNames = new Map([["t1", "Read"]]);
-  assert.deepEqual(viewOf(result(true), toolNames).slice(0, 2), [
+  const toolCalls = new Map([["t1", { name: "Read", input: {} }]]);
+  assert.deepEqual(viewOf(result(true), toolCalls).slice(0, 2), [
     "✗",
-    "Read: error",
+    "[Read → error]",
+  ]);
+  // A failure in a later or malformed (id-less) block marks the entry too.
+  for (const failed of [
+    { type: "tool_result", tool_use_id: "t2", content: "x", is_error: true },
+    { type: "tool_result", content: "x", is_error: true },
+  ]) {
+    const entry: SessionEntry = {
+      type: "user",
+      message: {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "t1", content: "ok" },
+          failed,
+        ],
+      },
+    };
+    assert.deepEqual(viewOf(entry, toolCalls).slice(0, 2), [
+      "✗",
+      // TDC: Do we know what the error is? If so, let's include it.
+      "[Read → error]",
+    ]);
+  }
+});
+
+test("tool results: the call's view resolves the header from the entry's structured result", () => {
+  const question = {
+    question: "Cats or dogs?",
+    options: [{ label: "Cats" }, { label: "Dogs" }],
+  };
+  const toolCalls = new Map([
+    ["q1", { name: "AskUserQuestion", input: { questions: [question] } }],
+  ]);
+  const entry: SessionEntry = {
+    type: "user",
+    message: {
+      role: "user",
+      content: [{ type: "tool_result", tool_use_id: "q1", content: "…" }],
+    },
+    toolUseResult: { answers: { "Cats or dogs?": "Dogs" } },
+  };
+  assert.deepEqual(viewOf(entry, toolCalls).slice(0, 2), [
+    "⤷",
+    "[AskUserQuestion, user answered: · Cats or dogs? → Dogs]",
   ]);
 });
 
@@ -209,7 +254,7 @@ test("assistant: thinking, tool headers, text, stop reason, sizes", () => {
       ]),
       cwd: "/repo",
     }).slice(0, 2),
-    ["▸", '[Read: a.ts] [Web Search: "q"] [Grep]'],
+    ["▸", '[Read: a.ts] [Web Search: "q"] [Grep: not a record]'],
   );
 });
 

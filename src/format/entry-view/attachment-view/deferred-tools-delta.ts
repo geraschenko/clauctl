@@ -10,7 +10,7 @@ interface DeferredToolsDeltaPayload {
 
 export const deferredToolsDeltaView: AttachmentView<DeferredToolsDeltaPayload> =
   {
-    summary(payload) {
+    header(payload) {
       return `+${stringList(payload, "addedNames").length} -${stringList(payload, "removedNames").length}`;
     },
   };

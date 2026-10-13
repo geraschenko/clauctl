@@ -23,17 +23,19 @@ import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
 import { isRecord } from "../core/generated/util.ts";
 import type { RenderAssistant } from "./render-types.ts";
 import { renderAssistant, toolResultsOf, userText } from "./sdk-render.ts";
-import { READ_ONLY_TOOLS } from "./entry-view/index.ts";
+import {
+  formatToolArguments,
+  PREFERRED_ARG_KEYS,
+  READ_ONLY_TOOLS,
+} from "./entry-view/index.ts";
 import { countLines, oneLine, truncateText } from "../core/generated/text.ts";
 import {
   annotation,
   assistantBody,
   formatResult,
-  formatToolArguments,
-  formatToolResult,
   genericAnnotation,
   newFormatState,
-  PREFERRED_ARG_KEYS,
+  toolResultText,
   type FormatState,
 } from "./sdk-message.ts";
 import type { MessageFormatOptions } from "./types.ts";
@@ -44,7 +46,6 @@ import type { MessageFormatOptions } from "./types.ts";
 export const DEFAULT_MESSAGE_FORMAT_OPTIONS: MessageFormatOptions = {
   toolResults: "summary",
   maxToolArgChars: DEFAULT_FORMAT_WIDTH,
-  maxErrorLines: 10,
 };
 
 const BASH_TOOL = "Bash";
@@ -103,10 +104,10 @@ function renderMessageBlocks(
         blocks.push({ header: "== user ==", body: text });
       }
       for (const result of results) {
-        const body = formatToolResult(result, formatState, options);
-        if (body !== undefined) {
-          blocks.push({ header: "== assistant ==", body });
-        }
+        blocks.push({
+          header: "== assistant ==",
+          body: toolResultText(result, formatState, options),
+        });
       }
       return blocks;
     }
@@ -147,7 +148,7 @@ interface CoalescedBashLine {
   readonly kind: "bash";
   readonly command: string;
   /** `"3L, 45B"` once the call's successful result is absorbed; undefined
-   *  until then, or when `toolResults: "none"` asked to hide results. */
+   *  until then. */
   resultSummary: string | undefined;
 }
 
@@ -419,7 +420,10 @@ export class MessageFormatter {
         if (block.type !== "toolCall") {
           continue;
         }
-        this.formatState.toolNames.set(block.id, block.name);
+        this.formatState.toolCalls.set(block.id, {
+          name: block.name,
+          input: block.arguments,
+        });
         const arg = coalescedCallArg(
           block.arguments,
           this.options.maxToolArgChars,
@@ -473,7 +477,7 @@ export class MessageFormatter {
       }
       for (const result of results) {
         const line = run.bashLines.get(result.toolCallId);
-        if (line !== undefined && this.options.toolResults === "summary") {
+        if (line !== undefined) {
           line.resultSummary = `${countLines(result.content)}L, ${Buffer.byteLength(result.content, "utf8")}B`;
         }
       }

@@ -13,7 +13,7 @@ interface FileAttachmentPayload {
 }
 
 export const fileView: AttachmentView<FileAttachmentPayload> = {
-  summary(payload, maxChars) {
+  header(payload, maxChars) {
     return oneLinePrefix(
       stringField(payload, "displayPath") ??
         stringField(payload, "filename") ??

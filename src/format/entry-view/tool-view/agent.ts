@@ -6,7 +6,7 @@
 import type { AgentOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import type { AgentInput } from "./generated.ts";
 import { stringArg } from "./args.ts";
-import { defaultToolView } from "./default-tool-view.ts";
+import { summarizedBody } from "./default-tool-view.ts";
 import type { ToolView } from "./tool-view.ts";
 
 interface AgentTotals {
@@ -58,21 +58,23 @@ function formatDuration(durationMs: number): string {
 
 export const agentView: ToolView<AgentInput> = {
   header(args) {
+    // TDC: Let's also show subagent_type in the header
     const description = stringArg(args, "description");
     return description === undefined ? {} : { arg: description };
   },
-  resultSummary(args, result, context) {
-    const totals = result.isError
-      ? undefined
-      : agentTotals(result.toolUseResult);
-    if (totals === undefined) {
-      return defaultToolView.resultSummary(args, result, context);
-    }
-    return (
-      `Done (${totals.toolUses} tool use${totals.toolUses === 1 ? "" : "s"}` +
-      ` · ${formatTokenCount(totals.tokens)} tokens` +
-      ` · ${formatDuration(totals.durationMs)})`
-    );
+  body(args, level, context, result) {
+    const totals =
+      result === undefined || result.isError
+        ? undefined
+        : agentTotals(result.toolUseResult);
+    const summary =
+      totals === undefined
+        ? undefined
+        : `Done (${totals.toolUses} tool use${totals.toolUses === 1 ? "" : "s"}` +
+          ` · ${formatTokenCount(totals.tokens)} tokens` +
+          ` · ${formatDuration(totals.durationMs)})`;
+    // TDC: When expanded, I want the body to show the subagent prompt. When collapsed, I want to show perhaps the first line or first 100 characters of the prompt. Maybe the way it should work is that when the level is "collapsed", the TUI should truncate the body rather than wrapping it. Then we wouldn't have to pick an arbitrary cutoff here.
+    return summarizedBody(summary, args, level, context, result);
   },
   foldLabel(count) {
     return `ran ${count} agent${count === 1 ? "" : "s"}`;

@@ -14,7 +14,10 @@ import { buildTree } from "../core/tree/build-tree.ts";
 import { toContextTree } from "../core/tree/context-tree.ts";
 import { toDisplayTree } from "../core/tree/display-tree.ts";
 import { entriesByUuid, type SessionEntry } from "../core/session/file.ts";
-import { trackToolNames } from "../core/session/track-tool-names.ts";
+import {
+  type ToolCall,
+  trackToolCalls,
+} from "../core/session/track-tool-calls.ts";
 import {
   formatTreeNodeRef,
   parseTreeNodeRef,
@@ -128,7 +131,7 @@ export function treeLines(
   parentMap: ParentMap,
   byUuid: ReadonlyMap<UUID, SessionEntry>,
   currentLeafId: TreeNodeStr | null,
-  toolNames: ReadonlyMap<string, string>,
+  toolCalls: ReadonlyMap<string, ToolCall>,
   options: TreeLineOptions,
 ): DagLine[] {
   /** Every id → its nearest visible strict ancestor (null = none). */
@@ -153,7 +156,7 @@ export function treeLines(
     }
     visible.add(id);
     const view = entryViewFor(entry);
-    const summary = view.summary(entry, toolNames, options.width);
+    const summary = view.summary(entry, toolCalls, options.width);
     const label = options.omitUuids
       ? summary
       : `${ref.viaBoundary === undefined ? "" : "~"}${displayUuid(ref.uuid)} ${summary}`;
@@ -207,11 +210,11 @@ export function formatSnapshotDocument(
         : displayTree.nearestVisibleNode(snapshot.leaf);
     currentLeafId = leafNode === undefined ? null : formatTreeNodeRef(leafNode);
   }
-  const toolNames = new Map<string, string>();
+  const toolCalls = new Map<string, ToolCall>();
   for (const entry of snapshot.entries) {
-    trackToolNames(entry, toolNames);
+    trackToolCalls(entry, toolCalls);
   }
-  const lines = treeLines(parentMap, byUuid, currentLeafId, toolNames, {
+  const lines = treeLines(parentMap, byUuid, currentLeafId, toolCalls, {
     ...options,
     filter: (id, entry) =>
       passesFilter(entry, id === currentLeafId, options.filter),

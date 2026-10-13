@@ -16,7 +16,10 @@ import { UsageError } from "../core/generated/util.ts";
 import { CanonicalEntryFilter } from "../core/session/entry-stream.ts";
 import { entriesByUuid, type SessionEntry } from "../core/session/file.ts";
 import { projectEntries } from "../core/session/messages.ts";
-import { trackToolNames } from "../core/session/track-tool-names.ts";
+import {
+  type ToolCall,
+  trackToolCalls,
+} from "../core/session/track-tool-calls.ts";
 import { readSettings, settingsPath } from "../core/settings.ts";
 import { buildTree } from "../core/tree/build-tree.ts";
 import { toContextTree } from "../core/tree/context-tree.ts";
@@ -49,18 +52,12 @@ function parsePositiveInteger(input: string): number {
 }
 
 const formatFlags = {
-  toolResults: enumFlag("Tool result display (summary|none|full)", [
+  toolResults: enumFlag("Tool body display (summary|full)", [
     "summary",
-    "none",
     "full",
   ]),
   maxToolArgChars: parsedFlag(
     "Maximum tool argument characters",
-    parsePositiveInteger,
-    "num",
-  ),
-  maxErrorLines: parsedFlag(
-    "Maximum failed tool result snippet lines",
     parsePositiveInteger,
     "num",
   ),
@@ -73,8 +70,6 @@ function formatOptions(flags: FormatFlags): MessageFormatOptions {
       flags.toolResults ?? DEFAULT_MESSAGE_FORMAT_OPTIONS.toolResults,
     maxToolArgChars:
       flags.maxToolArgChars ?? DEFAULT_MESSAGE_FORMAT_OPTIONS.maxToolArgChars,
-    maxErrorLines:
-      flags.maxErrorLines ?? DEFAULT_MESSAGE_FORMAT_OPTIONS.maxErrorLines,
   };
 }
 
@@ -180,16 +175,16 @@ async function formatEntries(
     width: flags.width ?? DEFAULT_ENTRY_FORMAT_OPTIONS.width,
   };
   const filter = new CanonicalEntryFilter();
-  const toolNames = new Map<string, string>();
+  const toolCalls = new Map<string, ToolCall>();
   for await (const entry of input.records) {
     const accepted = filter.accept(entry);
     if (accepted === undefined) {
       continue;
     }
     this.process.stdout.write(
-      `${formatEntryLine(accepted, options, toolNames)}\n`,
+      `${formatEntryLine(accepted, options, toolCalls)}\n`,
     );
-    trackToolNames(accepted, toolNames);
+    trackToolCalls(accepted, toolCalls);
   }
 }
 

@@ -9,6 +9,7 @@ import type { TreeNodeRef } from "../../core/tree/nodes.ts";
 import { stripAnsi } from "../../core/generated/text.ts";
 import { KEY } from "../../test-support/keys.ts";
 import { resolveTreePick, TreeSelectorComponent } from "./tree-selector.ts";
+import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 
 function uuid(n: number): UUID {
   return `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
@@ -293,7 +294,7 @@ function makeSelector(sizes = false): {
     LEAF,
     DISPLAY_TREE,
     ENTRY_OF,
-    new Map<string, string>(),
+    new Map<string, ToolCall>(),
     { showSizes: sizes },
     (pick) => picks.push(pick),
     () => cancels.push(1),

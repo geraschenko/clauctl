@@ -2,7 +2,7 @@
 
 ## Motivation
 
-tg-worker (`~/git/geraschenko/tg-worker/docs/design.md`) records where to
+tg-worker (`~/git/geraschenko/task-graph/docs/design.md`) records where to
 resume a task automatically. When an agent runs a `tg` command that creates
 a task or switches away from one, a detached `tg` post-hook waits for a
 point in the agent's session and records it as the task's cursor. Decided

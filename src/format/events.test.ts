@@ -10,7 +10,6 @@ import { uuidN } from "../test-support/uuids.ts";
 const OPTIONS: MessageFormatOptions = {
   toolResults: "summary",
   maxToolArgChars: 120,
-  maxErrorLines: 10,
 };
 
 /** A prompt stamped `uuidN(n)` — the uuid its entry and dequeue carry. */
@@ -333,8 +332,8 @@ test("snapshot lists live tasks and pending asks, main before task, with the tas
     [
       "[snapshot: working]",
       "[task t1: explore repo]",
-      "[pending permission toolu_main: Bash command: ls -la]",
-      "[pending permission toolu_task: Read file_path: /x (task t1)]",
+      "[pending permission toolu_main: [Bash: list — ls -la]]",
+      "[pending permission toolu_task: [Read: /x] (task t1)]",
       "",
     ].join("\n"),
   );
@@ -377,10 +376,88 @@ test("permission events render one-liners with the resolution summarised", () =>
   assert.equal(
     output,
     [
-      `[event ${uuidN(20)}]\n[permission requested toolu_1: ExitPlanMode {}]`,
+      `[event ${uuidN(20)}]\n[permission requested toolu_1: [ExitPlanMode]]`,
       `[event ${uuidN(21)}]\n[permission resolved toolu_1: allow + 1 permission updates]`,
       `[event ${uuidN(22)}]\n[permission resolved toolu_1: deny: no]`,
       `[event ${uuidN(23)}]\n[permission resolved toolu_1: cancelled]\n`,
     ].join("\n\n"),
+  );
+});
+
+test("a snapshot's pending AskUserQuestion lists every question below the attributed line", () => {
+  const output = format([
+    snapshotRecord({
+      activity: "working",
+      pendingPermissions: [],
+      tasks: [
+        {
+          taskId: "t1",
+          description: "survey",
+          background: true,
+          status: "running",
+          unresolvedToolUses: [],
+          pendingPermissions: [
+            {
+              toolUseId: "toolu_q",
+              toolName: "AskUserQuestion",
+              input: {
+                questions: [
+                  {
+                    question: "Cats or dogs?",
+                    options: [{ label: "Cats" }, { label: "Dogs" }],
+                  },
+                  { question: "Which color?", options: [{ label: "Red" }] },
+                ],
+              },
+              arrivedAt: 0,
+              suggestions: [],
+            },
+          ],
+        },
+      ],
+    }),
+  ]);
+  assert.equal(
+    output,
+    [
+      "[snapshot: working]",
+      "[task t1: survey]",
+      "[pending permission toolu_q: [AskUserQuestion: · Cats or dogs? · Which color?] (task t1)]",
+      "⤷ · Cats or dogs? (Cats / Dogs)",
+      "  · Which color? (Red)",
+      "",
+    ].join("\n"),
+  );
+});
+
+test("a pending AskUserQuestion shows its questions and option labels", () => {
+  const output = format([
+    event({
+      kind: "permissionRequested",
+      uuid: uuidN(20),
+      request: {
+        toolUseId: "toolu_q",
+        toolName: "AskUserQuestion",
+        input: {
+          questions: [
+            {
+              question: "Cats or dogs?",
+              options: [{ label: "Cats" }, { label: "Dogs" }],
+            },
+          ],
+        },
+        arrivedAt: 0,
+        suggestions: [],
+      },
+    }),
+  ]);
+  assert.equal(
+    output,
+    [
+      `[event ${uuidN(20)}]`,
+      "[permission requested toolu_q: [AskUserQuestion: · Cats or dogs?]]",
+      "⤷ · Cats or dogs? (Cats / Dogs)",
+      "",
+    ].join("\n"),
   );
 });

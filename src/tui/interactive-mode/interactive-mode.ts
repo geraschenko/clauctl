@@ -933,7 +933,7 @@ export class InteractiveMode {
       fileSessionModel.leaf,
       fileSessionModel.displayTree,
       fileSessionModel.byUuid,
-      fileSessionModel.toolNames,
+      fileSessionModel.toolCalls,
       this.settings.tree,
       (pick) => this.confirmTreePick(fileSessionModel, pick),
       () => this.occupyInputSlot({ kind: "editor" }),

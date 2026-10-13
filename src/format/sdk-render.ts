@@ -13,6 +13,7 @@
  * a StreamingMessage is created at each `message_start`.
  */
 
+import { isRecord } from "../core/generated/util.ts";
 import type {
   BetaRawMessageStreamEvent,
   BetaStopReason,
@@ -215,13 +216,27 @@ function toolResultText(content: unknown): string {
 
 /** Tool results carried by a `user` SDK message (empty for plain user turns). */
 export function toolResultsOf(message: SDKUserMessage): RenderToolResult[] {
-  const content = message.message.content;
-  if (typeof content === "string") {
+  return toolResultsOfContent(message.message.content, message.tool_use_result);
+}
+
+/** The tool results in a user message's content, with the message-level
+ *  structured result (`tool_use_result`; a session entry's `toolUseResult`).
+ *  Shared by SDK messages and session entries. */
+export function toolResultsOfContent(
+  content: unknown,
+  toolUseResult: unknown,
+): RenderToolResult[] {
+  if (!Array.isArray(content)) {
     return [];
   }
   const results: RenderToolResult[] = [];
+  let resultBlockCount = 0;
   for (const block of content) {
-    if (block.type === "tool_result") {
+    if (!isRecord(block) || block.type !== "tool_result") {
+      continue;
+    }
+    resultBlockCount += 1;
+    if (typeof block.tool_use_id === "string") {
       results.push({
         toolCallId: block.tool_use_id,
         content: toolResultText(block.content),
@@ -231,8 +246,12 @@ export function toolResultsOf(message: SDKUserMessage): RenderToolResult[] {
   }
   // The message-level tool_use_result is attributable to a specific result
   // only when the message carries exactly one tool_result block.
-  if (results.length === 1 && message.tool_use_result !== undefined) {
-    results[0]!.toolUseResult = message.tool_use_result;
+  if (
+    resultBlockCount === 1 &&
+    results.length === 1 &&
+    toolUseResult !== undefined
+  ) {
+    results[0]!.toolUseResult = toolUseResult;
   }
   return results;
 }

@@ -12,7 +12,7 @@ interface InstructionsPayload {
 }
 
 export const instructionsView: AttachmentView<InstructionsPayload> = {
-  summary(payload, maxChars) {
+  header(payload, maxChars) {
     const files = isRecord(payload) ? payload.files : undefined;
     const names = (Array.isArray(files) ? files : []).flatMap((file) => {
       const path = stringField(file, "path");

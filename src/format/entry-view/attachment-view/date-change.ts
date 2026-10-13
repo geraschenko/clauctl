@@ -9,7 +9,7 @@ interface DateChangePayload {
 }
 
 export const dateChangeView: AttachmentView<DateChangePayload> = {
-  summary(payload, maxChars) {
+  header(payload, maxChars) {
     return oneLinePrefix(stringField(payload, "newDate") ?? "", maxChars);
   },
 };

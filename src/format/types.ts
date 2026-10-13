@@ -1,9 +1,10 @@
 import type { AgentState, AgentEvent } from "../core/protocol/index.ts";
 
 export interface MessageFormatOptions {
-  toolResults: "summary" | "none" | "full";
+  // TDC: why do we have two sets of terminology. Let's use "collapsed" and "expanded" here.
+  /** The tool body level: "summary" collapsed, "full" expanded. */
+  toolResults: "summary" | "full";
   maxToolArgChars: number;
-  maxErrorLines: number;
 }
 
 /** One line of `format events` input: tail's framing. (`format messages`

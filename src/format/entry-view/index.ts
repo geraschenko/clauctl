@@ -1,9 +1,14 @@
-export { type EntryView } from "./entry-view.ts";
+export { type EntryView, UNKNOWN_TOOL_CALL } from "./entry-view.ts";
 export { entryViewFor } from "./entry-view-for.ts";
 export {
   collapsedOutputSummary,
+  formatToolArguments,
+  oneLineHeader,
+  PREFERRED_ARG_KEYS,
   READ_ONLY_TOOLS,
   stringArg,
+  type BodyLevel,
+  type ToolBlock,
   type ToolHeader,
   type ToolInputMap,
   type ToolName,

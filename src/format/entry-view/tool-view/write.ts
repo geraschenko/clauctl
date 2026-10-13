@@ -1,8 +1,9 @@
 // claude 2.1.280's Write rendering: success is "Wrote N lines to <path>"
 // (the path cwd-relative, unlike the ~-abbreviated header) with the written
-// content as a line-numbered resultBody preview, truncated past the first
-// 10 lines by a "… +N lines (ctrl+o to expand)" marker; errors a fixed
-// message (the raw error text stays in the expanded form). Formats captured
+// content as a line-numbered preview hanging beneath it, truncated past the
+// first 10 lines by a "… +N lines (ctrl+o to expand)" marker (every line
+// when expanded); a collapsed error is a fixed message (the raw error text
+// is in the generic expanded form). Formats captured
 // in scripts/tui-parity/out/{readonly-fold,write-preview}.claude.txt.
 // Colors approximate claude's: bold count and dim line numbers per the
 // Edit view's conventions.
@@ -11,6 +12,7 @@ import { normalize, relative, resolve } from "node:path";
 import type { FileWriteOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import type { WriteInput } from "./generated.ts";
 import { abbreviatePath, stringArg } from "./args.ts";
+import { defaultToolView } from "./default-tool-view.ts";
 import type { ToolView } from "./tool-view.ts";
 
 /** The SDK's FileWriteOutput filePath/content, validated; undefined on any
@@ -42,13 +44,16 @@ export const writeView: ToolView<WriteInput> = {
   headerLink(args) {
     return stringArg(args, "file_path");
   },
-  resultSummary(_args, result, context) {
-    if (result.isError) {
-      return "Error writing file";
+  body(args, level, context, result) {
+    if (result?.isError === true && level === "collapsed") {
+      return [{ text: "Error writing file", kind: "result" }];
     }
-    const written = writtenFile(result.toolUseResult);
+    const written =
+      result === undefined || result.isError
+        ? undefined
+        : writtenFile(result.toolUseResult);
     if (written === undefined) {
-      return "";
+      return defaultToolView.body(args, level, context, result);
     }
     const count = written.lines.length;
     // The CLI records filePath as the call gave it (absolute, "fruit.txt",
@@ -60,29 +65,35 @@ export const writeView: ToolView<WriteInput> = {
       context.cwd === undefined
         ? normalize(written.filePath)
         : relative(context.cwd, resolve(context.cwd, written.filePath));
-    return `Wrote ${context.style.bold(String(count))} line${count === 1 ? "" : "s"} to ${path}`;
-  },
-  resultBody(_args, result, context) {
-    if (result.isError) {
-      return undefined;
-    }
-    const lines = writtenFile(result.toolUseResult)?.lines;
-    if (lines === undefined) {
-      return undefined;
-    }
+    const summary = `Wrote ${context.style.bold(String(count))} line${count === 1 ? "" : "s"} to ${path}`;
     // Number field sized by the full count, not the shown maximum (the two
     // coincide in the captures; full count matches claude's Edit sizing).
-    const numberWidth = 1 + String(lines.length).length;
-    const body = lines
-      .slice(0, PREVIEW_LINES)
-      .map((text, index) =>
-        `${context.style.dim(String(index + 1).padStart(numberWidth))} ${text}`.trimEnd(),
-      );
-    const hidden = lines.length - PREVIEW_LINES;
+    const numberWidth = 1 + String(count).length;
+    // TODO(presentation policy stage 2): collapsed becomes the summary only
+    // once `tool:Write` defaults to expanded
+    // (docs/specs/presentation-policy.md).
+    const shown =
+      level === "expanded"
+        ? written.lines
+        : written.lines.slice(0, PREVIEW_LINES);
+    const preview = shown.map((text, index) =>
+      `${context.style.dim(String(index + 1).padStart(numberWidth))} ${text}`.trimEnd(),
+    );
+    const hidden = count - shown.length;
     if (hidden > 0) {
-      body.push(context.style.dim(`… +${hidden} lines (ctrl+o to expand)`));
+      const marker = `… +${hidden} lines`;
+      preview.push(
+        context.style.dim(
+          context.expandHint === undefined
+            ? marker
+            : `${marker} ${context.expandHint}`,
+        ),
+      );
     }
-    return body.join("\n");
+    return [
+      { text: summary, kind: "result" },
+      { text: preview.join("\n"), kind: "plain" },
+    ];
   },
   foldLabel(count) {
     return `wrote ${count} file${count === 1 ? "" : "s"}`;

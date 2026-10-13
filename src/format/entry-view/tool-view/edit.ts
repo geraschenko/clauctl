@@ -1,8 +1,8 @@
 // claude 2.1.211's Edit rendering, except that the header keeps the tool
-// name, "Edit(path)", where claude shows "Update(path)"; collapsed summary
-// "Added N lines, removed M lines" (singular/plural, zero parts omitted),
-// and the line-numbered diff as resultBody — both driven by the structured
-// result's structuredPatch (formats captured in scripts/tui-parity/out/
+// name, "Edit(path)", where claude shows "Update(path)"; summary
+// "Added N lines, removed M lines" (singular/plural, zero parts omitted)
+// with the line-numbered diff hanging beneath it — both driven by the
+// structured result's structuredPatch (formats captured in scripts/tui-parity/out/
 // edit.claude.txt and session-44a0b993.claude.txt).
 
 import type { FileEditOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
@@ -10,6 +10,7 @@ import type { Style } from "../../style.ts";
 import type { EditInput } from "./generated.ts";
 import { abbreviatePath, stringArg } from "./args.ts";
 import { defaultToolView } from "./default-tool-view.ts";
+import type { RenderToolResult } from "../../render-types.ts";
 import type { ToolView } from "./tool-view.ts";
 
 interface PatchHunk {
@@ -126,51 +127,70 @@ function countClause(verb: string, count: number, style: Style): string {
   return `${verb} ${style.bold(String(count))} line${count === 1 ? "" : "s"}`;
 }
 
+/** The hunks of a successful edit that changed lines, with their counts;
+ *  undefined when there is nothing to show (pending, error, unreadable
+ *  structured result, no change). */
+function changedHunks(
+  result: RenderToolResult | undefined,
+):
+  | { hunks: PatchHunk[]; counts: { added: number; removed: number } }
+  | undefined {
+  const hunks =
+    result === undefined || result.isError
+      ? undefined
+      : structuredPatchHunks(result.toolUseResult);
+  if (hunks === undefined) {
+    return undefined;
+  }
+  const counts = structuredPatchCounts(hunks);
+  return counts.added === 0 && counts.removed === 0
+    ? undefined
+    : { hunks, counts };
+}
+
 export const editView: ToolView<EditInput> = {
-  header(args, context) {
+  header(args, context, result) {
     const path = stringArg(args, "file_path");
-    return path === undefined ? {} : { arg: abbreviatePath(path, context.cwd) };
+    // TDC: It seems odd that we have to call changedHunks in both header and body, duplicating work. Does this suggest that header and body should be computed jointly? Is there ever a situation where we want one and not the other?
+    const counts = changedHunks(result)?.counts;
+    return {
+      ...(path === undefined ? {} : { arg: abbreviatePath(path, context.cwd) }),
+      ...(counts === undefined
+        ? {}
+        : { outcome: `+${counts.added} -${counts.removed}` }),
+    };
   },
   headerLink(args) {
     return stringArg(args, "file_path");
   },
-  resultSummary(args, result, context) {
-    const hunks = result.isError
-      ? undefined
-      : structuredPatchHunks(result.toolUseResult);
-    const counts =
-      hunks === undefined ? undefined : structuredPatchCounts(hunks);
-    if (counts === undefined || (counts.added === 0 && counts.removed === 0)) {
-      return defaultToolView.resultSummary(args, result, context);
+  body(args, level, context, result) {
+    const changed = changedHunks(result);
+    if (changed === undefined) {
+      return defaultToolView.body(args, level, context, result);
     }
+    const { added, removed } = changed.counts;
     const parts: string[] = [];
-    if (counts.added > 0) {
-      parts.push(countClause("Added", counts.added, context.style));
+    if (added > 0) {
+      parts.push(countClause("Added", added, context.style));
     }
-    if (counts.removed > 0) {
+    if (removed > 0) {
       parts.push(
         countClause(
           parts.length > 0 ? "removed" : "Removed",
-          counts.removed,
+          removed,
           context.style,
         ),
       );
     }
-    return parts.join(", ");
-  },
-  resultBody(_args, result, context) {
-    if (result.isError) {
-      return undefined;
-    }
-    const hunks = structuredPatchHunks(result.toolUseResult);
-    if (hunks === undefined) {
-      return undefined;
-    }
-    const counts = structuredPatchCounts(hunks);
-    if (counts.added === 0 && counts.removed === 0) {
-      return undefined;
-    }
-    return formatStructuredPatch(hunks, context.style);
+    // TODO(presentation policy stage 2): the diff becomes expanded-only once
+    // `tool:Edit` defaults to expanded (docs/specs/presentation-policy.md).
+    return [
+      { text: parts.join(", "), kind: "result" },
+      {
+        text: formatStructuredPatch(changed.hunks, context.style),
+        kind: "plain",
+      },
+    ];
   },
   foldLabel(count, style) {
     return `edited ${style.bold(String(count))} file${count === 1 ? "" : "s"}`;

@@ -9,9 +9,11 @@ import {
   collapsedOutputSummary,
   defaultToolView,
 } from "./default-tool-view.ts";
+import type { ToolView, ToolViewContext } from "./tool-view.ts";
 import { toolViewFor } from "./tool-view-for.ts";
 
 const PLAIN = { cwd: undefined, style: PLAIN_STYLE };
+const HINT = "(ctrl+o to expand)";
 const REPO = { cwd: "/repo", style: PLAIN_STYLE };
 
 // Tests exercise views through toolViewFor — the erased ToolView<unknown>
@@ -23,6 +25,28 @@ const editView = toolViewFor("Edit");
 const readView = toolViewFor("Read");
 const webSearchView = toolViewFor("WebSearch");
 const writeView = toolViewFor("Write");
+
+/** The collapsed body's first block: the view's collapsed summary. */
+function collapsedSummary(
+  view: ToolView<unknown>,
+  args: unknown,
+  toolResult: RenderToolResult | undefined,
+  context: ToolViewContext,
+): string {
+  return view.body(args, "collapsed", context, toolResult)[0]?.text ?? "";
+}
+
+/** The collapsed body's plain block (Edit's diff, Write's preview). */
+function hangingBlock(
+  view: ToolView<unknown>,
+  args: unknown,
+  toolResult: RenderToolResult,
+  context: ToolViewContext,
+): string | undefined {
+  return view
+    .body(args, "collapsed", context, toolResult)
+    .find((block) => block.kind === "plain")?.text;
+}
 
 function result(
   toolUseResult: unknown,
@@ -54,11 +78,19 @@ test("toolViewFor: known tools resolve, unknown/legacy tools take the default", 
 });
 
 test("collapsedOutputSummary: one source line shown, more counted", () => {
-  assert.equal(collapsedOutputSummary(""), "");
-  assert.equal(collapsedOutputSummary("only line"), "only line");
-  assert.equal(collapsedOutputSummary("a\nb"), "2 lines (ctrl+o to expand)");
+  assert.equal(collapsedOutputSummary("", HINT), "");
+  assert.equal(collapsedOutputSummary("only line", HINT), "only line");
   assert.equal(
-    defaultToolView.resultSummary({}, result(undefined, false, " x\n"), PLAIN),
+    collapsedOutputSummary("a\nb", HINT),
+    "2 lines (ctrl+o to expand)",
+  );
+  assert.equal(
+    collapsedSummary(
+      defaultToolView,
+      {},
+      result(undefined, false, " x\n"),
+      PLAIN,
+    ),
     "x",
   );
   assert.deepEqual(defaultToolView.header({}, PLAIN), {});
@@ -66,7 +98,8 @@ test("collapsedOutputSummary: one source line shown, more counted", () => {
 
 test("editView summary: singular/plural, zero parts omitted", () => {
   const summary = (lines: string[]): string | undefined =>
-    editView.resultSummary(
+    collapsedSummary(
+      editView,
       {},
       result({ structuredPatch: [{ oldStart: 1, newStart: 1, lines }] }),
       PLAIN,
@@ -76,9 +109,10 @@ test("editView summary: singular/plural, zero parts omitted", () => {
   assert.equal(summary(["-a"]), "Removed 1 line");
   assert.equal(summary([" context only"]), "");
   // Unexpected shapes fall back to the generic summary, not a crash.
-  assert.equal(editView.resultSummary({}, result(null), PLAIN), "");
+  assert.equal(collapsedSummary(editView, {}, result(null), PLAIN), "");
   assert.equal(
-    editView.resultSummary(
+    collapsedSummary(
+      editView,
       {},
       result({ structuredPatch: "nope" }, false, "raw"),
       PLAIN,
@@ -106,8 +140,9 @@ const divHunk = {
   ],
 };
 
-test("editView resultBody: claude layout with file-anchored numbers", () => {
-  const body = editView.resultBody?.(
+test("editView diff: claude layout with file-anchored numbers", () => {
+  const body = hangingBlock(
+    editView,
     {},
     result({ structuredPatch: [divHunk] }),
     PLAIN,
@@ -127,8 +162,9 @@ test("editView resultBody: claude layout with file-anchored numbers", () => {
   );
 });
 
-test("editView resultBody: - runs group before + runs, old/new numbering", () => {
-  const body = editView.resultBody?.(
+test("editView diff: - runs group before + runs, old/new numbering", () => {
+  const body = hangingBlock(
+    editView,
     {},
     result({
       structuredPatch: [
@@ -149,8 +185,9 @@ test("editView resultBody: - runs group before + runs, old/new numbering", () =>
   );
 });
 
-test("editView resultBody: hunks separated by ..., width from widest number", () => {
-  const body = editView.resultBody?.(
+test("editView diff: hunks separated by ..., width from widest number", () => {
+  const body = hangingBlock(
+    editView,
     {},
     result({
       structuredPatch: [
@@ -175,10 +212,11 @@ test("editView resultBody: hunks separated by ..., width from widest number", ()
   assert.equal(body!, ["   8 -x", "   8 +y", "...", " 120  z"].join("\n"));
 });
 
-test("editView resultBody: no diff on error, malformed, or change-free patch", () => {
-  assert.equal(editView.resultBody?.({}, result(undefined), PLAIN), undefined);
+test("editView diff: no diff on error, malformed, or change-free patch", () => {
+  assert.equal(hangingBlock(editView, {}, result(undefined), PLAIN), undefined);
   assert.equal(
-    editView.resultBody?.(
+    hangingBlock(
+      editView,
       {},
       result({ structuredPatch: [divHunk] }, true),
       PLAIN,
@@ -186,7 +224,8 @@ test("editView resultBody: no diff on error, malformed, or change-free patch", (
     undefined,
   );
   assert.equal(
-    editView.resultBody?.(
+    hangingBlock(
+      editView,
       {},
       result({ structuredPatch: [{ ...divHunk, oldStart: "12" }] }),
       PLAIN,
@@ -194,7 +233,8 @@ test("editView resultBody: no diff on error, malformed, or change-free patch", (
     undefined,
   );
   assert.equal(
-    editView.resultBody?.(
+    hangingBlock(
+      editView,
       {},
       result({ structuredPatch: [{ ...divHunk, lines: [" ctx only"] }] }),
       PLAIN,
@@ -205,7 +245,8 @@ test("editView resultBody: no diff on error, malformed, or change-free patch", (
 
 test("readView: Read N lines from structured numLines; fold labels", () => {
   assert.equal(
-    readView.resultSummary(
+    collapsedSummary(
+      readView,
       {},
       result({ type: "text", file: { numLines: 42 } }),
       PLAIN,
@@ -213,21 +254,23 @@ test("readView: Read N lines from structured numLines; fold labels", () => {
     "Read 42 lines",
   );
   assert.equal(
-    readView.resultSummary(
+    collapsedSummary(
+      readView,
       {},
       result({ type: "text", file: { numLines: 1 } }),
       PLAIN,
     ),
     "Read 1 line",
   );
-  assert.equal(readView.resultSummary({}, result({}), PLAIN), "");
+  assert.equal(collapsedSummary(readView, {}, result({}), PLAIN), "");
   assert.equal(readView.foldLabel!(2, PLAIN_STYLE), "read 2 files");
   assert.equal(readView.foldLabel!(1, PLAIN_STYLE), "read 1 file");
 });
 
 test("bashView: empty-output sentinel displays as (No output)", () => {
   assert.equal(
-    bashView.resultSummary(
+    collapsedSummary(
+      bashView,
       {},
       result(undefined, false, "(Bash completed with no output)"),
       PLAIN,
@@ -236,11 +279,12 @@ test("bashView: empty-output sentinel displays as (No output)", () => {
   );
   // Real output and errors keep the generic collapse rule.
   assert.equal(
-    bashView.resultSummary({}, result(undefined, false, "hello"), PLAIN),
+    collapsedSummary(bashView, {}, result(undefined, false, "hello"), PLAIN),
     "hello",
   );
   assert.equal(
-    bashView.resultSummary(
+    collapsedSummary(
+      bashView,
       {},
       result(undefined, true, "(Bash completed with no output)"),
       PLAIN,
@@ -287,14 +331,15 @@ const fruitWrite = {
 
 test("writeView: Wrote N lines summary with cwd-relative path", () => {
   assert.equal(
-    writeView.resultSummary({}, result(fruitWrite), {
+    collapsedSummary(writeView, {}, result(fruitWrite), {
       cwd: "/home/anton/.cache/clauctl-tui-parity/workdir/readonly-fold",
       style: PLAIN_STYLE,
     }),
     "Wrote 2 lines to ../../../../fruit.txt",
   );
   assert.equal(
-    writeView.resultSummary(
+    collapsedSummary(
+      writeView,
       {},
       result({ ...fruitWrite, content: "carrot" }),
       PLAIN,
@@ -303,7 +348,8 @@ test("writeView: Wrote N lines summary with cwd-relative path", () => {
   );
   // Trailing newline adds no line; relative filePath stays as recorded.
   assert.equal(
-    writeView.resultSummary(
+    collapsedSummary(
+      writeView,
       {},
       result({
         ...fruitWrite,
@@ -315,7 +361,8 @@ test("writeView: Wrote N lines summary with cwd-relative path", () => {
     "Wrote 2 lines to fruit.txt",
   );
   assert.equal(
-    writeView.resultSummary(
+    collapsedSummary(
+      writeView,
       {},
       result({ ...fruitWrite, filePath: "./fruit.txt" }),
       { cwd: "/some/cwd", style: PLAIN_STYLE },
@@ -323,31 +370,121 @@ test("writeView: Wrote N lines summary with cwd-relative path", () => {
     "Wrote 2 lines to fruit.txt",
   );
   // Unexpected shapes fall back to the bare ⤷ summary, not a crash.
-  assert.equal(writeView.resultSummary({}, result(undefined), PLAIN), "");
+  assert.equal(collapsedSummary(writeView, {}, result(undefined), PLAIN), "");
   assert.equal(
-    writeView.resultSummary({}, result(undefined, true), PLAIN),
+    collapsedSummary(writeView, {}, result(undefined, true), PLAIN),
     "Error writing file",
   );
 });
 
-test("writeView resultBody: line-numbered content preview", () => {
+test("writeView preview: line-numbered content preview", () => {
   assert.equal(
-    writeView.resultBody!({}, result(fruitWrite), PLAIN)!,
+    hangingBlock(writeView, {}, result(fruitWrite), PLAIN),
     [" 1 apple", " 2 banana"].join("\n"),
   );
   // Truncation past 10 lines, pinned by write-preview.claude.txt (40 lines
   // → 10 shown + marker; number field sized by the full count).
   const long = { ...fruitWrite, content: Array(40).fill("x").join("\n") };
-  const longBody = writeView.resultBody!({}, result(long), PLAIN)!.split("\n");
+  const longBody = hangingBlock(writeView, {}, result(long), {
+    ...PLAIN,
+    expandHint: HINT,
+  })!.split("\n");
   assert.equal(longBody.length, 11);
   assert.equal(longBody[0], "  1 x");
   assert.equal(longBody[9], " 10 x");
   assert.equal(longBody.at(-1), "… +30 lines (ctrl+o to expand)");
-  assert.equal(writeView.resultBody?.({}, result(undefined), PLAIN), undefined);
   assert.equal(
-    writeView.resultBody?.({}, result(fruitWrite, true), PLAIN),
+    hangingBlock(writeView, {}, result(undefined), PLAIN),
     undefined,
   );
+  assert.equal(
+    hangingBlock(writeView, {}, result(fruitWrite, true), PLAIN),
+    undefined,
+  );
+});
+
+test("writeView expanded: every numbered line, no marker", () => {
+  const long = { ...fruitWrite, content: Array(40).fill("x").join("\n") };
+  const preview = writeView
+    .body({}, "expanded", { ...PLAIN, expandHint: HINT }, result(long))
+    .find((block) => block.kind === "plain")!
+    .text.split("\n");
+  assert.equal(preview.length, 40);
+  assert.equal(preview.at(-1), " 40 x");
+});
+
+test("editView header: the change counts as its outcome, only for a change", () => {
+  const args = { file_path: "/repo/a.ts" };
+  const changed = result({
+    structuredPatch: [{ oldStart: 1, newStart: 1, lines: ["+a", "+b", "-c"] }],
+  });
+  assert.deepEqual(editView.header(args, REPO, changed), {
+    arg: "a.ts",
+    outcome: "+2 -1",
+  });
+  assert.deepEqual(editView.header(args, REPO), { arg: "a.ts" });
+  assert.deepEqual(
+    editView.header(args, REPO, result({ structuredPatch: [divHunk] }, true)),
+    { arg: "a.ts" },
+  );
+});
+
+test("defaultToolView body: expanded is the args then the content", () => {
+  const args = { pattern: "x" };
+  assert.deepEqual(
+    defaultToolView.body(
+      args,
+      "expanded",
+      PLAIN,
+      result(undefined, false, "a\nb"),
+    ),
+    [{ text: '{\n  "pattern": "x"\n}\n\na\nb', kind: "result" }],
+  );
+  // Pending: the args alone expanded, nothing collapsed.
+  assert.deepEqual(defaultToolView.body(args, "expanded", PLAIN), [
+    { text: '{\n  "pattern": "x"\n}', kind: "result" },
+  ]);
+  assert.deepEqual(defaultToolView.body(args, "collapsed", PLAIN), []);
+});
+
+test("defaultToolView body: a collapsed error is its first line, hinted when more is hidden", () => {
+  const hinted = { ...PLAIN, expandHint: HINT };
+  assert.equal(
+    collapsedSummary(
+      defaultToolView,
+      {},
+      result(undefined, true, "boom\nat x"),
+      hinted,
+    ),
+    "boom (ctrl+o to expand)",
+  );
+  assert.equal(
+    collapsedSummary(
+      defaultToolView,
+      {},
+      result(undefined, true, "boom\nat x"),
+      PLAIN,
+    ),
+    "boom",
+  );
+  assert.equal(
+    collapsedSummary(
+      defaultToolView,
+      {},
+      result(undefined, true, "boom"),
+      hinted,
+    ),
+    "boom",
+  );
+});
+
+test("summarizedBody: expanded keeps the summary above the generic body", () => {
+  const args = { file_path: "/repo/a.ts" };
+  const read = result({ type: "text", file: { numLines: 2 } }, false, "a\nb");
+  assert.deepEqual(readView.body(args, "expanded", PLAIN, read), [
+    { text: "Read 2 lines", kind: "result" },
+    ...defaultToolView.body(args, "expanded", PLAIN, read),
+  ]);
 });
 
 test("webSearchView: quoted query header, Did N searches summary, no fold", () => {
@@ -356,7 +493,8 @@ test("webSearchView: quoted query header, Did N searches summary, no fold", () =
     '"latest node"',
   );
   assert.equal(
-    webSearchView.resultSummary(
+    collapsedSummary(
+      webSearchView,
       {},
       result({
         query: "q",
@@ -369,14 +507,15 @@ test("webSearchView: quoted query header, Did N searches summary, no fold", () =
     "Did 1 search in 4s",
   );
   assert.equal(
-    webSearchView.resultSummary(
+    collapsedSummary(
+      webSearchView,
       {},
       result({ durationSeconds: 10.2, searchCount: 2 }),
       PLAIN,
     ),
     "Did 2 searches in 10s",
   );
-  assert.equal(webSearchView.resultSummary({}, result({}), PLAIN), "");
+  assert.equal(collapsedSummary(webSearchView, {}, result({}), PLAIN), "");
   assert.equal(webSearchView.foldLabel, undefined);
 });
 
@@ -387,18 +526,24 @@ test("agentView: Done line from structured totals", () => {
     totalDurationMs: 14_400,
   };
   assert.equal(
-    agentView.resultSummary({ description: "d" }, result(structured), PLAIN),
+    collapsedSummary(
+      agentView,
+      { description: "d" },
+      result(structured),
+      PLAIN,
+    ),
     "Done (2 tool uses · 16.8k tokens · 14s)",
   );
   assert.equal(
-    agentView.resultSummary(
+    collapsedSummary(
+      agentView,
       {},
       result({ ...structured, totalToolUseCount: 1, totalDurationMs: 90_000 }),
       PLAIN,
     ),
     "Done (1 tool use · 16.8k tokens · 1m 30s)",
   );
-  assert.equal(agentView.resultSummary({}, result({}), PLAIN), "");
+  assert.equal(collapsedSummary(agentView, {}, result({}), PLAIN), "");
   assert.equal(
     agentView.header({ description: "Count files" }, PLAIN)?.arg,
     "Count files",
@@ -417,21 +562,23 @@ test("styled output strips to the plain output, method by method", () => {
   });
   const cases: [string, string][] = [
     [
-      editView.resultSummary({}, edit, ansi),
-      editView.resultSummary({}, edit, plain),
+      collapsedSummary(editView, {}, edit, ansi),
+      collapsedSummary(editView, {}, edit, plain),
     ],
     [
-      editView.resultBody!({}, edit, ansi)!,
-      editView.resultBody!({}, edit, plain)!,
+      hangingBlock(editView, {}, edit, ansi)!,
+      hangingBlock(editView, {}, edit, plain)!,
     ],
     [editView.foldLabel!(2, ANSI_STYLE), editView.foldLabel!(2, PLAIN_STYLE)],
     [
-      readView.resultSummary(
+      collapsedSummary(
+        readView,
         {},
         result({ type: "text", file: { numLines: 3 } }),
         ansi,
       ),
-      readView.resultSummary(
+      collapsedSummary(
+        readView,
         {},
         result({ type: "text", file: { numLines: 3 } }),
         plain,
@@ -439,12 +586,12 @@ test("styled output strips to the plain output, method by method", () => {
     ],
     [readView.foldLabel!(2, ANSI_STYLE), readView.foldLabel!(2, PLAIN_STYLE)],
     [
-      writeView.resultSummary({}, write, ansi),
-      writeView.resultSummary({}, write, plain),
+      collapsedSummary(writeView, {}, write, ansi),
+      collapsedSummary(writeView, {}, write, plain),
     ],
     [
-      writeView.resultBody!({}, write, ansi)!,
-      writeView.resultBody!({}, write, plain)!,
+      hangingBlock(writeView, {}, write, ansi)!,
+      hangingBlock(writeView, {}, write, plain)!,
     ],
   ];
   for (const [styled, expected] of cases) {
@@ -453,7 +600,7 @@ test("styled output strips to the plain output, method by method", () => {
   }
 });
 
-test("askUserQuestionView: header by outcome, one line per question", () => {
+test("askUserQuestionView: questions as the header arg, answers as its outcome, hidden while pending", () => {
   const args = {
     questions: [
       {
@@ -466,23 +613,30 @@ test("askUserQuestionView: header by outcome, one line per question", () => {
       },
     ],
   };
-  assert.equal(askUserQuestionView.header(args, PLAIN), undefined);
-  const answered = result({ answers: { "Cats or dogs?": "Dogs" } });
+  const arg = "· Cats or dogs? · Which color?";
+  assert.equal(askUserQuestionView.hiddenWhilePending, true);
+  assert.deepEqual(askUserQuestionView.header(args, PLAIN), { arg });
   assert.equal(
-    askUserQuestionView.header(args, PLAIN, answered)?.name,
-    "AskUserQuestion, user answered",
+    collapsedSummary(askUserQuestionView, args, undefined, PLAIN),
+    "· Cats or dogs? (Cats / Dogs)\n· Which color? (Red / Blue)",
   );
+  const answered = result({ answers: { "Cats or dogs?": "Dogs" } });
+  assert.deepEqual(askUserQuestionView.header(args, PLAIN, answered), {
+    name: "AskUserQuestion, user answered",
+    arg,
+    outcome: "Dogs",
+  });
   assert.equal(
-    askUserQuestionView.resultSummary(args, answered, PLAIN),
-    "· Cats or dogs?\n → Dogs",
+    collapsedSummary(askUserQuestionView, args, answered, PLAIN),
+    "· Cats or dogs? (Cats / Dogs)\n → Dogs\n· Which color? (Red / Blue)",
   );
   const declined = result(undefined, true, "rejected");
+  assert.deepEqual(askUserQuestionView.header(args, PLAIN, declined), {
+    name: "AskUserQuestion, user declined",
+    arg,
+  });
   assert.equal(
-    askUserQuestionView.header(args, PLAIN, declined)?.name,
-    "AskUserQuestion, user declined",
-  );
-  assert.equal(
-    askUserQuestionView.resultSummary(args, declined, PLAIN),
+    collapsedSummary(askUserQuestionView, args, declined, PLAIN),
     "· Cats or dogs? (Cats / Dogs)\n· Which color? (Red / Blue)",
   );
 });
@@ -502,8 +656,12 @@ test("askUserQuestionView: the user's notes follow the answer in full, aligned u
     },
   });
   assert.equal(
-    askUserQuestionView.resultSummary(args, answered, PLAIN),
-    "· Cats or dogs?\n → Dogs\n   big ones\n   that bark\n· Which color?\n → Red",
+    collapsedSummary(askUserQuestionView, args, answered, PLAIN),
+    "· Cats or dogs? (Cats)\n → Dogs\n   big ones\n   that bark\n· Which color? (Red)\n → Red",
+  );
+  assert.equal(
+    askUserQuestionView.header(args, PLAIN, answered).outcome,
+    "Dogs · Red",
   );
 });
 
@@ -520,9 +678,62 @@ test("askUserQuestionView: notes typed without choosing an option", () => {
     },
   });
   assert.equal(
-    askUserQuestionView.resultSummary(args, answered, PLAIN),
-    "· What happened?\n → (notes only)\n   This is typed in the notes field.",
+    collapsedSummary(askUserQuestionView, args, answered, PLAIN),
+    "· What happened? (A)\n → (notes only)\n   This is typed in the notes field.",
   );
+});
+
+test("askUserQuestionView: expanded shows descriptions and previews, then the answer", () => {
+  const args = {
+    questions: [
+      {
+        question: "Which library?",
+        options: [
+          { label: "date-fns", description: "Modular, functional" },
+          {
+            label: "luxon",
+            description: "Immutable, timezone-aware",
+            preview: 'DateTime.now().setZone("UTC")',
+          },
+          { label: "moment", description: 3, preview: null },
+        ],
+      },
+    ],
+  };
+  const answered = result({
+    answers: { "Which library?": "luxon" },
+    annotations: { "Which library?": { notes: "needs timezone support" } },
+  });
+  assert.deepEqual(
+    askUserQuestionView.body(args, "expanded", PLAIN, answered),
+    [
+      {
+        kind: "result",
+        text: [
+          "· Which library?",
+          "   - date-fns: Modular, functional",
+          "   - luxon: Immutable, timezone-aware",
+          '       DateTime.now().setZone("UTC")',
+          "   - moment",
+          " → luxon",
+          "   needs timezone support",
+        ].join("\n"),
+      },
+    ],
+  );
+});
+
+test("askUserQuestionView: a success without readable answers takes the generic body", () => {
+  const args = {
+    questions: [{ question: "Q?", options: [{ label: "A" }] }],
+  };
+  const unreadable = result(undefined, false, "User answered");
+  for (const level of ["collapsed", "expanded"] as const) {
+    assert.deepEqual(
+      askUserQuestionView.body(args, level, PLAIN, unreadable),
+      defaultToolView.body(args, level, PLAIN, unreadable),
+    );
+  }
 });
 
 test("askUserQuestionView: invalid input is flagged in the header with the CLI's error as summary", () => {
@@ -547,8 +758,8 @@ test("askUserQuestionView: invalid input is flagged in the header with the CLI's
       name: "AskUserQuestion (invalid input)",
     });
     assert.equal(
-      askUserQuestionView.resultSummary(args, rejected, PLAIN),
-      defaultToolView.resultSummary(args, rejected, PLAIN),
+      collapsedSummary(askUserQuestionView, args, rejected, PLAIN),
+      collapsedSummary(defaultToolView, args, rejected, PLAIN),
     );
   }
 });

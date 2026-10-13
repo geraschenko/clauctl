@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Container } from "@earendil-works/pi-tui";
+import { KeybindingsManager, setKeybindings } from "@earendil-works/pi-tui";
+import { CLAUCTL_KEYBINDINGS } from "../keybindings.ts";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import type {
   SDKMessage,
@@ -9,6 +11,9 @@ import type {
 import { allowFeedbackContext } from "../../core/protocol/index.ts";
 import type { SessionEntry } from "../../core/session/file.ts";
 import { Transcript } from "./transcript.ts";
+
+// The TUI hints read clauctl's keybindings (runInteractive installs them).
+setKeybindings(new KeybindingsManager(CLAUCTL_KEYBINDINGS, {}));
 
 // The Edit view's expanded diff reads pi's theme singleton; the TUI
 // entrypoints initialize it the same way.
@@ -1383,6 +1388,37 @@ test("resolve: a user frame that rendered text still takes its entry's tool-resu
   const text = renderedText(container);
   assert.match(text, /4 -old line/);
   assert.equal(text.match(/and a note/g)?.length, 1);
+});
+
+test("fold and compact-summary hints follow a rebinding of the already-rendered transcript", () => {
+  const { renderer, container } = makeRenderer();
+  renderer.append(
+    assistantMessage([
+      { type: "tool_use", id: "tool-1", name: "Read", input: { file: "x" } },
+    ]),
+  );
+  renderer.append(toolResultMessage("tool-1", "contents"));
+  renderer.appendEntry(boundaryEntry("b1", "cs1"));
+  renderer.appendEntry(summaryEntry("cs1"));
+  assert.match(renderedText(container), /Read 1 file \(ctrl\+o to expand\)/);
+  try {
+    setKeybindings(
+      new KeybindingsManager(CLAUCTL_KEYBINDINGS, {
+        "app.tools.expand": "ctrl+e",
+      }),
+    );
+    const rebound = renderedText(container);
+    assert.match(rebound, /Read 1 file \(ctrl\+e to expand\)/);
+    assert.match(rebound, /Compacted \(ctrl\+e to see full summary\)/);
+    setKeybindings(
+      new KeybindingsManager(CLAUCTL_KEYBINDINGS, { "app.tools.expand": [] }),
+    );
+    const unbound = renderedText(container);
+    assert.match(unbound, /Read 1 file\s*$/mu);
+    assert.match(unbound, /Compacted\s*$/mu);
+  } finally {
+    setKeybindings(new KeybindingsManager(CLAUCTL_KEYBINDINGS, {}));
+  }
 });
 
 test("compact summary: collapsed one-liner, full markdown when expanded", () => {

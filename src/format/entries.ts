@@ -15,6 +15,7 @@ import {
 import { displayUuid } from "../core/uuid.ts";
 import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
 import { entryViewFor } from "./entry-view/index.ts";
+import type { ToolCall } from "../core/session/track-tool-calls.ts";
 
 export type EntryFormatOptions = Readonly<{
   /** Prefix each line with the entry timestamp. */
@@ -51,12 +52,12 @@ function stringField(entry: SessionEntry, key: string): string {
 /** One line: `<displayUuid(uuid) | blank-padded> <type> <summary> <size>`,
  *  the size right-aligned at `options.width` (the line overflows rather
  *  than shrink the summary below MIN_SUMMARY_CHARS; a 0 size shows no
- *  column at all), without a trailing newline. `toolNames` is the stream's
- *  tool_use id → name map so far (trackToolNames). */
+ *  column at all), without a trailing newline. `toolCalls` is the stream's
+ *  tool_use id → name map so far (trackToolCalls). */
 export function formatEntryLine(
   entry: SessionEntry,
   options: EntryFormatOptions,
-  toolNames: ReadonlyMap<string, string>,
+  toolCalls: ReadonlyMap<string, ToolCall>,
 ): string {
   const columns: string[] = [];
   if (options.timestamps) {
@@ -77,7 +78,7 @@ export function formatEntryLine(
   const sizeColumn = size === 0 ? "" : ` ${formatSize(size)}`;
   const bodyWidth = options.width - sizeColumn.length;
   const summary = truncateText(
-    view.summary(entry, toolNames, options.width),
+    view.summary(entry, toolCalls, options.width),
     Math.max(bodyWidth - head.length, MIN_SUMMARY_CHARS),
   );
   const body = `${head}${summary}`.trimEnd();

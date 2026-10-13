@@ -34,6 +34,7 @@ import { isHumanPrompt } from "../../core/session/entry-predicates.ts";
 import type { TreeSettings } from "../../core/settings.ts";
 import { keyHints } from "../keybindings.ts";
 import { theme } from "../theme.ts";
+import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 
 const MAX_VISIBLE_LINES = 15;
 
@@ -151,7 +152,7 @@ class TreeLines {
   private readonly parentMap: ParentMap;
   private readonly byUuid: ReadonlyMap<UUID, SessionEntry>;
   private readonly currentLeafId: TreeNodeStr | null;
-  private readonly toolNames: ReadonlyMap<string, string>;
+  private readonly toolCalls: ReadonlyMap<string, ToolCall>;
   private readonly treeSettings: TreeSettings;
   private lines: readonly DagLine[] = [];
   private width: number | undefined;
@@ -160,13 +161,13 @@ class TreeLines {
     parentMap: ParentMap,
     byUuid: ReadonlyMap<UUID, SessionEntry>,
     currentLeafId: TreeNodeStr | null,
-    toolNames: ReadonlyMap<string, string>,
+    toolCalls: ReadonlyMap<string, ToolCall>,
     treeSettings: TreeSettings,
   ) {
     this.parentMap = parentMap;
     this.byUuid = byUuid;
     this.currentLeafId = currentLeafId;
-    this.toolNames = toolNames;
+    this.toolCalls = toolCalls;
     this.treeSettings = treeSettings;
   }
 
@@ -177,7 +178,7 @@ class TreeLines {
         this.parentMap,
         this.byUuid,
         this.currentLeafId,
-        this.toolNames,
+        this.toolCalls,
         {
           filter: (id, entry) =>
             passesFilter(entry, id === this.currentLeafId, "conversation"),
@@ -243,7 +244,7 @@ export class TreeSelectorComponent extends Container implements Focusable {
     leaf: TreeNodeRef | null,
     displayTree: DisplayTree,
     byUuid: ReadonlyMap<UUID, SessionEntry>,
-    toolNames: ReadonlyMap<string, string>,
+    toolCalls: ReadonlyMap<string, ToolCall>,
     treeSettings: TreeSettings,
     onSelect: (pick: TreeNodeRef) => void,
     onCancel: () => void,
@@ -260,7 +261,7 @@ export class TreeSelectorComponent extends Container implements Focusable {
       displayTree.parentMap,
       byUuid,
       currentLeafId,
-      toolNames,
+      toolCalls,
       treeSettings,
     );
     this.onSelect = onSelect;

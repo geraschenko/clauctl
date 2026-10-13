@@ -30,8 +30,8 @@ commit ad83fc2) done 2026-10-07. Changes:
 - key behaviour checked against native (parity scenarios); Cancel is
   `CANCEL_DENY`, which ends the turn like native.
 
-Deferred: docs/follow-ups/{format-messages-tool-views,
-interactive-mode-split}.md; the input slot: docs/specs/input-slot.md;
+Deferred: docs/specs/presentation-policy.md (`format` through tool
+views); docs/follow-ups/interactive-mode-split.md; the input slot: docs/specs/input-slot.md;
 dialog keybindings:
 docs/specs/dialog-keybindings.md;
 Tab on an allow row: docs/specs/permission-amend-allow.md.

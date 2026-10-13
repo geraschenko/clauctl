@@ -2,7 +2,9 @@
 
 > Status: **implemented.** Supersedes the `format` half of
 > `docs/specs/convenience-commands.md` (`completion` remains there). Phase-4 item
-> in `docs/implementation-plan.md`.
+> in `docs/implementation-plan.md`. Tool call/result rendering and the
+> `--tool-results` flag are superseded by `docs/specs/presentation-policy.md`
+> (stage 1 removed `none` and `--max-error-lines`).
 
 ## SPEC (stable requirements)
 

@@ -132,7 +132,10 @@ test("webfetch: host label; mcp: generic dialog with the rule label", () => {
   const { request, cwd } = probeRequest("mcp");
   const mcp = permissionDialog(request, { cwd, style: PLAIN_STYLE });
   assert.equal(mcp.title, "Greet");
-  assert.deepEqual(mcp.body, ["mcp__probe__greet", 'name: "Anton"']);
+  assert.deepEqual(mcp.body, [
+    'mcp__probe__greet({"name":"Anton"})',
+    'name: "Anton"',
+  ]);
   assert.equal(
     mcp.rows[1]!.label,
     `Yes, and don't ask again for mcp__probe__greet in ${cwd}`,

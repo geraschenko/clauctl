@@ -30,20 +30,23 @@ import {
   USER_GLYPH,
 } from "../glyphs.ts";
 import { renderAttachmentEntry } from "../api-messages/render-attachment.ts";
-import { toolViewFor } from "./tool-view/index.ts";
+import { oneLineHeader, toolViewFor } from "./tool-view/index.ts";
+import { toolResultsOfContent } from "../sdk-render.ts";
 import { attachmentViewFor } from "./attachment-view/index.ts";
 import { oneLinePrefix } from "../../core/generated/text.ts";
 import { jsonLength, recordCharCount } from "./payload.ts";
 import { PLAIN_STYLE } from "../style.ts";
+import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 
 export interface EntryView {
   readonly glyph: string;
   /** One line; `maxChars` is the sink's width — an upper bound on what it
    *  can show (the sink still truncates: it alone knows its columns). Text-
    *  bearing parts go through oneLinePrefix(text, maxChars). */
+  // TDC: wait a second, why isn't this taking a BodyLevel argument? Why doesn't EntryView have a `body` method like ToolView? We need to be able to show all entries in collapsed or expanded view.
   summary(
     entry: SessionEntry,
-    toolNames: ReadonlyMap<string, string>,
+    toolCalls: ReadonlyMap<string, ToolCall>,
     maxChars: number,
   ): string;
   size(entry: SessionEntry): number;
@@ -92,14 +95,14 @@ export const compactBoundaryView: EntryView = {
 
 export const compactSummaryView: EntryView = {
   glyph: COMPACT_SUMMARY_GLYPH,
-  summary: (entry, _toolNames, maxChars) =>
+  summary: (entry, _toolCalls, maxChars) =>
     oneLinePrefix(entryText(entry), maxChars),
   size: messageTextLength,
 };
 
 export const promptView: EntryView = {
   glyph: USER_GLYPH,
-  summary: (entry, _toolNames, maxChars) =>
+  summary: (entry, _toolCalls, maxChars) =>
     oneLinePrefix(queuedCommandPrompt(entry) ?? entryText(entry), maxChars),
   size: (entry) =>
     queuedCommandPrompt(entry)?.length ?? messageTextLength(entry),
@@ -116,9 +119,9 @@ function attachmentType(entry: SessionEntry): string {
  *  criterion 5): the sum of its rendered texts, 0 when it renders nothing. */
 export const attachmentEntryView: EntryView = {
   glyph: ATTACHMENT_GLYPH,
-  summary(entry, _toolNames, maxChars) {
+  summary(entry, _toolCalls, maxChars) {
     const type = attachmentType(entry);
-    const summary = attachmentViewFor(type).summary(entry.attachment, maxChars);
+    const summary = attachmentViewFor(type).header(entry.attachment, maxChars);
     return summary === "" ? type : `${type}: ${summary}`;
   },
   size(entry) {
@@ -144,17 +147,38 @@ export function toolResultBlocks(
   return recordBlocks(entry).filter((block) => block.type === "tool_result");
 }
 
+/** The call a result renders through when its call is unknown (a stream
+ *  joined mid-turn, a resumed session's earlier calls). */
+export const UNKNOWN_TOOL_CALL: ToolCall = { name: "tool", input: undefined };
+
+/** The resolved one-line header of the entry's first result, marked failed
+ *  per `isError` (the classifier's verdict over all its result blocks). The
+ *  entry's `toolUseResult` is the live `tool_use_result` (pinned by
+ *  tests/sdk/ask-user-question.test.ts, 4.1). */
 function toolResultSummary(
   entry: SessionEntry,
-  toolNames: ReadonlyMap<string, string>,
+  toolCalls: ReadonlyMap<string, ToolCall>,
+  maxChars: number,
+  isError: boolean,
 ): string {
-  const results = toolResultBlocks(entry);
-  const toolUseId = results[0]?.tool_use_id;
-  const name =
-    (typeof toolUseId === "string" ? toolNames.get(toolUseId) : undefined) ??
-    "tool";
-  const isError = results.some((block) => block.is_error === true);
-  return `${name}: ${isError ? "error" : "ok"}`;
+  const results = toolResultsOfContent(
+    isRecord(entry.message) ? entry.message.content : undefined,
+    entry.toolUseResult,
+  );
+  const first = results[0];
+  const call =
+    (first === undefined ? undefined : toolCalls.get(first.toolCallId)) ??
+    UNKNOWN_TOOL_CALL;
+  const header = toolViewFor(call.name).header(
+    call.input,
+    { cwd: entryCwd(entry), style: PLAIN_STYLE },
+    first,
+  );
+  return oneLineHeader(call.name, header, isError, maxChars);
+}
+
+function entryCwd(entry: SessionEntry): string | undefined {
+  return typeof entry.cwd === "string" ? entry.cwd : undefined;
 }
 
 /** A result's content is a string or text blocks; anything else counts by
@@ -181,24 +205,26 @@ function toolResultSize(entry: SessionEntry): number {
 
 export const toolResultView: EntryView = {
   glyph: TOOL_RESULT_GLYPH,
-  summary: toolResultSummary,
+  summary: (entry, toolCalls, maxChars) =>
+    toolResultSummary(entry, toolCalls, maxChars, false),
   size: toolResultSize,
 };
 
 export const toolResultErrorView: EntryView = {
   glyph: TOOL_RESULT_ERROR_GLYPH,
-  summary: toolResultSummary,
+  summary: (entry, toolCalls, maxChars) =>
+    toolResultSummary(entry, toolCalls, maxChars, true),
   size: toolResultSize,
 };
 
 export const userTextView: EntryView = {
   glyph: USER_BUT_NON_HUMAN_GLYPH,
-  summary: (entry, _toolNames, maxChars) =>
+  summary: (entry, _toolCalls, maxChars) =>
     oneLinePrefix(entryText(entry), maxChars),
   size: messageTextLength,
 };
 
-/** `[Name: description — arg]`, absent parts (and the `—`) omitted. */
+/** The call's pending one-line header. */
 function toolCallPart(
   block: Record<string, unknown>,
   cwd: string | undefined,
@@ -209,21 +235,15 @@ function toolCallPart(
     cwd,
     style: PLAIN_STYLE,
   });
-  const parts = [header?.description, header?.arg]
-    .filter((part): part is string => part !== undefined)
-    .map((part) => oneLinePrefix(part, maxChars));
-  const headerName = header?.name ?? name;
-  return parts.length === 0
-    ? `[${headerName}]`
-    : `[${headerName}: ${parts.join(" — ")}]`;
+  return oneLineHeader(name, header, false, maxChars);
 }
 
 function assistantSummary(
   entry: SessionEntry,
-  _toolNames: ReadonlyMap<string, string>,
+  _toolCalls: ReadonlyMap<string, ToolCall>,
   maxChars: number,
 ): string {
-  const cwd = typeof entry.cwd === "string" ? entry.cwd : undefined;
+  const cwd = entryCwd(entry);
   const parts: string[] = [];
   for (const block of recordBlocks(entry)) {
     if (block.type === "thinking") {
@@ -324,7 +344,7 @@ function bookkeepingSummary(entry: SessionEntry): string {
 
 export const otherView: EntryView = {
   glyph: OTHER_ENTRY_GLYPH,
-  summary(entry, _toolNames, maxChars) {
+  summary(entry, _toolCalls, maxChars) {
     const summary = bookkeepingSummary(entry);
     if (summary !== "") {
       return oneLinePrefix(summary, maxChars);

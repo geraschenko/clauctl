@@ -7,6 +7,7 @@
 
 import { homedir } from "node:os";
 import { isAbsolute, normalize, resolve } from "node:path";
+import { oneLine, truncateText } from "../../../core/generated/text.ts";
 
 /** Defensive string-field read: generated types describe the schema, but a
  *  wire payload can take any shape, and views must never crash on one. */
@@ -38,4 +39,32 @@ export function abbreviatePath(path: string, cwd: string | undefined): string {
     return `~${path.slice(home.length)}`;
   }
   return path;
+}
+
+/** Argument keys that identify a call of a tool without a view, in display
+ *  order. */
+export const PREFERRED_ARG_KEYS = ["path", "file_path", "command", "pattern"];
+
+/** The call's identifying arguments as text: its preferred keys as
+ *  `key: value`, else its JSON. Untruncated; sinks truncate. */
+export function identifyingArgs(args: unknown): string {
+  if (typeof args === "string") {
+    return args;
+  }
+  if (typeof args !== "object" || args === null) {
+    return JSON.stringify(args) ?? String(args);
+  }
+  const record = args as Record<string, unknown>;
+  const preferred = PREFERRED_ARG_KEYS.filter(
+    (key) => record[key] !== undefined,
+  ).map((key) => `${key}: ${String(record[key])}`);
+  return preferred.length > 0
+    ? preferred.join(", ")
+    : (JSON.stringify(args) ?? "{}");
+}
+
+/** `identifyingArgs` on one line, truncated to `maxChars`: the coalesced-run
+ *  line's argument text. */
+export function formatToolArguments(args: unknown, maxChars: number): string {
+  return truncateText(oneLine(identifyingArgs(args)), maxChars);
 }

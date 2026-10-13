@@ -12,10 +12,10 @@ import { oneLinePrefix } from "../../../core/generated/text.ts";
 /** Allow feedback as the user typed it; another hook's context under its
  *  hook name. */
 export const hookAdditionalContextView: AttachmentView<unknown> = {
-  summary(payload, maxChars) {
+  header(payload, maxChars) {
     const hookContext = hookAdditionalContext(payload);
     return hookContext === undefined
-      ? defaultAttachmentView.summary(payload, maxChars)
+      ? defaultAttachmentView.header(payload, maxChars)
       : oneLinePrefix(
           hookContextDisplayText(hookContext.hookName, hookContext.context),
           maxChars,

@@ -6,6 +6,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { READ_ONLY_TOOLS, toolViewFor } from "../../format/entry-view/index.ts";
 import { ANSI_STYLE } from "../../format/style.ts";
+import { expandHint } from "../keybindings.ts";
 import { displayThinkingSeconds, hasThinking } from "./thinking.ts";
 import type { TranscriptItem } from "./transcript-item.ts";
 
@@ -87,10 +88,26 @@ export function foldRunComponent(run: TranscriptItem[]): Component | undefined {
   if (!sawThinking) {
     line = line.charAt(0).toUpperCase() + line.slice(1);
   }
+  const text = new Text("", 1, 0);
   const container = new Container();
   container.addChild(new Spacer(1));
-  container.addChild(
-    new Text(` ${ANSI_STYLE.grey(`${line} (ctrl+o to expand)`)}`, 1, 0),
-  );
-  return container;
+  container.addChild(text);
+  // setText drops Text's wrap cache, so it runs only when the hint changes.
+  let shownHint: string | undefined | null = null;
+  return {
+    render(width) {
+      const hint = expandHint("to expand");
+      if (hint !== shownHint) {
+        shownHint = hint;
+        text.setText(
+          // TDC: this seems like a logical place to truncate so that there's room for the hint, but I'm not sure I'm understanding everything properly. Evaluate critically please.
+          ` ${ANSI_STYLE.grey(hint === undefined ? line : `${line} ${hint}`)}`,
+        );
+      }
+      return container.render(width);
+    },
+    invalidate() {
+      container.invalidate();
+    },
+  };
 }

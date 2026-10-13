@@ -11,7 +11,7 @@ interface TokenUsagePayload {
 }
 
 export const tokenUsageView: AttachmentView<TokenUsagePayload> = {
-  summary(payload) {
+  header(payload) {
     const used = numberField(payload, "used");
     const total = numberField(payload, "total");
     const remaining = numberField(payload, "remaining");

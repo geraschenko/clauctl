@@ -1,11 +1,11 @@
 /**
  * Plain-text rendering of individual SDK messages: the piece renderers
- * (tool-call lines, result summaries, arg formatting) shared by the messages
+ * (assistant bodies, tool results via tool-text.ts) shared by the messages
  * path (messages.ts) and the events path, plus `formatSdkMessage`, the
  * whole-message assembly `format events` uses. Conversions from SDK shapes
  * reuse src/format/sdk-render.ts (single source of truth with the TUI); this
- * file only decides what the text looks like. No ANSI/color ever — the
- * output is consumed by LLMs.
+ * file only decides what the text looks like. It generates no ANSI/color
+ * (the output is consumed by LLMs); escapes inside tool output pass through.
  */
 
 import type { UUID } from "node:crypto";
@@ -17,20 +17,18 @@ import type {
 import type { CompactionMetadata } from "../core/session/file.ts";
 import type { RenderAssistant, RenderToolResult } from "./render-types.ts";
 import { renderAssistant, toolResultsOf, userText } from "./sdk-render.ts";
-import {
-  countLines,
-  oneLine,
-  summarizeUnknown,
-  truncateText,
-} from "../core/generated/text.ts";
+import { oneLine, truncateText } from "../core/generated/text.ts";
+import type { ToolCall } from "../core/session/track-tool-calls.ts";
+import { type BodyLevel, UNKNOWN_TOOL_CALL } from "./entry-view/index.ts";
+import { toolTextLines } from "./tool-text.ts";
 import type { MessageFormatOptions } from "./types.ts";
 
 /**
  * Mutable rendering context threaded through a whole stream: tool_use id →
- * tool name (results are named by their call).
+ * call (results render through their call's view).
  */
 export interface FormatState {
-  toolNames: Map<string, string>;
+  toolCalls: Map<string, ToolCall>;
   /** Full text of queued prompts, rendered at their dequeue (events mode);
    * seeded from a snapshot record's queued messages. */
   queuedMessages: Map<UUID, SDKUserMessage>;
@@ -41,7 +39,7 @@ export interface FormatState {
 
 export function newFormatState(): FormatState {
   return {
-    toolNames: new Map(),
+    toolCalls: new Map(),
     queuedMessages: new Map(),
     boundaryMetadata: new Map(),
   };
@@ -55,41 +53,23 @@ export function annotation(content: string): string {
   return `[${truncateText(oneLine(content), ANNOTATION_CHARS)}]`;
 }
 
-export const PREFERRED_ARG_KEYS = ["path", "file_path", "command", "pattern"];
-
-export function formatToolArguments(args: unknown, maxChars: number): string {
-  if (typeof args !== "object" || args === null) {
-    return summarizeUnknown(args, maxChars);
-  }
-  const record = args as Record<string, unknown>;
-  const preferred = PREFERRED_ARG_KEYS.filter(
-    (key) => record[key] !== undefined,
-  ).map((key) => `${key}: ${String(record[key])}`);
-  const text =
-    preferred.length > 0 ? preferred.join(", ") : JSON.stringify(args);
-  return truncateText(oneLine(text ?? "{}"), maxChars);
+/** The body level `--tool-results` selects. */
+export function toolResultLevel(options: MessageFormatOptions): BodyLevel {
+  return options.toolResults === "full" ? "expanded" : "collapsed";
 }
 
-export function formatToolResult(
+/** A result rendered through its call's view. */
+export function toolResultText(
   result: RenderToolResult,
   formatState: FormatState,
   options: MessageFormatOptions,
-): string | undefined {
-  if (options.toolResults === "none") {
-    return undefined;
-  }
-  const name = formatState.toolNames.get(result.toolCallId) ?? "tool";
-  const status = result.isError ? "error" : "ok";
-  const text = result.content;
-  const summary = `[${name}:${status} ${countLines(text)} lines, ${Buffer.byteLength(text, "utf8")} bytes]`;
-  if (options.toolResults === "summary" && !result.isError) {
-    return summary;
-  }
-  const snippet =
-    options.toolResults === "summary"
-      ? text.split("\n").slice(0, options.maxErrorLines).join("\n")
-      : text;
-  return snippet === "" ? summary : `${summary}\n${snippet}`;
+): string {
+  return toolTextLines(
+    formatState.toolCalls.get(result.toolCallId) ?? UNKNOWN_TOOL_CALL,
+    toolResultLevel(options),
+    options.maxToolArgChars,
+    result,
+  ).join("\n");
 }
 
 function formatUser(
@@ -106,16 +86,13 @@ function formatUser(
   const text = userText(message);
   const chunks = text === "" ? [] : [`== user ==\n${text}`];
   for (const result of results) {
-    const chunk = formatToolResult(result, formatState, options);
-    if (chunk !== undefined) {
-      chunks.push(chunk);
-    }
+    chunks.push(toolResultText(result, formatState, options));
   }
   return chunks.length === 0 ? undefined : chunks.join("\n\n");
 }
 
 /** The assistant lines without the speaker header (the messages path decides
- *  headers itself). Registers tool-call ids in `formatState.toolNames`. */
+ *  headers itself). Registers tool calls in `formatState.toolCalls`. */
 export function assistantBody(
   rendered: RenderAssistant,
   formatState: FormatState,
@@ -127,13 +104,14 @@ export function assistantBody(
   }
   for (const block of rendered.content) {
     if (block.type === "toolCall") {
-      formatState.toolNames.set(block.id, block.name);
-      const args = formatToolArguments(
-        block.arguments,
-        options.maxToolArgChars,
-      );
+      const call: ToolCall = { name: block.name, input: block.arguments };
+      formatState.toolCalls.set(block.id, call);
       lines.push(
-        args === "" ? `[tool:${block.name}]` : `[tool:${block.name} ${args}]`,
+        ...toolTextLines(
+          call,
+          toolResultLevel(options),
+          options.maxToolArgChars,
+        ),
       );
     } else if (block.type === "text" && block.text !== "") {
       lines.push(block.text);

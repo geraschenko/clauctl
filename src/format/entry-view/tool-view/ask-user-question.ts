@@ -1,16 +1,18 @@
-// claude's AskUserQuestion rendering
-// (docs/specs/ask-user-question.md, Behaviour 8): no header while pending
-// (the dialog presents the call), an outcome as the header name once
-// resolved, and one `· ` block per question as the summary — the answer
-// from the structured result followed by the user's notes in full once
-// answered (claude omits the notes), the option labels once declined.
+// AskUserQuestion rendering, after claude's (docs/specs/ask-user-question.md,
+// Behaviour 8) but closer to a conversational turn
+// (docs/specs/presentation-policy/stage-1-views.md, "AskUserQuestion"):
+// hidden in the TUI while pending (the dialog presents the call); the
+// questions as the header arg and the answers as its outcome; one `· `
+// block per question with its option labels (collapsed) or its options'
+// descriptions and previews (expanded), followed once answered by the
+// answer and the user's notes in full (claude omits the notes).
 
 import type { AskUserQuestionOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import { isRecord } from "../../../core/generated/util.ts";
 import type { RenderToolResult } from "../../render-types.ts";
 import { defaultToolView } from "./default-tool-view.ts";
 import type { AskUserQuestionInput } from "./generated.ts";
-import type { ToolHeader, ToolView } from "./tool-view.ts";
+import type { BodyLevel, ToolHeader, ToolView } from "./tool-view.ts";
 
 /** The CLI's answer to input that fails the tool's schema; the rejected
  *  call stays in the transcript (pinned by
@@ -47,51 +49,119 @@ function isWellFormed(args: unknown): args is AskUserQuestionInput {
   );
 }
 
-export const askUserQuestionView: ToolView<AskUserQuestionInput> = {
-  header(args, _context, result) {
-    if (result === undefined) {
-      // No transcript display while pending. The dialog presents the call.
+/** A question's answer and the user's notes on it. */
+interface Answer {
+  readonly text: string;
+  readonly notes: string | undefined;
+}
+
+/** The answers by question from a successful result's structured output;
+ *  undefined when unreadable. The cast is Partial and the fields read are
+ *  runtime-checked — the wire payload is untrusted. */
+function answersOf(
+  toolUseResult: unknown,
+): ((question: string) => Answer | undefined) | undefined {
+  const output = toolUseResult as
+    Partial<AskUserQuestionOutput> | null | undefined;
+  const answers: unknown = output?.answers;
+  if (!isRecord(answers)) {
+    return undefined;
+  }
+  return (question) => {
+    const text = answers[question];
+    if (typeof text !== "string") {
       return undefined;
     }
-    if (!isWellFormed(args) || isRejectedInput(result)) {
+    const notes: unknown = output?.annotations?.[question]?.notes;
+    return {
+      text,
+      notes: typeof notes === "string" && notes !== "" ? notes : undefined,
+    };
+  };
+}
+
+function optionalString(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+function questionLines(
+  { question, options }: AskUserQuestionInput["questions"][number],
+  level: BodyLevel,
+  answer: Answer | undefined,
+): string[] {
+  const lines =
+    level === "collapsed"
+      ? [`· ${question} (${options.map(({ label }) => label).join(" / ")})`]
+      : [
+          `· ${question}`,
+          ...options.flatMap((option) => {
+            const description = optionalString(option.description);
+            const preview = optionalString(option.preview);
+            return [
+              description === undefined
+                ? `   - ${option.label}`
+                : `   - ${option.label}: ${description}`,
+              ...(preview === undefined
+                ? []
+                : preview.split("\n").map((line) => `       ${line}`)),
+            ];
+          }),
+        ];
+  if (answer !== undefined) {
+    lines.push(` → ${answer.text}`);
+    if (answer.notes !== undefined) {
+      lines.push(...answer.notes.split("\n").map((line) => `   ${line}`));
+    }
+  }
+  return lines;
+}
+
+export const askUserQuestionView: ToolView<AskUserQuestionInput> = {
+  hiddenWhilePending: true,
+  header(args, _context, result) {
+    if (
+      !isWellFormed(args) ||
+      (result !== undefined && isRejectedInput(result))
+    ) {
       return INVALID_INPUT_HEADER;
     }
+    const arg = args.questions.map(({ question }) => `· ${question}`).join(" ");
+    if (result === undefined) {
+      return { arg };
+    }
+    const answerOf = result.isError
+      ? undefined
+      : answersOf(result.toolUseResult);
+    const answers = args.questions.flatMap(
+      ({ question }) => answerOf?.(question)?.text ?? [],
+    );
     return {
       name: result.isError
         ? "AskUserQuestion, user declined"
         : "AskUserQuestion, user answered",
+      arg,
+      ...(answers.length === 0 ? {} : { outcome: answers.join(" · ") }),
     };
   },
-  resultSummary(args, result, context) {
-    if (!isWellFormed(args) || isRejectedInput(result)) {
-      return defaultToolView.resultSummary(args, result, context);
+  body(args, level, context, result) {
+    if (
+      !isWellFormed(args) ||
+      (result !== undefined && isRejectedInput(result))
+    ) {
+      return defaultToolView.body(args, level, context, result);
     }
-    if (result.isError) {
-      return args.questions
-        .map(
-          ({ question, options }) =>
-            `· ${question} (${options.map(({ label }) => label).join(" / ")})`,
-        )
-        .join("\n");
+    const answerOf =
+      result === undefined || result.isError
+        ? () => undefined
+        : answersOf(result.toolUseResult);
+    if (answerOf === undefined) {
+      return defaultToolView.body(args, level, context, result);
     }
-    const output = result.toolUseResult as
-      Partial<AskUserQuestionOutput> | null | undefined;
-    const answers = output?.answers;
-    if (!isRecord(answers)) {
-      return defaultToolView.resultSummary(args, result, context);
-    }
-    return args.questions
-      .flatMap(({ question }) => {
-        const answer = answers[question];
-        if (typeof answer !== "string") return [];
-        const notes = output?.annotations?.[question]?.notes;
-        return [
-          `· ${question}\n → ${answer}`,
-          ...(typeof notes === "string" && notes !== ""
-            ? notes.split("\n").map((line) => `   ${line}`)
-            : []),
-        ];
-      })
+    const text = args.questions
+      .flatMap((question) =>
+        questionLines(question, level, answerOf(question.question)),
+      )
       .join("\n");
+    return [{ text, kind: "result" }];
   },
 };

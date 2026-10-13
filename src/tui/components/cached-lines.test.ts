@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Component } from "@earendil-works/pi-tui";
+import { KeybindingsManager, setKeybindings } from "@earendil-works/pi-tui";
+import { CLAUCTL_KEYBINDINGS } from "../keybindings.ts";
 import { CachedLinesComponent } from "./cached-lines.ts";
 import { ToolExecutionComponent } from "./tool-execution.ts";
 import { UserCommandComponent } from "./user-command.ts";
 import { UserMessageComponent } from "./user-message.ts";
+
+// The TUI hints read clauctl's keybindings (runInteractive installs them).
+setKeybindings(new KeybindingsManager(CLAUCTL_KEYBINDINGS, {}));
 
 // The caching contract: repeat renders at the same width return the SAME
 // array (reference identity — the per-frame tree walk must not recompute),
@@ -99,4 +104,29 @@ test("ToolExecutionComponent with a subagent child appends live lines", () => {
   component.setExpanded(true);
   const expanded = component.render(80);
   assert.ok(expanded.join("\n").includes("child"));
+});
+
+test("cached local-command and subagent hints follow a rebinding", () => {
+  const command = new UserCommandComponent("/compact");
+  command.setOutput("line 1\nline 2");
+  const agent = new ToolExecutionComponent("Agent", { prompt: "go" }, "/");
+  agent.addSubagentChild(new UserMessageComponent("child"));
+  assert.match(command.render(80).join("\n"), /ctrl\+o to expand/);
+  assert.match(agent.render(80).at(-1)!, /ctrl\+o to expand/);
+  try {
+    setKeybindings(
+      new KeybindingsManager(CLAUCTL_KEYBINDINGS, {
+        "app.tools.expand": "ctrl+e",
+      }),
+    );
+    assert.match(command.render(80).join("\n"), /ctrl\+e to expand/);
+    assert.match(agent.render(80).at(-1)!, /ctrl\+e to expand/);
+    setKeybindings(
+      new KeybindingsManager(CLAUCTL_KEYBINDINGS, { "app.tools.expand": [] }),
+    );
+    assert.doesNotMatch(command.render(80).join("\n"), /to expand/);
+    assert.doesNotMatch(agent.render(80).join("\n"), /to expand/);
+  } finally {
+    setKeybindings(new KeybindingsManager(CLAUCTL_KEYBINDINGS, {}));
+  }
 });

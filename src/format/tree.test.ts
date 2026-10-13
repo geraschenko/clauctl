@@ -10,6 +10,7 @@ import {
   treeLines,
   type TreeFormatOptions,
 } from "./tree.ts";
+import type { ToolCall } from "../core/session/track-tool-calls.ts";
 
 /** Deterministic uuids whose first 8 chars are readable: uuid(1) renders as
  *  "00000001". */
@@ -500,7 +501,8 @@ test("all shows every node, with the tool call and result glyphs", () => {
     render(toolSession(), { filter: "all" }),
     "❯  00000001 Run a tool\n" +
       "▸  00000002 [Bash]\n" +
-      "⤷  00000003 Bash: ok\n" +
+      // TDC: I kind of dislike that the result looks just like the call, especially since the results always appear right under the calls (so it's not like the duplication helps the user identify what this is a result for). Let's brainstorm some other ways the too present the results. Can we do something like "[Bash: 5 lines, 45 bytes]" here, or does something about our new formatting scheme prohibit that? If the result is a single line, I'd prefer to just include the line. In the case of a Bash error, I'd like to include the first line of stderr, and perhaps the exit code.
+      "⤷  00000003 [Bash]\n" +
       "●  00000004 Done\n" +
       `[cursor: ${uuid(4)}]\n`,
   );
@@ -511,7 +513,7 @@ test("size column: char counts right-aligned at the width on every row", () => {
     render(toolSession(), { filter: "all", width: 40, sizes: true }),
     "❯  00000001 Run a tool                10\n" +
       "▸  00000002 [Bash]\n" +
-      "⤷  00000003 Bash: ok                   2\n" +
+      "⤷  00000003 [Bash]                     2\n" +
       "●  00000004 Done                       4\n" +
       `[cursor: ${uuid(4)}]\n`,
   );
@@ -630,8 +632,8 @@ test("summary: user text, compact summary, tool results", () => {
       ],
     },
   });
-  assert.equal(summaryOf(result(false)), "⤷  tool: ok");
-  assert.equal(summaryOf(result(true)), "✗  tool: error");
+  assert.equal(summaryOf(result(false)), "⤷  [tool]");
+  assert.equal(summaryOf(result(true)), "✗  [tool → error]");
 });
 
 test("summary: attachments carry their type and the attachment view's text", () => {
@@ -687,7 +689,10 @@ test("summary: tool calls carry the tool header", () => {
     summaryOf(call("WebSearch", { query: "q" })),
     '▸  [Web Search: "q"]',
   );
-  assert.equal(summaryOf(call("Grep", "not a record")), "▸  [Grep]");
+  assert.equal(
+    summaryOf(call("Grep", "not a record")),
+    "▸  [Grep: not a record]",
+  );
 });
 
 test("summary: assistant parts, abnormal stop_reason, no content", () => {
@@ -835,9 +840,9 @@ test("treeLines omitUuid drops the uuid column and the ~ marker", () => {
   ];
   const byUuid = entriesByUuid(entries);
   const fullTree = buildTree(entries, () => {});
-  const toolNames = new Map<string, string>();
+  const toolCalls = new Map<string, ToolCall>();
   const labels = (omitUuids: boolean): string[] =>
-    treeLines(fullTree, byUuid, null, toolNames, {
+    treeLines(fullTree, byUuid, null, toolCalls, {
       filter: () => true,
       width: 100,
       omitUuids,

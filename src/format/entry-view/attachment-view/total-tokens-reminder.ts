@@ -14,7 +14,7 @@ const TAGS_LENGTH = "<total_tokens></total_tokens>".length;
 
 export const totalTokensReminderView: AttachmentView<TotalTokensReminderPayload> =
   {
-    summary(payload, maxChars) {
+    header(payload, maxChars) {
       const text = sourcePrefix(
         stringField(payload, "text") ?? "",
         maxChars + TAGS_LENGTH,
