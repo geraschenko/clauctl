@@ -62,17 +62,27 @@ test("base: key elements compare with Object.is, not deep equality", () => {
 });
 
 test("UserMessageComponent caches", () => {
-  assertCachedRendering(new UserMessageComponent("hello there"), 80);
+  assertCachedRendering(
+    new UserMessageComponent(
+      { kind: "prompt", text: "hello there" },
+      "expanded",
+    ),
+    80,
+  );
 });
 
 test("UserCommandComponent caches; setOutput and setExpanded recompute", () => {
-  const component = new UserCommandComponent("/compact");
+  const component = new UserCommandComponent({
+    kind: "slashCommand",
+    command: "/compact",
+    args: "",
+  });
   assertCachedRendering(component, 80);
   const before = component.render(80);
   component.setOutput("line 1\nline 2\nline 3\nline 4\nline 5");
   const withOutput = component.render(80);
   assert.notEqual(withOutput, before);
-  component.setExpanded(true);
+  component.setExpansionLevel("expanded");
   const expanded = component.render(80);
   assert.notEqual(expanded, withOutput);
   assert.ok(expanded.length > withOutput.length);
@@ -98,19 +108,27 @@ test("ToolExecutionComponent caches; updateResult recomputes", () => {
 
 test("ToolExecutionComponent with a subagent child appends live lines", () => {
   const component = new ToolExecutionComponent("Agent", { prompt: "go" }, "/");
-  component.addSubagentChild(new UserMessageComponent("child"));
+  component.addSubagentChild(
+    new UserMessageComponent({ kind: "prompt", text: "child" }, "expanded"),
+  );
   const collapsed = component.render(80);
   assert.ok(collapsed.at(-1)!.includes("ctrl+o to expand"));
-  component.setExpanded(true);
+  component.setExpansionLevel("expanded");
   const expanded = component.render(80);
   assert.ok(expanded.join("\n").includes("child"));
 });
 
 test("cached local-command and subagent hints follow a rebinding", () => {
-  const command = new UserCommandComponent("/compact");
+  const command = new UserCommandComponent({
+    kind: "slashCommand",
+    command: "/compact",
+    args: "",
+  });
   command.setOutput("line 1\nline 2");
   const agent = new ToolExecutionComponent("Agent", { prompt: "go" }, "/");
-  agent.addSubagentChild(new UserMessageComponent("child"));
+  agent.addSubagentChild(
+    new UserMessageComponent({ kind: "prompt", text: "child" }, "expanded"),
+  );
   assert.match(command.render(80).join("\n"), /ctrl\+o to expand/);
   assert.match(agent.render(80).at(-1)!, /ctrl\+o to expand/);
   try {

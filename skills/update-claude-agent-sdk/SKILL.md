@@ -27,7 +27,7 @@ range.
   `src/core/sdk-commands.ts`. Every new method must be exposed or have an explicit
   exclusion rationale at the mapping site.
 - Message-shape changes can affect `src/core/agent-state.ts`,
-  `src/core/daemon/queue-model.ts`, `src/format/`, and `src/tui/sdk-render.ts`.
+  `src/core/daemon/queue-model.ts`, `src/format/`, and `src/view/`.
 - `scripts/claude-tools/tool-schemas.json` is stamped with the capturing SDK
   version and checked by presubmit (`generate.ts --check`), so an SDK bump turns
   presubmit red until `capture.ts` is rerun. Capture is a live step: it runs the
@@ -234,11 +234,11 @@ range.
 
    - `tests/sdk/api-context.test.ts` (one haiku resume per fixture, no
      request reaches the API): the wire normalization behind
-     `src/format/api-messages/` (docs/specs/api-messages.md) is transcribed
+     `src/core/api-messages/` (docs/specs/api-messages.md) is transcribed
      from the bundled binary and the fixtures observe only what they were
      written for, so every bump does all four steps, passing tests
      included: (1) run them — a failing fixture names the CLI behaviour
-     that changed; (2) for every literal in `src/format/api-messages/`
+     that changed; (2) for every literal in `src/core/api-messages/`
      whose comment carries a binary anchor, grep the anchor in the new
      binary
      (`grep -boa ANCHOR node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude`)

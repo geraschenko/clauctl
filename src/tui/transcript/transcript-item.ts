@@ -1,13 +1,10 @@
 import type { UUID } from "node:crypto";
 import type { Component } from "@earendil-works/pi-tui";
 import type { AssistantMessageComponent } from "../components/assistant-message.ts";
+import type { AttachmentComponent } from "../components/attachment.ts";
 import type { ToolExecutionComponent } from "../components/tool-execution.ts";
 import type { UserTurnComponent } from "../components/user-turn.ts";
-import type { ToolView } from "../../format/entry-view/index.ts";
-import type {
-  RenderAssistant,
-  RenderToolResult,
-} from "../../format/render-types.ts";
+import type { RenderAssistant } from "../../view/render-types.ts";
 
 export interface ItemKey {
   /** The uuid the item rendered under (`renderedUuids`' key); undefined
@@ -22,20 +19,13 @@ export interface ItemKey {
 export interface AssistantItem extends ItemKey {
   kind: "assistant";
   component: AssistantMessageComponent;
-  /** Undefined while streaming; streaming components never fold. */
+  /** Undefined while streaming; streaming components never coalesce. */
   rendered?: RenderAssistant;
-  /** Timestamp-delta duration; undefined when unavailable/non-monotonic. */
-  thinkingSeconds?: number;
 }
 
 export interface ToolItem extends ItemKey {
   kind: "tool";
-  name: string;
   component: ToolExecutionComponent;
-  view: ToolView<unknown>;
-  result?: RenderToolResult;
-  /** A hook handed the agent context with the result; a fold would hide it. */
-  hasHookContext?: true;
 }
 
 export interface PlainItem extends ItemKey {
@@ -49,8 +39,14 @@ export interface UserTurnItem extends ItemKey {
   component: UserTurnComponent;
 }
 
+/** An attachment entry; renders nothing at hidden. */
+export interface AttachmentItem extends ItemKey {
+  kind: "attachment";
+  component: AttachmentComponent;
+}
+
 export type TranscriptItem =
-  AssistantItem | ToolItem | PlainItem | UserTurnItem;
+  AssistantItem | ToolItem | PlainItem | UserTurnItem | AttachmentItem;
 
 /** A stream's item: the only unkeyed assistant item there is (subagent
  *  streams are nested, not items). */

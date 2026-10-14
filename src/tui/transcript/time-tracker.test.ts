@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { TimeTracker } from "./time-tracker.ts";
-
-/** TimeTracker reads only `timestamp`. */
-const at = (timestamp: string | undefined): SDKMessage =>
-  ({ type: "assistant", timestamp }) as unknown as SDKMessage;
+import { TimeTracker, timestampMs as at } from "./time-tracker.ts";
 
 test("no previous entry → undefined", () => {
   assert.equal(

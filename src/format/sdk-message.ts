@@ -3,7 +3,7 @@
  * (assistant bodies, tool results via tool-text.ts) shared by the messages
  * path (messages.ts) and the events path, plus `formatSdkMessage`, the
  * whole-message assembly `format events` uses. Conversions from SDK shapes
- * reuse src/format/sdk-render.ts (single source of truth with the TUI); this
+ * reuse src/view/sdk-render.ts (single source of truth with the TUI); this
  * file only decides what the text looks like. It generates no ANSI/color
  * (the output is consumed by LLMs); escapes inside tool output pass through.
  */
@@ -15,11 +15,27 @@ import type {
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { CompactionMetadata } from "../core/session/file.ts";
-import type { RenderAssistant, RenderToolResult } from "./render-types.ts";
-import { renderAssistant, toolResultsOf, userText } from "./sdk-render.ts";
+import type {
+  RenderAssistant,
+  RenderToolResult,
+} from "../view/render-types.ts";
+import {
+  renderAssistant,
+  toolResultsOfContent,
+  userTurnViews,
+} from "../view/sdk-render.ts";
+import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
 import { oneLine, truncateText } from "../core/generated/text.ts";
 import type { ToolCall } from "../core/session/track-tool-calls.ts";
-import { UNKNOWN_TOOL_CALL } from "./entry-view/index.ts";
+import {
+  textRendering,
+  thinkingSummary,
+  UNKNOWN_TOOL_CALL,
+  userTurnElementKind,
+  userTurnRendering,
+} from "../view/entry-view/index.ts";
+import { messageLevel } from "./message-level.ts";
+import { renderingLines } from "./view-block-lines.ts";
 import { toolTextLines } from "./tool-text.ts";
 import type { MessageFormatOptions } from "./types.ts";
 
@@ -59,9 +75,11 @@ export function toolResultText(
   formatState: FormatState,
   options: MessageFormatOptions,
 ): string {
+  const call =
+    formatState.toolCalls.get(result.toolCallId) ?? UNKNOWN_TOOL_CALL;
   return toolTextLines(
-    formatState.toolCalls.get(result.toolCallId) ?? UNKNOWN_TOOL_CALL,
-    options.toolResults,
+    call,
+    messageLevel({ kind: "tool", name: call.name }, options),
     options.maxToolArgChars,
     result,
   ).join("\n");
@@ -72,18 +90,40 @@ function formatUser(
   formatState: FormatState,
   options: MessageFormatOptions,
 ): string | undefined {
-  const results = toolResultsOf(message);
+  const results = toolResultsOfContent(
+    message.message.content,
+    message.tool_use_result,
+  );
   if (results.length === 0) {
-    return `== user ==\n${userText(message)}`;
+    return `== user ==\n${userBody(message.message.content, options)}`;
   }
   // Mixed content (text alongside tool_result blocks) renders both; a
   // results-only message gets no user header.
-  const text = userText(message);
+  const text = userBody(message.message.content, options);
   const chunks = text === "" ? [] : [`== user ==\n${text}`];
   for (const result of results) {
     chunks.push(toolResultText(result, formatState, options));
   }
   return chunks.length === 0 ? undefined : chunks.join("\n\n");
+}
+
+/** The user's text without the speaker header, through its user-turn
+ *  views ("" for a tool-result carrier). */
+export function userBody(
+  content: SDKUserMessage["message"]["content"],
+  options: MessageFormatOptions,
+): string {
+  return userTurnViews(content)
+    .flatMap((view) =>
+      renderingLines(
+        userTurnRendering(
+          view,
+          messageLevel(userTurnElementKind(view), options),
+          { maxChars: DEFAULT_FORMAT_WIDTH },
+        ),
+      ),
+    )
+    .join("\n");
 }
 
 /** The assistant lines without the speaker header (the messages path decides
@@ -94,18 +134,43 @@ export function assistantBody(
   options: MessageFormatOptions,
 ): string {
   const lines: string[] = [];
-  if (rendered.content.some((block) => block.type === "thinking")) {
-    lines.push("[thinking]");
+  const thinkingBlocks = rendered.content.flatMap((block) =>
+    block.type === "thinking" ? [block.thinking] : [],
+  );
+  if (thinkingBlocks.length > 0) {
+    const thinking = textRendering(
+      thinkingBlocks.join("\n\n"),
+      "thinking",
+      messageLevel({ kind: "thinking" }, options),
+      { maxChars: DEFAULT_FORMAT_WIDTH },
+    );
+    lines.push(
+      thinkingSummary(thinking.header),
+      ...renderingLines({ ...thinking, header: undefined }),
+    );
   }
   for (const block of rendered.content) {
     if (block.type === "toolCall") {
       const call: ToolCall = { name: block.name, input: block.arguments };
       formatState.toolCalls.set(block.id, call);
       lines.push(
-        ...toolTextLines(call, options.toolResults, options.maxToolArgChars),
+        ...toolTextLines(
+          call,
+          messageLevel({ kind: "tool", name: call.name }, options),
+          options.maxToolArgChars,
+        ),
       );
-    } else if (block.type === "text" && block.text !== "") {
-      lines.push(block.text);
+    } else if (block.type === "text") {
+      lines.push(
+        ...renderingLines(
+          textRendering(
+            block.text,
+            "markdown",
+            messageLevel({ kind: "assistantText" }, options),
+            { maxChars: DEFAULT_FORMAT_WIDTH },
+          ),
+        ),
+      );
     }
   }
   if (rendered.errorMessage !== undefined) {
@@ -119,7 +184,11 @@ function formatAssistant(
   formatState: FormatState,
   options: MessageFormatOptions,
 ): string {
-  const body = assistantBody(renderAssistant(message), formatState, options);
+  const body = assistantBody(
+    renderAssistant(message.message.content, message.message.stop_reason),
+    formatState,
+    options,
+  );
   return body === "" ? "== assistant ==" : `== assistant ==\n${body}`;
 }
 

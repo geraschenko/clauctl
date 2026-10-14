@@ -16,9 +16,20 @@
 
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { CachedLinesComponent } from "./cached-lines.ts";
-import { ANSI_STYLE } from "../../format/style.ts";
-import { USER_GLYPH } from "../../format/glyphs.ts";
+import { ANSI_STYLE } from "../../view/style.ts";
+import { USER_GLYPH } from "../../view/glyphs.ts";
 import { wrapHeaderArg } from "./tool-execution.ts";
+import {
+  userTurnRendering,
+  type ExpansionLevel,
+} from "../../view/entry-view/index.ts";
+import type { UserTurnView } from "../../view/sdk-render.ts";
+
+/** The views a prompt band shows: a user's words. */
+export type PromptView = Extract<
+  UserTurnView,
+  { kind: "prompt" | "contextTag" }
+>;
 
 const OSC133_ZONE_START = "\x1b]133;A\x07";
 const OSC133_ZONE_END = "\x1b]133;B\x07";
@@ -95,19 +106,33 @@ function promptEchoLines(text: string, width: number): string[] {
 }
 
 export class UserMessageComponent extends CachedLinesComponent {
-  private readonly text: string;
+  private readonly view: PromptView;
+  private expansionLevel: ExpansionLevel;
 
-  constructor(text: string) {
+  constructor(view: PromptView, level: ExpansionLevel) {
     super();
-    this.text = text;
+    this.view = view;
+    this.expansionLevel = level;
+  }
+
+  setExpansionLevel(level: ExpansionLevel): void {
+    this.expansionLevel = level;
   }
 
   protected cacheKey(): readonly unknown[] {
-    return [];
+    return [this.expansionLevel];
   }
 
   protected computeLines(width: number): string[] {
-    const out = ["", ...promptEchoLines(this.text, width)];
+    if (this.expansionLevel === "hidden") {
+      return [];
+    }
+    const rendering = userTurnRendering(this.view, this.expansionLevel, {
+      maxChars: width,
+    });
+    const text =
+      rendering.header ?? rendering.body.map((block) => block.text).join("\n");
+    const out = ["", ...promptEchoLines(text, width)];
     out[0] = OSC133_ZONE_START + out[0];
     out[out.length - 1] =
       OSC133_ZONE_END + OSC133_ZONE_FINAL + out[out.length - 1];

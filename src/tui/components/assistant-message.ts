@@ -1,19 +1,15 @@
-// Ported from pi coding-agent src/modes/interactive/components/assistant-message.ts @ 0.99.2
-//
-// Differences from the pi original, kept minimal for mirror-diffing
-// (see scripts/update-ports.sh for the update procedure):
-// - consumes RenderAssistant (render-types.ts) instead of pi-ai's
-//   AssistantMessage — same block/field shapes, minus the request-metadata
-//   fields (usage, provider, …) that only exist in-process in pi;
-// - theme comes from ../theme.ts (fixed palette, same API);
+// Custom, pi lineage (coding-agent's assistant-message.ts): renders a
+// RenderAssistant's text and thinking through the text block views
+// (textRendering) at its AssistantExpansionLevels. Rendering improvements arrive
+// through the pi-tui package (Markdown); this component keeps only layout:
 // - claude-style layout (parity spec): text blocks carry a `●` gutter
 //   overlaid on their first line, markdown wraps with no right margin
 //   (withClaudeLayout, bottom of file), and outputPad defaults to 2 so
 //   continuation/thinking/error lines sit at claude's 2-space indent;
-// - no markdown transformers (pi's extension hook; we have no extensions)
-//   and hence no `isStreaming` argument to updateContent;
-// - no MouseRegion click-to-toggle on thinking runs (needs pi-tui ≥ 0.87;
-//   deferred to a general click-to-expand pass).
+// - a run of thinking blocks renders as one section, or at "coalesced" as
+//   one label line (hiddenThinkingLabel) when the message stands alone
+//   (coalescedClauses: its clause when it joins a run);
+// - stop-reason notices (truncated, aborted, error) after the content.
 
 import {
   type Component,
@@ -22,11 +18,42 @@ import {
   type MarkdownTheme,
   Spacer,
   Text,
+  TruncatedText,
 } from "@earendil-works/pi-tui";
-import { ANSI_STYLE } from "../../format/style.ts";
-import { ASSISTANT_GLYPH } from "../../format/glyphs.ts";
+import { ANSI_STYLE } from "../../view/style.ts";
+import { keyHint } from "../keybindings.ts";
+import { ASSISTANT_GLYPH } from "../../view/glyphs.ts";
 import { getMarkdownTheme, theme } from "../theme.ts";
-import type { RenderAssistant } from "../../format/render-types.ts";
+import type { RenderAssistant } from "../../view/render-types.ts";
+import {
+  type CoalescedClause,
+  textRendering,
+  type ExpansionLevel,
+  type TextRendering,
+  type ViewBlock,
+  displayThinkingSeconds,
+} from "../../view/entry-view/index.ts";
+
+/** The one-line header scans the whole text; TruncatedText cuts it at the
+ *  render width, which updateContent does not know. */
+const ONE_LINE_SCAN = { maxChars: Number.POSITIVE_INFINITY };
+
+export interface AssistantExpansionLevels {
+  readonly text: ExpansionLevel;
+  readonly thinking: ExpansionLevel;
+}
+
+/** The coalesced thinking of a message that stands alone. The thinking
+ *  toggle's key where claude names ctrl+o: decided divergence (we split
+ *  the two toggles). */
+function hiddenThinkingLabel(seconds: number | undefined): string {
+  const label =
+    seconds === undefined
+      ? "Thinking…"
+      : `Thought for ${displayThinkingSeconds(seconds)}s`;
+  const hint = keyHint("app.thinking.toggle", "to show");
+  return hint === undefined ? label : `${label} ${hint}`;
+}
 
 const OSC133_ZONE_START = "\x1b]133;A\x07";
 const OSC133_ZONE_END = "\x1b]133;B\x07";
@@ -37,25 +64,26 @@ const OSC133_ZONE_FINAL = "\x1b]133;C\x07";
  */
 export class AssistantMessageComponent extends Container {
   private contentContainer: Container;
-  private hideThinkingBlock: boolean;
+  private assistantExpansionLevels: AssistantExpansionLevels;
   private markdownTheme: MarkdownTheme;
-  private hiddenThinkingLabel: string;
+  private thinkingSeconds: number | undefined;
   private outputPad: number;
   private lastMessage?: RenderAssistant;
   private hasToolCalls = false;
 
   constructor(
     message?: RenderAssistant,
-    hideThinkingBlock = false,
+    expansionLevels: AssistantExpansionLevels = {
+      text: "expanded",
+      thinking: "expanded",
+    },
     markdownTheme: MarkdownTheme = getMarkdownTheme(),
-    hiddenThinkingLabel = "Thinking...",
     outputPad = 2,
   ) {
     super();
 
-    this.hideThinkingBlock = hideThinkingBlock;
+    this.assistantExpansionLevels = expansionLevels;
     this.markdownTheme = markdownTheme;
-    this.hiddenThinkingLabel = hiddenThinkingLabel;
     this.outputPad = outputPad;
 
     // Container for text/thinking content
@@ -74,18 +102,62 @@ export class AssistantMessageComponent extends Container {
     }
   }
 
-  setHideThinkingBlock(hide: boolean): void {
-    this.hideThinkingBlock = hide;
+  setExpansionLevels(expansionLevels: AssistantExpansionLevels): void {
+    this.assistantExpansionLevels = expansionLevels;
     if (this.lastMessage) {
       this.updateContent(this.lastMessage);
     }
   }
 
-  setHiddenThinkingLabel(label: string): void {
-    this.hiddenThinkingLabel = label;
+  /** The thinking's duration (its entry's timestamp delta). */
+  setThinkingSeconds(seconds: number | undefined): void {
+    this.thinkingSeconds = seconds;
     if (this.lastMessage) {
       this.updateContent(this.lastMessage);
     }
+  }
+
+  /** The message's clauses in a coalesced run: undefined with visible
+   *  text, a visible stop reason, or thinking above coalesced; one
+   *  thinking clause, or none for a message that renders nothing. */
+  coalescedClauses(): readonly CoalescedClause[] | undefined {
+    const message = this.lastMessage;
+    if (message === undefined) {
+      return [];
+    }
+    const { text, thinking } = this.assistantExpansionLevels;
+    const visibleText =
+      text !== "hidden" &&
+      message.content.some(
+        (block) => block.type === "text" && block.text.trim() !== "",
+      );
+    // As updateContent: tool components show an error or abort.
+    const visibleStop =
+      message.stopReason === "length" ||
+      ((message.stopReason === "error" || message.stopReason === "aborted") &&
+        !message.content.some((block) => block.type === "toolCall"));
+    if (visibleText || visibleStop) {
+      return undefined;
+    }
+    const thinkingText = message.content
+      .flatMap((block) => (block.type === "thinking" ? [block.thinking] : []))
+      .join("\n\n");
+    if (thinkingText.trim() === "" || thinking === "hidden") {
+      return [];
+    }
+    if (thinking !== "coalesced") {
+      return undefined;
+    }
+    const { coalescedClause } = textRendering(
+      thinkingText,
+      "thinking",
+      thinking,
+      {
+        maxChars: 0,
+        thinkingSeconds: this.thinkingSeconds,
+      },
+    );
+    return coalescedClause === undefined ? undefined : [coalescedClause];
   }
 
   setOutputPad(padding: number): void {
@@ -107,17 +179,51 @@ export class AssistantMessageComponent extends Container {
     return lines;
   }
 
+  private addTextRendering(rendering: TextRendering): void {
+    if (rendering.header !== undefined) {
+      this.contentContainer.addChild(
+        new TruncatedText(rendering.header, this.outputPad, 0),
+      );
+    }
+    for (const block of rendering.body) {
+      this.contentContainer.addChild(this.markdownBlock(block));
+    }
+  }
+
+  /** "thinking": dim italic, no gutter; any other kind: assistant text. */
+  private markdownBlock(block: ViewBlock): Component {
+    const isThinking = block.kind === "thinking";
+    const markdown = new Markdown(
+      block.text,
+      this.outputPad,
+      0,
+      this.markdownTheme,
+      isThinking
+        ? {
+            color: (text: string) => theme.fg("thinkingText", text),
+            italic: true,
+          }
+        : undefined,
+    );
+    return withClaudeLayout(markdown, !isThinking);
+  }
+
   updateContent(message: RenderAssistant): void {
     this.lastMessage = message;
 
     // Clear content container
     this.contentContainer.clear();
 
-    const hasVisibleContent = message.content.some(
-      (c) =>
-        (c.type === "text" && c.text.trim()) ||
-        (c.type === "thinking" && c.thinking.trim()),
-    );
+    const { text: textLevel, thinking: thinkingLevel } =
+      this.assistantExpansionLevels;
+    const rendersContent = (block: RenderAssistant["content"][number]) =>
+      (block.type === "text" &&
+        block.text.trim() !== "" &&
+        textLevel !== "hidden") ||
+      (block.type === "thinking" &&
+        block.thinking.trim() !== "" &&
+        thinkingLevel !== "hidden");
+    const hasVisibleContent = message.content.some(rendersContent);
 
     if (hasVisibleContent) {
       this.contentContainer.addChild(new Spacer(1));
@@ -126,19 +232,16 @@ export class AssistantMessageComponent extends Container {
     // Render content in order
     for (let i = 0; i < message.content.length; i++) {
       const content = message.content[i];
-      if (content.type === "text" && content.text.trim()) {
+      if (
+        content.type === "text" &&
+        content.text.trim() &&
+        textLevel !== "hidden"
+      ) {
+        const level = textLevel;
         // Assistant text messages with no background - trim the text
         // Set paddingY=0 to avoid extra spacing before tool executions
-        this.contentContainer.addChild(
-          withClaudeLayout(
-            new Markdown(
-              content.text.trim(),
-              this.outputPad,
-              0,
-              this.markdownTheme,
-            ),
-            true,
-          ),
+        this.addTextRendering(
+          textRendering(content.text.trim(), "markdown", level, ONE_LINE_SCAN),
         );
       } else if (content.type === "thinking") {
         const thinkingBlocks: string[] = [];
@@ -154,7 +257,7 @@ export class AssistantMessageComponent extends Container {
         }
         i--;
 
-        if (thinkingBlocks.length === 0) {
+        if (thinkingBlocks.length === 0 || thinkingLevel === "hidden") {
           continue;
         }
 
@@ -162,36 +265,29 @@ export class AssistantMessageComponent extends Container {
         // This avoids a superfluous blank line before separately-rendered tool execution blocks.
         const hasVisibleContentAfter = message.content
           .slice(i + 1)
-          .some(
-            (c) =>
-              (c.type === "text" && c.text.trim()) ||
-              (c.type === "thinking" && c.thinking.trim()),
-          );
+          .some(rendersContent);
 
-        if (this.hideThinkingBlock) {
-          // Show one static label for each run of thinking blocks when hidden.
+        if (thinkingLevel === "coalesced") {
           this.contentContainer.addChild(
             new Text(
-              theme.italic(theme.fg("thinkingText", this.hiddenThinkingLabel)),
+              theme.italic(
+                theme.fg(
+                  "thinkingText",
+                  hiddenThinkingLabel(this.thinkingSeconds),
+                ),
+              ),
               this.outputPad,
               0,
             ),
           );
         } else {
-          // Render each run of thinking blocks as one Markdown section.
-          this.contentContainer.addChild(
-            withClaudeLayout(
-              new Markdown(
-                thinkingBlocks.join("\n\n"),
-                this.outputPad,
-                0,
-                this.markdownTheme,
-                {
-                  color: (text: string) => theme.fg("thinkingText", text),
-                  italic: true,
-                },
-              ),
-              false,
+          // Render each run of thinking blocks as one section.
+          this.addTextRendering(
+            textRendering(
+              thinkingBlocks.join("\n\n"),
+              "thinking",
+              thinkingLevel,
+              ONE_LINE_SCAN,
             ),
           );
         }

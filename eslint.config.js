@@ -112,9 +112,9 @@ export default tseslint.config(
   barrelImplementation("core/protocol"),
   barrelImplementation("core/protocol-client"),
   barrelImplementation("core/protocol-server"),
-  barrelImplementation("format/entry-view"),
-  barrelImplementation("format/entry-view/attachment-view"),
-  barrelImplementation("format/entry-view/tool-view"),
+  barrelImplementation("view/entry-view"),
+  barrelImplementation("view/entry-view/attachment-view"),
+  barrelImplementation("view/entry-view/tool-view"),
   barrelImplementation("tui/interactive-mode"),
   barrelImplementation("tui/transcript"),
   {

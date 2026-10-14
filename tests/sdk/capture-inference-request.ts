@@ -9,11 +9,11 @@
 
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { isRecord } from "../../src/core/generated/util.ts";
-import type { CapturedApiMessages } from "../../src/format/api-messages/compare-api-messages.ts";
+import type { CapturedApiMessages } from "../../src/core/api-messages/compare-api-messages.ts";
 import type {
   ApiContentBlock,
   ApiMessage,
-} from "../../src/format/api-messages/to-api-messages.ts";
+} from "../../src/core/api-messages/to-api-messages.ts";
 import { startAnsweringShim, type CapturedRequest } from "./answering-shim.ts";
 import type { ResumableSession } from "./resumable-session.ts";
 

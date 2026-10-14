@@ -23,8 +23,8 @@ import { randomUUID, type UUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { leafContext } from "../src/commands/format.ts";
-import { compareApiMessages } from "../src/format/api-messages/compare-api-messages.ts";
-import { toApiMessages } from "../src/format/api-messages/to-api-messages.ts";
+import { compareApiMessages } from "../src/core/api-messages/compare-api-messages.ts";
+import { toApiMessages } from "../src/core/api-messages/to-api-messages.ts";
 import {
   captureInferenceRequest,
   splitPromptTurn,

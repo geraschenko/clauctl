@@ -10,7 +10,7 @@ import { test } from "node:test";
 import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
 import { permissionRequestOf } from "../core/protocol-server/index.ts";
 import type { PermissionRequest } from "../core/protocol/index.ts";
-import { PLAIN_STYLE } from "../format/style.ts";
+import { PLAIN_STYLE } from "../view/style.ts";
 import {
   PLAIN_DENY_MESSAGE,
   permissionDialog,

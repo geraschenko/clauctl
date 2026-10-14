@@ -620,9 +620,9 @@ test("a message's late second arrival does not move the thinking baseline backwa
     message: { role: "user", content: "go" },
   } as unknown as SDKMessage);
   renderer.appendEntry(thinkingEntry("a2", 5));
-  assert.match(renderedText(container), /Thought for 2s \(ctrl\+t to show\)/);
-  assert.match(renderedText(container), /Thought for 3s \(ctrl\+t to show\)/);
-  assert.doesNotMatch(renderedText(container), /Thought for 5s/);
+  // The two thinking-only messages share one run line, summing a1's 2s and
+  // a2's 3s; a2 measured from u1 would make it 7s.
+  assert.match(renderedText(container), /Thought for 5s \(ctrl\+t to show\)/);
 });
 
 test("error results and non-readOnly tools break fold runs", () => {

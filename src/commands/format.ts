@@ -23,8 +23,8 @@ import {
 import { readSettings, settingsPath } from "../core/settings.ts";
 import { buildTree } from "../core/tree/build-tree.ts";
 import { toContextTree } from "../core/tree/context-tree.ts";
-import { toApiMessages } from "../format/api-messages/to-api-messages.ts";
-import { formatApiMessages } from "../format/api-messages/format-api-messages.ts";
+import { toApiMessages } from "../core/api-messages/to-api-messages.ts";
+import { formatApiMessages } from "../format/api-messages.ts";
 import {
   DEFAULT_ENTRY_FORMAT_OPTIONS,
   formatEntryLine,

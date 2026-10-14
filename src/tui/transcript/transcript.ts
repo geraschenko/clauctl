@@ -29,54 +29,55 @@
  * the boundary itself when there is none: a rewind, a bare wipe).
  *
  * Top-level content is kept as an ordered item list and the container's
- * children are rebuilt from it on every change, because the collapsed view
- * folds runs of thinking + read-only tools into single lines ("Thought for
- * 4s, read 2 files (ctrl+o to expand)") that must disband when either
- * toggle expands and re-form when both collapse (fold runs:
- * `foldRunComponent`). Thinking durations: `TimeTracker`.
+ * children are rebuilt from it on every change, because runs of coalesced
+ * items fold into single lines ("Thought for 4s, read 2 files (ctrl+o to
+ * expand)") that form and disband as the toggles change the items' levels
+ * (`coalesced-line.ts`). Thinking durations: `TimeTracker`.
  */
 
 import type { UUID } from "node:crypto";
 import { type Component, Container } from "@earendil-works/pi-tui";
-import type {
-  SDKMessage,
-  SessionMessage,
-} from "@anthropic-ai/claude-agent-sdk";
+import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import {
-  entryToSessionMessage,
   hookAdditionalContext,
-  queuedCommandSourceUuid,
   type SessionEntry,
 } from "../../core/session/file.ts";
 import { hookContextDisplayText } from "../../core/protocol/index.ts";
-import { interruptMarkerText } from "../../core/session/entry-predicates.ts";
 import { AssistantMessageComponent } from "../components/assistant-message.ts";
 import { PendingBoundaryComponent } from "../components/pending-boundary.ts";
 import { ToolExecutionComponent } from "../components/tool-execution.ts";
-import {
-  isOutputView,
-  outputText,
-  UserTurnComponent,
-} from "../components/user-turn.ts";
+import { isOutputView, UserTurnComponent } from "../components/user-turn.ts";
 import {
   beginMessage,
   foldStreamEvent,
-  renderAssistant,
-  toolResultsOf,
-  userTurnViews,
   withoutBlock,
   type StreamingMessage,
   type UserTurnView,
-} from "../../format/sdk-render.ts";
-import { toolViewFor } from "../../format/entry-view/index.ts";
+} from "../../view/sdk-render.ts";
+import {
+  type CoalescedClause,
+  entryContent,
+  type EntryContent,
+  type ExpansionLevel,
+  outputText,
+} from "../../view/entry-view/index.ts";
 import { bannerComponent, type Banner } from "./banner.ts";
 import { CompactSummaryComponent, compactBanner } from "./compact-summary.ts";
-import { entryUserViews } from "./entry-user-views.ts";
-import { foldRunComponent, isFoldable } from "./fold-run.ts";
+import { keyHint } from "../keybindings.ts";
+import { AttachmentComponent } from "../components/attachment.ts";
+import { coalescedLineComponent, itemClauses } from "./coalesced-line.ts";
 import { suppressNoResponse } from "./suppress-no-response.ts";
-import { hasThinking, hiddenThinkingLabel } from "./thinking.ts";
+import { hasThinking } from "./thinking.ts";
 import { systemBanner } from "./system-banner.ts";
 import { TimeTracker } from "./time-tracker.ts";
+import {
+  type AssistantFrame,
+  entryAssistantFrame,
+  entryUserFrame,
+  messageAssistantFrame,
+  messageUserFrame,
+  type UserFrame,
+} from "./transcript-frames.ts";
 import { TranscriptItems, type ItemPart } from "./transcript-items.ts";
 import {
   type AssistantItem,
@@ -84,7 +85,17 @@ import {
   type TranscriptItem,
   type UserTurnItem,
 } from "./transcript-item.ts";
-import type { RenderAssistant } from "../../format/render-types.ts";
+import type {
+  RenderAssistant,
+  RenderToolResult,
+} from "../../view/render-types.ts";
+import {
+  assistantExpansionLevels,
+  transcriptLevel,
+  transcriptShows,
+  userTurnExpansionLevels,
+  type TranscriptToggles,
+} from "./transcript-levels.ts";
 
 interface StreamingComponent {
   component: AssistantMessageComponent;
@@ -112,8 +123,7 @@ export class Transcript {
   /** ALL tool components (top-level and subagent-nested), for result
    *  resolution, nesting, and the expand toggle. */
   private readonly toolComponents = new Map<string, ToolExecutionComponent>();
-  /** Top-level tool items only (fold bookkeeping). */
-  private readonly toolItems = new Map<string, ToolItem>();
+  /** Every assistant component, for the thinking toggle's levels. */
   private readonly assistantComponents: AssistantMessageComponent[] = [];
   /** Uuids whose visible content is on screen: a top-level item, a
    *  command-output attachment, or hook context under its tool. A prompt's entry keys the run's last
@@ -126,9 +136,11 @@ export class Transcript {
   private readonly itemsByUuid = new Map<UUID, AssistantItem | UserTurnItem>();
   /** For header path abbreviation (per-tool views). */
   private cwd: string | undefined;
-  private toolsExpanded = false;
-  private compactSummaryExpanded = false;
-  private showThinking = false;
+  private transcriptToggles: TranscriptToggles = {
+    toolsExpanded: false,
+    showThinking: false,
+    compactSummaryExpanded: false,
+  };
   private readonly compactSummaries: CompactSummaryComponent[] = [];
   /** The last boundary frame's anchor, until the next top-level user
    *  frame (see file comment). */
@@ -169,10 +181,10 @@ export class Transcript {
         this.appendStreamEvent(message, part);
         break;
       case "assistant":
-        this.appendAssistant(message, part);
+        this.appendAssistant(messageAssistantFrame(message), part);
         break;
       case "user":
-        this.appendUser(message, part);
+        this.appendUserMessage(message, part);
         break;
       case "conversation_reset":
         this.reset();
@@ -232,57 +244,52 @@ export class Transcript {
     live.component.updateContent(live.state.partial);
   }
 
-  private appendAssistant(
-    message: Extract<SDKMessage, { type: "assistant" }>,
-    part: ItemPart,
-  ): void {
-    const live = this.streaming.get(message.parent_tool_use_id ?? "");
+  private appendAssistant(frame: AssistantFrame, part: ItemPart): void {
+    const live = this.streaming.get(frame.parentToolUseId ?? "");
     // A mismatch is the file side lagging, not an error: the query
     // stream finalizes A before opening B, but A's entry can arrive
     // after B's message_start opened the stream at this key.
     const ownStream =
-      live?.apiMessageId === message.message.id ? live : undefined;
+      live?.apiMessageId === frame.apiMessageId ? live : undefined;
     if (ownStream !== undefined) {
-      this.finalizeStreamBlock(ownStream, message.uuid);
+      this.finalizeStreamBlock(ownStream, frame.uuid);
     }
-    if (
-      message.parent_tool_use_id === null &&
-      this.renderedUuids.has(message.uuid)
-    ) {
+    const isTopLevel = frame.parentToolUseId === null;
+    if (isTopLevel && this.renderedUuids.has(frame.uuid)) {
       return; // the entry rendered this message
     }
-    const rendered = suppressNoResponse(renderAssistant(message));
+    const rendered = frame.rendered;
     const thinkingSeconds =
-      message.parent_tool_use_id === null && hasThinking(rendered)
-        ? this.timeTracker.secondsSincePrevious(message)
+      isTopLevel && hasThinking(rendered)
+        ? this.timeTracker.secondsSincePrevious(frame.timestampMs)
         : undefined;
-    if (message.parent_tool_use_id === null) {
-      this.timeTracker.stamp(message);
+    if (isTopLevel) {
+      this.timeTracker.stamp(frame.timestampMs);
     }
     // A top-level item is keyed by the message; a stream's item never is.
-    const uuid = message.parent_tool_use_id === null ? message.uuid : undefined;
+    const uuid = isTopLevel ? frame.uuid : undefined;
     const item = this.attachAssistant(
       this.newAssistantComponent(rendered),
-      message.parent_tool_use_id,
+      frame.parentToolUseId,
       uuid,
       part,
       ownStream,
     );
     if (item !== undefined) {
       item.rendered = rendered;
-      item.thinkingSeconds = thinkingSeconds;
+      item.component.setThinkingSeconds(thinkingSeconds);
     }
-    if (message.parent_tool_use_id === null) {
-      this.renderedUuids.add(message.uuid);
+    if (isTopLevel) {
+      this.renderedUuids.add(frame.uuid);
       if (item !== undefined) {
-        this.itemsByUuid.set(message.uuid, item);
+        this.itemsByUuid.set(frame.uuid, item);
       }
     }
     for (const block of rendered.content) {
       if (block.type === "toolCall") {
         this.attachToolCall(
           block,
-          message.parent_tool_use_id,
+          frame.parentToolUseId,
           uuid,
           part,
           ownStream,
@@ -315,18 +322,15 @@ export class Transcript {
       block.arguments,
       this.cwd,
     );
-    tool.setExpanded(this.toolsExpanded);
+    tool.setExpansionLevel(this.toolLevel(tool));
     this.toolComponents.set(block.id, tool);
     const parent = this.parentTool(parentToolUseId);
     if (parent === undefined) {
       const item: ToolItem = {
         kind: "tool",
         uuid,
-        name: block.name,
         component: tool,
-        view: toolViewFor(block.name),
       };
-      this.toolItems.set(block.id, item);
       this.items.insert(item, part, stream?.item);
     } else if (stream === undefined) {
       parent.addSubagentChild(tool);
@@ -335,31 +339,50 @@ export class Transcript {
     }
   }
 
-  private appendUser(
+  /** A top-level user frame is the compact summary its boundary frame
+   *  announced, else a turn unless the CLI marked it a replay. */
+  private appendUserMessage(
     message: Extract<SDKMessage, { type: "user" }>,
     part: ItemPart,
   ): void {
-    if (message.parent_tool_use_id === null) {
-      this.timeTracker.stamp(message);
-      const expectedSummaryUuid = this.expectedSummaryUuid;
-      this.expectedSummaryUuid = undefined;
-      if (message.uuid !== undefined && message.uuid === expectedSummaryUuid) {
-        this.renderCompactSummary(message.message.content, message.uuid, part);
-      } else if ((message as { isReplay?: boolean }).isReplay !== true) {
-        // The CLI writes `isReplay: false` on frames the SDK type
-        // declares without the field.
-        this.addUserContent(
-          interruptMarkerText(message),
-          userTurnViews(message),
-          message.uuid,
-          part,
-          this.lastUserTurnItem(),
-        );
-      }
+    const frame = messageUserFrame(message);
+    const expectedSummaryUuid = this.expectedSummaryUuid;
+    if (frame.parentToolUseId !== null) {
+      this.appendUser(frame, part, undefined);
+      return;
     }
-    // A subagent's user frames (its task prompt) are not this
-    // conversation's turns; only their tool results land here.
-    this.applyToolResults(message);
+    this.expectedSummaryUuid = undefined;
+    if (frame.uuid !== undefined && frame.uuid === expectedSummaryUuid) {
+      this.timeTracker.stamp(frame.timestampMs);
+      // The summary's user message carries its text as a plain string.
+      if (typeof message.message.content === "string") {
+        this.renderCompactSummary(message.message.content, frame.uuid, part);
+      }
+      this.rebuild();
+      return;
+    }
+    this.appendUser(frame, part, this.lastUserTurnItem());
+  }
+
+  /** `outputTarget`: see `addUserTurn`. A subagent's user frames (its task
+   *  prompt) are not this conversation's turns; only their tool results
+   *  land here. */
+  private appendUser(
+    frame: UserFrame,
+    part: ItemPart,
+    outputTarget: UserTurnItem | undefined,
+  ): void {
+    if (frame.parentToolUseId === null) {
+      this.timeTracker.stamp(frame.timestampMs);
+      this.addUserContent(
+        frame.interruptMarker,
+        frame.views,
+        frame.uuid,
+        part,
+        outputTarget,
+      );
+    }
+    this.applyToolResults(frame.results);
     this.rebuild();
   }
 
@@ -369,7 +392,6 @@ export class Transcript {
     this.items.clear();
     this.streaming.clear();
     this.toolComponents.clear();
-    this.toolItems.clear();
     this.assistantComponents.length = 0;
     this.compactSummaries.length = 0;
     this.renderedUuids.clear();
@@ -451,17 +473,11 @@ export class Transcript {
     }
   }
 
-  /** The message's tool_result blocks onto their tool components (unknown
-   *  toolCallId → dropped) and top-level tool items. */
-  private applyToolResults(
-    message: Extract<SDKMessage, { type: "user" }>,
-  ): void {
-    for (const result of toolResultsOf(message)) {
+  /** Tool results onto their tool components (unknown toolCallId →
+   *  dropped). */
+  private applyToolResults(results: readonly RenderToolResult[]): void {
+    for (const result of results) {
       this.toolComponents.get(result.toolCallId)?.updateResult(result);
-      const item = this.toolItems.get(result.toolCallId);
-      if (item !== undefined) {
-        item.result = result;
-      }
     }
   }
 
@@ -485,7 +501,10 @@ export class Transcript {
         return;
       }
     }
-    const component = new UserTurnComponent(views, this.toolsExpanded);
+    const component = new UserTurnComponent(
+      views,
+      userTurnExpansionLevels(this.transcriptToggles),
+    );
     const item: UserTurnItem = { kind: "userTurn", uuid, component };
     this.addItem(item, part);
     if (uuid !== undefined) {
@@ -494,9 +513,12 @@ export class Transcript {
   }
 
   /** The output target of a query-side output frame, which carries no
-   *  parent: the last item overall, when it is a user turn. */
+   *  parent: the last item other than an attachment, when it is a user
+   *  turn. */
   private lastUserTurnItem(): UserTurnItem | undefined {
-    const last = this.items.last();
+    const last = [...this.items.resolved, ...this.items.pending].findLast(
+      (item) => item.kind !== "attachment",
+    );
     return last?.kind === "userTurn" ? last : undefined;
   }
 
@@ -510,82 +532,91 @@ export class Transcript {
     return parent?.kind === "userTurn" ? parent : undefined;
   }
 
-  /** The summary's user message carries its text as a plain string. */
-  private renderCompactSummary(
-    content: unknown,
-    uuid: UUID,
-    part: ItemPart,
-  ): void {
-    if (typeof content === "string" && this.firstRender(uuid)) {
-      const component = new CompactSummaryComponent(content);
-      component.setExpanded(this.compactSummaryExpanded);
+  private renderCompactSummary(text: string, uuid: UUID, part: ItemPart): void {
+    if (this.firstRender(uuid)) {
+      const component = new CompactSummaryComponent(text);
+      component.setExpansionLevel(
+        transcriptLevel({ kind: "compactSummary" }, this.transcriptToggles),
+      );
       this.compactSummaries.push(component);
       this.addPlain(component, uuid, part);
     }
   }
 
   /**
-   * Render one session entry as `append` renders its query message:
-   * boundary entries render the compact_boundary banner; a
-   * `hook_additional_context` attachment renders under the tool it names
-   * (docs/specs/permission-amend-allow.md, Transcript display); a user entry, or
-   * one with no message of its own (a steered prompt's `queued_command`
-   * attachment, a local command), renders as a user turn
-   * (`addUserContent`); anything else → `appendMessage`. Session-entry
-   * metadata that entryToSessionMessage drops (cwd) is read from the entry
-   * here. A SessionMessage carries every field its SDKMessage variant
-   * requires, so the cast is a narrowing of `message: unknown`, not a
-   * fabrication. File-side: the items land in the resolved part, so the
-   * caller delivers an entry only once its uuid resolved (`resolve`, the
-   * history rebuild).
+   * Render one session entry as `append` renders its query message, from
+   * its `entryContent`: a `hook_additional_context` attachment renders
+   * under the tool it names (docs/specs/permission-amend-allow.md,
+   * Transcript display), other attachments not at all; a steered prompt's
+   * `queued_command` attachment is keyed by the prompt's own uuid.
+   * Session-entry metadata (cwd) is read from the entry here. File-side:
+   * the items land in the resolved part, so the caller delivers an entry
+   * only once its uuid resolved (`resolve`, the history rebuild).
    */
   appendEntry(entry: SessionEntry): void {
+    if (!transcriptShows(entry)) {
+      return;
+    }
     const part = "resolved";
-    if (entry.subtype === "compact_boundary") {
-      const metadata = entry.compactMetadata as
-        { preTokens?: unknown; postTokens?: unknown } | undefined;
-      this.addCompactBoundary(
-        metadata?.preTokens,
-        metadata?.postTokens,
-        entry.uuid,
-        part,
-      );
-      return;
-    }
     this.trackCwd(entry);
-    if (entry.isCompactSummary === true && entry.uuid !== undefined) {
-      this.renderCompactSummary(
-        (entry.message as { content?: unknown } | undefined)?.content,
-        entry.uuid,
-        part,
-      );
-      return;
+    const content = entryContent(entry);
+    switch (content.kind) {
+      case "compactBoundary":
+        this.addCompactBoundary(
+          content.preTokens,
+          content.postTokens,
+          entry.uuid,
+          part,
+        );
+        return;
+      case "compactSummary":
+        if (entry.uuid !== undefined) {
+          this.renderCompactSummary(content.text, entry.uuid, part);
+        }
+        return;
+      case "attachment": {
+        const hookContext = hookAdditionalContext(content.payload);
+        if (hookContext !== undefined) {
+          this.attachHookContext(hookContext, entry.uuid);
+          return;
+        }
+        if (!this.firstRender(entry.uuid)) {
+          return;
+        }
+        this.addItem(
+          {
+            kind: "attachment",
+            uuid: entry.uuid,
+            component: new AttachmentComponent(
+              content,
+              transcriptLevel(
+                { kind: "attachment", type: content.type },
+                this.transcriptToggles,
+              ),
+            ),
+          },
+          part,
+        );
+        return;
+      }
+      case "userTurn":
+      case "toolResults":
+        this.appendUser(
+          entryUserFrame(entry, content),
+          part,
+          this.parentUserTurnItem(entry),
+        );
+        return;
+      case "assistant": {
+        const frame = entryAssistantFrame(entry, content);
+        if (frame !== undefined) {
+          this.appendAssistant(frame, part);
+        }
+        return;
+      }
+      case "other":
+        return;
     }
-    const hookContext = hookAdditionalContext(entry.attachment);
-    if (hookContext !== undefined) {
-      this.attachHookContext(hookContext, entry.uuid);
-      return;
-    }
-    const message = entryToSessionMessage(entry) as
-      (SessionMessage & SDKMessage) | undefined;
-    if (message !== undefined && message.type !== "user") {
-      this.appendMessage(message, part);
-      return;
-    }
-    // A steered prompt's attachment is keyed by the prompt's own uuid.
-    const key = queuedCommandSourceUuid(entry) ?? entry.uuid;
-    this.addUserContent(
-      message?.type === "user" ? interruptMarkerText(entry) : undefined,
-      entryUserViews(entry, message),
-      key,
-      part,
-      this.parentUserTurnItem(entry),
-    );
-    if (message !== undefined) {
-      this.timeTracker.stamp(message);
-      this.applyToolResults(message);
-    }
-    this.rebuild();
   }
 
   /** The hook's context under the tool it names (dropped when that tool
@@ -599,10 +630,6 @@ export class Transcript {
       tool.addHookContext(
         hookContextDisplayText(hookContext.hookName, hookContext.context),
       );
-      const item = this.toolItems.get(hookContext.toolUseId);
-      if (item !== undefined) {
-        item.hasHookContext = true;
-      }
       this.rebuild();
     }
   }
@@ -626,7 +653,7 @@ export class Transcript {
    */
   resolve(uuid: UUID, entry: SessionEntry | undefined): void {
     this.items.resolveThrough(uuid);
-    if (entry !== undefined) {
+    if (entry !== undefined && transcriptShows(entry)) {
       // Branch on an item keyed `uuid`, not on `renderedUuids`: a user
       // frame's entry still carries the tool results only the file has.
       const item = this.itemsByUuid.get(uuid);
@@ -648,41 +675,28 @@ export class Transcript {
     entry: SessionEntry,
   ): void {
     this.trackCwd(entry);
-    const message = entryToSessionMessage(entry) as
-      (SessionMessage & SDKMessage) | undefined;
+    const content = entryContent(entry);
     if (item.kind === "userTurn") {
-      this.replaceUserTurn(item, entry, message);
-    } else if (message?.type === "assistant") {
-      this.replaceAssistant(item, message);
+      this.replaceUserTurn(item, content);
+    } else if (content.kind === "assistant") {
+      // An assistant frame carries `stop_reason: null`; its entry the
+      // final value.
+      const rendered = suppressNoResponse(content.message);
+      item.rendered = rendered;
+      item.component.updateContent(rendered);
+      this.rebuild();
     }
-  }
-
-  /** An assistant frame carries `stop_reason: null`; its entry the final
-   *  value. */
-  private replaceAssistant(
-    item: AssistantItem,
-    message: Extract<SDKMessage, { type: "assistant" }>,
-  ): void {
-    const rendered = suppressNoResponse(renderAssistant(message));
-    item.rendered = rendered;
-    item.component.updateContent(rendered);
-    this.rebuild();
   }
 
   /** A user turn's entry is the file's record of the dequeue echo (a merged
    *  run's joined text, a steer's attachment) and carries the tool results
    *  only the file has. */
-  private replaceUserTurn(
-    item: UserTurnItem,
-    entry: SessionEntry,
-    message: (SessionMessage & SDKMessage) | undefined,
-  ): void {
-    const views = entryUserViews(entry, message);
-    if (views.length > 0) {
-      item.component.updateContent(views);
+  private replaceUserTurn(item: UserTurnItem, content: EntryContent): void {
+    if (content.kind === "userTurn" && content.views.length > 0) {
+      item.component.updateContent(content.views);
     }
-    if (message?.type === "user") {
-      this.applyToolResults(message);
+    if (content.kind === "userTurn" || content.kind === "toolResults") {
+      this.applyToolResults(content.results);
     }
     this.rebuild();
   }
@@ -722,32 +736,71 @@ export class Transcript {
   }
 
   setToolsExpanded(expanded: boolean): void {
-    this.toolsExpanded = expanded;
-    for (const tool of this.toolComponents.values()) {
-      tool.setExpanded(expanded);
-    }
+    this.transcriptToggles = {
+      ...this.transcriptToggles,
+      toolsExpanded: expanded,
+    };
+    this.applyToolLevels();
+    this.applyAttachmentLevels();
+    const turnExpansionLevels = userTurnExpansionLevels(this.transcriptToggles);
     for (const item of [...this.items.resolved, ...this.items.pending]) {
       if (item.kind === "userTurn") {
-        item.component.setExpanded(expanded);
+        item.component.setExpansionLevels(turnExpansionLevels);
       }
     }
     this.rebuild();
   }
 
   setCompactSummaryExpanded(expanded: boolean): void {
-    this.compactSummaryExpanded = expanded;
+    this.transcriptToggles = {
+      ...this.transcriptToggles,
+      compactSummaryExpanded: expanded,
+    };
+    const level = transcriptLevel(
+      { kind: "compactSummary" },
+      this.transcriptToggles,
+    );
     for (const component of this.compactSummaries) {
-      component.setExpanded(expanded);
+      component.setExpansionLevel(level);
     }
     this.rebuild();
   }
 
   setShowThinking(show: boolean): void {
-    this.showThinking = show;
+    this.transcriptToggles = { ...this.transcriptToggles, showThinking: show };
+    const expansionLevels = assistantExpansionLevels(this.transcriptToggles);
     for (const component of this.assistantComponents) {
-      component.setHideThinkingBlock(!show);
+      component.setExpansionLevels(expansionLevels);
     }
+    this.applyToolLevels(); // read-only tools coalesce only with thinking hidden
+    this.applyAttachmentLevels();
     this.rebuild();
+  }
+
+  private toolLevel(tool: ToolExecutionComponent): ExpansionLevel {
+    return transcriptLevel(
+      { kind: "tool", name: tool.toolName },
+      this.transcriptToggles,
+    );
+  }
+
+  private applyToolLevels(): void {
+    for (const tool of this.toolComponents.values()) {
+      tool.setExpansionLevel(this.toolLevel(tool));
+    }
+  }
+
+  private applyAttachmentLevels(): void {
+    for (const item of [...this.items.resolved, ...this.items.pending]) {
+      if (item.kind === "attachment") {
+        item.component.setExpansionLevel(
+          transcriptLevel(
+            { kind: "attachment", type: item.component.attachmentType },
+            this.transcriptToggles,
+          ),
+        );
+      }
+    }
   }
 
   /** A notice in transcript order (also the caller's banner surface, so
@@ -776,7 +829,7 @@ export class Transcript {
   ): AssistantMessageComponent {
     const component = new AssistantMessageComponent(
       rendered,
-      !this.showThinking,
+      assistantExpansionLevels(this.transcriptToggles),
     );
     this.assistantComponents.push(component);
     return component;
@@ -815,33 +868,35 @@ export class Transcript {
       : this.toolComponents.get(parentToolUseId);
   }
 
-  /** Rebuild the container's children from the item list, folding runs of
-   *  foldable items into single lines while both toggles are collapsed.
-   *  The pending boundary ends a run: it is drawn even with nothing
-   *  pending ("all resolved" is itself information). */
+  /** Rebuild the container's children from the item list, replacing each
+   *  run of items with clauses by its coalesced line. The pending boundary
+   *  ends a run: it is drawn even with nothing pending ("all resolved" is
+   *  itself information). */
   private rebuild(): void {
     this.container.clear();
-    const folding = !this.toolsExpanded && !this.showThinking;
-    let run: TranscriptItem[] = [];
+    // TODO(presentation policy stage 4): the toggles become policy edits
+    // and choose the hint.
+    const { toolsExpanded } = this.transcriptToggles;
+    const hint = (): string | undefined =>
+      toolsExpanded
+        ? keyHint("app.thinking.toggle", "to show")
+        : keyHint("app.tools.expand", "to expand");
+    let clauses: CoalescedClause[] = [];
     const flush = (): void => {
-      if (run.length > 0) {
-        const line = foldRunComponent(run);
-        if (line !== undefined) {
-          this.container.addChild(line);
-        }
-        run = [];
+      const line = coalescedLineComponent(clauses, hint);
+      if (line !== undefined) {
+        this.container.addChild(line);
       }
+      clauses = [];
     };
     const addPart = (part: readonly TranscriptItem[]): void => {
       for (const item of part) {
-        if (folding && isFoldable(item)) {
-          run.push(item);
+        const itemClauseList = itemClauses(item);
+        if (itemClauseList !== undefined) {
+          clauses.push(...itemClauseList);
           continue;
         }
         flush();
-        if (item.kind === "assistant") {
-          this.applyThinkingLabel(item);
-        }
         this.container.addChild(item.component);
       }
       flush();
@@ -851,16 +906,5 @@ export class Transcript {
       this.container.addChild(this.pendingBoundary);
     }
     addPart(this.items.pending);
-  }
-
-  /** The collapsed-thinking one-liner an individually-rendered (unfolded)
-   *  assistant shows in place of its thinking. */
-  private applyThinkingLabel(item: AssistantItem): void {
-    if (this.showThinking) {
-      return;
-    }
-    item.component.setHiddenThinkingLabel(
-      hiddenThinkingLabel(item.thinkingSeconds),
-    );
   }
 }

@@ -25,7 +25,7 @@ import {
 } from "../core/protocol/index.ts";
 import { compactionMetadata } from "../core/session/file.ts";
 import { DEFAULT_MESSAGE_FORMAT_OPTIONS } from "./messages.ts";
-import { userText } from "./sdk-render.ts";
+import { userText } from "../view/sdk-render.ts";
 import { toolTextLines } from "./tool-text.ts";
 import {
   annotation,
@@ -91,7 +91,9 @@ function agentStateChunk(
   formatState.queuedMessages.clear();
   for (const { uuid, message } of agentState.queuedMessages) {
     formatState.queuedMessages.set(uuid, message);
-    lines.push(annotation(`queued ${uuid}: ${userText(message)}`));
+    lines.push(
+      annotation(`queued ${uuid}: ${userText(message.message.content)}`),
+    );
   }
   for (const task of liveTasks(agentState)) {
     lines.push(annotation(`task ${task.taskId}: ${task.description}`));
@@ -163,7 +165,11 @@ function eventBodyChunks(
     case "userMessageQueued": {
       const promptUuid = event.message.uuid as UUID;
       formatState.queuedMessages.set(promptUuid, event.message);
-      return [annotation(`queued ${promptUuid}: ${userText(event.message)}`)];
+      return [
+        annotation(
+          `queued ${promptUuid}: ${userText(event.message.message.content)}`,
+        ),
+      ];
     }
     case "userMessageDequeued": {
       const dequeued = `[dequeued (${event.delivery}): ${event.uuids.join(", ")}]`;

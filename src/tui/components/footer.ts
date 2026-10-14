@@ -28,7 +28,7 @@ import {
   liveTasks,
 } from "../../core/agent-state/index.ts";
 import type { AgentState } from "../../core/protocol/index.ts";
-import { ANSI_STYLE } from "../../format/style.ts";
+import { ANSI_STYLE } from "../../view/style.ts";
 
 /** Copied from pi's footer.ts (exported there but not through the package
  *  entrypoint): compact token counts, e.g. 1234 → "1.2k". */

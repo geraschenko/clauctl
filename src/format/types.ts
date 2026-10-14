@@ -1,9 +1,9 @@
 import type { AgentState, AgentEvent } from "../core/protocol/index.ts";
-import type { ExpansionLevel } from "./entry-view/index.ts";
+import type { ShownLevel } from "../view/entry-view/index.ts";
 
 export interface MessageFormatOptions {
   /** The level tool calls and results render at. */
-  toolResults: ExpansionLevel;
+  toolResults: ShownLevel;
   maxToolArgChars: number;
 }
 

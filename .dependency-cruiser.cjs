@@ -1,5 +1,6 @@
 /**
- * Dependency DAG (docs/specs/protocol-layering.md, format-tui-layering.md).
+ * Dependency DAG (docs/specs/protocol-layering.md, format-tui-layering.md,
+ * presentation-policy/stage-2-level-aware-entry-views.md).
  * Keys are src/ directories or files; values are the keys each may import. A
  * key may not import another key without a direct edge; an edge to a key
  * grants that key and its descendants, nothing of its ancestors, and a key
@@ -12,9 +13,10 @@ const DEPENDENCY_DAG = {
   "main.ts": ["app.ts", "core"],
   "app.ts": ["commands", "core"],
   commands: ["tui", "format", "core"],
-  tui: ["format", "core"],
-  format: ["core"],
-  "format/api-messages": [
+  tui: ["view", "core"],
+  format: ["view", "core"],
+  view: ["core"],
+  "core/api-messages": [
     "core/session",
     "core/uuid.ts",
     "core/generated/util.ts",

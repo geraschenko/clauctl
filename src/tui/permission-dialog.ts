@@ -11,7 +11,7 @@ import type {
   PermissionUpdate,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { PermissionRequest } from "../core/protocol/index.ts";
-import type { ToolViewContext } from "../format/entry-view/index.ts";
+import type { ToolViewContext } from "../view/entry-view/index.ts";
 import {
   type ExitPlanModeInput,
   type PermissionBodyLine,
@@ -133,12 +133,17 @@ export function suggestionsLabel(
 }
 
 /** `editedPlan` (ExitPlanMode, after ctrl+g) replaces the plan shown and
- *  is sent as `updatedInput` on approval. */
+ *  is sent as `updatedInput` on approval. The views' `toolName` is the
+ *  request's. */
 export function permissionDialog(
   request: PermissionRequest,
-  context: ToolViewContext,
+  viewContext: Omit<ToolViewContext, "toolName">,
   editedPlan?: string,
 ): PermissionDialog {
+  const context: ToolViewContext = {
+    ...viewContext,
+    toolName: request.toolName,
+  };
   const view = permissionViewFor(request.toolName, request.displayName);
   if (request.toolName === "ExitPlanMode") {
     const input = request.input as ExitPlanModeInput;

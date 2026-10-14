@@ -6,8 +6,9 @@ import {
 } from "@earendil-works/pi-tui";
 import { hintFits } from "../components/expand-hint-line.ts";
 import { formatTokens } from "../components/footer.ts";
-import { expandHint } from "../keybindings.ts";
+import { keyHint } from "../keybindings.ts";
 import { getMarkdownTheme } from "../theme.ts";
+import type { ExpansionLevel } from "../../view/entry-view/index.ts";
 import { bannerComponent } from "./banner.ts";
 
 /** A compaction summary as claude 2.1.211 shows it: a dim "Compacted
@@ -15,7 +16,7 @@ import { bannerComponent } from "./banner.ts";
  *  summary when expanded. */
 export class CompactSummaryComponent implements Component {
   private readonly expandedView: Component;
-  private expanded = false;
+  private expansionLevel: ExpansionLevel = "collapsed";
   /** The collapsed banner and the text it was built with. */
   private collapsedView: { text: string; banner: Component } | undefined;
 
@@ -26,17 +27,20 @@ export class CompactSummaryComponent implements Component {
     this.expandedView = container;
   }
 
-  setExpanded(expanded: boolean): void {
-    this.expanded = expanded;
+  setExpansionLevel(level: ExpansionLevel): void {
+    this.expansionLevel = level;
   }
 
   invalidate(): void {}
 
   render(width: number): string[] {
-    if (this.expanded) {
+    if (this.expansionLevel === "hidden") {
+      return [];
+    }
+    if (this.expansionLevel === "expanded") {
       return this.expandedView.render(width);
     }
-    const hint = expandHint("to see full summary");
+    const hint = keyHint("app.tools.expand", "to see full summary");
     const text =
       hint === undefined || !hintFits(hint, width)
         ? "Compacted"

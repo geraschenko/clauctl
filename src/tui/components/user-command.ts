@@ -9,53 +9,80 @@
 // standalone output (no preceding command in the transcript) renders as a
 // bare ⤷ block.
 
-import { collapsedOutputSummary } from "../../format/entry-view/index.ts";
-import { expandHint } from "../keybindings.ts";
-import { countLines } from "../../core/generated/text.ts";
+import {
+  userTurnRendering,
+  type ExpansionLevel,
+} from "../../view/entry-view/index.ts";
+import type { UserTurnView } from "../../view/sdk-render.ts";
+import { keyHint } from "../keybindings.ts";
 import { CachedLinesComponent } from "./cached-lines.ts";
 import { withExpandHint } from "./expand-hint-line.ts";
 import { RESULT_BLOCK_STYLE, resultBlockLines } from "./tool-execution.ts";
 import { userPromptLines } from "./user-message.ts";
 
-export class UserCommandComponent extends CachedLinesComponent {
-  private readonly commandLine: string | undefined;
-  private output: string | undefined;
-  private expanded = false;
+/** The views a command line shows. */
+export type CommandView = Extract<
+  UserTurnView,
+  { kind: "slashCommand" | "bashInput" }
+>;
 
-  /** `commandLine` is the full display line after the gutter (`/name args`
-   *  or `! cmd`); undefined renders a standalone output block. */
-  constructor(commandLine: string | undefined) {
+export class UserCommandComponent extends CachedLinesComponent {
+  private readonly commandView: CommandView | undefined;
+  private output: string | undefined;
+  private expansionLevel: ExpansionLevel = "collapsed";
+
+  /** An undefined `commandView` renders a standalone output block. */
+  constructor(commandView: CommandView | undefined) {
     super();
-    this.commandLine = commandLine;
+    this.commandView = commandView;
   }
 
   setOutput(text: string): void {
     this.output = text;
   }
 
-  setExpanded(expanded: boolean): void {
-    this.expanded = expanded;
+  setExpansionLevel(level: ExpansionLevel): void {
+    this.expansionLevel = level;
   }
 
   protected cacheKey(): readonly unknown[] {
-    return [this.output, this.expanded, expandHint("to expand")];
+    return [
+      this.output,
+      this.expansionLevel,
+      keyHint("app.tools.expand", "to expand"),
+    ];
   }
 
   protected computeLines(width: number): string[] {
+    const level = this.expansionLevel;
+    if (level === "hidden") {
+      return [];
+    }
+    const context = { maxChars: width };
     const lines = [""];
-    if (this.commandLine !== undefined) {
-      lines.push(...userPromptLines(this.commandLine, width));
+    if (this.commandView !== undefined) {
+      const { header } = userTurnRendering(this.commandView, level, context);
+      lines.push(...userPromptLines(header ?? "", width));
     }
     if (this.output !== undefined) {
-      const content = this.output.trim();
+      const output = userTurnRendering(
+        { kind: "commandOutput", text: this.output.trim() },
+        level,
+        context,
+      );
       const drawn = resultBlockLines(
-        this.expanded ? content : collapsedOutputSummary(content),
+        output.header ?? output.body.map((block) => block.text).join("\n"),
         width,
         RESULT_BLOCK_STYLE,
       ).lines;
       lines.push(
-        ...(!this.expanded && countLines(content) > 1
-          ? withExpandHint(drawn, expandHint("to expand"), width, true)
+        ...(output.nextLevelShowsMore
+          ? withExpandHint(
+              drawn,
+              keyHint("app.tools.expand", "to expand"),
+              width,
+              true,
+            )
           : drawn),
       );
     }

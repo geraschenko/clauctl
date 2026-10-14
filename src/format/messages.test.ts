@@ -98,7 +98,7 @@ test("user message renders fully, cursor line last", () => {
   );
 });
 
-test("assistant renders thinking marker, tool call, and text", () => {
+test("assistant renders thinking summary, tool call, and text", () => {
   const output = formatBody([
     assistant([
       { type: "thinking", thinking: "hidden reasoning" },
@@ -108,8 +108,18 @@ test("assistant renders thinking marker, tool call, and text", () => {
   ]);
   assert.equal(
     output,
-    "== assistant ==\n[thinking]\n[Read: src/foo.ts]\nReading the file.\n",
+    "== assistant ==\n[thinking] hidden reasoning\n[Read: src/foo.ts]\nReading the file.\n",
   );
+});
+
+test("user text renders through its user-turn views", () => {
+  const output = formatBody([
+    user(
+      "<command-name>/model</command-name><command-args>opus</command-args>" +
+        "<local-command-stdout>Set model to opus</local-command-stdout>",
+    ),
+  ]);
+  assert.equal(output, "== user ==\n/model opus\n⤷ Set model to opus\n");
 });
 
 test("tool call without preferred keys shows truncated JSON", () => {

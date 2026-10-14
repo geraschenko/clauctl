@@ -35,14 +35,14 @@ migration (see `assistant-message.ts` header) because our pi-tui is 0.84.2.
 
 ## Inventory of collapsibles
 
-| Element                                 | Component                                                     | State today                                          |
-| --------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------- |
-| Tool call args/result                   | `ToolExecutionComponent.setExpanded`                          | global `toolsExpanded`                               |
-| Nested subagent tools                   | child `ToolExecutionComponent`s via `addSubagentChild`        | inherit parent's set                                 |
-| User `!`/slash command output           | `UserCommandComponent.setExpanded` via `UserTurnComponent`    | global `toolsExpanded`                               |
-| Compact summary                         | `CompactSummaryComponent.setExpanded`                         | global `toolsExpanded` (`setCompactSummaryExpanded`) |
-| Thinking runs                           | `AssistantMessageComponent.setHideThinkingBlock`              | global `showThinking`                                |
-| Folded runs of read-only tools/thinking | `foldRunComponent` one-liner, rebuilt in `Transcript.rebuild` | exists only while both globals are collapsed         |
+| Element                                 | Component                                                           | State today                                                   |
+| --------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Tool call args/result                   | `ToolExecutionComponent.setExpansionLevel`                          | global `toolsExpanded`                                        |
+| Nested subagent tools                   | child `ToolExecutionComponent`s via `addSubagentChild`              | inherit parent's set                                          |
+| User `!`/slash command output           | `UserCommandComponent.setExpansionLevel` via `UserTurnComponent`    | global `toolsExpanded`                                        |
+| Compact summary                         | `CompactSummaryComponent.setExpansionLevel`                         | global `toolsExpanded` (`setCompactSummaryExpanded`)          |
+| Thinking runs                           | `AssistantMessageComponent.setExpansionLevels`                      | global `showThinking`                                         |
+| Folded runs of read-only tools/thinking | `coalescedLineComponent` one-liner, rebuilt in `Transcript.rebuild` | exists while its items are at `coalesced` (`transcriptLevel`) |
 
 The fold line is the odd one: it is not a component with state but a
 stateless line regenerated from the run each `rebuild()`, and a run's
@@ -64,7 +64,7 @@ item.
    `Transcript.setToolsExpanded` already fans out `setExpanded(global)`,
    pi's overwrite semantics fall out for free; no override map needed
    outside assistant-message.
-4. Fold lines: give `foldRunComponent` a click handler that records the
+4. Fold lines: give `coalescedLineComponent` a click handler that records the
    run's first-item uuid in a `Transcript.unfoldedRuns: Set<string>`;
    `rebuild()` skips folding a run whose first item is in the set;
    `setToolsExpanded`/`setShowThinking` clear the set.

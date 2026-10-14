@@ -22,9 +22,10 @@ until somebody remembers to add it as a key.
      "main.ts" -> {"app.ts", "core"};
      "app.ts" -> {"commands", "core"};
      "commands" -> {"tui", "format", "core"};
-     "tui" -> {"format", "core"};
-     "format" -> "core";
-     "format/api-messages" -> {"core/session", "core/uuid.ts"};
+     "tui" -> {"view", "core"};
+     "format" -> {"view", "core"};
+     "view" -> "core";
+     "core/api-messages" -> {"core/session", "core/uuid.ts", "core/generated/util.ts"};
      "core/protocol" -> {"core/session", "core/tree", "core/uuid.ts", "core/stream-merge.ts"};
      "core/agent-state" -> {"core/protocol", "core/session", "core/tree", "core/stream-merge.ts", "core/to-non-nullable-usage.ts"};
      "core/protocol-client" -> {"core/protocol", "core/agent-state"};

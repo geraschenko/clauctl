@@ -28,8 +28,8 @@ import type { SessionEntry } from "../../src/core/session/file.ts";
 import {
   compareApiMessages,
   type ApiComparison,
-} from "../../src/format/api-messages/compare-api-messages.ts";
-import { toApiMessages } from "../../src/format/api-messages/to-api-messages.ts";
+} from "../../src/core/api-messages/compare-api-messages.ts";
+import { toApiMessages } from "../../src/core/api-messages/to-api-messages.ts";
 import { feedbackDenial, PLAIN_DENY } from "../../src/tui/permission-dialog.ts";
 import { chatDecision, EMPTY_ANSWER } from "../../src/tui/question-dialog.ts";
 import {

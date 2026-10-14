@@ -21,17 +21,22 @@ import type {
 } from "../core/session/messages.ts";
 import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
 import { isRecord } from "../core/generated/util.ts";
-import type { RenderAssistant } from "./render-types.ts";
-import { renderAssistant, toolResultsOf, userText } from "./sdk-render.ts";
+import type { RenderAssistant } from "../view/render-types.ts";
+import {
+  renderAssistant,
+  toolResultsOfContent,
+  userText,
+} from "../view/sdk-render.ts";
 import {
   formatToolArguments,
   PREFERRED_ARG_KEYS,
   READ_ONLY_TOOLS,
-} from "./entry-view/index.ts";
+} from "../view/entry-view/index.ts";
 import { countLines, oneLine, truncateText } from "../core/generated/text.ts";
 import {
   annotation,
   assistantBody,
+  userBody,
   formatResult,
   genericAnnotation,
   newFormatState,
@@ -94,8 +99,11 @@ function renderMessageBlocks(
       if ("isReplay" in message && message.isReplay) {
         return [];
       }
-      const results = toolResultsOf(message);
-      const text = userText(message);
+      const results = toolResultsOfContent(
+        message.message.content,
+        message.tool_use_result,
+      );
+      const text = userBody(message.message.content, options);
       if (results.length === 0) {
         return [{ header: "== user ==", body: text }];
       }
@@ -115,7 +123,14 @@ function renderMessageBlocks(
       return [
         {
           header: "== assistant ==",
-          body: assistantBody(renderAssistant(message), formatState, options),
+          body: assistantBody(
+            renderAssistant(
+              message.message.content,
+              message.message.stop_reason,
+            ),
+            formatState,
+            options,
+          ),
         },
       ];
     case "result":
@@ -392,7 +407,10 @@ export class MessageFormatter {
 
   private absorbIntoRun(record: MessageRecord): boolean {
     if (record.type === "assistant") {
-      const rendered = renderAssistant(record as SDKAssistantMessage);
+      const rendered = renderAssistant(
+        (record as SDKAssistantMessage).message.content,
+        (record as SDKAssistantMessage).message.stop_reason,
+      );
       if (!isCoalescableAssistant(rendered)) {
         return false;
       }
@@ -459,11 +477,14 @@ export class MessageFormatter {
       const message = record as SDKUserMessage;
       if (
         ("isReplay" in message && message.isReplay) ||
-        userText(message) !== ""
+        userText(message.message.content) !== ""
       ) {
         return false;
       }
-      const results = toolResultsOf(message);
+      const results = toolResultsOfContent(
+        message.message.content,
+        message.tool_use_result,
+      );
       if (
         results.length === 0 ||
         !results.every(

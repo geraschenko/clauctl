@@ -5,11 +5,8 @@ import { buildTree } from "../core/tree/build-tree.ts";
 import { toContextTree } from "../core/tree/context-tree.ts";
 import { entriesByUuid, type SessionEntry } from "../core/session/file.ts";
 import type { SnapshotDocument } from "./input.ts";
-import {
-  formatSnapshotDocument,
-  treeLines,
-  type TreeFormatOptions,
-} from "./tree.ts";
+import { formatSnapshotDocument, type TreeFormatOptions } from "./tree.ts";
+import { treeLines } from "../view/tree-lines.ts";
 import type { ToolCall } from "../core/session/track-tool-calls.ts";
 
 /** Deterministic uuids whose first 8 chars are readable: uuid(1) renders as
@@ -566,8 +563,8 @@ test("command echoes draw ◌ under all and vanish under conversation and user-o
     render(commandEchoSession(), { filter: "all" }),
     "❯  00000001 Start\n" +
       "●  00000002 Reply\n" +
-      "◌  00000003 <command-name>/compact</command-name>\n" +
-      "◌  00000004 <local-command-stdout>Compacted</local-command-stdout>\n" +
+      "◌  00000003 /compact\n" +
+      "◌  00000004 Compacted\n" +
       "□  00000005 recap\n" +
       "❯  00000006 Continue\n" +
       "●  00000007 Sure\n" +
@@ -611,7 +608,7 @@ test("summary: user text, compact summary, tool results", () => {
   );
   assert.equal(
     summaryOf(nonHumanUserEntry(uuid(1), "<command-name>/x</command-name>")),
-    "◌  <command-name>/x</command-name>",
+    "◌  /x",
   );
   assert.equal(
     summaryOf({ ...userEntry(uuid(1), "recap"), isCompactSummary: true }),

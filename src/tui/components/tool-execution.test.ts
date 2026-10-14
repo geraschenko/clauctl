@@ -129,7 +129,7 @@ test("an expanded header wraps in full instead of cutting", () => {
     undefined,
   );
   assert.equal(plainLines(plain, 60).length, 2);
-  plain.setExpanded(true);
+  plain.setExpansionLevel("expanded");
   const plainExpanded = plainLines(plain, 60);
   assert.ok(plainExpanded.length > 2);
   assert.equal(
@@ -178,7 +178,7 @@ test("collapsed result: one source line shown, more counted, errors with ✗", (
     "  ✗  grep: bad pattern (ctrl+o to expand)",
   ]);
   // Expanded: the full result under ⤷ regardless; empty args show nothing.
-  component.setExpanded(true);
+  component.setExpansionLevel("expanded");
   assert.deepEqual(plainLines(component, 80).slice(1), [
     "  ⤷  grep: bad pattern",
     "     usage: grep …",
@@ -200,7 +200,7 @@ test("only a collapsed error result is error-styled", () => {
     "truncate",
   ).lines;
   assert.deepEqual(component.render(80).slice(-collapsed.length), collapsed);
-  component.setExpanded(true);
+  component.setExpansionLevel("expanded");
   const expanded = resultBlockLines("boom", 80, RESULT_BLOCK_STYLE).lines;
   assert.deepEqual(component.render(80).slice(-expanded.length), expanded);
 });
@@ -340,7 +340,7 @@ test("an expanded wide-char header fits the width on every line", () => {
     undefined,
   );
   for (const expanded of [false, true]) {
-    component.setExpanded(expanded);
+    component.setExpansionLevel(expanded ? "expanded" : "collapsed");
     const lines = plainLines(component, 30);
     assert.ok(lines.every((line) => visibleWidth(line) <= 30));
     if (expanded) {

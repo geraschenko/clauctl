@@ -37,23 +37,26 @@ import {
 } from "@earendil-works/pi-tui";
 import { truncateToVisualLines } from "@earendil-works/pi-coding-agent";
 import { oneLinePrefix } from "../../core/generated/text.ts";
-import { ANSI_STYLE, PLAIN_STYLE, type Style } from "../../format/style.ts";
-import type { RenderToolResult } from "../../format/render-types.ts";
+import { ANSI_STYLE, PLAIN_STYLE, type Style } from "../../view/style.ts";
+import type { RenderToolResult } from "../../view/render-types.ts";
 import {
   TOOL_CALL_GLYPH,
   TOOL_RESULT_ERROR_GLYPH,
   TOOL_RESULT_GLYPH,
-} from "../../format/glyphs.ts";
-import { expandHint } from "../keybindings.ts";
+} from "../../view/glyphs.ts";
+import { keyHint } from "../keybindings.ts";
 import { CachedLinesComponent } from "./cached-lines.ts";
 import { hintFits, withExpandHint } from "./expand-hint-line.ts";
 import {
   toolViewFor,
-  type ToolBlock,
+  type CoalescedClause,
+  type ExpansionLevel,
+  type ShownLevel,
+  type ViewBlock,
   type ToolHeader,
   type ToolView,
   type ToolViewContext,
-} from "../../format/entry-view/index.ts";
+} from "../../view/entry-view/index.ts";
 
 const HEADER_MAX_LINES = 2;
 /** Continuation indent of a wrapped header ("▸ Bash(…" second line) and
@@ -128,11 +131,11 @@ export function wrapHeaderArg(
 
 export class ToolExecutionComponent extends CachedLinesComponent {
   private readonly subagentContainer = new Container();
-  private readonly toolName: string;
+  readonly toolName: string;
   private readonly args: unknown;
   private readonly cwd: string | undefined;
   private readonly view: ToolView<unknown>;
-  private expanded = false;
+  private expansionLevel: ExpansionLevel = "collapsed";
   private result?: RenderToolResult;
   private readonly hookContexts: string[] = [];
 
@@ -148,8 +151,8 @@ export class ToolExecutionComponent extends CachedLinesComponent {
     this.result = result;
   }
 
-  setExpanded(expanded: boolean): void {
-    this.expanded = expanded;
+  setExpansionLevel(level: ExpansionLevel): void {
+    this.expansionLevel = level;
   }
 
   /** Show context a hook handed the agent with this tool's result, under
@@ -182,22 +185,64 @@ export class ToolExecutionComponent extends CachedLinesComponent {
 
   protected cacheKey(): readonly unknown[] {
     return [
-      this.expanded,
+      this.expansionLevel,
       this.result,
       this.hookContexts.length,
-      expandHint("to expand"),
+      keyHint("app.tools.expand", "to expand"),
     ];
   }
 
-  protected computeLines(width: number): string[] {
-    if (this.result === undefined && this.view.hiddenWhilePending) {
+  /** The level the view renders at: hook context (usually what the user
+   *  typed approving or rejecting the call) is always shown, so its tool
+   *  never coalesces. */
+  private shownLevel(): ShownLevel | undefined {
+    if (this.expansionLevel === "hidden") {
+      return undefined;
+    }
+    return this.expansionLevel === "coalesced" && this.hookContexts.length > 0
+      ? "collapsed"
+      : this.expansionLevel;
+  }
+
+  private viewContext(): ToolViewContext {
+    return { cwd: this.cwd, style: ANSI_STYLE, toolName: this.toolName };
+  }
+
+  /** The call's clause in a coalesced run: `[]` when hidden; undefined
+   *  when it stands alone (not coalesced, which includes hook context;
+   *  pending under hiddenWhilePending; or the view declines). */
+  coalescedClauses(): readonly CoalescedClause[] | undefined {
+    const level = this.shownLevel();
+    if (level === undefined) {
       return [];
     }
-    const context: ToolViewContext = { cwd: this.cwd, style: ANSI_STYLE };
+    if (
+      level !== "coalesced" ||
+      (this.result === undefined && this.view.hiddenWhilePending)
+    ) {
+      return undefined;
+    }
+    const { coalescedClause } = this.view.render(
+      this.args,
+      level,
+      this.viewContext(),
+      this.result,
+    );
+    return coalescedClause === undefined ? undefined : [coalescedClause];
+  }
+
+  protected computeLines(width: number): string[] {
+    const level = this.shownLevel();
+    if (
+      level === undefined ||
+      (this.result === undefined && this.view.hiddenWhilePending)
+    ) {
+      return [];
+    }
     const { header, body, nextLevelShowsMore } = this.view.render(
       this.args,
-      this.expanded ? "expanded" : "collapsed",
-      context,
+      level,
+      this.viewContext(),
       this.result,
     );
     const drawnHeader = this.headerLines(header, width);
@@ -209,8 +254,8 @@ export class ToolExecutionComponent extends CachedLinesComponent {
       bodyLines.push(...drawnBlock.lines);
       didCut ||= drawnBlock.didCut;
     }
-    if (!this.expanded && (nextLevelShowsMore || didCut)) {
-      const hint = expandHint("to expand");
+    if (level !== "expanded" && (nextLevelShowsMore || didCut)) {
+      const hint = keyHint("app.tools.expand", "to expand");
       const lastBlock = body.at(-1);
       if (lastBlock === undefined) {
         headerLines = withExpandHint(headerLines, hint, width, true);
@@ -239,11 +284,14 @@ export class ToolExecutionComponent extends CachedLinesComponent {
    *  (its children are themselves caching components). */
   override render(width: number): string[] {
     const ownLines = super.render(width);
-    if (this.subagentContainer.children.length === 0) {
+    if (
+      this.expansionLevel === "hidden" ||
+      this.subagentContainer.children.length === 0
+    ) {
       return ownLines;
     }
-    if (!this.expanded) {
-      const hint = expandHint("to expand");
+    if (this.expansionLevel !== "expanded") {
+      const hint = keyHint("app.tools.expand", "to expand");
       return hint === undefined || !hintFits(hint, width - 2)
         ? ownLines
         : [...ownLines, ANSI_STYLE.grey(`  ${hint}`)];
@@ -334,7 +382,7 @@ export class ToolExecutionComponent extends CachedLinesComponent {
       `(${text})`,
       width - prefixWidth,
       width - HEADER_CONTINUATION_INDENT,
-      this.expanded ? Infinity : HEADER_MAX_LINES,
+      this.expansionLevel === "expanded" ? Infinity : HEADER_MAX_LINES,
     );
     // A single untruncated line is the input unchanged: the leading "("
     // keeps the first word non-empty, so wrapHeaderArg rejoins every
@@ -358,14 +406,16 @@ export class ToolExecutionComponent extends CachedLinesComponent {
   /** A result block is error-styled for an error result while collapsed
    *  (claude styles only the collapsed summary); a plain block hangs.
    *  Collapsed, lines are cut to the width, except conversation text. */
-  private blockLines(block: ToolBlock, width: number): BlockLines {
+  private blockLines(block: ViewBlock, width: number): BlockLines {
     const layout =
-      this.expanded || block.isConversation === true ? "wrap" : "truncate";
+      this.expansionLevel === "expanded" || block.isConversation === true
+        ? "wrap"
+        : "truncate";
     if (block.kind === "plain") {
       return resultBlockLines(block.text, width, undefined, layout);
     }
     const style =
-      this.result?.isError === true && !this.expanded
+      this.result?.isError === true && this.expansionLevel !== "expanded"
         ? ERROR_RESULT_BLOCK_STYLE
         : RESULT_BLOCK_STYLE;
     return resultBlockLines(block.text, width, style, layout);

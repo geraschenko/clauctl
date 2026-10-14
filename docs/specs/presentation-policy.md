@@ -43,7 +43,7 @@ and `format` does not share the TUI's tool rendering:
 Every element has a **presentation level**:
 
 ```ts
-type Presentation =
+type ExpansionLevel =
   | "hidden"
   | "coalesced"
   | "one-line"
@@ -51,7 +51,8 @@ type Presentation =
   | "expanded";
 ```
 
-- hidden: not shown.
+- hidden: not shown. Block views take `ShownLevel = Exclude<ExpansionLevel,
+  "hidden">`: a host skips a hidden element.
 - coalesced: one clause in a coalesced line, together with consecutive
   coalesced elements.
 - one-line: the element's header alone, on its own line. Consecutive
@@ -70,10 +71,9 @@ shows only Bash.
 
 Kinds:
 
-- one per entry classification in `entryViewFor`
-  (src/format/entry-view/entry-view-for.ts): prompt, user text, assistant
-  text, thinking, compact boundary, compact summary, other (bookkeeping);
-  exact names are settled in stage 3;
+- one per element kind (`ElementKind`,
+  src/view/entry-view/element-kind.ts): prompt, command, assistant text,
+  thinking, compact summary; their string forms are settled in stage 3;
 - `tool:<Name>` for every tool in `toolViews`
   (tool-view/tool-view-for.ts) and every read-only tool (coalesced by
   default, so the default policy takes over from `READ_ONLY_TOOLS`), plus
@@ -83,8 +83,22 @@ Kinds:
   attachment the CLI renders to nothing gets its level from its kind like
   any other.
 
-The entry's kind comes from the classification `entryViewFor` already
-makes; it is not computed a second time.
+The entry's kind comes from the one classification, `entryContent`
+(src/view/entry-view/entry-content.ts); it is not computed a second
+time.
+
+**Absorption.** Some entries absorb others: a tool call absorbs its
+result and the hook context that names it; a user turn absorbs a steered
+prompt's `queued_command` attachment. An absorbed entry takes its
+absorbing entry's kind, so one kind names both (`tool:Bash` is the call
+and its result). The TUI combines them into one component, whose level
+the absorbing entry's kind sets. The tree keeps the absorbed entry as its
+own row, which inherits hiding from the absorbing entry. Hook context is
+always shown with its tool, and a tool holding hook context never
+coalesces: it is (usually) what the user typed approving or rejecting the
+call (Anton, 2026-10-16; a deliberate exception to settable levels). Elements with no
+entry (the streaming partial, banners, failed-turn notices) are the
+TUI's only additions; every other element is an entry.
 
 The built-in default is detailed: read-only tools coalesced, most tools
 collapsed, a few expanded (Edit, Write). Named presets exist; `--show` selects
@@ -125,7 +139,6 @@ interface ToolHeader {
   readonly outcome?: string;
 }
 
-type ExpansionLevel = "one-line" | "collapsed" | "expanded";
 
 interface ToolBlock {
   readonly text: string;
@@ -148,7 +161,7 @@ interface ToolRendering {
 interface ToolView<A> {
   render(
     args: A,
-    level: ExpansionLevel,
+    level: ShownLevel,
     context: ToolViewContext,
     result?: RenderToolResult,
   ): ToolRendering;
@@ -156,8 +169,6 @@ interface ToolView<A> {
    *  ignores this. */
   readonly hiddenWhilePending?: true;
   headerLink?(args: A): string | undefined;
-  /** The count phrase of a fold line ("read 2 files"). */
-  foldLabel?(count: number, style: Style): string;
 }
 ```
 
@@ -165,6 +176,8 @@ interface ToolView<A> {
   together, so the hint cannot disagree with what the levels show.
   "one-line" has an empty body: given a result, its header summarizes the
   result (the tree's result rows); otherwise it is the call's header.
+  "coalesced" adds the call's clause ("read 2 files"), or declines with
+  another level's rendering (stage 2's `CoalescedClause`).
 - Hiding a pending AskUserQuestion is TUI behaviour, published as
   `hiddenWhilePending`.
 - By convention, the expanded body carries every piece of information the
@@ -279,19 +292,24 @@ written when the stage starts.
 2. **Level-aware entry views.** Every entry renders at `"one-line" |
    "collapsed" | "expanded"` the way `ToolView.render` does, so any kind
    can take any level once the policy exists. `ExpansionLevel` moves up to
-   src/format/entry-view/. `AttachmentView` gains a body for every
+   src/view/entry-view/. `AttachmentView` gains a body for every
    attachment type.
-   The TUI transcript renders entries through these views; `format
-   messages` renders at levels like the TUI.
-3. **Policy.** `Presentation`, the policy and its lookup, the kinds, the
+   One entry classification, returning the entry's blocks and kind,
+   replaces `entryViewFor`'s rendering and the TUI's
+   `entryToSessionMessage` path. The TUI transcript renders entries
+   through these views; `format messages` renders at levels like the TUI.
+   `coalesced` and `hidden` join `ExpansionLevel`; views give coalesced
+   clauses, and the TUI's fold runs come from the levels of typed
+   `ElementKind`s (presentation-policy/stage-2-level-aware-entry-views.md).
+3. **Policy.** The policy and its lookup, kind patterns and their string
+   forms, the remaining kinds, the
    default and presets, `--show`, `--full-tree`. Run membership in `format
    messages` becomes "the element's level is coalesced or one-line" (run lines keep
    their text); an explicit collapsed or expanded level takes an element out of
    runs. Edit's diff and Write's preview become expanded-only, with
    Edit and Write defaulting to expanded.
-4. **Folds.** The fold-line content (count phrase vs listed one-line
-   headers), then folds driven by it in the TUI, `format messages` and
-   the tree (fold lines); "expand folds".
+4. **Folds.** Coalesced lines from clauses in `format messages` and the
+   tree; the toggles as policy edits ("expand folds").
 5. **Settings.** The settings file's policy and `/settings`.
 
 ## Non-goals
@@ -317,8 +335,8 @@ written when the stage starts.
   policy applies to a tree entry in practice (one CLI content block per
   assistant entry makes most entries one element).
 - Open for stage 3: who owns the level of content rendered inside a tool
-  (hook context, an `attachment:hook_additional_context`; a subagent's
-  nested transcript).
+  (a subagent's nested transcript; hook context is settled under
+  Absorption).
 - Stage 2 derisk with Anton (2026-10-13), agreed so far:
   - Policy levels become five: `hidden | coalesced | one-line | collapsed
     | expanded` ("folded" renamed "coalesced", the messages.ts term).
@@ -330,7 +348,9 @@ written when the stage starts.
     expanded`) stays the render argument and moves to
     src/format/entry-view/. Stage 4 renames the TUI's fold vocabulary
     (`fold-run.ts`, fold line, "expand folds", `foldLabel` →
-    `coalescedLabel`).
+    `coalescedLabel`). Superseded 2026-10-16 (stage 2 spec, WORK LOG):
+    the five levels are `ExpansionLevel`, and stage 2 renames the
+    vocabulary.
   - Default `tool:Bash=collapsed` (the TUI's form); per-sink preset
     defaults (TUI vs `format`) stay a stage 3 option.
   - Sinks: the TUI transcript renders through the level-aware views;
@@ -341,23 +361,38 @@ written when the stage starts.
   - Not MessageRecord: `entryToSessionMessage`/`MessageProjector` drop
     isMeta and sidechain (subagent) entries, attachments (incl.
     queued_command prompts, hook context), `isCompactSummary`,
-    `parentUuid`, non-boundary system entries. Direction (Anton agreed):
-    piece views (prompt text, assistant text, thinking, tool, attachment)
-    as the single rendering source, with two thin decomposers (session
-    entry → pieces = `entryViewFor`'s classification; SDK message →
-    pieces), each documenting what its source lacks.
-  - Today there are two render paths sharing only ToolView/AttachmentView:
-    EntryView (tree, `/tree`, `format entries`; one-line, session entries)
-    and sdk-render.ts (`RenderAssistant`, `UserTurnView`; TUI and `format
-    messages`; entry-user-views.ts adapts entries into it). Next: survey
-    both paths to components, then the type design.
+    `parentUuid`, non-boundary system entries.
+  - Survey (2026-10-14): the pieces already exist: `RenderBlock`
+    (text/thinking/toolCall, from `renderAssistant`), `RenderToolResult`
+    (`toolResultsOf`), `UserTurnView` (`userTurnViews`), attachment
+    payloads. The TUI's `Transcript.appendEntry` already renders entries
+    through them: inline special cases (compact boundary/summary, hook
+    context, queued_command, local_command), then the lossy
+    `entryToSessionMessage` into the live-SDK path. The tree's
+    `EntryView` bypasses them and reads raw content blocks
+    (`assistantSummary` joins one-line parts with spaces; a result entry
+    shows its first, or first failed, result). `RenderAssistant` stays
+    (minor: drops redacted thinking and server tool blocks; pi-ai stop
+    reasons).
+  - Direction (Anton agreed): one entry classification returning data
+    (the entry's blocks and its kind) replaces both `entryViewFor`'s
+    per-entry rendering and `appendEntry`'s special cases plus
+    `entryToSessionMessage` in the TUI (make the change easy; widening
+    stage 2 is accepted). Live SDK messages reach the same block types
+    through today's functions. Block views render at a level; a tree row
+    is an entry's blocks at one-line; a TUI component is its absorbing
+    entry's blocks plus what it absorbed (Decisions: Absorption).
   - Views never know their sink: blocks carry semantic kinds (e.g.
     `"markdown"` for assistant text); the TUI renders markdown, `format`
     prints it, like width truncation. Open: entry blocks share `ToolBlock`
     or get their own type.
   - Edit/Write expanded-only and their expanded defaults: stage 3.
-  - Folded→collapsed toggle key: ctrl+y placeholder (ctrl+i is Tab,
-    ctrl+u is readline); ctrl+t toggles thinking coalesced↔expanded.
+  - Toggles (stage 4): Anton's idea, ctrl+o "one step more expanded" and
+    ctrl+shift+o "one step more collapsed", a view-time shift over the
+    policy along coalesced → one-line → collapsed → expanded (hidden
+    stays hidden). Caveat: legacy terminals send ctrl+shift+o as ctrl+o;
+    it needs the kitty keyboard protocol (check pi-tui's support).
+    ctrl+t toggles thinking coalesced↔expanded.
 - Open for stage 4: tree fold lines in interactive `/tree`, where rows
   are selection targets (cursor, leaf highlight, picking a relinked
   occurrence).
@@ -384,5 +419,6 @@ written when the stage starts.
 - [x] Stage 1: presentation-policy/stage-1-views.md, implemented (016575f).
 - [x] Stage 1.5: presentation-policy/stage-1.5-level-aware-views.md,
       implemented (level-aware `ToolView.render`).
-- [ ] Stage 2 (level-aware entry views): derisking; the
-      entry-view.ts TDC. The edit.ts/write.ts TODOs belong to stage 3.
+- [x] Stage 2 (level-aware entry views):
+      presentation-policy/stage-2-level-aware-entry-views.md,
+      implemented and reviewed. The edit.ts/write.ts TODOs belong to stage 3.

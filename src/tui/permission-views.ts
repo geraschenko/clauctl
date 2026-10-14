@@ -15,7 +15,7 @@ import {
   type ToolName,
   type ToolViewContext,
   toolViewFor,
-} from "../format/entry-view/index.ts";
+} from "../view/entry-view/index.ts";
 
 /** A body line the component widens to a full-width `╌` rule. */
 export const DASHED_RULE = "╌";

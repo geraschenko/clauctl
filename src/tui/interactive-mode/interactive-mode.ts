@@ -54,7 +54,7 @@ import {
   externalEditorCommand,
 } from "../external-editor.ts";
 import { VERSION } from "../../core/generated/version.ts";
-import { userText } from "../../format/sdk-render.ts";
+import { userText } from "../../view/sdk-render.ts";
 import type { SessionModel } from "../session-model.ts";
 import { SessionModels } from "../session-models.ts";
 import { type ClauctlSettings } from "../../core/settings.ts";
@@ -229,7 +229,10 @@ export class InteractiveMode {
     // syncActivity below); the transcript fills asynchronously via
     // reloadHistory.
     for (const entry of seedState.queuedMessages) {
-      this.pendingMessages.add(entry.uuid, userText(entry.message));
+      this.pendingMessages.add(
+        entry.uuid,
+        userText(entry.message.message.content),
+      );
     }
     void this.reloadHistory(startupWarnings);
 
@@ -434,7 +437,7 @@ export class InteractiveMode {
     if (event.kind === "userMessageQueued") {
       this.pendingMessages.add(
         event.message.uuid as UUID,
-        userText(event.message),
+        userText(event.message.message.content),
       );
     } else if (event.kind === "userMessageDequeued") {
       this.pendingMessages.take(event.uuids);

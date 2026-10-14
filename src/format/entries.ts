@@ -14,7 +14,7 @@ import {
 } from "../core/generated/text.ts";
 import { displayUuid } from "../core/uuid.ts";
 import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
-import { entryViewFor } from "./entry-view/index.ts";
+import { entryRow } from "../view/entry-view/index.ts";
 import type { ToolCall } from "../core/session/track-tool-calls.ts";
 
 export type EntryFormatOptions = Readonly<{
@@ -73,12 +73,12 @@ export function formatEntryLine(
   const type = typeof entry.type === "string" ? entry.type : "unknown";
   columns.push(type.padEnd(TYPE_COLUMN_WIDTH));
   const head = `${columns.join(" ")} `;
-  const view = entryViewFor(entry);
-  const size = view.size(entry);
+  const row = entryRow(entry, toolCalls, options.width);
+  const size = row.size;
   const sizeColumn = size === 0 ? "" : ` ${formatSize(size)}`;
   const bodyWidth = options.width - sizeColumn.length;
   const summary = truncateText(
-    view.summary(entry, toolCalls, options.width),
+    row.summary,
     Math.max(bodyWidth - head.length, MIN_SUMMARY_CHARS),
   );
   const body = `${head}${summary}`.trimEnd();

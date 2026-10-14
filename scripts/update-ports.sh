@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Update the pi-coding-agent ports in src/tui/components/.
+# Update the pi-coding-agent ports in src/tui/.
 #
 # Usage: scripts/update-ports.sh <old-tag> <new-tag>
 #   old-tag: the pi tag the ports currently track (the "@ <version>" in each
@@ -21,9 +21,7 @@ PI_REPO="${PI_REPO:-$HOME/git/earendil-works/pi}"
 PRETTIER="$REPO_ROOT/node_modules/.bin/prettier"
 
 # ours (repo-relative) -> upstream (pi-repo-relative), colon-separated.
-UPSTREAM_COMPONENTS="packages/coding-agent/src/modes/interactive/components"
 PORTS=(
-  "src/tui/components/assistant-message.ts:$UPSTREAM_COMPONENTS/assistant-message.ts"
   "src/tui/footer-data-provider.ts:packages/coding-agent/src/core/footer-data-provider.ts"
   "src/tui/fs-watch.ts:packages/coding-agent/src/utils/fs-watch.ts"
 )

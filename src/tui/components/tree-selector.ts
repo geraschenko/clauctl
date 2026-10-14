@@ -27,9 +27,9 @@ import {
   type TreeNodeRef,
   type TreeNodeStr,
 } from "../../core/tree/nodes.ts";
-import { dagLineText, type DagLine } from "../../format/dag-lines.ts";
+import { dagLineText, type DagLine } from "../../view/dag-lines.ts";
 import { extractTextContent } from "../../core/generated/text.ts";
-import { passesFilter, treeLines } from "../../format/tree.ts";
+import { passesFilter, treeLines } from "../../view/tree-lines.ts";
 import { isHumanPrompt } from "../../core/session/entry-predicates.ts";
 import type { TreeSettings } from "../../core/settings.ts";
 import { keyHints } from "../keybindings.ts";
