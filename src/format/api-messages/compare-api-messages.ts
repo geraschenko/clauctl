@@ -5,6 +5,9 @@
  * rewritten both sides; the conversion's trailing messages are matched
  * as prefixes of the prompt turn and the system tail, whose remainder is
  * the CLI's request-time content.
+ * Unit tests cover the mechanics; only the live SDK suite
+ * (`npm run test:sdk`, tests/sdk/api-context.test.ts) checks a change here
+ * against real captures. It costs real requests: ask before running it.
  */
 
 import { isRecord } from "../../core/generated/util.ts";

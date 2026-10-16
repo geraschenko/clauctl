@@ -28,13 +28,10 @@ probes that import either (directly or via `round2.mjs`) — both CLI
 spawns (`baseEnv` spreads `process.env`) and in-process SDK calls. New
 experiment harnesses in other subdirectories must do the equivalent.
 
-## Permission policy: never `bypassPermissions`
+## Searching the CLI binary
 
-No probe or SDK test may pass `permissionMode: "bypassPermissions"` (or
-`allowDangerouslySkipPermissions`). Choose by whether the probe needs
-the tool calls to actually run:
-
-- results not needed → `permissionMode: "dontAsk"` (auto-denies
-  anything not pre-approved);
-- results needed → `permissionMode: "auto"` (classifier approves or
-  denies; no interactive prompt).
+The bundled claude binary
+(`node_modules/@anthropic-ai/claude-agent-sdk-<platform>-<arch>/claude`) is
+about 233 MB. Find a literal's byte offsets with
+`LC_ALL=C grep -boaF 'literal' <binary>`, then `dd` a slice around them. A
+regex with leading context (`.\{N\}literal`) pegs a core for minutes.
