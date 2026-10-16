@@ -237,7 +237,7 @@ function fixture(t: TestContext, options: FixtureOptions = {}): Fixture {
     },
     appendEntries: (entries) => {
       appendFileSync(file, serialize(entries));
-      trackedLog.drainVisibleBytes();
+      trackedLog.drain();
     },
   };
   const deps: RequestHandlerDeps = {

@@ -12,17 +12,12 @@
 
 import type { UUID } from "node:crypto";
 import {
-  closeSync,
-  fstatSync,
-  openSync,
-  readSync,
-  statSync,
-  watch,
-  type FSWatcher,
-} from "node:fs";
-import { AsyncQueue } from "../generated/streaming/async-queue.ts";
+  followLines,
+  type FollowEvent,
+  type LineFollower,
+} from "line-follower";
 import {
-  SessionEntryParser,
+  parseEntryLine,
   type MalformedLine,
   type ParsedEntry,
   type SessionEntry,
@@ -83,34 +78,19 @@ interface QuietWaiter {
   settle: () => void;
 }
 
-/** fs.watch + byte offset + torn-suffix parser over one existing session
- *  file, delivering every parsed line synchronously inside the read (no
- *  first-wins filtering; that is the consumer's). Installs fs.watch before
- *  the initial stat/read so no append can fall between snapshot and follow.
- *  A malformed terminated line is reported through `onMalformedLine` and
- *  skipped; a failing stat/read leaves the offset where it was and the next
- *  wake retries; truncation, inode replacement and watcher errors are
- *  failures (recorded byte ranges would be stale; the CLI never does this). */
+/** followLines over one existing session file plus clauctl's policy:
+ *  delivers every parsed line synchronously inside the read (no first-wins
+ *  filtering; that is the consumer's), reports a malformed line through
+ *  `onMalformedLine` and skips it. Truncation, replacement, a follower error
+ *  and an exception thrown by a callback are failures: recorded byte ranges
+ *  would be stale, and restarting from byte zero would duplicate uuid-less
+ *  entries and conceal data loss (the CLI only appends). */
 export class SessionLogFollower {
   private readonly filePath: string;
   private readonly onEntry: (parsed: ParsedEntry) => void;
   private readonly onMalformedLine: (line: MalformedLine) => void;
   private readonly onFailure: (error: Error) => void;
-  private readonly parser = new SessionEntryParser();
-  /** Wake tokens from the fs.watch callback. The queue (not a bare flag) is
-   *  what the follow loop parks on — a boolean cannot wake an awaiting
-   *  consumer. wakePending caps it at one queued token, coalescing callback
-   *  bursts into one drain. `true` because AsyncQueue cannot carry
-   *  undefined. */
-  private readonly wakes = new AsyncQueue<true>();
-  private wakePending = false;
-  private renameSeen = false;
-  private watcher: FSWatcher | undefined;
-  private fd: number | undefined;
-  /** dev/ino of the opened file, for replacement detection on rename. */
-  private identity: { dev: number; ino: number } | undefined;
-  /** File bytes consumed so far (the parser holds any torn suffix). */
-  private offset = 0;
+  private lineFollower: LineFollower | undefined;
   private readonly quietWaiters = new Set<QuietWaiter>();
   private readonly failureWaiters: ((error: Error) => void)[] = [];
   private followerFailure: Error | undefined;
@@ -137,21 +117,10 @@ export class SessionLogFollower {
    *  following. Throws on a missing/unreadable file, after closing. */
   start(): void {
     try {
-      this.watcher = watch(this.filePath, (eventType) => {
-        if (eventType === "rename") {
-          this.renameSeen = true;
-        }
-        this.wake();
-      });
-      this.watcher.on("error", (error) => this.fail(error));
-      this.fd = openSync(this.filePath, "r");
-      const stat = fstatSync(this.fd);
-      this.identity = { dev: stat.dev, ino: stat.ino };
-      this.consumeBytes(stat.size);
-      // Catches bytes that became visible during setup even if their
-      // notification coalesced with an event before the initial read.
-      this.wake();
-      void this.follow();
+      this.lineFollower = followLines(this.filePath, (event) =>
+        this.onFollowEvent(event),
+      );
+      this.drain();
     } catch (error) {
       this.close();
       throw error;
@@ -159,17 +128,15 @@ export class SessionLogFollower {
   }
 
   /** Consume everything visible right now, synchronously. Throws the
-   *  follower failure (also reported via onFailure) on truncation. No-op
-   *  after close. */
-  drainVisibleBytes(): void {
+   *  failure (also reported via onFailure) that ended following during the
+   *  call. No-op after close. */
+  drain(): void {
     if (this.closed) {
       return;
     }
-    try {
-      this.consumeToCurrentSize();
-    } catch (error) {
-      this.fail(error);
-      throw error;
+    this.lineFollower?.drain();
+    if (this.followerFailure !== undefined) {
+      throw this.followerFailure;
     }
   }
 
@@ -213,21 +180,40 @@ export class SessionLogFollower {
       return;
     }
     this.closed = true;
-    this.watcher?.close();
-    if (this.fd !== undefined) {
-      closeSync(this.fd);
-      this.fd = undefined;
-    }
-    this.wakes.close();
+    this.lineFollower?.close();
     for (const waiter of this.quietWaiters) {
       waiter.settle();
     }
   }
 
-  private wake(): void {
-    if (!this.wakePending) {
-      this.wakePending = true;
-      this.wakes.push(true);
+  /** A callback's exception becomes a failure here rather than escaping
+   *  into followLines, which would make it an uncaught exception. */
+  private onFollowEvent(event: FollowEvent): void {
+    try {
+      switch (event.kind) {
+        case "line":
+          parseEntryLine(event.line)?.match(this.onEntry, this.onMalformedLine);
+          break;
+        case "read":
+          for (const waiter of this.quietWaiters) {
+            waiter.rearm();
+          }
+          break;
+        case "restart":
+          this.fail(
+            new Error(
+              event.cause === "truncated"
+                ? `${this.filePath} truncated below the consumed byte extent; a Claude session file only grows`
+                : `${this.filePath} was replaced; a Claude session file only grows`,
+            ),
+          );
+          break;
+        case "failed":
+          this.fail(event.error);
+          break;
+      }
+    } catch (error) {
+      this.fail(error);
     }
   }
 
@@ -243,98 +229,6 @@ export class SessionLogFollower {
     }
     this.failureWaiters.length = 0;
     this.onFailure(this.followerFailure);
-  }
-
-  /** One wake per park: capture/reset flags before draining, so a watcher
-   *  callback during the drain queues the next token. Notifications are
-   *  wakeups only — each drain reads all bytes currently available. */
-  private async follow(): Promise<void> {
-    try {
-      for await (const _token of this.wakes) {
-        this.wakePending = false;
-        const sawRename = this.renameSeen;
-        this.renameSeen = false;
-        if (sawRename) {
-          this.verifyIdentity();
-        }
-        this.consumeToCurrentSize();
-      }
-    } catch (error) {
-      this.fail(error);
-    }
-  }
-
-  private consumeToCurrentSize(): void {
-    let size: number;
-    try {
-      size = fstatSync(this.fd!).size;
-    } catch {
-      return; // retried on the next wake
-    }
-    if (size < this.offset) {
-      throw new Error(
-        `${this.filePath} truncated below the consumed byte extent ` +
-          `(${size} < ${this.offset}); a Claude session file only grows`,
-      );
-    }
-    this.consumeBytes(size);
-  }
-
-  /** The path must still name the file we opened; a replaced or removed file
-   *  is unrecoverable (restarting from byte zero would duplicate uuid-less
-   *  entries and conceal data loss). */
-  private verifyIdentity(): void {
-    const stat = statSync(this.filePath, { throwIfNoEntry: false });
-    if (
-      stat === undefined ||
-      stat.dev !== this.identity!.dev ||
-      stat.ino !== this.identity!.ino
-    ) {
-      throw new Error(`${this.filePath} was replaced or removed`);
-    }
-  }
-
-  /** Read [#offset, end), parse, and deliver each entry. A read error ends
-   *  the read early; what was read is consumed and the rest retried on the
-   *  next wake. */
-  private consumeBytes(end: number): void {
-    if (end <= this.offset) {
-      return;
-    }
-    const length = end - this.offset;
-    const buffer = Buffer.alloc(length);
-    let bytesRead = 0;
-    try {
-      while (bytesRead < length) {
-        const n = readSync(
-          this.fd!,
-          buffer,
-          bytesRead,
-          length - bytesRead,
-          this.offset + bytesRead,
-        );
-        if (n === 0) {
-          break;
-        }
-        bytesRead += n;
-      }
-    } catch {
-      // retried on the next wake
-    }
-    if (bytesRead === 0) {
-      return;
-    }
-    this.offset += bytesRead;
-    for (const waiter of this.quietWaiters) {
-      waiter.rearm();
-    }
-    const chunk = bytesRead === length ? buffer : buffer.subarray(0, bytesRead);
-    for (const line of this.parser.push(chunk)) {
-      if (this.closed) {
-        return;
-      }
-      line.match(this.onEntry, this.onMalformedLine);
-    }
   }
 }
 

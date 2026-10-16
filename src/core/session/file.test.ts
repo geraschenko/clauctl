@@ -4,7 +4,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { err, ok } from "neverthrow";
+import { LineReader } from "line-follower";
+import { err, ok, type Result } from "neverthrow";
 import {
   entriesByUuid,
   entryOrThrow,
@@ -14,10 +15,23 @@ import {
   queuedCommandSourceUuid,
   readEntriesAt,
   readSessionEntries,
-  SessionEntryParser,
+  parseEntryLine,
   sessionFilePath,
+  type MalformedLine,
+  type ParsedEntry,
   type SessionEntry,
 } from "./file.ts";
+
+/** LineReader + parseEntryLine, the follower's incremental parse. */
+function entryParser(): {
+  push: (chunk: Buffer) => Result<ParsedEntry, MalformedLine>[];
+} {
+  const lineReader = new LineReader();
+  return {
+    push: (chunk) =>
+      lineReader.push(chunk).flatMap((line) => parseEntryLine(line) ?? []),
+  };
+}
 
 const uuid = (): UUID => randomUUID();
 
@@ -94,8 +108,8 @@ test("readSessionEntries throws on malformed non-final lines and non-object valu
   assert.throws(() => readSessionEntries(nonObject), /not an object/);
 });
 
-test("SessionEntryParser yields multiple entries from one chunk with their byte ranges", () => {
-  const parser = new SessionEntryParser();
+test("parseEntryLine yields multiple entries from one chunk with their byte ranges", () => {
+  const parser = entryParser();
   const a = { uuid: uuid(), type: "user", text: "héllo → 🚀" };
   const b = { type: "summary", note: "no uuid" };
   const aLine = `${JSON.stringify(a)}\n`;
@@ -110,8 +124,8 @@ test("SessionEntryParser yields multiple entries from one chunk with their byte 
   ]);
 });
 
-test("SessionEntryParser ranges skip blank lines and span a line torn across pushes", () => {
-  const parser = new SessionEntryParser();
+test("parseEntryLine ranges skip blank lines and span a line torn across pushes", () => {
+  const parser = entryParser();
   const a = { uuid: uuid(), type: "user" };
   const b = { uuid: uuid(), type: "assistant" };
   const aLine = `${JSON.stringify(a)}\n`;
@@ -126,8 +140,8 @@ test("SessionEntryParser ranges skip blank lines and span a line torn across pus
   ]);
 });
 
-test("SessionEntryParser counts blank lines toward error line numbers", () => {
-  const parser = new SessionEntryParser();
+test("parseEntryLine counts blank lines toward error line numbers", () => {
+  const parser = entryParser();
   const entry = { uuid: uuid() };
   const firstChunk = `${JSON.stringify(entry)}\n\n`;
   const range = { offset: 0, length: firstChunk.length - 1 };
@@ -148,8 +162,8 @@ test("SessionEntryParser counts blank lines toward error line numbers", () => {
   );
 });
 
-test("SessionEntryParser reports malformed lines in file order and keeps parsing", () => {
-  const parser = new SessionEntryParser();
+test("parseEntryLine reports malformed lines in file order and keeps parsing", () => {
+  const parser = entryParser();
   const entry = { uuid: uuid() };
   const entryLine = `${JSON.stringify(entry)}\n`;
   assert.deepEqual(parser.push(Buffer.from(`bad\n[1]\n${entryLine}`)), [
@@ -172,7 +186,7 @@ test("readEntriesAt reads entries by range without the rest of the file; a stale
   ];
   const content = entries.map((e) => `${JSON.stringify(e)}\n`).join("");
   writeFileSync(file, content);
-  const ranges = new SessionEntryParser()
+  const ranges = entryParser()
     .push(Buffer.from(content))
     .map((line) => entryOrThrow(file, line).range);
   assert.deepEqual(readEntriesAt(file, [ranges[2]!, ranges[0]!]), [

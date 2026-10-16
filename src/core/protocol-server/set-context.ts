@@ -413,7 +413,7 @@ export function createSetContextHandler(
             message: appendedEntryToSdkMessage(entry),
           });
         }
-        deps.trackedLog.drainVisibleBytes();
+        deps.trackedLog.drain();
       } catch (error) {
         shared.setQueryAvailable(false);
         throw new Error(

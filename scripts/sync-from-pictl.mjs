@@ -50,8 +50,6 @@ const SYNC_SETS = [
       "cli.ts",
       "completion.ts",
       "constants.ts",
-      "line-reader.ts",
-      "line-reader.test.ts",
       "read-input.ts",
       "targets.ts",
       "test-util.ts",

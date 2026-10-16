@@ -20,8 +20,8 @@ import type {
   SDKMessage,
   SessionMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import { LineReader, type Line } from "line-follower";
 import { err, ok, type Result } from "neverthrow";
-import { LineReader } from "../generated/line-reader.ts";
 import { isRecord } from "../generated/util.ts";
 
 /** One parsed jsonl line, verbatim. Known fields typed, everything else kept. */
@@ -253,41 +253,42 @@ export function malformedLineMessage(line: MalformedLine): string {
     : "session file line is not an object";
 }
 
-/** Incremental jsonl entry parser: LineReader splitting (torn suffixes
- *  buffered until their newline arrives — a mid-append read can see a partial
- *  final line, and once the newline is on disk the whole record before it is
- *  too) plus session-file validation. Both writers terminate records with
- *  bare LF; a CRLF file would still parse, since the retained '\r' is JSON
- *  whitespace. A malformed TERMINATED line, or a terminated line whose value
- *  is not an object, is real corruption, reported as a `MalformedLine` in
- *  its file position among the entries; the caller decides (whole-file
- *  readers throw via `entryOrThrow` — silently dropping it would let chain
- *  computation and file mutation proceed against incomplete history; a live
- *  follower reports it and keeps following). Ranges are offsets from the
- *  first byte ever pushed, so a parser fed from byte zero of a file reports
- *  file positions. */
-export class SessionEntryParser {
-  private readonly lineReader = new LineReader();
-
-  /** The lines terminated within this chunk (prefixed by any retained torn
-   *  suffix), in file order. */
-  push(chunk: Buffer): Result<ParsedEntry, MalformedLine>[] {
-    return this.lineReader.push(chunk).map((line) => {
-      const range = { offset: line.byteOffset, length: line.byteLength };
-      const malformed = (reason: MalformedLine["reason"]) =>
-        err({ range, lineNumber: line.lineNumber, reason });
-      let value: unknown;
-      try {
-        value = JSON.parse(line.text);
-      } catch {
-        return malformed("not-json");
-      }
-      if (typeof value !== "object" || value === null || Array.isArray(value)) {
-        return malformed("not-object");
-      }
-      return ok({ entry: value as SessionEntry, range });
-    });
+/** One session-file line as an entry; undefined for a blank line. Both
+ *  writers terminate records with bare LF; a CRLF file would still parse,
+ *  since the retained '\r' is JSON whitespace. A line that is not a JSON
+ *  object is real corruption, reported as a `MalformedLine` in its file
+ *  position among the entries; the caller decides (whole-file readers throw
+ *  via `entryOrThrow` — silently dropping it would let chain computation and
+ *  file mutation proceed against incomplete history; a live follower reports
+ *  it and keeps following). */
+export function parseEntryLine(
+  line: Line,
+): Result<ParsedEntry, MalformedLine> | undefined {
+  if (line.text.trim() === "") {
+    return undefined;
   }
+  const range = { offset: line.byteOffset, length: line.byteLength };
+  const malformed = (reason: MalformedLine["reason"]) =>
+    err({ range, lineNumber: line.lineNumber, reason });
+  let value: unknown;
+  try {
+    value = JSON.parse(line.text);
+  } catch {
+    return malformed("not-json");
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return malformed("not-object");
+  }
+  return ok({ entry: value as SessionEntry, range });
+}
+
+/** The entries of `bytes`, with ranges relative to its start (file
+ *  positions when `bytes` starts at byte zero); a torn final line is
+ *  skipped. */
+function parseEntryLines(bytes: Buffer): Result<ParsedEntry, MalformedLine>[] {
+  return new LineReader()
+    .push(bytes)
+    .flatMap((line) => parseEntryLine(line) ?? []);
 }
 
 /** The error a malformed line is for consumers that treat it as corruption. */
@@ -311,15 +312,14 @@ export function entryOrThrow(
   return line.value;
 }
 
-/** One push of the whole file; a torn final line stays buffered in the
- *  discarded parser and is therefore skipped. */
+/** A torn final line is skipped. */
 export function readSessionEntries(filePath: string): SessionEntry[] {
-  return new SessionEntryParser()
-    .push(readFileSync(filePath))
-    .map((line) => entryOrThrow(filePath, line).entry);
+  return parseEntryLines(readFileSync(filePath)).map(
+    (line) => entryOrThrow(filePath, line).entry,
+  );
 }
 
-/** The entries at `ranges` (as reported by SessionEntryParser), each read
+/** The entries at `ranges` (as reported by parseEntryLine), each read
  *  and parsed on its own without touching the rest of the file. One pread
  *  per range in the caller's order: measured at ~2 µs per range against
  *  ~7 µs per entry to JSON.parse, so coalescing or sorting ranges would
@@ -334,9 +334,9 @@ export function readEntriesAt(
     return ranges.map((range) => {
       const buffer = Buffer.alloc(range.length);
       const bytesRead = readSync(fd, buffer, 0, range.length, range.offset);
-      const parsed = new SessionEntryParser()
-        .push(buffer.subarray(0, bytesRead))
-        .map((line) => entryOrThrow(filePath, line));
+      const parsed = parseEntryLines(buffer.subarray(0, bytesRead)).map(
+        (line) => entryOrThrow(filePath, line),
+      );
       if (parsed.length !== 1) {
         throw new Error(
           `${filePath}: byte range ${range.offset}+${range.length} does not hold one entry line`,

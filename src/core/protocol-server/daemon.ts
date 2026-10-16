@@ -451,7 +451,7 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
       // permission event follows `shutdown`.
       permissionBroker.cancelAll();
       try {
-        trackedLog.drainVisibleBytes();
+        trackedLog.drain();
       } catch (error) {
         log(`shutdown drain failed: ${String(error)}`);
       }

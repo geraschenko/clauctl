@@ -193,7 +193,7 @@ test("follower reports a malformed line's range, skips it, and keeps following",
   }
 });
 
-test("follower fails on truncation; drainVisibleBytes throws the failure", async () => {
+test("follower fails on truncation; drain throws the failure", async () => {
   const entries = [
     { uuid: uuid(), type: "user", padding: "x".repeat(200) },
     { uuid: uuid(), type: "assistant" },
@@ -204,29 +204,52 @@ test("follower fails on truncation; drainVisibleBytes throws the failure", async
     follower.start();
     writeFileSync(file, jsonl([entries[0]!]));
     assert.throws(
-      () => follower.drainVisibleBytes(),
+      () => follower.drain(),
       /truncated below the consumed byte extent/,
     );
     assert.match((await failed).message, /truncated below/);
     assert.equal(follower.failure, await failed);
     // No-op once closed.
-    follower.drainVisibleBytes();
+    follower.drain();
   } finally {
     follower.close();
   }
 });
 
-test("follower fails on replacement (rename away); whenFailed resolves", async () => {
+test("follower fails when the path is removed (rename away); whenFailed resolves", async () => {
   const file = tempFile([{ uuid: uuid(), type: "user" }]);
   const { follower, failed } = recordingFollower(file);
   try {
     follower.start();
     renameSync(file, `${file}.rotated`);
-    assert.match((await failed).message, /replaced or removed/);
+    assert.match((await failed).message, /no longer exists/);
   } finally {
     follower.close();
   }
 });
+
+// The timeout bounds the failure mode: a follower that misses the
+// replacement goes silent rather than failing. Closing it on abort releases
+// its watch, so a regression fails the run instead of hanging it.
+test(
+  "follower fails on replacement (rename over the path)",
+  { timeout: 5_000 },
+  async (t) => {
+    const file = tempFile([{ uuid: uuid(), type: "user" }]);
+    const { follower, failed } = recordingFollower(file);
+    t.signal.addEventListener("abort", () => follower.close());
+    try {
+      follower.start();
+      const replacement = `${file}.tmp`;
+      writeFileSync(replacement, jsonl([{ uuid: uuid(), type: "user" }]));
+      renameSync(replacement, file);
+      appendFileSync(file, jsonl([{ uuid: uuid(), type: "assistant" }]));
+      assert.match((await failed).message, /replaced/);
+    } finally {
+      follower.close();
+    }
+  },
+);
 
 test("follower whenQuiet restarts its window on each read that yields bytes", async () => {
   const file = tempFile([{ uuid: uuid(), type: "user" }]);
@@ -237,7 +260,7 @@ test("follower whenQuiet restarts its window on each read that yields bytes", as
     // A drain inside the window delivers bytes, so quiet cannot have
     // resolved before the entry it delivers is parsed.
     appendFileSync(file, jsonl([{ uuid: uuid(), type: "assistant" }]));
-    follower.drainVisibleBytes();
+    follower.drain();
     assert.equal(parsed.length, 2);
     await quiet;
     assert.equal(parsed.length, 2);

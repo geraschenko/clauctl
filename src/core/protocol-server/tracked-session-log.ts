@@ -9,10 +9,7 @@
 
 import { randomUUID, type UUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import {
-  awaitFileExists,
-  SESSION_FILE_TIMEOUT_MS,
-} from "../session/await-file-exists.ts";
+import { awaitFileExists } from "line-follower";
 import { SessionLogFollower } from "../session/entry-stream.ts";
 import { malformedLineMessage } from "../session/file.ts";
 import { pending } from "../stream-merge.ts";
@@ -20,6 +17,9 @@ import type { OnInvalid } from "../tree/loader.ts";
 import type { EventHub } from "./event-hub.ts";
 import type { RwGate } from "./rw-gate.ts";
 import { SessionTracker } from "./session-tracker.ts";
+
+/** Bound on waiting for an announced session's file to appear. */
+const SESSION_FILE_TIMEOUT_MS = 10_000;
 
 /** Quiet window on the old file before a switch (Data flow 3). */
 export const SESSION_FILE_QUIET_MS = 500;
@@ -87,9 +87,9 @@ export class TrackedSessionLog {
     return this.current;
   }
 
-  /** The follower's drainVisibleBytes (set-context, shutdown). */
-  drainVisibleBytes(): void {
-    this.follower?.drainVisibleBytes();
+  /** The follower's drain (set-context, shutdown). */
+  drain(): void {
+    this.follower?.drain();
   }
 
   close(): void {
@@ -154,7 +154,15 @@ export class TrackedSessionLog {
           }
         }
         if (!existsSync(path)) {
-          await awaitFileExists(path, SESSION_FILE_TIMEOUT_MS);
+          const timeout = AbortSignal.timeout(SESSION_FILE_TIMEOUT_MS);
+          await awaitFileExists(path, timeout).catch((error: unknown) => {
+            throw timeout.aborted
+              ? new Error(
+                  `session file ${path} did not appear within ${SESSION_FILE_TIMEOUT_MS} ms`,
+                  { cause: error },
+                )
+              : error;
+          });
         }
         const release = await this.deps.gate.awaitExclusive();
         try {

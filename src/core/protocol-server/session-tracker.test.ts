@@ -135,7 +135,7 @@ test("tracer: follower → tracker → hub delivers complete entries with their 
       filePath,
       line(userEntry(late, "later")) + line(userEntry(prompt, "again")),
     );
-    follower.drainVisibleBytes();
+    follower.drain();
     assert.deepEqual(
       sessionEntries(received).map((event) => event.entry.uuid),
       [prompt, reply, late],

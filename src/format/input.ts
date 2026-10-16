@@ -8,10 +8,10 @@
  */
 
 import { createReadStream } from "node:fs";
+import { LineReader, type Line } from "line-follower";
 import { parseJsonlInput } from "../core/generated/read-input.ts";
 import type { CommandContext } from "../core/generated/targets.ts";
 import { isRecord, UsageError } from "../core/generated/util.ts";
-import { LineReader, type Line } from "../core/generated/line-reader.ts";
 import { entriesByUuid, type SessionEntry } from "../core/session/file.ts";
 import type { MessageRecord } from "../core/session/messages.ts";
 import { buildTree } from "../core/tree/build-tree.ts";
@@ -150,7 +150,9 @@ export async function decodeFormatInput(
           ? Buffer.from(result.value)
           : result.value;
       rawChunks?.push(chunk);
-      queue.push(...lineReader.push(chunk));
+      queue.push(
+        ...lineReader.push(chunk).filter((line) => line.text.trim() !== ""),
+      );
     }
     return queue.shift();
   };

@@ -218,7 +218,7 @@ test("follower failure: anomaly, then a same-file rescan; the tracker settles on
     assert.deepEqual(trackedLog.tracker?.uuidsAfter(undefined), []);
     assert.equal(settled(hub.agentState), false);
     appendFileSync(path, line(assistantEntry(reply, null)));
-    trackedLog.drainVisibleBytes();
+    trackedLog.drain();
     assert.deepEqual(
       drain().map((event) => event.kind),
       ["sessionEntry"],
@@ -299,7 +299,7 @@ test("awaiting-anchor: a boundary still awaiting after the next entry is reporte
     trackedLog.start(fileA);
     assert.deepEqual(anomalies(drain()), []);
     appendFileSync(path, line(userEntry(stray, reply)));
-    trackedLog.drainVisibleBytes();
+    trackedLog.drain();
     const events = drain();
     assert.deepEqual(
       events.map((event) => event.kind),
@@ -309,7 +309,7 @@ test("awaiting-anchor: a boundary still awaiting after the next entry is reporte
     assert.equal(anomaly!.kind, "awaiting-anchor");
     assert.match(anomaly!.detail, new RegExp(boundary));
     appendFileSync(path, line(summaryEntry(summary, boundary)));
-    trackedLog.drainVisibleBytes();
+    trackedLog.drain();
     assert.deepEqual(
       drain().map((event) => event.kind),
       ["sessionEntry", "contextChanged"],
