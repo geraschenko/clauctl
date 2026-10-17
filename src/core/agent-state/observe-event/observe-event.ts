@@ -6,11 +6,7 @@ import {
   type AgentState,
   type TrackerAnomaly,
 } from "../../protocol/index.ts";
-import {
-  eventClass,
-  eventStream,
-  excludedFromOther,
-} from "../classification.ts";
+import { eventClass, eventStream, twinOnOther } from "../classification.ts";
 import { withSession } from "../with-session.ts";
 import { withAnomalies } from "../tracker-anomaly.ts";
 import { observeOn } from "./observe-on.ts";
@@ -53,8 +49,8 @@ export function observedSessions(
 
 /** The one merge call site for events: every node of `eventNodes(event)`
  *  observed on `eventStream(event)` in every `observedSessions` session,
- *  a first observation excluded from the other stream per
- *  `excludedFromOther`. Anomalies (`merge-error`, no observation): no
+ *  a first observation classified for the other stream per
+ *  `twinOnOther`. Anomalies (`merge-error`, no observation): no
  *  session for the stream; a session id in `observedSessions` without a
  *  `SessionState`; an `sdkMessage` whose `session_id` is not
  *  `querySessionId`. */
@@ -92,18 +88,18 @@ export function observeEvent(state: AgentState, event: AgentEvent): AgentState {
     }
     for (const node of nodes) {
       // The table answers for a first observation only. An existing node
-      // with a `true` answer is normal, not an anomaly: a prompt entry or
+      // with a `none` answer is normal, not an anomaly: a prompt entry or
       // a steer's `source_uuid` after its dequeue is already on `query`,
       // and the merge does not record that it got there by a dequeue.
-      const excludeOther =
-        !Object.hasOwn(session.merge.nodes, node) &&
-        excludedFromOther(event, node, state, session);
+      const twinExpectation = Object.hasOwn(session.merge.nodes, node)
+        ? "expected"
+        : twinOnOther(event, node, state, session);
       const observation = observeOn(
         session,
         stream,
         node,
         className,
-        excludeOther,
+        twinExpectation,
       );
       session = observation.session;
       anomalies.push(...observation.anomalies);

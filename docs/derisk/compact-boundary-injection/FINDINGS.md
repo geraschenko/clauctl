@@ -704,8 +704,10 @@ model, and `sanitizeForResume` / `ToolGroup.excludedAtEnd` then modeled the
 positional rule (healed only when the file ends inside the group at a
 tool result). Stages
 1–2 are token-identical to 2.1.258; stage 3 changed its splice order
-(equivalent on native shapes) and gained a recovered-tails pass we do not
-model; the >5 MiB two-pass reader now admits same-id siblings, progress
+(equivalent on native shapes) and gained a recovered-tails pass, which
+`expandParallelToolGroups` models since 2026-10-17. A Skill body under a
+parallel-group result reaches the wire through it (README-20260922
+Stage 3). The >5 MiB two-pass reader now admits same-id siblings, progress
 rows and tails in pass 2 (untested consumer, unchanged status).
 
 The 2.1.332 suite run (2026-11-26): p1e variant 1 kept the 2.1.280 shape;

@@ -9,6 +9,10 @@
 
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { isRecord } from "../../src/core/generated/util.ts";
+import {
+  readSessionEntries,
+  type SessionEntry,
+} from "../../src/core/session/file.ts";
 import type {
   CapturedApiMessages,
   CapturedSystemTail,
@@ -21,12 +25,19 @@ import { startAnsweringShim, type CapturedRequest } from "./answering-shim.ts";
 import type { ResumableSession } from "./resumable-session.ts";
 
 /** One SDK turn against the answering shim; the /v1/messages request whose
- *  messages contain `nonce`, plus everything the shim saw. */
+ *  messages contain `nonce`, everything the shim saw, and the session file
+ *  as the CLI left it, cut before the prompt: resuming writes its synthetic
+ *  turns there before the prompt (sdk tests "compaction: a preserved tail
+ *  row…" and "heal: a file ending at a tail row…"). */
 export async function captureInferenceRequest(
   resumableSession: ResumableSession,
   prompt: string,
   nonce: string,
-): Promise<{ request: CapturedRequest | undefined; all: CapturedRequest[] }> {
+): Promise<{
+  request: CapturedRequest | undefined;
+  all: CapturedRequest[];
+  entriesBeforePrompt: SessionEntry[];
+}> {
   const shim = await startAnsweringShim();
   try {
     const turn = query({
@@ -57,7 +68,30 @@ export async function captureInferenceRequest(
         (candidate.body as { messages?: unknown } | null)?.messages ?? null,
       ).includes(nonce),
   );
-  return { request, all: shim.requests };
+  return {
+    request,
+    all: shim.requests,
+    entriesBeforePrompt: entriesBeforePrompt(
+      readSessionEntries(resumableSession.sessionFile),
+      nonce,
+    ),
+  };
+}
+
+function entriesBeforePrompt(
+  entries: SessionEntry[],
+  nonce: string,
+): SessionEntry[] {
+  const promptIndex = entries.findIndex(
+    (entry) =>
+      entry.type === "user" && JSON.stringify(entry.message).includes(nonce),
+  );
+  if (promptIndex === -1) {
+    throw new Error(
+      "the session file holds no prompt entry carrying the nonce",
+    );
+  }
+  return entries.slice(0, promptIndex);
 }
 
 /** The CLI's user-into-user merge appends one newline to the seam text

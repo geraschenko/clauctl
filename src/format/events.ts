@@ -22,6 +22,7 @@ import {
   eventUuid,
   type PermissionRequest,
   type PermissionResolution,
+  type TwinExpectation,
 } from "../core/protocol/index.ts";
 import { compactionMetadata } from "../core/session/file.ts";
 import { DEFAULT_MESSAGE_FORMAT_OPTIONS } from "./messages.ts";
@@ -37,6 +38,12 @@ import {
   type FormatState,
 } from "./sdk-message.ts";
 import type { MessageFormatOptions, TailRecord } from "./types.ts";
+
+const SDK_TWIN_LABEL: Record<TwinExpectation, string> = {
+  expected: "sdk twin",
+  possible: "maybe sdk twin",
+  none: "session-only",
+};
 
 /** `[<label> <toolUseId>: <one-line header> (task <taskId>)]`, then the
  *  call's collapsed pending body (an AskUserQuestion's questions and
@@ -235,7 +242,7 @@ function eventBodyChunks(
       const parts = [
         `entry ${entry.uuid ?? "?"}`,
         classOf(entry),
-        event.expectsSdkMessage ? "sdk twin" : "session-only",
+        SDK_TWIN_LABEL[event.twinExpectation],
         `leaf ${event.leaf?.uuid ?? "none"}`,
       ];
       return [`[${parts.join(" ")}]`];

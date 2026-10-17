@@ -163,8 +163,9 @@ the first copy is forwarded.
 
 **`sessionEntry`** (`session`): one event per canonical[^dups] entry of
 the tracked session file, in file order, as soon as the daemon reads the
-line. Every entry includes the daemon's class decision (`expectsSdkMessage`:
-whether the SDK also carries it) so no subscriber re-classifies. Each
+line. Every entry includes the daemon's class decision (`twinExpectation`: whether
+the SDK also carries it — `expected`, `possible` or `none`) so no
+subscriber re-classifies. Each
 event also carries daemon-computed facts a client would otherwise need a tree
 for: the context leaf after this entry, the last assistant's usage/model, and
 the boundaries still waiting for an anchor.

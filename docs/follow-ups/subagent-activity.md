@@ -216,7 +216,7 @@ Source: docs/derisk/permission-prompt/probe-bg-subagent.mjs, FINDINGS.md
    (`tasks[i].session` instead of `sessions[id]`).
 3. **Classification of sidechain files.** The subagent file is mostly
    `attachment` entries (16 of 20 lines in the probe's file); whether
-   `excludedFromQuery`/`excludedFromSession` hold for sidechain files is
+   `expectsSdkTwin`/`expectsSessionTwin` hold for sidechain files is
    unverified — a wrong table produces an anomaly bundle per subagent.
    Derisk with the compact-boundary-style file survey before coding.
 4. **Settlement.** `settled()`/`whenSettled` and set-context's quiet

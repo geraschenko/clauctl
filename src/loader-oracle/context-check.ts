@@ -2,17 +2,31 @@
  * Verification of success criterion 1 in docs/specs/context-tree.md
  * (contextAt presents the same context as loadedContext at every settled
  * prefix of a session file) and of ContextTree.leaf at the whole file
- * (docs/specs/get-context.md). Shared by the unit test and
- * scripts/check-context-at.ts.
+ * (docs/specs/get-context.md). Shared by context-check.test.ts,
+ * scripts/check-context-at.ts and tests/sdk/resumable-session.ts.
  */
 
 import type { UUID } from "node:crypto";
-import { entriesByUuid, hasUuid, type SessionEntry } from "../session/file.ts";
-import { buildTree } from "./build-tree.ts";
-import { toContextTree } from "./context-tree.ts";
-import { compactBoundaryOf, loadedContext, opensTurn } from "./loader.ts";
-import { ToolGroup } from "./tool-group.ts";
-import { formatTreeNodeRef, parseTreeNodeRef } from "./nodes.ts";
+import {
+  entriesByUuid,
+  hasUuid,
+  type SessionEntry,
+} from "../core/session/file.ts";
+import { buildTree } from "../core/tree/build-tree.ts";
+import { toContextTree } from "../core/tree/context-tree.ts";
+import { loadedContext } from "./loaded-context.ts";
+import {
+  compactBoundaryOf,
+  isToolCallEntry,
+  opensTurn,
+} from "../core/tree/loader.ts";
+import { ToolGroup } from "../core/tree/tool-group.ts";
+import {
+  formatTreeNodeRef,
+  parseTreeNodeRef,
+  pathToLeaf,
+  type TreeNodeRef,
+} from "../core/tree/nodes.ts";
 
 /** Lengths of the settled prefixes of `entries`: nothing in the prefix
  *  awaits a later entry — no tool call awaits its result (a group's calls
@@ -129,11 +143,45 @@ export function contextAtMismatches(entries: SessionEntry[]): {
   return { checked, mismatches };
 }
 
-/** The whole file's `contextAt(leaf)` against loadedContext, as the
- *  {expected, actual} pair when they present different contexts. The
- *  loader climbs from the last entry to the nearest user/assistant before
- *  its context starts, so the leaf's trailing run of system/attachment
- *  entries (which the next turn will parent on) is climbed the same way.
+/** The leaf context as the loader presents it for a file ending at the
+ *  leaf: the loader climbs past the trailing system/attachment rows to the
+ *  nearest user/assistant, excluded ones included (stage 4 drops those
+ *  later; sdk test "thinking-only assistant dropped…"), then stage 3
+ *  recovers the tail rows continuing a group that made a tool call.
+ *  `leafPath` is the leaf's whole path, excluded rows included. */
+function loadedLeafContext(
+  leafPath: TreeNodeRef[],
+  excluded: ReadonlySet<UUID>,
+  byUuid: ReadonlyMap<UUID, SessionEntry>,
+): TreeNodeRef[] {
+  let keptLength = 0;
+  let group: ToolGroup | undefined;
+  let groupMadeCall = false;
+  for (const [index, ref] of leafPath.entries()) {
+    const entry = byUuid.get(ref.uuid)!;
+    if (!hasUuid(entry)) {
+      throw new Error(`loadedLeafContext: ${ref.uuid} names no uuid entry`);
+    }
+    const inGroup = group?.push(entry) !== undefined;
+    if (!inGroup) {
+      group = entry.type === "assistant" ? new ToolGroup(entry) : undefined;
+      groupMadeCall = false;
+    }
+    groupMadeCall ||= isToolCallEntry(entry);
+    if (
+      entry.type === "user" ||
+      entry.type === "assistant" ||
+      (inGroup && groupMadeCall)
+    ) {
+      keptLength = index + 1;
+    }
+  }
+  return leafPath.slice(0, keptLength).filter((ref) => !excluded.has(ref.uuid));
+}
+
+/** The whole file's `contextAt(leaf)`, as the loader presents it
+ *  (loadedLeafContext), against loadedContext, as the {expected, actual}
+ *  pair when they present different contexts.
  *  Whole-file only: the leaf is a property of one materialization walk,
  *  so checking it per settled prefix would rebuild the tree per prefix.
  *  Once the tree is built incrementally (the tail -f model) the leaf
@@ -147,21 +195,11 @@ export function leafContextMismatch(
     buildTree(entries, () => {}),
     byUuid,
   );
-  let loaderTip =
-    contextTree.leaf === null ? null : formatTreeNodeRef(contextTree.leaf);
-  while (loaderTip !== null) {
-    const type = byUuid.get(parseTreeNodeRef(loaderTip).uuid)?.type;
-    if (type === "user" || type === "assistant") {
-      break;
-    }
-    loaderTip = contextTree.parentMap.get(loaderTip) ?? null;
-  }
-  const actual =
-    loaderTip === null
-      ? []
-      : contextTree
-          .contextAt(parseTreeNodeRef(loaderTip))
-          .map(formatTreeNodeRef);
+  const actual = loadedLeafContext(
+    pathToLeaf(contextTree.parentMap, byUuid, contextTree.leaf),
+    contextTree.excluded,
+    byUuid,
+  ).map(formatTreeNodeRef);
   const expected = loadedContext(entries, () => {}).map(formatTreeNodeRef);
   return presentsAlike(actual, expected, byUuid)
     ? undefined

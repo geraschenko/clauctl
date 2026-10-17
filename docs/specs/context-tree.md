@@ -455,14 +455,77 @@ rewind-and-append.
   as a fork. Not producible by clauctl once every rewind writes a boundary
   (the list then omits the call, and the next prompt parents on the
   block); documented for native files, not modeled.
-- **Group order is canonical, not the loader's.** The loader (mirroring
-  the binary's stage 3) splices a group's off-path results after its
-  last ON-PATH assistant entry, so the entry order inside an interleaved
-  group depends on the tip; the tree keeps file order. After stage-5
-  reassembly the difference is only the tool_result block order inside
-  the merged user message (byte-observable, semantically nil). Decided
-  2026-09-06: keep the canonical order, compare criterion 1 up to it;
-  486/9322 settled prefixes of session 7fdff629 differ this way.
+- **Group order is file order, almost always.** The tree keeps a
+  group's rows in file order. The loader (2.1.280's stage 3) keeps the
+  chain's rows in place and merges the recovered rows into the group's
+  on-chain span by file index. A recovered row whose file index lies past
+  the span's end goes at the end of the span, before the chain's next
+  row. So the loader breaks file order only when a recovered row was
+  written after a chain row beyond the span. That requires a group row
+  written after the leaf path moved on, which the CLI's turn loop rules
+  out: the next request waits for every result. One exception is known:
+  a refusal branch under a call, written before the call's result (see
+  below), with the leaf on that branch. Pre-2.1.280 binaries spliced
+  off-path results after the last on-path assistant, so their order
+  depended on which result the leaf descended from. Criterion 1 compares
+  up to group order (`presentsAlike`), decided 2026-09-06 for that
+  splice. Once on the wire the difference is the block order inside one
+  merged user message.
+- **Tail rows under group rows** (`isTailEntry`: attachments, non-boundary
+  system entries, meta users that carry no tool_result) continue the group
+  when their parent is a group row. A Skill result's body and attachments
+  are written before a sibling call's result, so the context stays linear
+  in file order. Pinned by the sdk test "parallel group with a skill body
+  before a sibling result" (tests/sdk/api-context.test.ts). A tail row
+  leaves the heal judgement unchanged: the group stays the healable last
+  response until an assistant or a turn opener (`opensTurn`) follows it,
+  so the CLI heals a file that ends at a tail row after a result (sdk test
+  "heal: a file ending at a tail row…").
+- **Tail chains the loader drops: a quirk we do not duplicate** (decided
+  2026-10-18). The loader takes a tail chain into the group only when the
+  group made a tool call and the chain runs, without forking, through tail
+  rows to a dead end; otherwise the whole chain, its first row included,
+  stays off the context. The tree takes each tail row in as it arrives:
+  deciding membership the loader's way needs the chain's future, which a
+  single-pass ToolGroup does not have. The shapes, against a scan of 397
+  native files (54,056 groups with a tool call):
+  - A chain reaching a non-tail row after the group's last row (the
+    conversation continuing from a tail row): the non-tail row ends the
+    group, so the chain is a branch of the context tree too and the two
+    agree (sdk test "a tail chain after the group that reaches a non-tail
+    entry…").
+  - The same chain written mid-group, before a sibling's result: the
+    non-tail row ends the group early, the later results attach under
+    calls the tree has judged dead, and the context loses the group. The
+    only native instance is the refusal (next item); every other one needs
+    a hand-edited file. Not modeled: telling it apart from a prompt after
+    an interrupted group, whose dead calls must drop, needs lookahead.
+  - A forked chain, and a tail chain under a group without a tool call:
+    the context keeps the chain; the CLI drops it. The 19 forks in the
+    scan are all on the leaf path (rewinds, resumes, stop hooks), and no
+    group without a call has tails. Pinned as passing quirk tests ("quirk:
+    the CLI drops a forked tail chain…", "quirk: the CLI recovers no tails
+    of a same-id group…"), which fail when an SDK bump changes the CLI's
+    side.
+- **A refusal under a call is display-only** (session ba00041e, prefixes
+  743/748; decided 2026-10-18). A `model_refusal_no_fallback` system
+  entry under a call, then the API-error assistant under that entry, are
+  written before the call's result. The CLI drops the pair (a tail chain
+  reaching a non-tail entry, the mid-group case of the previous item) and
+  sends the call with its late result; an agent rewound past the refusal
+  on ba00041e saw neither row. ToolGroup linearizes the pair into the
+  group (the rule is specific to that subtype and to an assistant
+  directly under such a row; a prompt under the API error still ends the
+  group), and ContextTreeBuilder marks both `excluded` as they arrive.
+  So the parent map, which the display tree reads, keeps them inline:
+  what the TUI shows stays recoverable from `pathToLeaf`, for example
+  after a detach and reattach. `contextAt` skips them, so
+  `set-context --rewind-to` either row writes the call's context: the
+  rewind lands on the nearest ancestor that is not display-only, with no
+  special case in set-context. Pinned by the sdk test "refusal branch
+  under a call…" and the unit test "a refusal under a call is
+  display-only…" (context-tree.test.ts). docs/session-views.md states the
+  display contract and the display/context invariant.
 - **Late fork off a mid-group tool result** (`--resume-session-at` onto
   `resultB` of `[callA, callB, resultB, resultA]`, prompt written after
   the group ended): the context tree keeps the raw parent, so `contextAt`

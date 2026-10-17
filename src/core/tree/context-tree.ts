@@ -229,9 +229,12 @@ export class ContextTreeBuilder {
       if (entry.subtype === "compact_boundary") {
         this.boundaryUuids.add(ref.uuid);
       }
-      const groupPredecessor = this.group?.push(entry);
-      if (groupPredecessor !== undefined) {
-        parent = groupPredecessor;
+      const groupRow = this.group?.push(entry);
+      if (groupRow !== undefined) {
+        parent = groupRow.predecessor;
+        if (groupRow.displayOnly) {
+          this.excluded.add(ref.uuid);
+        }
       } else if (entry.type === "assistant" || opensTurn(entry)) {
         // A later response or turn makes the group's unanswered calls
         // dead; until one arrives, the group is the healable last response.

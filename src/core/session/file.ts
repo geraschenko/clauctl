@@ -350,7 +350,7 @@ export function readEntriesAt(
  *  Duplicated uuids are a legal file shape — the CLI re-persists
  *  dropped-from-context history, sometimes with mutated payloads (see
  *  docs/derisk/cli-history-repersistence/FINDINGS.md). The loader model
- *  (tree/loader.ts loadedContext) deliberately stays last-wins: it mirrors
+ *  (src/loader-oracle/loaded-context.ts) deliberately stays last-wins: it mirrors
  *  Claude's actual uuid-keyed loading, not canonical display. */
 export function entriesByUuid(
   entries: readonly SessionEntry[],

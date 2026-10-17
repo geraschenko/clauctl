@@ -13,8 +13,8 @@ import { fileURLToPath } from "node:url";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentState, AgentEvent } from "./protocol/index.ts";
 import {
-  excludedFromQuery,
-  excludedFromSession,
+  expectsSdkTwin,
+  expectsSessionTwin,
   initialAgentState,
   nextAgentState,
   settled,
@@ -38,19 +38,19 @@ const entries = readSessionEntries(
 const queryUuids = new Set(events.map((message) => message.uuid));
 const fileUuids = new Set(entries.map((entry) => entry.uuid));
 
-test("excludedFromSession: a query message is excluded iff the file never carried its uuid", () => {
+test("expectsSessionTwin: a query message expects its twin iff the file carried its uuid", () => {
   assert.ok(events.length > 100);
   for (const message of events) {
     if (message.uuid === undefined) continue;
     assert.equal(
-      excludedFromSession(message),
-      !fileUuids.has(message.uuid),
+      expectsSessionTwin(message),
+      fileUuids.has(message.uuid) ? "expected" : "none",
       `${message.type}/${"subtype" in message ? message.subtype : "-"} ${message.uuid}`,
     );
   }
 });
 
-test("excludedFromQuery: a session entry is excluded iff the query stream never carried its uuid", () => {
+test("twinExpectation: a session entry expects its twin iff the query stream carried its uuid", () => {
   const stdout = entries.filter(
     (entry) =>
       entry.type === "user" &&
@@ -66,8 +66,8 @@ test("excludedFromQuery: a session entry is excluded iff the query stream never 
   );
   for (const entry of entries.filter(hasUuid)) {
     assert.equal(
-      excludedFromQuery(entry),
-      !queryUuids.has(entry.uuid),
+      expectsSdkTwin(entry),
+      queryUuids.has(entry.uuid) ? "expected" : "none",
       `${entry.type}/${entry.subtype ?? "-"} ${entry.uuid}`,
     );
   }
@@ -76,7 +76,7 @@ test("excludedFromQuery: a session entry is excluded iff the query stream never 
 // The recorded pair predates both `<synthetic>` assistant classes, so their
 // rows are pinned on hand-built entries; tests/sdk/synthetic-assistant.test.ts
 // checks the same verdicts against a live CLI.
-test("excludedFromQuery: <synthetic> assistant entries split on isApiErrorMessage", () => {
+test("twinExpectation: <synthetic> assistant entries split on isApiErrorMessage", () => {
   const synthetic = (text: string, isApiErrorMessage: boolean) => ({
     type: "assistant",
     uuid: randomUUID(),
@@ -88,17 +88,17 @@ test("excludedFromQuery: <synthetic> assistant entries split on isApiErrorMessag
     },
   });
   assert.equal(
-    excludedFromQuery(synthetic("No response requested.", false)),
-    true,
+    expectsSdkTwin(synthetic("No response requested.", false)),
+    "none",
     "the resume turn closer is session-only",
   );
   assert.equal(
-    excludedFromQuery(synthetic("API Error: 529 Overloaded", true)),
-    false,
+    expectsSdkTwin(synthetic("API Error: 529 Overloaded", true)),
+    "expected",
     "an API-error synthetic is shared",
   );
   assert.equal(
-    excludedFromQuery({
+    expectsSdkTwin({
       type: "assistant",
       uuid: randomUUID(),
       message: {
@@ -107,7 +107,7 @@ test("excludedFromQuery: <synthetic> assistant entries split on isApiErrorMessag
         content: [],
       },
     }),
-    false,
+    "expected",
     "a real assistant message is shared",
   );
 });
@@ -127,7 +127,7 @@ const queryEvents: AgentEvent[] = events.map((message) => ({
 const logEvents: AgentEvent[] = entries.map((entry) => ({
   kind: "sessionEntry",
   entry,
-  expectsSdkMessage: !excludedFromQuery(entry),
+  twinExpectation: expectsSdkTwin(entry),
   leaf: hasUuid(entry) ? { uuid: entry.uuid } : null,
   awaitingAnchors: [],
   ...(hasUuid(entry) ? {} : { uuid: randomUUID() }),

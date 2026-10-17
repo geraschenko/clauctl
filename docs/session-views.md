@@ -35,7 +35,9 @@ view; see [protocol.md](docs/protocol.md) for details.
 
 The display tree is the order in which messages appear in the TUI transcript (src/core/tree/display-tree.ts, src/tui/). This represents the user's view, which is different from both other views in two important ways. First, pre-compaction history survives on the screen above the "context compacted" banner, so in the display tree compaction boundary entries have parents, whereas in the context tree a compaction boundary is always a root because the assistant sees nothing before it. Second, a prefix of the relinked messages in a compaction boundary are hidden when they match the suffix of the messages immediately prior to the boundary. This is basically to address the fact that when you `/compact`, the TUI user expects to "continue from the summary", whereas the assistant actually sees the summary followed by the exact message it sent immediately prior to compaction.
 
-A critical relationship between the two trees is that if X is a parent of Y in the display tree, then `contextAt(Y)` _must_ equal `[...contextAt(X), Y]`. This property ensures that even though the user and assistant have different views of the conversation, `set-context --rewind-to X` (i.e. setting the leaf to X) has the effect of resetting both views to whatever they were when X had just happened.
+Some rows are **display-only**: the display tree inlines them on the path the user sees, but they lie on no context path, because the assistant never sees them. The one kind is a refusal under a tool call: the `model_refusal_no_fallback` system entry and the API-error assistant written under it, before the call's result (docs/specs/context-tree.md, Edge cases). Inlining them keeps what the TUI shows recoverable from `pathToLeaf`, for example after a detach and reattach. Display-tree paths are therefore not assistant context: anything that needs the assistant's context reads the context tree.
+
+A critical relationship between the two trees is that if X is a parent of Y in the display tree and Y is not display-only, then `contextAt(Y)` _must_ equal `[...contextAt(X'), Y]`, where X' is the nearest display ancestor of Y (X itself or above) that is not display-only. This property ensures that even though the user and assistant have different views of the conversation, `set-context --rewind-to X` (i.e. setting the leaf to X) has the effect of resetting both views to whatever they were when X had just happened. Rewinding to a display-only row rewinds to its X': no request ever carried a context ending at a display-only row. Asked after such a rewind, an agent reports seeing neither the refusal nor the API error.
 
 ## How the views are kept
 
@@ -78,14 +80,14 @@ daemon's and the TUI's trees agree, is in
 
 ## Historical note: `loadedContext`
 
-`loadedContext` (src/core/tree/loader.ts) is clauctl's implementation of the
+`loadedContext` (src/loader-oracle/loaded-context.ts) is clauctl's implementation of the
 claude CLI's exact load pipeline (stages 1–4: relink + cut, leaf walk,
 parallel-group expansion, resume sanitization — docs/specs/session-tree.md
-"Ground truth"), including its unintuitive parts, e.g. splicing recovered
-parallel results after the group's last on-path assistant entry. It was the
+"Ground truth"), including its unintuitive parts, e.g. recovering the attachments and
+injected messages hanging off a parallel group's calls and results. It was the
 implementation of view 2 before `ContextTree`, and it remains the fidelity
 oracle the context tree is checked against at every settled prefix
-(src/core/tree/context-check.ts, scripts/check-context-at.ts). Clauctl no longer
+(src/loader-oracle/context-check.ts, scripts/check-context-at.ts). Clauctl no longer
 uses it.
 
 ## Footnotes

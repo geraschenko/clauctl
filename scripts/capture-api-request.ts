@@ -136,7 +136,7 @@ async function main(): Promise<void> {
     return;
   }
   const capture = splitPromptTurn(captured.request.body, nonce);
-  const conversion = toApiMessages(leafContext(resumableSession.entries), {
+  const conversion = toApiMessages(leafContext(captured.entriesBeforePrompt), {
     forceMidConversationSystem: capture.systemTail !== undefined,
   });
   const comparison = compareApiMessages(capture, conversion);

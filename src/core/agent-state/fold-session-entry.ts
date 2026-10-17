@@ -3,7 +3,7 @@ import { sessionSettled } from "./selectors.ts";
 import { withSession } from "./with-session.ts";
 
 /** Before the observation: an entry whose uuid the query stream already
- *  reported ends the tracked file's scan exclusion (`excludedFromOther`
+ *  reported ends the tracked file's scan exclusion (`twinOnOther`
  *  reads it). */
 export function withScanExclusionEnded(
   state: AgentState,

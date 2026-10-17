@@ -10,7 +10,7 @@ import {
   type AgentEvent,
   eventUuid,
 } from "../protocol/index.ts";
-import { excludedFromQuery, eventStream } from "./classification.ts";
+import { eventStream, expectsSdkTwin } from "./classification.ts";
 import { initialAgentState, nextAgentState } from "./next-agent-state.ts";
 import { observedSessions } from "./observe-event/index.ts";
 import {
@@ -75,7 +75,7 @@ function sessionEntry(
   return {
     kind: "sessionEntry",
     entry,
-    expectsSdkMessage: !excludedFromQuery(entry),
+    twinExpectation: expectsSdkTwin(entry),
     leaf: entry.uuid === undefined ? null : { uuid: entry.uuid },
     awaitingAnchors: [],
     ...overrides,
@@ -1235,6 +1235,36 @@ test("a stream skipping an id is a head-mismatch anomaly naming it", () => {
   assert.equal(state.anomaly?.kind, "head-mismatch");
   assert.ok(state.anomaly?.detail.includes(uuidN(2)));
   assert.deepEqual(fileA(state).merge.nodes, {});
+});
+
+test("the query stream skipping a result whose twin is only possible is no anomaly; an expected one is", () => {
+  const resultEntry = (toolDenialKind: string): AgentEvent =>
+    sessionEntry({
+      type: "user",
+      uuid: uuidN(3),
+      toolDenialKind,
+      message: {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: "toolu_1" }],
+      },
+    });
+  const skippingQuery = (result: AgentEvent): AgentState =>
+    run([
+      assistantQuery(2),
+      assistantQuery(4),
+      fileChanged(SESSION_A),
+      scanComplete,
+      assistantEntry(2),
+      result,
+      assistantEntry(4),
+    ]);
+  const tolerated = skippingQuery(resultEntry("interrupted"));
+  assert.equal(tolerated.anomaly, undefined);
+  assert.deepEqual(fileA(tolerated).skipTolerated, []);
+  assert.deepEqual(fileA(tolerated).merge.nodes, {});
+  const expected = skippingQuery(resultEntry("user-rejected"));
+  assert.equal(expected.anomaly?.kind, "head-mismatch");
+  assert.ok(expected.anomaly?.detail.includes(uuidN(3)));
 });
 
 test("resolved lists what the step resolved and is empty on the next state", () => {

@@ -23,6 +23,7 @@ import type {
   AgentState,
   AgentEvent,
   GetEntriesResponse,
+  TwinExpectation,
 } from "./core/protocol/index.ts";
 import { app } from "./app.ts";
 import {
@@ -111,12 +112,12 @@ function assistantEntry(uuid: UUID): SessionEntry {
 
 function entryEvent(
   entry: SessionEntry,
-  expectsSdkMessage: boolean,
+  twinExpectation: TwinExpectation,
 ): AgentEvent {
   return {
     kind: "sessionEntry",
     entry,
-    expectsSdkMessage,
+    twinExpectation: twinExpectation,
     leaf: entry.uuid === undefined ? null : { uuid: entry.uuid },
     awaitingAnchors: [],
   };
@@ -499,7 +500,7 @@ test("--until settles only once the query file has caught up", async () => {
       events: [
         assistantEvent(UUID_B, SESSION_S1),
         resultEvent(SESSION_S1),
-        entryEvent(assistantEntry(UUID_B), true),
+        entryEvent(assistantEntry(UUID_B), "expected"),
       ],
       sessions,
     },
@@ -531,8 +532,8 @@ test("rollover: an entry re-persisted by the new file is not printed again", asy
       seed: BUSY_STATE,
       events: [
         fileChangedEvent(SESSION_S2),
-        entryEvent(userEntry(UUID_B, "second again"), false),
-        entryEvent(userEntry(UUID_C, "third"), false),
+        entryEvent(userEntry(UUID_B, "second again"), "none"),
+        entryEvent(userEntry(UUID_C, "third"), "none"),
         resultEvent(SESSION_S1),
       ],
       sessions,

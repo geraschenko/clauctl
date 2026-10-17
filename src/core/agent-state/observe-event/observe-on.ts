@@ -11,6 +11,7 @@ import {
   type MergeStream,
   type SessionState,
   type TrackerAnomaly,
+  type TwinExpectation,
 } from "../../protocol/index.ts";
 
 const otherStream = (stream: MergeStream): MergeStream =>
@@ -22,9 +23,10 @@ export interface Observation {
 }
 
 /** Folds one merge call's result into `session`: a failing call leaves
- *  the merge as it was and is reported; resolutions clear `pendingLeaf`
- *  and append to the session's `resolved`; a resolved node a stream
- *  skipped is a head-mismatch. */
+ *  the merge as it was and is reported; resolutions clear `pendingLeaf`,
+ *  leave `skipTolerated` and append to the session's `resolved`; a
+ *  resolved node a stream skipped is a head-mismatch unless its skip was
+ *  tolerated. */
 function applyMergeStep(
   session: SessionState,
   result: Result<MergeStep<UUID, MergeStream>, MergeError>,
@@ -35,6 +37,7 @@ function applyMergeStep(
   return result.match(
     (step) => {
       const skipped = step.resolved.flatMap((node) => {
+        if (session.skipTolerated.includes(node.id)) return [];
         const missing = MERGE_STREAMS.filter(
           (name) =>
             !node.seenOn.includes(name) && !node.excludedFrom.includes(name),
@@ -45,6 +48,7 @@ function applyMergeStep(
               `${node.id} seen on ${node.seenOn.join(",")}, skipped by ${missing.join(",")}`,
             ];
       });
+      const resolvedIds = new Set(step.resolved.map((node) => node.id));
       const pendingLeaf = step.resolved.some(
         (node) => node.id === session.pendingLeaf,
       )
@@ -55,6 +59,9 @@ function applyMergeStep(
           ...session,
           merge: step.state,
           pendingLeaf,
+          skipTolerated: session.skipTolerated.filter(
+            (id) => !resolvedIds.has(id),
+          ),
           resolved: [...session.resolved, ...step.resolved],
         },
         anomalies:
@@ -78,19 +85,24 @@ function applyMergeStep(
   );
 }
 
-/** One merge observation on `stream`. `excludeOther` is the caller's
+/** One merge observation on `stream`. `otherTwin` is the caller's
  *  classification of a FIRST observation (an existing node is evidence
- *  the other stream carries the id). */
+ *  the other stream carries the id): `none` excludes the node from the
+ *  other stream, `possible` tolerates the other stream skipping it. */
 export function observeOn(
   session: SessionState,
   stream: MergeStream,
   uuid: UUID,
   className: string,
-  excludeOther: boolean,
+  twinExpectation: TwinExpectation,
 ): Observation {
-  const exclusion = excludeOther
-    ? excludeOn(session, otherStream(stream), uuid, className)
-    : { session, anomalies: [] };
+  const exclusion = applyTwinExpectation(
+    session,
+    otherStream(stream),
+    uuid,
+    className,
+    twinExpectation,
+  );
   const observation = applyMergeStep(
     exclusion.session,
     observe(exclusion.session.merge, stream, uuid),
@@ -102,6 +114,32 @@ export function observeOn(
     session: observation.session,
     anomalies: [...exclusion.anomalies, ...observation.anomalies],
   };
+}
+
+/** Prepares `session` for a first observation of `uuid` by
+ *  `twinExpectation`, its twin on `otherStream`: `none` excludes it from
+ *  that stream, `possible` tolerates that stream skipping it. */
+function applyTwinExpectation(
+  session: SessionState,
+  otherStream: MergeStream,
+  uuid: UUID,
+  className: string,
+  twinExpectation: TwinExpectation,
+): Observation {
+  switch (twinExpectation) {
+    case "none":
+      return excludeOn(session, otherStream, uuid, className);
+    case "possible":
+      return {
+        session: {
+          ...session,
+          skipTolerated: [...session.skipTolerated, uuid],
+        },
+        anomalies: [],
+      };
+    case "expected":
+      return { session, anomalies: [] };
+  }
 }
 
 /** Exclude `uuid` from `stream`; resolves it when that was the last

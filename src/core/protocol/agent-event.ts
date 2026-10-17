@@ -13,6 +13,13 @@ import type { TrackerAnomaly } from "./tracker-anomaly.ts";
 
 export type MessageDelivery = "turn" | "steer" | "append";
 
+/** The classification table's prediction for an occurrence on one stream:
+ *  does the other stream carry its twin? `possible` covers the classes the
+ *  table cannot decide from the occurrence alone (docs/specs/
+ *  session-tracker.md, "The classification table"); the merge waits for
+ *  the twin as for `expected`, but a stream skipping it is no anomaly. */
+export type TwinExpectation = "expected" | "possible" | "none";
+
 /**
  * The augmented event stream: every SDK message, plus the events
  * only the daemon can know about, serialized so an observer can follow what is
@@ -70,9 +77,9 @@ export type AgentEvent =
   // One per canonical log entry of the tracked file, in file order, emitted
   // as soon as the follower reads the line (never held for resolution:
   // subscribers run the same merge). `entry` is the complete entry for every
-  // class; `uuid` only when the entry carries none. `expectsSdkMessage` is
-  // the tracker's class decision (false = session-only; a prediction from
-  // the table, not an observation): the fold reads it rather than
+  // class; `uuid` only when the entry carries none. `twinExpectation` is the
+  // tracker's class decision (`none` = session-only; a prediction from the
+  // table, not an observation): the fold reads it rather than
   // re-classifying, so daemon and subscribers cannot disagree. `leaf` is
   // the context tree's leaf after this entry and `lastAssistant` the
   // usage/model of the last non-excluded, non-sidechain assistant on
@@ -84,7 +91,7 @@ export type AgentEvent =
       kind: "sessionEntry";
       entry: SessionEntry;
       uuid?: UUID;
-      expectsSdkMessage: boolean;
+      twinExpectation: TwinExpectation;
       leaf: TreeNodeRef | null;
       lastAssistant?: { usage?: NonNullableUsage; model?: string };
       awaitingAnchors: readonly UUID[];

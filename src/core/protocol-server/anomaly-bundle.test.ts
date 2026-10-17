@@ -59,7 +59,7 @@ test("the ring skips stream events and subagent traffic; assistant frames and en
   recorder.record({
     kind: "sessionEntry",
     uuid,
-    expectsSdkMessage: true,
+    twinExpectation: "expected",
     leaf: null,
     awaitingAnchors: [],
     entry: {

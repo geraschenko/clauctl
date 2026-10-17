@@ -27,6 +27,9 @@ export interface SessionState {
   /** While true, session observations are excluded from `query`: the
    *  scan has not yet met an id the query stream reported. */
   readonly scanExcluded: boolean;
+  /** Unresolved merge nodes whose other stream may skip them (a first
+   *  observation classified `possible`): their skip is no head-mismatch. */
+  readonly skipTolerated: readonly UUID[];
   /** Ids resolved by every observation of the fold step that produced
    *  this state, in resolution order; empty on every other state (like
    *  `AgentState.anomaly`, it describes the event just folded). */

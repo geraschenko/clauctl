@@ -533,12 +533,22 @@ never runs the conversion.
   `Continue from where you left off.` merged into the tool_result message,
   then assistant `No response requested.` — before the prompt turn
   (observed 2026-09-29 by the first `attachment after tool_result`
-  fixture). Request-time; the conversion does not model it, and the
-  fixtures are settled. `--check` on an unsettled prefix reports it as
-  failing (`warnIfUnsettled` flags the prefix first). A context ending
-  in an unanswered prompt gets the assistant `No response requested.`
-  alone, and `warnIfUnsettled` does not flag it (2.1.332 `--check` on
-  the p7 compact-boundary-injection session, 2026-11-26).
+  fixture). A trailing turn with unanswered calls also gets a healed
+  `is_error` result per call. The CLI writes all of them to the session
+  file before the prompt, so the trees and the conversion see them once
+  the resume has happened; only a prediction from the pre-resume file
+  lacks them (accepted, Anton 2026-10-18). The capture utility therefore
+  converts the session file as the resume left it, cut before the prompt
+  (`captureInferenceRequest`'s `entriesBeforePrompt`), for both `--check`
+  and the sdk fixtures. Findings: README-20260922.md "Resume synthetics
+  are written to the file". 2.1.332 writes the healed result (worded
+  "[Tool call interrupted: the session ended before …]") and the assistant,
+  but no `Continue from where you left off.` user, for a file ending at a
+  tail row after a half-answered group (sdk tests "heal: a file ending at
+  a tail row…" and "resume synthetics: …"). A context ending in an
+  unanswered prompt gets
+  the assistant `No response requested.` alone (2.1.332 `--check` on the
+  p7 compact-boundary-injection session, 2026-11-26).
 - Tools loaded mid-session (ToolSearch `tool_reference` results) under
   mid-conversation system: the CLI adds request-time content the
   conversion does not model: one `Tool loaded.` text block per loaded

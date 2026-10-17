@@ -15,7 +15,7 @@ import {
   projectKey,
   type SessionEntry,
 } from "../../src/core/session/file.ts";
-import { settledPrefixLengths } from "../../src/core/tree/context-check.ts";
+import { settledPrefixLengths } from "../../src/loader-oracle/context-check.ts";
 import { baseEnv, makeConfigDir } from "./harness.ts";
 
 const REAL_CONFIG_DIR =
@@ -36,6 +36,8 @@ export interface ResumableSession {
   env: NodeJS.ProcessEnv;
   cwd: string;
   sessionId: UUID;
+  /** The file the CLI resumes and appends to. */
+  sessionFile: string;
   entries: SessionEntry[];
   /** Real-config mode: truncate the session file back to its recorded
    *  length and verify against the backup. Scratch mode: no-op. */
@@ -178,6 +180,7 @@ export function scratchResumableSession(
     env: baseEnv(configDir),
     cwd,
     sessionId,
+    sessionFile: target,
     entries: readSessionEntries(target),
     restore: () => {},
   };
@@ -207,6 +210,7 @@ export function realConfigResumableSession(
     env: process.env,
     cwd,
     sessionId,
+    sessionFile,
     entries,
     restore: () => {
       fs.truncateSync(sessionFile, length);

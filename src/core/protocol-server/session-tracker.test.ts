@@ -84,11 +84,11 @@ test("tracer: follower → tracker → hub delivers complete entries with their 
     assert.deepEqual(
       [promptEvent, replyEvent].map((event) => [
         event!.entry.uuid,
-        event!.expectsSdkMessage,
+        event!.twinExpectation,
       ]),
       [
-        [prompt, false],
-        [reply, true],
+        [prompt, "none"],
+        [reply, "expected"],
       ],
     );
     assert.deepEqual(promptEvent!.entry, userEntry(prompt, "hi"));
@@ -118,13 +118,13 @@ test("tracer: follower → tracker → hub delivers complete entries with their 
     );
     assert.equal(tracker.residentEntries, 0);
     assert.deepEqual(
-      [...tracker.index].map(([uuid, { expectsSdkMessage }]) => [
+      [...tracker.index].map(([uuid, { twinExpectation }]) => [
         uuid,
-        expectsSdkMessage,
+        twinExpectation,
       ]),
       [
-        [prompt, false],
-        [reply, true],
+        [prompt, "none"],
+        [reply, "expected"],
       ],
     );
 

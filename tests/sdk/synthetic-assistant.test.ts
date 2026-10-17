@@ -4,7 +4,7 @@
 // "No response requested." (NO_RESPONSE_REQUESTED) — that it persists with the next prompt and never
 // emits to the SDK consumer: session-only. (b) An API-error synthetic
 // (`isApiErrorMessage: true`) is emitted on the query stream with the uuid the
-// file records: shared. `excludedFromQuery` must agree with both. LIVE: two
+// file records: shared. `expectsSdkTwin` must agree with both. LIVE: two
 // short haiku sessions plus one failing query, ~4 calls.
 
 import assert from "node:assert/strict";
@@ -18,7 +18,7 @@ import {
   type SDKUserMessage,
   query,
 } from "@anthropic-ai/claude-agent-sdk";
-import { excludedFromQuery } from "../../src/core/agent-state/index.ts";
+import { expectsSdkTwin } from "../../src/core/agent-state/index.ts";
 import {
   readSessionEntries,
   type SessionEntry,
@@ -125,7 +125,7 @@ test("resume turn closer: session-only; API-error synthetic: shared", async () =
       !resumed.some((message) => message.uuid === closer.uuid),
       "the query stream must not carry the closer",
     );
-    assert.equal(excludedFromQuery(closer), true);
+    assert.equal(expectsSdkTwin(closer), "none");
 
     // A query against a model that does not exist yields an API-error
     // synthetic on the stream, and the file records it under the same uuid.
@@ -164,7 +164,7 @@ test("resume turn closer: session-only; API-error synthetic: shared", async () =
       failed.some((message) => message.uuid === apiError.uuid),
       "the query stream must carry the API-error synthetic",
     );
-    assert.equal(excludedFromQuery(apiError), false);
+    assert.equal(expectsSdkTwin(apiError), "expected");
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

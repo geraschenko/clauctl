@@ -4,8 +4,9 @@
 // assistant reply, then the fixture's entries; text fields carry a nonce),
 // resumes it against the answering shim, and inspects the one request
 // carrying the probe prompt. Every capture is also compared against the
-// conversion (criterion 2). Nothing is forwarded. LIVE: one CLI process
-// per capture, ~18 captures.
+// conversion (criterion 2) and the context tree against the loader oracle
+// (criterion 1). Nothing is forwarded. LIVE: one CLI process
+// per capture, ~25 captures.
 //
 // Role convention in test names: "SR user block" = a
 // `<system-reminder>`-wrapped text block inside the user message that
@@ -24,12 +25,14 @@ import type {
   ToolInputSchemas,
 } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import { leafContext } from "../../src/commands/format.ts";
-import type { SessionEntry } from "../../src/core/session/file.ts";
+import { hasUuid, type SessionEntry } from "../../src/core/session/file.ts";
+import { parseTreeNodeRef } from "../../src/core/tree/nodes.ts";
 import {
   compareApiMessages,
   type ApiComparison,
 } from "../../src/core/api-messages/compare-api-messages.ts";
 import { toApiMessages } from "../../src/core/api-messages/to-api-messages.ts";
+import { leafContextMismatch } from "../../src/loader-oracle/context-check.ts";
 import { feedbackDenial, PLAIN_DENY } from "../../src/tui/permission-dialog.ts";
 import { chatDecision, EMPTY_ANSWER } from "../../src/tui/question-dialog.ts";
 import {
@@ -38,11 +41,17 @@ import {
 } from "./capture-inference-request.ts";
 import { assertVersions } from "./harness.ts";
 import { scratchResumableSession } from "./resumable-session.ts";
+import {
+  assistantReply,
+  type FixtureEntry,
+  HAIKU,
+  toolCall,
+  toolResult,
+  writeFixture,
+} from "./session-fixture.ts";
 
-const HAIKU = "claude-haiku-4-5-20251001";
 /** A model the CLI turns mid-conversation system on for (docs/specs/api-messages.md, vocabulary). */
 const GATED_MODEL = "claude-fable-5-1";
-const FIXTURE_VERSION = "2.1.332";
 const SR_OPEN = "<system-reminder>\n";
 
 interface WireTextBlock {
@@ -68,14 +77,6 @@ interface NonceCarrier {
   text: string;
 }
 
-/** A fixture entry before chaining: the helper supplies uuid, parentUuid,
- *  timestamp and the session-wide fields. `parentIndex` (into the whole
- *  fixture, the two prefix entries included) branches off the linear
- *  chain. */
-type FixtureEntry = Omit<SessionEntry, "uuid" | "parentUuid" | "timestamp"> & {
-  parentIndex?: number;
-};
-
 interface FixtureOptions {
   /** The fixture reply's model; the CLI resumes with the session's last
    *  assistant model, so this is what pins the request's model. */
@@ -83,32 +84,10 @@ interface FixtureOptions {
   env?: Record<string, string>;
   /** Written to the session cwd before the capture. */
   claudeMd?: string;
-}
-
-function assistantReply(
-  content: unknown[],
-  model: string,
-  id = "msg_fixture_reply",
-): FixtureEntry {
-  return {
-    type: "assistant",
-    message: {
-      model,
-      id,
-      type: "message",
-      role: "assistant",
-      content,
-      stop_reason: "end_turn",
-      stop_sequence: null,
-      usage: {
-        input_tokens: 10,
-        cache_creation_input_tokens: 0,
-        cache_read_input_tokens: 0,
-        output_tokens: 5,
-      },
-    },
-    requestId: `req_${id}`,
-  };
+  /** Rows the CLI drops by a loader quirk the product does not duplicate
+   *  (docs/specs/context-tree.md, Edge cases): asserted kept in the leaf
+   *  context, and both comparisons run with exactly these rows removed. */
+  quirkDropped?: readonly UUID[];
 }
 
 function attachmentEntry(
@@ -128,60 +107,41 @@ function userPrompt(text: string, parentIndex?: number): FixtureEntry {
   };
 }
 
-function writeFixture(
-  cwd: string,
-  tail: FixtureEntry[],
-  model: string,
-): string {
-  const sessionId = randomUUID();
-  const common = {
-    isSidechain: false,
-    userType: "external",
-    entrypoint: "sdk-ts",
-    cwd,
-    sessionId,
-    version: FIXTURE_VERSION,
-    gitBranch: "HEAD",
-  };
-  const fixture: FixtureEntry[] = [
-    {
-      type: "user",
-      message: { role: "user", content: "Reply with exactly the word alpha." },
-      permissionMode: "dontAsk",
-      promptSource: "sdk",
-    },
-    assistantReply([{ type: "text", text: "alpha" }], model),
-    ...tail,
-  ];
-  const uuids: UUID[] = [];
-  const entries = fixture.map(
-    ({ parentIndex, ...entry }, index): SessionEntry => {
-      const uuid = randomUUID();
-      const chained = {
-        parentUuid:
-          parentIndex === undefined
-            ? (uuids.at(-1) ?? null)
-            : uuids[parentIndex]!,
-        ...common,
-        ...entry,
-        uuid,
-        timestamp: `2026-09-26T10:00:${String(index).padStart(2, "0")}.000Z`,
-      };
-      uuids.push(uuid);
-      return chained;
-    },
+/** Criterion 1 on the fixture file: the context tree's leaf context agrees
+ *  with the loader oracle, except that it keeps the `quirkDropped` rows the
+ *  oracle drops. With quirk rows the check is order-insensitive. */
+function assertContextTreeMatchesOracle(
+  entries: SessionEntry[],
+  quirkDropped: ReadonlySet<UUID>,
+): void {
+  const mismatch = leafContextMismatch(entries);
+  if (quirkDropped.size === 0) {
+    assert.equal(mismatch, undefined, "context tree vs loader oracle");
+    return;
+  }
+  assert.ok(mismatch !== undefined, "the loader oracle drops the quirk rows");
+  const actualUuids = new Set(
+    mismatch.actual.map((ref) => parseTreeNodeRef(ref).uuid),
   );
-  const file = path.join(os.tmpdir(), `api-context-fixture-${sessionId}.jsonl`);
-  fs.writeFileSync(
-    file,
-    entries.map((entry) => `${JSON.stringify(entry)}\n`).join(""),
+  assert.deepEqual(
+    [...quirkDropped].filter((uuid) => !actualUuids.has(uuid)),
+    [],
+    "the context tree keeps every quirk-dropped row",
   );
-  return file;
+  assert.deepEqual(
+    mismatch.actual
+      .filter((ref) => !quirkDropped.has(parseTreeNodeRef(ref).uuid))
+      .toSorted(),
+    mismatch.expected.toSorted(),
+    "context tree vs loader oracle, quirk rows removed",
+  );
 }
 
 /** One capture of a fixture session; the capture utility, the conversion
- *  and the comparison wired together, the comparison asserted zero
- *  failing (criterion 2). Each capture gets its own cwd: the CLI reads
+ *  of the session file as the resume left it and the comparison wired
+ *  together, the comparison asserted zero failing (criterion 2), and the
+ *  context tree asserted to agree with the loader oracle on the fixture
+ *  file (criterion 1). Each capture gets its own cwd: the CLI reads
  *  CLAUDE.md and auto-memory from it. */
 async function captureFixture(
   tail: FixtureEntry[],
@@ -210,7 +170,7 @@ async function captureFixture(
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }
-  const { request, all } = captured;
+  const { request, all, entriesBeforePrompt } = captured;
   assert.ok(
     request !== undefined,
     `no /v1/messages request carried the prompt; saw ${all.map((r) => r.path).join(", ")}`,
@@ -218,12 +178,23 @@ async function captureFixture(
   const body = request.body as WireBody;
   assert.equal(body.model, model);
   const capture = splitPromptTurn(body, promptNonce);
+  const quirkDropped = new Set(options.quirkDropped);
+  const isQuirkDropped = (entry: SessionEntry): boolean =>
+    hasUuid(entry) && quirkDropped.has(entry.uuid);
+  const context = leafContext(entriesBeforePrompt);
+  assert.equal(
+    context.filter(isQuirkDropped).length,
+    quirkDropped.size,
+    "the leaf context keeps every quirk-dropped row",
+  );
   const comparison = compareApiMessages(
     capture,
-    toApiMessages(leafContext(resumableSession.entries), {
-      forceMidConversationSystem: capture.systemTail !== undefined,
-    }),
+    toApiMessages(
+      context.filter((entry) => !isQuirkDropped(entry)),
+      { forceMidConversationSystem: capture.systemTail !== undefined },
+    ),
   );
+  assertContextTreeMatchesOracle(resumableSession.entries, quirkDropped);
   assert.deepEqual(comparison.failing, [], "conversion differences");
   return { body, comparison };
 }
@@ -607,6 +578,315 @@ test("tool call: the tool_use block goes out as persisted, caller annotation inc
       caller: { type: "direct" },
     },
   ]);
+});
+
+// --- parallel groups: the loader's stage 3 (group expansion) --------------
+//
+// Stage numbers as in "The load pipeline" of
+// docs/derisk/compact-boundary-injection/FINDINGS.md; the tail rule is
+// README-20260922.md "Stage 3". The CLI recovers a group's off-path results
+// and the tail chains (attachments, non-boundary system entries, meta users)
+// hanging off its rows, and drops a tail chain that forks or reaches a
+// non-tail entry. Each test pins one assumption of ToolGroup
+// (src/core/tree/tool-group.ts) and of the loader oracle
+// (src/loader-oracle/loaded-context.ts).
+
+const PARALLEL_ID = "msg_fixture_parallel";
+const GROUP_IDS = {
+  bash: "toolu_fixture_par_bash",
+  skill: "toolu_fixture_par_skill",
+  read: "toolu_fixture_par_read",
+};
+/** Fixture positions in skillGroup, after writeFixture's two prefix entries. */
+const GROUP_INDEX = { bash: 2, skill: 3, read: 4, skillResult: 6 };
+
+/** The meta user entry the CLI writes under a Skill result. */
+function skillBody(marker: string, parentIndex?: number): FixtureEntry {
+  return {
+    type: "user",
+    message: {
+      role: "user",
+      content: [{ type: "text", text: `Skill body ${marker}` }],
+    },
+    isMeta: true,
+    sourceToolUseID: GROUP_IDS.skill,
+    ...(parentIndex === undefined ? {} : { parentIndex }),
+  };
+}
+
+function tokensAttachment(marker: string, parentIndex?: number): FixtureEntry {
+  return {
+    ...attachmentEntry({
+      type: "total_tokens_reminder",
+      text: `<total_tokens>${marker}</total_tokens>`,
+    }),
+    ...(parentIndex === undefined ? {} : { parentIndex }),
+  };
+}
+
+/** Session ba00041e's Skill-in-a-parallel-group shape: Bash, Skill and
+ *  Read calls; the Bash and Skill results; `skillTails` chained under the
+ *  Skill result (GROUP_INDEX.skillResult); then the Read result and a
+ *  reply. */
+function skillGroup(skillTails: FixtureEntry[]): FixtureEntry[] {
+  return [
+    toolCall(GROUP_IDS.bash, "Bash", PARALLEL_ID),
+    toolCall(GROUP_IDS.skill, "Skill", PARALLEL_ID),
+    toolCall(GROUP_IDS.read, "Read", PARALLEL_ID),
+    toolResult(GROUP_IDS.bash, GROUP_INDEX.bash),
+    toolResult(GROUP_IDS.skill, GROUP_INDEX.skill),
+    ...skillTails,
+    toolResult(GROUP_IDS.read, GROUP_INDEX.read),
+    assistantReply([{ type: "text", text: "done" }], HAIKU, "msg_fixture_done"),
+  ];
+}
+
+/** Each text occurs exactly once in the request body, in this order. */
+function assertWireOrder(body: WireBody, texts: string[]): void {
+  const json = JSON.stringify(body);
+  for (const text of texts) {
+    assert.equal(occurrences(body, text), 1, text);
+  }
+  const positions = texts.map((text) => json.indexOf(text));
+  assert.deepEqual(
+    positions,
+    positions.toSorted((a, b) => a - b),
+    `wire order of ${texts.join(", ")}`,
+  );
+}
+
+/** How the result starts that a resumed CLI writes for an unanswered call
+ *  of the trailing turn (docs/derisk/compact-boundary-injection/FINDINGS.md,
+ *  "The load pipeline", stage 4, default wording). */
+const HEALED_RESULT_PREFIX = "[Tool call interrupted: the session ended";
+
+const groupResults = Object.values(GROUP_IDS).map((id) => `ok ${id}`);
+
+// The merged user message carries the tool_result blocks first, in file
+// order, then the text blocks; an attachment folds into the tool_result
+// before it.
+test("parallel group with a skill body before a sibling result: the attachment folds into the Skill result, the body follows the results", async () => {
+  const skillMarker = nonce("skill-body");
+  const attachmentMarker = nonce("mid-group");
+  const { body } = await captureFixture(
+    skillGroup([skillBody(skillMarker), tokensAttachment(attachmentMarker)]),
+  );
+  assertWireOrder(body, [
+    `ok ${GROUP_IDS.bash}`,
+    `ok ${GROUP_IDS.skill}`,
+    attachmentMarker,
+    `ok ${GROUP_IDS.read}`,
+    skillMarker,
+  ]);
+});
+
+test("parallel group: a non-boundary system entry is a tail row; the attachment under it goes out", async () => {
+  const marker = nonce("under-system");
+  const { body } = await captureFixture(
+    skillGroup([
+      {
+        type: "system",
+        subtype: "turn_duration",
+        durationMs: 5,
+        isMeta: false,
+      },
+      tokensAttachment(marker),
+    ]),
+  );
+  assertWireOrder(body, [
+    ...groupResults.slice(0, 2),
+    marker,
+    groupResults[2]!,
+  ]);
+});
+
+// Written after the group's last row, the chain is a branch of the context
+// tree too. Mid-group, its non-tail entry ends the group early in the
+// context tree (docs/specs/context-tree.md, Edge cases, "tail chains the
+// loader drops").
+test("parallel group: a tail chain after the group that reaches a non-tail entry is dropped whole", async () => {
+  const bodyMarker = nonce("body");
+  const promptMarker = nonce("prompt");
+  const readResultIndex = 7;
+  const { body } = await captureFixture([
+    ...skillGroup([]).slice(0, -1),
+    skillBody(bodyMarker, GROUP_INDEX.skillResult),
+    userPrompt(promptMarker),
+    {
+      ...assistantReply(
+        [{ type: "text", text: "done" }],
+        HAIKU,
+        "msg_fixture_done",
+      ),
+      parentIndex: readResultIndex,
+    },
+  ]);
+  assertWireOrder(body, groupResults);
+  assert.equal(occurrences(body, bodyMarker), 0);
+  assert.equal(occurrences(body, promptMarker), 0);
+});
+
+// Quirk pins (docs/specs/context-tree.md, Edge cases, "tail chains the
+// loader drops"): each test passes while the CLI drops the chain and the
+// product keeps it; it fails when an SDK bump changes either side.
+test("quirk: the CLI drops a forked tail chain; the context tree keeps it", async () => {
+  const bodyMarker = nonce("body");
+  const leftMarker = nonce("left");
+  const rightMarker = nonce("right");
+  const bodyIndex = GROUP_INDEX.skillResult + 1;
+  const chainUuids = [randomUUID(), randomUUID(), randomUUID()] as const;
+  const { body } = await captureFixture(
+    skillGroup([
+      { ...skillBody(bodyMarker), uuid: chainUuids[0] },
+      { ...tokensAttachment(leftMarker, bodyIndex), uuid: chainUuids[1] },
+      { ...tokensAttachment(rightMarker, bodyIndex), uuid: chainUuids[2] },
+    ]),
+    { quirkDropped: chainUuids },
+  );
+  assertWireOrder(body, groupResults);
+  for (const marker of [bodyMarker, leftMarker, rightMarker]) {
+    assert.equal(occurrences(body, marker), 0, marker);
+  }
+});
+
+test("quirk: the CLI recovers no tails of a same-id group without a tool call; the context tree keeps them", async () => {
+  const partMarker = nonce("part");
+  const attachmentMarker = nonce("off-path");
+  const firstPartIndex = 2;
+  const attachmentUuid = randomUUID();
+  const { body } = await captureFixture(
+    [
+      assistantReply(
+        [{ type: "text", text: partMarker }],
+        HAIKU,
+        "msg_no_call",
+      ),
+      {
+        ...tokensAttachment(attachmentMarker, firstPartIndex),
+        uuid: attachmentUuid,
+      },
+      {
+        ...assistantReply(
+          [{ type: "text", text: "part two" }],
+          HAIKU,
+          "msg_no_call",
+        ),
+        parentIndex: firstPartIndex,
+      },
+      userPrompt("next"),
+      assistantReply(
+        [{ type: "text", text: "done" }],
+        HAIKU,
+        "msg_fixture_done",
+      ),
+    ],
+    { quirkDropped: [attachmentUuid] },
+  );
+  assert.equal(occurrences(body, partMarker), 1);
+  assert.equal(occurrences(body, attachmentMarker), 0);
+});
+
+// The leaf is never a tail row, so the leaf walk stops at the result and the
+// preserved attachment after it comes back only through stage 3 (session
+// 7fdff629; the loader-oracle test "stage 3: a preserved tail row the leaf
+// climb cut off is recovered relinked").
+test("compaction: a preserved tail row after the leaf goes out after its result", async () => {
+  const summaryMarker = nonce("summary");
+  const attachmentMarker = nonce("preserved-tail");
+  const toolUseId = "toolu_fixture_preserved";
+  const preserved = [randomUUID(), randomUUID(), randomUUID()];
+  const [callUuid, resultUuid, attachmentUuid] = preserved as [
+    UUID,
+    UUID,
+    UUID,
+  ];
+  const boundaryUuid = randomUUID();
+  const summaryUuid = randomUUID();
+  const { body } = await captureFixture([
+    { ...toolCall(toolUseId, "Bash", "msg_fixture_preserved"), uuid: callUuid },
+    { ...toolResult(toolUseId), uuid: resultUuid },
+    { ...tokensAttachment(attachmentMarker), uuid: attachmentUuid },
+    {
+      type: "system",
+      subtype: "compact_boundary",
+      content: "Conversation compacted",
+      isMeta: false,
+      level: "info",
+      uuid: boundaryUuid,
+      parentIndex: null,
+      logicalParentUuid: attachmentUuid,
+      compactMetadata: {
+        trigger: "auto",
+        preTokens: 40000,
+        durationMs: 1,
+        postTokens: 1000,
+        preservedMessages: {
+          anchorUuid: summaryUuid,
+          uuids: preserved,
+          allUuids: preserved,
+        },
+      },
+    },
+    {
+      type: "user",
+      uuid: summaryUuid,
+      message: { role: "user", content: `Summary ${summaryMarker}` },
+      isCompactSummary: true,
+      isVisibleInTranscriptOnly: true,
+    },
+  ]);
+  assertWireOrder(body, [summaryMarker, `ok ${toolUseId}`, attachmentMarker]);
+  assert.equal(occurrences(body, "alpha"), 0, "the pre-boundary prefix is cut");
+});
+
+// README-20260922.md "Stage 4": the CLI heals the unresolved calls of the
+// file's trailing turn. ToolGroup.excludedAtEnd keeps them when the group's
+// last row is a result; a tail row after it leaves that unchanged.
+test("heal: a file ending at a tail row after a half-answered group keeps the unanswered call, healed", async () => {
+  const marker = nonce("trailing-tail");
+  const answered = "toolu_fixture_heal_answered";
+  const unanswered = "toolu_fixture_heal_unanswered";
+  const { body } = await captureFixture([
+    toolCall(answered, "Bash", "msg_fixture_heal"),
+    toolCall(unanswered, "Bash", "msg_fixture_heal"),
+    toolResult(answered, 2),
+    tokensAttachment(marker),
+  ]);
+  assertWireOrder(body, [`ok ${answered}`, marker, HEALED_RESULT_PREFIX]);
+  assert.equal(occurrences(body, unanswered), 2, "tool_use and healed result");
+});
+
+// Session ba00041e, prefixes 743/748: a refusal system entry and an
+// assistant of another message under a call, written before the call's
+// result.
+test("refusal branch under a call: the call and its later result go out, the branch does not", async () => {
+  const marker = nonce("refusal-branch");
+  const toolUseId = "toolu_fixture_refused";
+  const callIndex = 2;
+  const { body } = await captureFixture([
+    toolCall(toolUseId, "Bash", "msg_fixture_refused"),
+    {
+      type: "system",
+      subtype: "model_refusal_no_fallback",
+      content: "refused",
+      isMeta: false,
+      level: "warning",
+    },
+    assistantReply(
+      [{ type: "text", text: marker }],
+      HAIKU,
+      "msg_fixture_other",
+    ),
+    toolResult(toolUseId, callIndex),
+    assistantReply([{ type: "text", text: "done" }], HAIKU, "msg_fixture_done"),
+  ]);
+  assert.equal(occurrences(body, marker), 0);
+  assert.equal(
+    occurrences(body, toolUseId),
+    3,
+    "tool_use id, tool_result tool_use_id and its `ok` content",
+  );
+  assert.equal(occurrences(body, `ok ${toolUseId}`), 1);
 });
 
 // Verification table, "foreign-model thinking dropped": thinking of an

@@ -71,17 +71,23 @@ relative order of shared uuids on both streams, and is where a new row
 goes when an anomaly report adds one.
 
 In code the table is two predicates in `src/core/agent-state/classification.ts`:
-`excludedFromSession(message)` and `excludedFromQuery(entry)`. The `user`
+`expectsSessionTwin(message)` and `expectsSdkTwin(entry)`, both
+three-valued (`expected` / `possible` / `none`). The `user`
 rule is the subtle one: a `user` entry is shared iff it has a
 `tool_result` block, is a compaction summary, or its content starts with
 `<local-command-stdout>`; every other `user` entry is a prompt and
-session-only. Unknown rows are treated as **session-only** — the safe
-direction, since the entry then goes out on the wire whole.
+session-only. The one `possible` class is a `toolDenialKind:
+"interrupted"` result: a resumed CLI writes one its query stream never
+carries, and live writers of the same shape exist (sdk test
+tests/sdk/resume-synthetics.test.ts). Unknown rows are treated as
+**session-only** — the safe direction, since the entry then goes out on
+the wire whole.
 
 The table decides what the merge may exclude: a one-sided id resolves as
-soon as its predecessors have, without waiting on the other stream. Every
-entry crosses the wire complete, tagged with the decision
-(`expectsSdkMessage`).
+soon as its predecessors have, without waiting on the other stream. A
+`possible` id merges as shared, but the other stream skipping it is not
+reported (`SessionState.skipTolerated`). Every entry crosses the wire
+complete, tagged with the decision (`twinExpectation`).
 
 ## `MergeState`
 

@@ -25,13 +25,13 @@ stream", never "came from".
 Scope of the rename, when it happens:
 
 - `MergeStream = "sdk" | "file"`, `MERGE_STREAMS`, `eventStream`,
-  `excludedFromQuery`/`excludedFromSession` → `excludedFromSdk`/
-  `excludedFromFile`, `excludedFromOther`, `scanExcluded` wording,
+  `expectsSdkTwin`/`expectsSessionTwin` (→ `expectsFileTwin` for the latter),
+  `twinOnOther`, `scanExcluded` wording,
   `querySessionId`/`fileSessionId` (the former becomes `sdkSessionId`).
-- `sessionEntry.expectsSdkMessage` — Anton's `expectsQueryMessage`
-  proposal (docs/follow-ups/session-tracker-follow-ups.md) is folded into
-  this overhaul; under the new names the question is whether the field
-  predicts an SDK twin or "not excluded from `sdk`".
+- `sessionEntry.twinExpectation` (three-valued `TwinExpectation`) — Anton's
+  `expectsQueryMessage` proposal (docs/follow-ups/session-tracker-follow-ups.md)
+  is folded into this overhaul; under the new names the question is
+  whether the field predicts an SDK twin or "not excluded from `sdk`".
 - Wire: `AgentState` and `SessionState` cross the socket, so `seenOn`/
   `excludedFrom` values change on the wire; subscribers run the same fold
   code, so no compatibility shim.

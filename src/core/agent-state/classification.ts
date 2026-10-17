@@ -5,6 +5,7 @@ import type {
   MergeStream,
   AgentState,
   SessionState,
+  TwinExpectation,
 } from "../protocol/index.ts";
 import { queuedCommandSourceUuid, type SessionEntry } from "../session/file.ts";
 import { isToolResultEntry } from "../tree/loader.ts";
@@ -18,18 +19,18 @@ export function classOf(item: { type?: string; subtype?: string }): string {
 }
 
 /** The classification table, one function per side: whether the other
- *  stream never carries this occurrence. Uuid-less occurrences are not
- *  asked. `excludedFromQuery` needs the complete entry (it reads
- *  `message.content`), so the tracker calls it once per entry and
- *  publishes the answer as the event's `expectsSdkMessage`; the fold reads
- *  that. */
-export function excludedFromSession(message: SDKMessage): boolean {
+ *  stream carries this occurrence's twin. `expectsSdkTwin` needs the
+ *  complete entry (it reads `message.content`), so the tracker calls it
+ *  once per entry and publishes the answer as the event's
+ *  `twinExpectation`; the fold reads that. */
+export function expectsSessionTwin(message: SDKMessage): TwinExpectation {
+  if (message.uuid === undefined || isSubagentTraffic(message)) return "none";
   switch (message.type) {
     case "assistant":
     case "user":
-      return false;
+      return "expected";
     case "system":
-      return message.subtype !== "compact_boundary";
+      return message.subtype === "compact_boundary" ? "expected" : "none";
     case "result":
     case "stream_event":
     case "tool_progress":
@@ -38,29 +39,35 @@ export function excludedFromSession(message: SDKMessage): boolean {
     case "rate_limit_event":
     case "prompt_suggestion":
     case "conversation_reset":
-      return true;
+      return "none";
   }
   // The CLI can send types beyond the SDK's declared union.
-  return true;
+  return "none";
 }
-export function excludedFromQuery(entry: SessionEntry): boolean {
+
+export function expectsSdkTwin(entry: SessionEntry): TwinExpectation {
   switch (entry.type) {
     case "assistant":
-      return isResumeTurnCloser(entry);
+      return isResumeTurnCloser(entry) ? "none" : "expected";
     case "user":
-      return !(
-        isToolResultEntry(entry) ||
+      // A resumed CLI heals an unanswered call with an "interrupted"
+      // result its query stream never carries, and live writers of the
+      // same shape exist, so no field tells whether a twin will come
+      // (sdk test "resume synthetics: …").
+      if (entry.toolDenialKind === "interrupted") return "possible";
+      return isToolResultEntry(entry) ||
         entry.isCompactSummary === true ||
         isLocalCommandStdout(entry)
-      );
+        ? "expected"
+        : "none";
     case "system":
-      return (
-        entry.subtype !== "compact_boundary" &&
-        entry.subtype !== "local_command"
-      );
+      return entry.subtype === "compact_boundary" ||
+        entry.subtype === "local_command"
+        ? "expected"
+        : "none";
     case undefined:
     default:
-      return true;
+      return "none";
   }
 }
 
@@ -77,17 +84,17 @@ export function isSubagentTraffic(message: SDKMessage): boolean {
 }
 
 /** The classification table's answer for a FIRST observation of `node`
- *  of `event` on `eventStream(event)`: does the other stream never carry
- *  it? (`observeEvent` asks only when the node does not exist yet.) A
+ *  of `event` on `eventStream(event)`: does the other stream carry its
+ *  twin? (`observeEvent` asks only when the node does not exist yet.) A
  *  stamped event is its stream's alone; a prompt still in
- *  `queuedMessages` is never excluded — its `query` observation is its
+ *  `queuedMessages` is always `expected` — its `query` observation is its
  *  dequeue still to come. */
-export function excludedFromOther(
+export function twinOnOther(
   event: AgentEvent,
   node: UUID,
   state: AgentState,
   session: SessionState,
-): boolean {
+): TwinExpectation {
   switch (event.kind) {
     case "userMessageQueued":
     case "compactSent":
@@ -99,28 +106,25 @@ export function excludedFromOther(
     case "permissionRequested":
     case "permissionResolved":
     case "shutdown":
-      return true;
+      return "none";
     case "userMessageDequeued":
     case "querySessionChanged":
     case "sessionAppended":
-      return false;
+      return "expected";
     case "sessionFileChanged":
-      return event.uuid !== undefined;
+      return event.uuid === undefined ? "expected" : "none";
     case "sdkMessage":
-      return (
-        event.message.uuid === undefined ||
-        isSubagentTraffic(event.message) ||
-        excludedFromSession(event.message)
-      );
+      return expectsSessionTwin(event.message);
     case "sessionEntry": {
       const awaitsDequeue = state.queuedMessages.some(
         (queued) => queued.uuid === node,
       );
-      if (node === queuedCommandSourceUuid(event.entry)) return !awaitsDequeue;
-      if (event.entry.uuid === undefined) return true;
-      return (
-        !awaitsDequeue && (!event.expectsSdkMessage || session.scanExcluded)
-      );
+      if (node === queuedCommandSourceUuid(event.entry)) {
+        return awaitsDequeue ? "expected" : "none";
+      }
+      if (event.entry.uuid === undefined) return "none";
+      if (awaitsDequeue) return "expected";
+      return session.scanExcluded ? "none" : event.twinExpectation;
     }
   }
 }

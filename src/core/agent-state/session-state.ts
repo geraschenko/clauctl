@@ -25,6 +25,7 @@ export function freshSessionState(): SessionState {
     pendingLeaf: null,
     awaitingAnchors: [],
     scanExcluded: true,
+    skipTolerated: [],
     resolved: [],
   };
 }

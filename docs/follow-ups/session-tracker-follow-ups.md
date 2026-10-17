@@ -6,19 +6,19 @@ work logs) that were not bugs worth fixing in-phase. Each is small; none
 blocks anything. daemon.ts factoring is listed in
 docs/specs/session-tracker.md "Follow-up work", not repeated here.
 
-## Naming: `expectsSdkMessage` → `expectsQueryMessage`
+## Naming: `sessionEntry.twinExpectation` → `expectsQueryMessage`
 
 (phase 4 WORK LOG, Anton's review 16099e0.) The tracker sets
-`sessionEntry.expectsSdkMessage = !excludedFromQuery(entry)`, so the field
-literally means "an sdkMessage twin will arrive". A plain `user` prompt
-entry is `excludedFromQuery` (the SDK emits no message for a prompt; its
-`query` node is the daemon's dequeue), so the field is `false` for it
+`sessionEntry.twinExpectation = expectsSdkTwin(entry)`, so the field literally
+predicts whether an sdkMessage twin will arrive. A plain `user` prompt
+entry is `none` (the SDK emits no message for a prompt; its `query` node
+is the daemon's dequeue), so the field is `none` for it
 even though the entry does meet a query node. Anton's proposal: rename to
 `expectsQueryMessage` with the semantics "the daemon's recorded prediction
 of whether this entry is excluded from the query stream, modulo
 `scanExcluded`". That would fold the dequeue knowledge (a prompt entry's
 query twin is the dequeue) into the tracker's predicate, which today lives
-in `excludedFromOther` (classification.ts, the `queuedCommandSourceUuid`
+in `twinOnOther` (classification.ts, the `queuedCommandSourceUuid`
 and uuid-less arms). Decide whether the predicate should move before
 renaming; a rename alone would make the name wrong for prompts.
 

@@ -262,7 +262,7 @@ export class EventHub {
         indexed !== undefined &&
         !Object.hasOwn(this.state.sessions[sessionId]?.merge.nodes ?? {}, uuid)
       ) {
-        if (!indexed.expectsSdkMessage) {
+        if (indexed.twinExpectation === "none") {
           this.reportAnomaly(
             "query",
             labeledAnomaly({

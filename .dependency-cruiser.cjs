@@ -57,6 +57,7 @@ const DEPENDENCY_DAG = {
   "core/to-non-nullable-usage.ts": [],
   "core/options.ts": [],
   "core/registry.ts": ["core/options.ts"],
+  "loader-oracle": ["core/session", "core/tree"],
 };
 
 const dagNodePath = (node) =>
@@ -140,6 +141,27 @@ module.exports = {
         path: "^src/view/",
         pathNot: "^src/view/[^/]+/index\\.ts$",
       },
+    },
+    {
+      name: "loader-oracle-is-verification-only",
+      severity: "error",
+      comment:
+        "loader-oracle reproduces the CLI loader to verify the context tree; " +
+        "only its own modules (and scripts/, tests/) may use it.",
+      from: { path: "^src/", pathNot: "^src/loader-oracle/" },
+      to: { path: "^src/loader-oracle/" },
+    },
+    {
+      name: "test-only-code",
+      severity: "error",
+      comment:
+        "test-support and *-fixtures.ts modules serve tests only; production " +
+        "modules may not import them.",
+      from: {
+        path: "^src/",
+        pathNot: ["[.]test[.]ts$", "^src/test-support/", "-fixtures[.]ts$"],
+      },
+      to: { path: ["^src/test-support/", "-fixtures[.]ts$"] },
     },
     {
       name: "no-orphans",

@@ -11,7 +11,11 @@ import type {
   SDKMessage,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { AgentState, AgentEvent } from "../core/protocol/index.ts";
+import type {
+  AgentState,
+  AgentEvent,
+  TwinExpectation,
+} from "../core/protocol/index.ts";
 import {
   initialAgentState,
   nextAgentState,
@@ -95,11 +99,11 @@ function boundaryEntry(n: number, parent?: number): SessionEntry {
 
 const entryEvent = (
   entry: SessionEntry,
-  expectsSdkMessage = true,
+  twinExpectation: TwinExpectation = "expected",
 ): AgentEvent => ({
   kind: "sessionEntry",
   entry,
-  expectsSdkMessage,
+  twinExpectation,
   leaf: { uuid: entry.uuid! },
   awaitingAnchors: [],
 });
@@ -135,7 +139,7 @@ const promptEntryEvent = (n: number, parent?: number): AgentEvent =>
       parentUuid: parent === undefined ? null : uuidN(parent),
       message: { role: "user", content: "hello" },
     },
-    false,
+    "none",
   );
 const steerEntryEvent = (n: number, source: number): AgentEvent =>
   entryEvent(
@@ -149,7 +153,7 @@ const steerEntryEvent = (n: number, source: number): AgentEvent =>
         source_uuid: uuidN(source),
       },
     },
-    false,
+    "none",
   );
 /** SESSION_A's init: query-only, stamped uuidN(901), pends only behind
  *  earlier query ids. */

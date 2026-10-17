@@ -98,10 +98,14 @@ Live (haiku unless noted, temp `CLAUDE_CONFIG_DIR`, no `bypassPermissions`):
   version-conditions it, root cause untraced.
 - Stage-3 "recovered tails" pass and the >5 MiB two-pass reader are not
   modeled/tested; both touch only shapes clauctl's loaded-context consumers
-  filter or never produce.
+  filter or never produce. (Corrected 2026-10-17: tails are modeled. A
+  Skill body under a parallel-group result is such a shape; see
+  README-20260922 Stage 3.)
 - Heal approximation: the CLI's trailing-turn scan stops at the last plain
-  user prompt; `ToolGroup` ends a group at any non-member entry (an
-  attachment after the last result would differ — not probed). Low stakes:
-  `loadedContext` is an oracle, not a product path.
+  user prompt; `ToolGroup` ends a group at any entry that is neither a
+  member, a result nor a tail row under a group row. An attachment after
+  the last result keeps the heal on both sides (wire-confirmed 2026-10-17,
+  tests/sdk/api-context.test.ts "heal: …"); an assistant of another
+  message after the result is unprobed.
 - `command_lifecycle` still undeclared; `user_message_uuids` assertions
   encode one observed capture shape each.

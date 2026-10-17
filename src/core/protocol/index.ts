@@ -11,6 +11,7 @@ export {
   eventUuid,
   type MessageDelivery,
   sdkMessageOf,
+  type TwinExpectation,
   type Unstamped,
 } from "./agent-event.ts";
 export {

@@ -24,6 +24,7 @@ import type {
   AgentState,
   AgentEvent,
   ProtocolRequestRecord,
+  TwinExpectation,
 } from "./core/protocol/index.ts";
 import { app } from "./app.ts";
 import {
@@ -105,12 +106,12 @@ function assistantEntry(uuid: UUID): SessionEntry {
 
 function entryEvent(
   entry: SessionEntry,
-  expectsSdkMessage: boolean,
+  twinExpectation: TwinExpectation,
 ): AgentEvent {
   return {
     kind: "sessionEntry",
     entry,
-    expectsSdkMessage,
+    twinExpectation: twinExpectation,
     leaf: entry.uuid === undefined ? null : { uuid: entry.uuid },
     awaitingAnchors: [],
   };
@@ -361,9 +362,9 @@ test("messages leg renders only our turn's entries, not history", async () => {
       events: [
         queuedEvent(1, "hi"),
         dequeuedEvent([1]),
-        entryEvent(userEntry(UUID_A, "our user"), false),
+        entryEvent(userEntry(UUID_A, "our user"), "none"),
         assistantEvent(UUID_B),
-        entryEvent(assistantEntry(UUID_B), true),
+        entryEvent(assistantEntry(UUID_B), "expected"),
         RESULT_EVENT,
       ],
       sessionEntries: [userEntry(UUID_H, "history")],

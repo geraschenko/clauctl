@@ -13,7 +13,7 @@ import { readSessionEntries } from "../src/core/session/file.ts";
 import {
   contextAtMismatches,
   leafContextMismatch,
-} from "../src/core/tree/context-check.ts";
+} from "../src/loader-oracle/context-check.ts";
 
 const files = process.argv.slice(2);
 if (files.length === 0) {

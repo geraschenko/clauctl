@@ -123,8 +123,8 @@ Every uuid-bearing query item for file F is `observe(F.merge, "query",
 uuid)`; every canonical uuid-bearing log entry of the tracked file is
 `observe("session", uuid)`. At an id's **first** observation the fold
 `excludeFrom`s the other stream when the classification says it does
-not carry the id (`excludedFromSession(message)` /
-`excludedFromQuery(entry)`). How a wrong table surfaces is in the
+not carry the id (`expectsSessionTwin(message)` /
+`expectsSdkTwin(entry)` is `none`). How a wrong table surfaces is in the
 Classification table section. The fold additionally excludes a scan
 entry
 from `query` while `SessionState.scanExcluded` holds — from the file's
@@ -177,11 +177,20 @@ assistant/user uuids in the paired file); a live `/compact` on
 2026-09-10; docs/derisk/stream-classification/ and
 docs/derisk/uuid-stamping/ (probes, 2026-09-11).
 tests/sdk/stream-classification.test.ts pins the table and the same
-relative order of shared uuids on both streams. `excludedFromQuery` on
-a `user` entry is "no `tool_result` block, not `isCompactSummary`, and
+relative order of shared uuids on both streams. `expectsSdkTwin` on a `user`
+entry is `none` for "no `tool_result` block, not `isCompactSummary`, and
 its string content does not start with `<local-command-stdout>`" —
 tool results, summaries and local-command output are the shared `user`
-classes. Local-command **output** is shared under two shapes (`/cost`:
+classes — except that a `toolDenialKind: "interrupted"` result is
+`possible`: a resumed CLI heals an unanswered call with one its query
+stream never carries, the CLI writes the same shape live, and no field
+of the entry tells the two apart (docs/derisk/compact-boundary-injection/
+README-20260922.md, "No field singles the heal out"; sdk test
+tests/sdk/resume-synthetics.test.ts). A `possible` node is merged like a
+shared one (no exclusion, so a twin that does arrive is no
+`classification` anomaly), and `SessionState.skipTolerated` holds it
+until it resolves, so the other stream skipping it is no head-mismatch.
+`possible` is reserved for the narrowest class the evidence forces. Local-command **output** is shared under two shapes (`/cost`:
 `system/local_command` ↔ query `assistant`; `/compact`: `user` stdout
 ↔ query `user` replay); local-command **input** (caveat, command) is
 session-only.
@@ -240,7 +249,8 @@ error). None is fatal: the daemon keeps running, recovers as below,
 and **reports** — the fold sets `AgentState.anomaly` on the state it
 produces (one per event at most — when several conditions fire in one
 fold they form one anomaly, kind by precedence `merge-error` >
-`classification` > `head-mismatch`, `detail` naming all; the next
+`classification` > `head-mismatch`, `detail` naming all; a skip of a
+node in `skipTolerated` is no head-mismatch; the next
 fold clears it, so the field means "this event was anomalous"; the
 `trackerAnomaly` fold itself never sets it), and the daemon's hub writes
 a diagnostic bundle, logs it at error and emits a `trackerAnomaly` event
@@ -354,7 +364,7 @@ display.push()`; pushing into a finished builder throws. Without
    daemon: the fold reads only fields the structural projection never
    touches (`uuid`, `type`, `subtype`, `isMeta`, `isSidechain`,
    `version`, `permissionMode`, and the event's own
-   `expectsSdkMessage`/`leaf`/`lastAssistant`/`awaitingAnchors`). The merge is part of
+   `twinExpectation`/`leaf`/`lastAssistant`/`awaitingAnchors`). The merge is part of
    the state, so the client's settledness is the daemon's. A daemon
    restarted on a log holds, after its startup scan, the `leaf`,
    `treeLeaf`, `lastUsage`, `model`, `claudeCodeVersion`,
@@ -381,8 +391,8 @@ display.push()`; pushing into a finished builder throws. Without
    the final post-boundary leaf; the request-handler emit is deleted.
    `tail --type events` annotates from the boundary's `compactMetadata`.
 6. **Payload-free shared entries, intact everything else.** A
-   `sessionEntry` event for a shared-class entry (`excludedFromQuery`
-   false) carries `structuralEntry(entry)`: every string at a
+   `sessionEntry` event for a shared-class entry (`twinExpectation`
+   not `none`) carries `structuralEntry(entry)`: every string at a
    `PAYLOAD_PATHS` leaf is empty, every other value — block `type`,
    `id`, `tool_use_id`, `name`, `message.id`/`usage`/`model`,
    `compactMetadata`, `toolUseResult`'s keys — is JSON-equal to the
@@ -493,7 +503,7 @@ P.last@B}` (the last preserved occurrence). `Q: S` (the compaction
 - Classification error: an `attachment` entry `t` is classified
   session-only (`S: t`, excluded from `query`, resolved and forgotten);
   the SDK then reports `t`: `t` is in the `index`, has no merge node, and
-  `excludedFromQuery` holds → the hub emits a `classification`
+  `twinExpectation` is `none` → the hub emits a `classification`
   anomaly naming `attachment`/`t` and drops the message; the banner
   shows, the table gains a row from the bundle.
 - Startup on a 50k-entry log: 50k scan events fold with no subscribers;
@@ -591,11 +601,11 @@ export type AgentEvent =
   // emitted as soon as the follower reads the line (never held for
   // resolution: subscribers run the same merge and decide for
   // themselves). `entry` is the complete entry when its class is
-  // session-only (`excludedFromQuery`), else `structuralEntry(entry)`:
+  // session-only (`twinExpectation` is `none`), else `structuralEntry(entry)`:
   // the subscriber already holds the payload from the `sdkMessage`
   // twin, so only what the trees and the fold read crosses the wire.
-  // `expectsSdkMessage` is that class decision (false = session-only;
-  // a prediction from the table, not an observation), made by
+  // `twinExpectation` is that class decision (`none` = session-only, `possible`
+  // = the table cannot tell; a prediction, not an observation), made by
   // the tracker on the complete entry: the fold reads it rather than
   // re-classifying, because the `<local-command-stdout>` rule reads
   // `message.content`, a payload leaf the projection empties.
@@ -609,7 +619,7 @@ export type AgentEvent =
   | {
       kind: "sessionEntry";
       entry: SessionEntry;
-      expectsSdkMessage: boolean;
+      twinExpectation: TwinExpectation; // "expected" | "possible" | "none"
       leaf: TreeNodeRef | null;
       lastAssistant?: { usage?: NonNullableUsage; model?: string };
       awaitingAnchors: readonly UUID[];
@@ -725,13 +735,12 @@ export const sessionSettled = (file: SessionState): boolean;   // !hasPending(me
 export const settled = (state: AgentState): boolean;
 
 /** The classification table, one function per side: whether the other
- *  stream never carries this occurrence. Uuid-less occurrences are not
- *  asked. `excludedFromQuery` needs the complete entry (it reads
+ *  stream carries this occurrence's twin. Uuid-less occurrences are not
+ *  asked. `expectsSdkTwin` needs the complete entry (it reads
  *  `message.content`), so the tracker calls it once per entry and
- *  publishes the answer as the event's `expectsSdkMessage`; the fold reads
- *  that. */
-export function excludedFromSession(message: SDKMessage): boolean;
-export function excludedFromQuery(entry: SessionEntry): boolean;
+ *  publishes the answer as the event's `twinExpectation`; the fold reads that. */
+export function expectsSessionTwin(message: SDKMessage): TwinExpectation;
+export function expectsSdkTwin(entry: SessionEntry): TwinExpectation;
 
 export function nextAgentState(state: AgentState, event: AgentEvent): AgentState;
 ```
@@ -740,8 +749,8 @@ Fold rules (the merge calls are `observe`/`excludeFrom` on the named
 file's merge; a `MergeError` leaves the merge as it was and the rest
 of the rule still applies — `order-violation` is a `merge-error`
 anomaly, `excluded-observed` a `classification` one; the `Resolved`s
-of one fold missing a stream are a `head-mismatch` anomaly naming
-them all; a fold sets at most one `anomaly`, by the precedence in the
+of one fold missing a stream, other than those in `skipTolerated`, are
+a `head-mismatch` anomaly naming them all; a fold sets at most one `anomaly`, by the precedence in the
 merge model, and clears it otherwise):
 
 - `sdkMessage`: routed by `message.session_id`. An unknown
@@ -749,7 +758,7 @@ merge model, and clears it otherwise):
 true`) and sets
   `querySessionId`. Then `observe("query", uuid)`; on a first
   observation, `excludeFrom(["session"])` when
-  `excludedFromSession(message)`; a leaf-eligible message sets
+  `expectsSessionTwin(message)` is `none`; a leaf-eligible message sets
   `pendingLeaf`; `lastUsage`/`model` from an assistant message as
   today. `system/init` touches nothing else. Per-agent fields fold as
   today. Subagent messages (`parent_tool_use_id` set) reach sinks but
@@ -758,8 +767,9 @@ true`) and sets
   tracking: docs/follow-ups/subagent-activity.md).
 - `sessionEntry`: routed to `fileSessionId`. Uuid-bearing entries:
   `observe("session", uuid)`; on a first observation,
-  `excludeFrom(["query"])` when `event.expectsSdkMessage` is false or
-  `scanExcluded`; a session observation that finds the node already
+  `excludeFrom(["query"])` when `event.twinExpectation` is `none` or
+  `scanExcluded`, otherwise the uuid joins `skipTolerated` when it is
+  `possible` (it leaves on resolution); a session observation that finds the node already
   in the merge clears `scanExcluded`. Then `treeLeaf = event.leaf`,
   `awaitingAnchors = event.awaitingAnchors`; when the file is settled
   after the observation, `lastUsage`/`model` from
@@ -1023,7 +1033,7 @@ export class SessionTracker {
    *  consumed, and returns the events to emit, in order: `[]` for a
    *  duplicate uuid; else the `sessionEntry` — the complete entry for a
    *  session-only class, `structuralEntry(entry)` for a shared one,
-   *  `expectsSdkMessage` saying which — followed by one `contextChanged` per boundary this entry completed
+   *  `twinExpectation` saying which — followed by one `contextChanged` per boundary this entry completed
    *  (its own, or those whose deferred blocks it anchored), in file
    *  order, each with the context leaf right after that boundary's
    *  block materialized. */
@@ -1047,7 +1057,7 @@ export class SessionTracker {
    *  range. */
   get index(): ReadonlyMap<
     UUID,
-    { range: ByteRange; expectsSdkMessage: boolean }
+    { range: ByteRange; twinExpectation: TwinExpectation }
   >;
   get contextTree(): ContextTree;
   get leaf(): TreeNodeRef | null;

@@ -8,8 +8,12 @@
  */
 
 import type { UUID } from "node:crypto";
-import { excludedFromQuery } from "../agent-state/index.ts";
-import type { AgentEvent, Unstamped } from "../protocol/index.ts";
+import { expectsSdkTwin } from "../agent-state/index.ts";
+import type {
+  AgentEvent,
+  TwinExpectation,
+  Unstamped,
+} from "../protocol/index.ts";
 import {
   readEntriesAt,
   type ByteRange,
@@ -32,7 +36,7 @@ export class SessionTracker {
    *  needs of each. */
   private readonly entryIndex = new Map<
     UUID,
-    { range: ByteRange; expectsSdkMessage: boolean }
+    { range: ByteRange; twinExpectation: TwinExpectation }
   >();
   /** Entries the builders have not consumed yet: a raw node deferred
    *  behind an absent anchor keeps its entry until placed. */
@@ -61,13 +65,16 @@ export class SessionTracker {
   push(parsed: ParsedEntry): readonly SessionTrackerEvent[] {
     const { entry, range } = parsed;
     if (entry.uuid === undefined) {
-      return [this.sessionEntryEvent(entry, false)];
+      return [this.sessionEntryEvent(entry, "none")];
     }
     if (this.entryIndex.has(entry.uuid)) {
       return [];
     }
-    const expectsSdkMessage = !excludedFromQuery(entry);
-    this.entryIndex.set(entry.uuid, { range, expectsSdkMessage });
+    const twinExpectation = expectsSdkTwin(entry);
+    this.entryIndex.set(entry.uuid, {
+      range,
+      twinExpectation: twinExpectation,
+    });
     const awaitingBefore = this.sessionTree.awaitingAnchors;
     this.byUuid.set(entry.uuid, entry);
     this.sessionTree.push(entry);
@@ -82,7 +89,7 @@ export class SessionTracker {
     ];
     const leaf = this.leaf;
     return [
-      this.sessionEntryEvent(entry, expectsSdkMessage),
+      this.sessionEntryEvent(entry, twinExpectation),
       ...completed.map((boundary): SessionTrackerEvent => ({
         kind: "contextChanged",
         boundary,
@@ -93,7 +100,7 @@ export class SessionTracker {
 
   private sessionEntryEvent(
     entry: SessionEntry,
-    expectsSdkMessage: boolean,
+    twinExpectation: TwinExpectation,
   ): SessionTrackerEvent {
     const leaf = this.leaf;
     const lastAssistant =
@@ -101,7 +108,7 @@ export class SessionTracker {
     return {
       kind: "sessionEntry",
       entry,
-      expectsSdkMessage,
+      twinExpectation: twinExpectation,
       leaf,
       ...(lastAssistant !== undefined && { lastAssistant }),
       awaitingAnchors: this.sessionTree.awaitingAnchors,
@@ -166,7 +173,7 @@ export class SessionTracker {
    *  existence check; entries themselves are read by range. */
   get index(): ReadonlyMap<
     UUID,
-    { range: ByteRange; expectsSdkMessage: boolean }
+    { range: ByteRange; twinExpectation: TwinExpectation }
   > {
     return this.entryIndex;
   }

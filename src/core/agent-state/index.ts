@@ -9,8 +9,8 @@ export {
   classOf,
   eventClass,
   eventStream,
-  excludedFromQuery,
-  excludedFromSession,
+  expectsSdkTwin,
+  expectsSessionTwin,
   isSubagentTraffic,
 } from "./classification.ts";
 export { observedSessions } from "./observe-event/index.ts";
