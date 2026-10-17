@@ -8,6 +8,7 @@
  * transcript container only — no footer, editor, status or pending area.
  */
 
+import { DEFAULT_POLICY } from "../../src/view/presentation-policy/index.ts";
 import { Container } from "@earendil-works/pi-tui";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { buildTree } from "../../src/core/tree/build-tree.ts";
@@ -37,7 +38,7 @@ export function renderSessionFile(
   const leafNode =
     leaf === null ? null : (displayTree.nearestVisibleNode(leaf) ?? null);
   const container = new Container();
-  const renderer = new Transcript(container);
+  const renderer = new Transcript(container, DEFAULT_POLICY);
   for (const ref of pathToLeaf(displayTree.parentMap, byUuid, leafNode)) {
     renderer.appendEntry(byUuid.get(ref.uuid)!);
   }

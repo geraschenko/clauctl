@@ -1,19 +1,56 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionEntry } from "../../core/session/file.ts";
-import { entryRow } from "./entry-view.ts";
+import { entryRendering, shownEntry } from "./entry-view.ts";
+import type { ElementKind } from "./element-kind.ts";
+import type { ExpansionLevel } from "./expansion-level.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 
 const WIDTH = 80;
 const NO_TOOLS: ReadonlyMap<string, ToolCall> = new Map();
+const EVERY_ELEMENT_LEVEL = (): ExpansionLevel => "one-line";
+
+interface Row {
+  readonly glyph: string;
+  readonly header: string;
+  readonly size: number;
+}
+
+/** The entry's row at `levelOf`; undefined when nothing is shown. */
+function rowOf(
+  entry: SessionEntry,
+  toolCalls: ReadonlyMap<string, ToolCall>,
+  levelOf: (kind: ElementKind) => ExpansionLevel,
+  maxChars: number,
+): Row | undefined {
+  const shown = shownEntry(entry, toolCalls, levelOf);
+  return shown === undefined
+    ? undefined
+    : {
+        glyph: shown.glyph,
+        header: entryRendering(shown, toolCalls, levelOf, maxChars).header,
+        size: shown.size,
+      };
+}
+
+/** The row with every element shown (it always exists). */
+function shownRow(
+  entry: SessionEntry,
+  toolCalls: ReadonlyMap<string, ToolCall>,
+  maxChars: number,
+): Row {
+  const row = rowOf(entry, toolCalls, EVERY_ELEMENT_LEVEL, maxChars);
+  assert.ok(row !== undefined);
+  return row;
+}
 
 /** `<glyph> <summary> <size>` of an entry, the shape every sink derives. */
 function viewOf(
   entry: SessionEntry,
   toolCalls: ReadonlyMap<string, ToolCall> = NO_TOOLS,
 ): [string, string, number] {
-  const row = entryRow(entry, toolCalls, WIDTH);
-  return [row.glyph, row.summary, row.size];
+  const row = shownRow(entry, toolCalls, WIDTH);
+  return [row.glyph, row.header, row.size];
 }
 
 function userEntry(
@@ -260,10 +297,10 @@ test("assistant: thinking, tool headers, text, stop reason, sizes", () => {
   );
 });
 
-test("summaries are bounded by maxChars + 1 per text part", () => {
+test("headers are cut to maxChars", () => {
   assert.equal(
-    entryRow(userEntry("x".repeat(1000)), NO_TOOLS, 10).summary.length,
-    11,
+    shownRow(userEntry("x".repeat(1000)), NO_TOOLS, 10).header.length,
+    10,
   );
 });
 
@@ -293,7 +330,104 @@ test("assistant blocks missing the fields the conversions read classify as other
     { type: "text", text: 3 },
     { type: "tool_use", id: "t1" },
   ]) {
-    const row = entryRow(assistantEntry([block]), NO_TOOLS, WIDTH);
-    assert.equal(typeof row.summary, "string");
+    const row = shownRow(assistantEntry([block]), NO_TOOLS, WIDTH);
+    assert.equal(typeof row.header, "string");
   }
+});
+
+/** Hides the named kinds (`tool:<Name>` for tools), shows the rest. */
+function hiding(...hidden: string[]): (kind: ElementKind) => ExpansionLevel {
+  return (kind) =>
+    hidden.includes(kind.kind === "tool" ? `tool:${kind.name}` : kind.kind)
+      ? "hidden"
+      : "one-line";
+}
+
+function summaryOf(
+  entry: SessionEntry,
+  levelOf: (kind: ElementKind) => ExpansionLevel,
+  toolCalls: ReadonlyMap<string, ToolCall> = NO_TOOLS,
+): string | undefined {
+  return rowOf(entry, toolCalls, levelOf, WIDTH)?.header;
+}
+
+test("hidden elements drop out of the summary; the glyph keeps the whole entry", () => {
+  const entry = assistantEntry([
+    { type: "thinking", thinking: "hmm" },
+    { type: "tool_use", id: "t1", name: "Read", input: { file_path: "a" } },
+    { type: "text", text: "done" },
+  ]);
+  const row = rowOf(entry, NO_TOOLS, hiding("thinking", "tool:Read"), WIDTH);
+  assert.deepEqual([row?.glyph, row?.header], ["▸", "done"]);
+  assert.equal(
+    summaryOf(entry, hiding("thinking", "tool:Read", "assistantText")),
+    undefined,
+  );
+});
+
+test("an abnormal stop shows its row with every element hidden", () => {
+  const entry = assistantEntry([{ type: "text", text: "" }], {
+    stop_reason: "refusal",
+  });
+  assert.equal(summaryOf(entry, hiding("assistantText")), "(refusal)");
+});
+
+test("absorbed entries take their call's tool kind", () => {
+  const toolCalls = new Map([
+    ["t1", { name: "Read", input: {} }],
+    ["t2", { name: "Bash", input: {} }],
+  ]);
+  const results: SessionEntry = {
+    type: "user",
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "t1",
+          content: "a",
+          is_error: true,
+        },
+        { type: "tool_result", tool_use_id: "t2", content: "b" },
+      ],
+    },
+  };
+  // The hidden Read's failure neither shows nor marks the summary.
+  assert.equal(summaryOf(results, hiding("tool:Read"), toolCalls), "[Bash: b]");
+  assert.equal(
+    summaryOf(results, hiding("tool:Read", "tool:Bash"), toolCalls),
+    undefined,
+  );
+  const hookContext: SessionEntry = {
+    type: "attachment",
+    attachment: {
+      type: "hook_additional_context",
+      toolUseID: "t2",
+      hookName: "PostToolUse",
+      content: ["note"],
+    },
+  };
+  assert.equal(
+    summaryOf(hookContext, hiding("tool:Bash"), toolCalls),
+    undefined,
+  );
+  assert.notEqual(
+    summaryOf(hookContext, hiding("attachment"), toolCalls),
+    undefined,
+  );
+});
+
+test("user text is prompt or injected by the turn's origin", () => {
+  assert.equal(summaryOf(userEntry("hi"), hiding("injected")), "hi");
+  assert.equal(summaryOf(userEntry("hi"), hiding("prompt")), undefined);
+  const injected = userEntry("note", { origin: undefined, isMeta: true });
+  assert.equal(summaryOf(injected, hiding("injected")), undefined);
+});
+
+test("an entry without elements counts as one of its default kind", () => {
+  assert.equal(summaryOf(assistantEntry([]), hiding()), "(no content)");
+  assert.equal(
+    summaryOf(assistantEntry([]), hiding("assistantText")),
+    undefined,
+  );
 });

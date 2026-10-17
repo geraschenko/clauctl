@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import type { UUID } from "node:crypto";
 import { test } from "node:test";
 import type { SessionEntry } from "./file.ts";
-import { isHumanPrompt } from "./entry-predicates.ts";
+import { frameTextKind, userTextKind } from "./entry-predicates.ts";
+import { entryToSessionMessage } from "./file.ts";
 
 const uuid = (n: number): UUID =>
   `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000` as UUID;
@@ -38,15 +39,15 @@ function assistantEntry(entryUuid: UUID, text: string): SessionEntry {
   };
 }
 
-test("isHumanPrompt on origin-era entries is the CLI's origin verdict", () => {
-  assert.ok(isHumanPrompt(userEntry(uuid(1), "typed")));
+test("userTextKind on origin-era entries is the CLI's origin verdict", () => {
+  assert.ok(userTextKind(userEntry(uuid(1), "typed")) === "prompt");
   assert.ok(
-    isHumanPrompt(
+    userTextKind(
       userEntry(
         uuid(1),
         "<command-message>spec</command-message><command-args>x</command-args>",
       ),
-    ),
+    ) === "prompt",
   );
   for (const entry of [
     nonHumanUserEntry(uuid(1), "<command-name>/compact</command-name>"),
@@ -73,22 +74,22 @@ test("isHumanPrompt on origin-era entries is the CLI's origin verdict", () => {
       },
     },
   ]) {
-    assert.ok(!isHumanPrompt(entry), JSON.stringify(entry));
+    assert.ok(userTextKind(entry) === "injected", JSON.stringify(entry));
   }
 });
 
 // TEMPORARY with the fallback (entry-predicates.ts PRE_ORIGIN_NON_HUMAN_PREFIXES).
-test("isHumanPrompt before 2.1.190 falls back to isMeta and the echo prefixes", () => {
+test("userTextKind before 2.1.190 falls back to isMeta and the echo prefixes", () => {
   const old = (text: string, version?: string): SessionEntry => ({
     ...nonHumanUserEntry(uuid(1), text),
     ...(version === undefined ? { version: undefined } : { version }),
   });
-  assert.ok(isHumanPrompt(old("typed", "2.1.126")));
-  assert.ok(isHumanPrompt(old("typed")));
-  assert.ok(isHumanPrompt(old("typed", "unversioned")));
+  assert.ok(userTextKind(old("typed", "2.1.126")) === "prompt");
+  assert.ok(userTextKind(old("typed")) === "prompt");
+  assert.ok(userTextKind(old("typed", "unversioned")) === "prompt");
   // Numeric, element-wise comparison: 2.1.9 precedes 2.1.190.
-  assert.ok(isHumanPrompt(old("typed", "2.1.9")));
-  assert.ok(!isHumanPrompt(old("typed", "2.1.190")));
+  assert.ok(userTextKind(old("typed", "2.1.9")) === "prompt");
+  assert.ok(userTextKind(old("typed", "2.1.190")) === "injected");
   for (const text of [
     "<command-name>/compact</command-name>",
     "<local-command-stdout>Compacted</local-command-stdout>",
@@ -96,7 +97,36 @@ test("isHumanPrompt before 2.1.190 falls back to isMeta and the echo prefixes", 
     "<bash-stdout>a b</bash-stdout>",
     "[Request interrupted by user]",
   ]) {
-    assert.ok(!isHumanPrompt(old(text, "2.1.126")), text);
+    assert.ok(userTextKind(old(text, "2.1.126")) === "injected", text);
   }
-  assert.ok(!isHumanPrompt({ ...old("meta", "2.1.126"), isMeta: true }));
+  assert.ok(
+    userTextKind({ ...old("meta", "2.1.126"), isMeta: true }) === "injected",
+  );
+});
+
+test("a stored record keeps origin and version, so it classifies like its entry", () => {
+  for (const kind of ["human", "task-notification"]) {
+    const stored: SessionEntry = {
+      type: "user",
+      uuid: uuid(1),
+      sessionId: "s1",
+      version: "2.1.200",
+      origin: { kind },
+      message: { role: "user", content: "text" },
+    };
+    const record = entryToSessionMessage(stored);
+    assert.ok(record !== undefined);
+    assert.equal(userTextKind(record), userTextKind(stored), kind);
+  }
+});
+
+test("a live frame is human only by origin, never the pre-origin fallback", () => {
+  const message = { role: "user", content: "plain text" };
+  assert.equal(frameTextKind({ origin: { kind: "human" } }), "prompt");
+  const frameWithoutOrigin: { origin?: unknown; message: unknown } = {
+    message,
+  };
+  assert.equal(frameTextKind(frameWithoutOrigin), "injected");
+  // The same shape as a stored record without version takes the fallback.
+  assert.equal(userTextKind({ type: "user", message }), "prompt");
 });

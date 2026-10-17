@@ -16,6 +16,7 @@ import {
 } from "./default-tool-view.ts";
 import type { RenderToolResult } from "../../render-types.ts";
 import type { ToolView } from "./tool-view.ts";
+import type { ViewBlock } from "../view-rendering.ts";
 
 interface PatchHunk {
   oldStart: number;
@@ -202,18 +203,21 @@ export const editView: ToolView<EditInput> = {
         ),
       );
     }
-    // TODO(presentation policy stage 3): the diff becomes expanded-only once
-    // `tool:Edit` defaults to expanded (docs/specs/presentation-policy.md).
+    const outcome: ViewBlock = { text: parts.join(", "), kind: "result" };
+    // The diff is expanded only: collapsed is the outcome.
     return {
       header: { ...arg, outcome: `+${added} -${removed}` },
-      body: [
-        { text: parts.join(", "), kind: "result" },
-        {
-          text: formatStructuredPatch(changed.hunks, context.style),
-          kind: "plain",
-        },
-      ],
-      nextLevelShowsMore: false,
+      body:
+        level === "expanded"
+          ? [
+              outcome,
+              {
+                text: formatStructuredPatch(changed.hunks, context.style),
+                kind: "plain",
+              },
+            ]
+          : [outcome],
+      nextLevelShowsMore: level === "collapsed",
     };
   },
   headerLink(args) {

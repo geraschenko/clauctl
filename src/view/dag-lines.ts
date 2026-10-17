@@ -1,8 +1,15 @@
 /**
  * Generic DAG-to-lines layer over `@geraschenko/renderdag`: a chronological
  * row list with a distinguished active chain becomes git-log-style text
- * lines, time flowing down. Imports nothing clauctl-specific (only renderdag
- * and the pictl-shared text helpers) so pictl can adopt it.
+ * lines, time flowing down. Imports nothing clauctl-specific (only renderdag,
+ * pi-tui's text measuring and the pictl-shared text helpers) so pictl can
+ * adopt it.
+ *
+ * Terms: renderdag gives each row its **prefix lines**, the graph columns
+ * of the row's output lines: one `node` line (the row's glyph), an optional
+ * `link` line (forks, merges), `term` lines (ended columns) and one
+ * repeatable `postAncestry` padding line. The row's **message** (its label,
+ * then further lines) is laid out beside them.
  */
 
 import {
@@ -11,6 +18,7 @@ import {
   pipeline,
   type PrefixLine,
 } from "@geraschenko/renderdag";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import {
   formatSize,
   padEndCodePoints,
@@ -21,15 +29,19 @@ export interface DagRow {
   readonly id: string;
   readonly parentId: string | null;
   readonly glyph: string;
-  readonly label: string;
   /** Right-aligned char count (formatSize); undefined or 0 shows none. */
   readonly size: number | undefined;
+  /** The row's message, given the width of its text column (`width` minus
+   *  the node line's graph): the label, then the lines below it at the same
+   *  column. Lines wider than `textWidth` are cut by `dagLineText`. */
+  readonly message: (textWidth: number) => readonly string[];
 }
 
 /** One output line. `rowId` is set on the line carrying a row's glyph and
  *  label; undefined on connector/separator lines (filler), whose whole
- *  text is `prefix`. The glyph is split out so a sink can style it (the
- *  TUI dims it on relinked rows). */
+ *  text is `prefix`, and on the message's later lines (`label` the line's
+ *  text). The glyph is split out so a sink can style it (the TUI dims it on
+ *  relinked rows). */
 export interface DagLine {
   readonly rowId: string | undefined;
   /** Graph columns before the glyph. */
@@ -60,15 +72,19 @@ function fillerLine(prefix: string): DagLine {
   };
 }
 
+function messageLine(graph: string, text: string): DagLine {
+  return { ...fillerLine(graph), suffix: " ", label: text };
+}
+
 function prefixLineText(line: PrefixLine, glyph: string): string {
   return line.parts
     .map((part) => (part.type === "text" ? part.text : glyph))
     .join("");
 }
 
-/** The row's own line: graph text split around the node glyph slot; the
- *  suffix keeps renderdag's single separating space before the message. */
-function rowLine(line: PrefixLine, row: DagRow): DagLine {
+/** The node line: graph text split around the node glyph slot; the suffix
+ *  keeps renderdag's single separating space before the message. */
+function nodeLine(line: PrefixLine, row: DagRow, label: string): DagLine {
   const glyphIndex = line.parts.findIndex((part) => part.type === "nodeGlyph");
   const textOf = (parts: readonly PrefixLine["parts"][number][]): string =>
     parts.map((part) => (part.type === "text" ? part.text : "")).join("");
@@ -77,9 +93,59 @@ function rowLine(line: PrefixLine, row: DagRow): DagLine {
     prefix: textOf(line.parts.slice(0, glyphIndex)),
     glyph: row.glyph,
     suffix: `${textOf(line.parts.slice(glyphIndex + 1))} `,
-    label: row.label,
+    label,
     size: row.size,
   };
+}
+
+/** The row's lines: its message laid beside its prefix lines as
+ *  renderdag's PrefixLinesToText does. The label goes on the node line;
+ *  later message lines go beside the later non-repeatable lines (link,
+ *  term), then beside repeats of the padding line. Unused prefix lines
+ *  stay as graph-only lines, except the padding line, which is dropped
+ *  unless a term line precedes it: then one is kept so the ended column
+ *  reads as ended before the next row. (renderdag queues that pad line and
+ *  flushes it at the next row; emitting it here is the same text except
+ *  after the last row, which never has a term line: only the leaf gets
+ *  one, and only when children follow it.) */
+function rowLines(
+  row: DagRow,
+  prefixLines: readonly PrefixLine[],
+  width: number,
+): DagLine[] {
+  const lines: DagLine[] = [];
+  /** Message lines not yet placed. */
+  let pending: string[] = [];
+  let paddingLine: PrefixLine | undefined;
+  let hasTermLine = false;
+  for (const prefixLine of prefixLines) {
+    if (isRepeatable(prefixLine.kind)) {
+      paddingLine = prefixLine;
+    } else if (prefixLine.kind === "node") {
+      // -1: renderdag's separating space before the message.
+      const textWidth =
+        width - visibleWidth(prefixLineText(prefixLine, row.glyph)) - 1;
+      const [label = "", ...rest] = row.message(Math.max(0, textWidth));
+      lines.push(nodeLine(prefixLine, row, label));
+      pending = rest;
+    } else {
+      hasTermLine = hasTermLine || prefixLine.kind === "term";
+      const graph = prefixLineText(prefixLine, row.glyph);
+      const text = pending.shift();
+      lines.push(
+        text === undefined ? fillerLine(graph) : messageLine(graph, text),
+      );
+    }
+  }
+  if (paddingLine !== undefined) {
+    const graph = prefixLineText(paddingLine, row.glyph);
+    if (pending.length > 0) {
+      lines.push(...pending.map((text) => messageLine(graph, text)));
+    } else if (hasTermLine) {
+      lines.push(fillerLine(graph));
+    }
+  }
+  return lines;
 }
 
 /** Lines in row order. Preconditions (throw otherwise): every row's
@@ -90,11 +156,13 @@ function rowLine(line: PrefixLine, row: DagRow): DagLine {
  *  keeps it in the parent's column; the chain's last member (`leafId`) is
  *  fed with an anonymous ancestor ahead of its children when it has any,
  *  and a never-fed sentinel column is reserved right after its row, so
- *  column 0 stays empty below it. The 'node' prefix line becomes the row's
- *  line, every other non-repeatable prefix line a filler line. */
+ *  column 0 stays empty below it. Each row's message is asked for at the
+ *  width its graph leaves of `width` and laid out by `rowLines`; a blank
+ *  separator goes only between two consecutive single-line rows. */
 export function renderDagLines(
   rows: readonly DagRow[],
   leafId: string | null,
+  width: number,
 ): DagLine[] {
   const parentOf = new Map<string, string | null>();
   const childrenOf = new Map<string, string[]>();
@@ -136,14 +204,6 @@ export function renderDagLines(
     shaper.reserve(activeRoot);
   }
 
-  // Mirrors renderdag's PrefixLinesToText for one-line messages: a blank
-  // separator only between two consecutive one-line rows, repeatable
-  // (padding) lines dropped, except that a row with a terminator line
-  // keeps one padding line under it so the terminated column reads as
-  // ended before the next row. renderdag queues that pad line and flushes
-  // it at the next row; emitting it immediately is the same text except
-  // after the last row, which can never carry a terminator here (only the
-  // leaf gets one, and only when children follow it).
   const lines: DagLine[] = [];
   let previousRowLineCount = 0;
   for (const row of rows) {
@@ -159,28 +219,14 @@ export function renderDagLines(
       children.unshift(Ancestor.anonymous<string>());
     }
     const shape = shaper.nextRowShape(row.id, children);
-    const prefixLines = boxDrawing.nextPrefixLines(shape);
-    const rowLines: DagLine[] = [];
-    if (shape.separatorLine && previousRowLineCount === 1) {
-      rowLines.push(fillerLine(""));
-    }
-    let repeatableLine: PrefixLine | undefined;
-    let hasTermLine = false;
-    for (const prefixLine of prefixLines) {
-      if (isRepeatable(prefixLine.kind)) {
-        repeatableLine = prefixLine;
-      } else if (prefixLine.kind === "node") {
-        rowLines.push(rowLine(prefixLine, row));
-      } else {
-        hasTermLine = hasTermLine || prefixLine.kind === "term";
-        rowLines.push(fillerLine(prefixLineText(prefixLine, row.glyph)));
-      }
-    }
-    if (hasTermLine && repeatableLine !== undefined) {
-      rowLines.push(fillerLine(prefixLineText(repeatableLine, row.glyph)));
-    }
-    lines.push(...rowLines);
-    previousRowLineCount = rowLines.length;
+    const ownLines = [
+      ...(shape.separatorLine && previousRowLineCount === 1
+        ? [fillerLine("")]
+        : []),
+      ...rowLines(row, boxDrawing.nextPrefixLines(shape), width),
+    ];
+    lines.push(...ownLines);
+    previousRowLineCount = ownLines.length;
     if (row.id === leafId) {
       shaper.reserve(RESERVED_COLUMN_ID);
     }

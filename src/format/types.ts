@@ -1,9 +1,8 @@
 import type { AgentState, AgentEvent } from "../core/protocol/index.ts";
-import type { ShownLevel } from "../view/entry-view/index.ts";
+import type { PresentationPolicy } from "../view/presentation-policy/index.ts";
 
 export interface MessageFormatOptions {
-  /** The level tool calls and results render at. */
-  toolResults: ShownLevel;
+  presentationPolicy: PresentationPolicy;
   maxToolArgChars: number;
 }
 

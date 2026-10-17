@@ -10,11 +10,11 @@ function row(
   label = id,
   size: number | undefined = undefined,
 ): DagRow {
-  return { id, parentId, glyph, label, size };
+  return { id, parentId, glyph, size, message: () => [label] };
 }
 
 function texts(rows: readonly DagRow[], leaf: string | null) {
-  return renderDagLines(rows, leaf).map((line) => dagLineText(line, 80));
+  return renderDagLines(rows, leaf, 80).map((line) => dagLineText(line, 80));
 }
 
 // A fork whose active branch is the LATER child: the chain stays in
@@ -22,7 +22,7 @@ function texts(rows: readonly DagRow[], leaf: string | null) {
 // filler line (no rowId).
 test("active chain stays in column 0 across a fork; connector lines are filler", () => {
   const rows = [row("1", null), row("2", "1"), row("3", "1"), row("4", "3")];
-  const lines = renderDagLines(rows, "4");
+  const lines = renderDagLines(rows, "4", 80);
   assert.deepEqual(
     lines.map((line) => line.rowId),
     ["1", undefined, "2", "3", "4"],
@@ -72,7 +72,11 @@ test("without a leaf no column is reserved and glyphs pass through", () => {
 });
 
 test("dagLineText truncates to width and trims trailing whitespace", () => {
-  const [line] = renderDagLines([row("1", null, "●", "a long label")], null);
+  const [line] = renderDagLines(
+    [row("1", null, "●", "a long label")],
+    null,
+    80,
+  );
   assert.equal(dagLineText(line!, 8), "●  a lo…");
   assert.equal(dagLineText({ ...line!, label: "" }, 80), "●");
 });
@@ -93,6 +97,7 @@ test("dagLineText right-aligns the size at width; filler lines and 0 sizes show 
       row("3", "1", "●", "three", 0),
     ],
     "3",
+    20,
   );
   assert.deepEqual(
     lines.map((line) => dagLineText(line, 20)),
@@ -100,16 +105,20 @@ test("dagLineText right-aligns the size at width; filler lines and 0 sizes show 
   );
   // The label truncates before the size does; width below the size column
   // keeps the size alone, still right-aligned, without its separator.
-  const [long] = renderDagLines([row("1", null, "●", "a long label", 5)], null);
+  const [long] = renderDagLines(
+    [row("1", null, "●", "a long label", 5)],
+    null,
+    80,
+  );
   assert.equal(dagLineText(long!, 10), "●  a lo… 5");
   assert.equal(dagLineText(long!, 2), " 5");
   assert.equal(dagLineText(long!, 1), "5");
-  const [big] = renderDagLines([row("1", null, "●", "label", 348)], null);
+  const [big] = renderDagLines([row("1", null, "●", "label", 348)], null, 80);
   assert.equal(dagLineText(big!, 4), " 348");
 });
 
 test("dagLineText pads by code points, so astral characters keep the size aligned", () => {
-  const [line] = renderDagLines([row("1", null, "●", "😀 label", 7)], null);
+  const [line] = renderDagLines([row("1", null, "●", "😀 label", 7)], null, 80);
   const rendered = dagLineText(line!, 14);
   assert.equal(rendered, "●  😀 label   7");
   assert.equal([...rendered].length, 14);
@@ -117,11 +126,67 @@ test("dagLineText pads by code points, so astral characters keep the size aligne
 
 test("a row preceding its parent is rejected", () => {
   assert.throws(
-    () => renderDagLines([row("2", "1"), row("1", null)], null),
+    () => renderDagLines([row("2", "1"), row("1", null)], null, 80),
     /precedes its parent/,
   );
 });
 
 test("a leaf that is not a row is rejected", () => {
-  assert.throws(() => renderDagLines([row("1", null)], "9"), /is not a row/);
+  assert.throws(
+    () => renderDagLines([row("1", null)], "9", 80),
+    /is not a row/,
+  );
+});
+
+/** A message that reports the text width it was given (`w=N`) after the
+ *  label, then two more lines. */
+function measuredMessage(label: string): DagRow["message"] {
+  return (textWidth) => [label, `w=${textWidth}`, "m2", "m3"];
+}
+
+// Message lines follow renderdag's multi-line message layout: beside the
+// link line, then beside repeats of the padding line, all at the label
+// column; the message is asked for at the width the row's graph leaves.
+test("message lines sit at the label column beside the row's graph lines", () => {
+  const rows = [
+    { ...row("1", null), message: measuredMessage("1") },
+    row("2", "1"),
+    { ...row("3", "1"), message: measuredMessage("3") },
+    row("4", "3"),
+  ];
+  assert.deepEqual(
+    renderDagLines(rows, "4", 24).map((line) => dagLineText(line, 24)),
+    [
+      "●    1",
+      "├─╮  w=19",
+      "│ │  m2",
+      "│ │  m3",
+      "│ ●  2",
+      "●  3",
+      "│  w=21",
+      "│  m2",
+      "│  m3",
+      "●  4",
+    ],
+  );
+});
+
+test("the leaf's reserved column stays blank beside its message", () => {
+  const rows = [
+    row("1", null),
+    { ...row("2", "1"), message: measuredMessage("2") },
+    row("3", "1"),
+  ];
+  assert.deepEqual(
+    renderDagLines(rows, "2", 24).map((line) => dagLineText(line, 24)),
+    ["●    1", "├─╮", "● │  2", "  │  w=19", "  │  m2", "  │  m3", "  ●  3"],
+  );
+});
+
+test("with no text column left, the message is asked for at width 0", () => {
+  const rows = [{ ...row("1", null), message: measuredMessage("1") }];
+  assert.deepEqual(
+    renderDagLines(rows, null, 2).map((line) => line.label),
+    ["1", "w=0", "m2", "m3"],
+  );
 });

@@ -3,7 +3,7 @@
  * the default tail/prompt streams). Individual pieces (tool-call lines,
  * result summaries) render via the shared sdk-message.ts; this file owns the
  * stream driver: speaker headers, blank-line separation, coalescing of
- * thinking/read-only/bash activity, control-record rendering, and the
+ * coalesced and one-line activity, control-record rendering, and the
  * trailing cursor line. Lenient — unknown message types degrade to the
  * generic annotation rather than being rejected. The events path
  * (`format events`, `--type events`) deliberately does not share this
@@ -21,17 +21,19 @@ import type {
 } from "../core/session/messages.ts";
 import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
 import { isRecord } from "../core/generated/util.ts";
+import { userTextKind } from "../core/session/entry-predicates.ts";
 import type { RenderAssistant } from "../view/render-types.ts";
+import { renderAssistant, toolResultsOfContent } from "../view/sdk-render.ts";
 import {
-  renderAssistant,
-  toolResultsOfContent,
-  userText,
-} from "../view/sdk-render.ts";
-import {
+  blockElementKind,
   formatToolArguments,
   PREFERRED_ARG_KEYS,
-  READ_ONLY_TOOLS,
 } from "../view/entry-view/index.ts";
+import {
+  DEFAULT_POLICY,
+  policyLevel,
+  type PresentationPolicy,
+} from "../view/presentation-policy/index.ts";
 import { countLines, oneLine, truncateText } from "../core/generated/text.ts";
 import {
   annotation,
@@ -49,11 +51,9 @@ import type { MessageFormatOptions } from "./types.ts";
  *  and everything tail renders with — shared so tail's formatted output is
  *  byte-equal to its `--json` output piped through `format`. */
 export const DEFAULT_MESSAGE_FORMAT_OPTIONS: MessageFormatOptions = {
-  toolResults: "collapsed",
+  presentationPolicy: DEFAULT_POLICY,
   maxToolArgChars: DEFAULT_FORMAT_WIDTH,
 };
-
-const BASH_TOOL = "Bash";
 
 function renderControl(control: MessageControl): string {
   switch (control.kind) {
@@ -103,36 +103,32 @@ function renderMessageBlocks(
         message.message.content,
         message.tool_use_result,
       );
-      const text = userBody(message.message.content, options);
-      if (results.length === 0) {
-        return [{ header: "== user ==", body: text }];
-      }
+      // Message records are stored entries (entryToSessionMessage).
+      const text = userBody(
+        message.message.content,
+        userTextKind(message),
+        options,
+      );
       const blocks: RenderedBlock[] = [];
       if (text !== "") {
         blocks.push({ header: "== user ==", body: text });
       }
       for (const result of results) {
-        blocks.push({
-          header: "== assistant ==",
-          body: toolResultText(result, formatState, options),
-        });
+        const body = toolResultText(result, formatState, options);
+        if (body !== undefined) {
+          blocks.push({ header: "== assistant ==", body });
+        }
       }
       return blocks;
     }
-    case "assistant":
-      return [
-        {
-          header: "== assistant ==",
-          body: assistantBody(
-            renderAssistant(
-              message.message.content,
-              message.message.stop_reason,
-            ),
-            formatState,
-            options,
-          ),
-        },
-      ];
+    case "assistant": {
+      const body = assistantBody(
+        renderAssistant(message.message.content, message.message.stop_reason),
+        formatState,
+        options,
+      );
+      return body === "" ? [] : [{ header: "== assistant ==", body }];
+    }
     case "result":
       return [{ header: undefined, body: formatResult(message) }];
     case "stream_event":
@@ -148,7 +144,7 @@ function renderMessageBlocks(
   }
 }
 
-/** Consecutive read-only calls between bash calls, merged into per-tool
+/** Consecutive coalesced calls between call lines, merged into per-tool
  *  clauses. */
 interface CoalescedToolClauses {
   readonly kind: "tools";
@@ -157,50 +153,57 @@ interface CoalescedToolClauses {
   readonly toolArgs: Map<string, string[]>;
 }
 
-/** One Bash call rendered on its own line (commands may contain the `;`/`,`
- *  clause separators, so they never merge into a clause list). */
-interface CoalescedBashLine {
-  readonly kind: "bash";
-  readonly command: string;
+/** One one-line call rendered on its own line (`[Bash cmd → 3L, 45B]`). */
+// TDC: I'm confused. If a call is coalesced, then we should coalesce it with everything else in the run. If the expansion level is "one-line", then we should render it on its own line. Why are these things getting mixed up here?
+interface CoalescedCallLine {
+  readonly kind: "call";
+  readonly name: string;
+  readonly arg: string;
   /** `"3L, 45B"` once the call's successful result is absorbed; undefined
    *  until then. */
   resultSummary: string | undefined;
 }
 
-/** A run of coalesced thinking/read-only/Bash activity, held back until a
- *  breaker or `end()` closes it (an open run is deliberately silent — any
- *  visible activity is itself a breaker). */
+/** A run of coalesced and one-line activity, held back until a breaker or
+ *  `end()` closes it (an open run is deliberately silent — any visible
+ *  activity is itself a breaker). */
+// TDC: Again, why are we including one-line activity in the run?
+// TDC: Why does `format messages` have its own notion of a run any more?
 interface CoalescedRun {
-  /** Read-only clause segments and Bash lines in call order; a Bash call
-   *  closes the open clause segment so rendering preserves operation order. */
-  readonly items: (CoalescedToolClauses | CoalescedBashLine)[];
-  /** Read-only call ids whose successful results are absorbed silently
-   *  (their summaries are the noise being removed). */
-  readonly readCallIds: Set<string>;
-  /** Bash call id → rendered line awaiting its result summary. */
-  readonly bashLines: Map<string, CoalescedBashLine>;
+  /** Clause segments and call lines in call order; a call line closes the
+   *  open clause segment so rendering preserves operation order. */
+  readonly items: (CoalescedToolClauses | CoalescedCallLine)[];
+  /** Clause and hidden call ids whose successful results are absorbed
+   *  silently (their summaries are the noise being removed). */
+  readonly silentCallIds: Set<string>;
+  /** One-line call id → rendered line awaiting its result summary. */
+  readonly callLines: Map<string, CoalescedCallLine>;
   hadThinking: boolean;
   thoughtMs: number;
   thoughtComputable: boolean;
 }
 
-/** Thinking, read-only tool calls, and Bash (whose commands stay visible in
- *  the run rendering); nothing else visible — no non-blank text and no
- *  error. A message contributing neither thinking nor a call renders
- *  normally instead of opening an empty run. */
-function isCoalescableAssistant(rendered: RenderAssistant): boolean {
+/** Every shown thinking and tool element coalesced or one-line, at least
+ *  one of them, no non-blank shown text and no error. */
+function isCoalescableAssistant(
+  rendered: RenderAssistant,
+  presentationPolicy: PresentationPolicy,
+): boolean {
   if (rendered.stopReason === "error" || rendered.errorMessage !== undefined) {
     return false;
   }
   let contributes = false;
   for (const block of rendered.content) {
-    if (block.type === "thinking") {
-      contributes = true;
-    } else if (block.type === "text") {
+    const level = policyLevel(presentationPolicy, blockElementKind(block));
+    if (level === "hidden") {
+      continue;
+    }
+    if (block.type === "text") {
       if (block.text.trim() !== "") {
         return false;
       }
-    } else if (READ_ONLY_TOOLS.has(block.name) || block.name === BASH_TOOL) {
+    } else if (level === "coalesced" || level === "one-line") {
+      // TDC: one-line is not coalescable!
       contributes = true;
     } else {
       return false;
@@ -229,19 +232,27 @@ function toolClauses(segment: CoalescedToolClauses): string[] {
   });
 }
 
-/** Width driving right-edge alignment: command plus summary code points (the
- *  `[Bash `, ` → `, `]` parts are constant per line). */
-function bashLineWidth(line: CoalescedBashLine): number {
-  return [...line.command].length + [...(line.resultSummary ?? "")].length;
+/** `Name arg`, or the bare name for a call without arguments. */
+function callLineHead(line: CoalescedCallLine): string {
+  return line.arg === "" ? line.name : `${line.name} ${line.arg}`;
+}
+
+/** Width driving right-edge alignment: head plus summary code points (the
+ *  `[`, ` → `, `]` parts are constant per line). */
+function callLineWidth(line: CoalescedCallLine): number {
+  // TDC: why is `format messages` deciding how to present calls independently? The point of this change is to use consistent styles everywhere, which means getting rid of all the custom formatting in `format messages`.
+  return (
+    [...callLineHead(line)].length + [...(line.resultSummary ?? "")].length
+  );
 }
 
 /** `[thought for 4.3s; Read a, b; Grep TODO]` — one summed thought clause
  *  first (durations that would round to 0.0s render in milliseconds; bare
  *  `thought` when no duration was computable), then one clause per tool name
  *  in first-appearance order — followed by one `[Bash cmd → 3L, 45B]` line
- *  per Bash call, padded so result summaries share a right edge within the
- *  run. Later read-only segments render as further clause lines, preserving
- *  operation order around Bash calls. */
+ *  per one-line call, padded so result summaries share a right edge within
+ *  the run. Later clause segments render as further clause lines,
+ *  preserving operation order around call lines. */
 function renderRunLines(run: CoalescedRun): string {
   const leadingClauses: string[] = [];
   if (run.hadThinking) {
@@ -266,22 +277,20 @@ function renderRunLines(run: CoalescedRun): string {
   const rightEdge = Math.max(
     ...run.items
       .filter(
-        (item): item is CoalescedBashLine =>
-          item.kind === "bash" && item.resultSummary !== undefined,
+        (item): item is CoalescedCallLine =>
+          item.kind === "call" && item.resultSummary !== undefined,
       )
-      .map(bashLineWidth),
+      .map(callLineWidth),
     0,
   );
   for (const item of items) {
     if (item.kind === "tools") {
       lines.push(`[${toolClauses(item).join("; ")}]`);
     } else if (item.resultSummary === undefined) {
-      lines.push(`[${BASH_TOOL} ${item.command}]`);
+      lines.push(`[${callLineHead(item)}]`);
     } else {
-      const padding = " ".repeat(rightEdge - bashLineWidth(item));
-      lines.push(
-        `[${BASH_TOOL} ${item.command}${padding} → ${item.resultSummary}]`,
-      );
+      const padding = " ".repeat(rightEdge - callLineWidth(item));
+      lines.push(`[${callLineHead(item)}${padding} → ${item.resultSummary}]`);
     }
   }
   return lines.join("\n");
@@ -306,8 +315,8 @@ function hasRawTextLine(body: string): boolean {
  * cursor line last — byte-equal to formatting the same finite record
  * sequence whole.
  *
- * Runs of thinking, read-only tool calls, and Bash calls coalesce into one
- * compact block unless `toolResults` is "expanded" (full detail was asked for).
+ * Runs of messages whose shown thinking and tool calls are all coalesced or
+ * one-line coalesce into one compact block (isCoalescableAssistant).
  * `push()` returns "" for records joining the run; the breaker's `push()` —
  * or `end()` at EOF — emits the completed block first, then the breaker's
  * own block.
@@ -343,7 +352,7 @@ export class MessageFormatter {
     if (typeof record.uuid === "string") {
       this.lastUuid = record.uuid;
     }
-    if (this.options.toolResults !== "expanded" && this.absorbIntoRun(record)) {
+    if (this.absorbIntoRun(record)) {
       return "";
     }
     let output = this.flushRun();
@@ -411,18 +420,22 @@ export class MessageFormatter {
         (record as SDKAssistantMessage).message.content,
         (record as SDKAssistantMessage).message.stop_reason,
       );
-      if (!isCoalescableAssistant(rendered)) {
+      const presentationPolicy = this.options.presentationPolicy;
+      if (!isCoalescableAssistant(rendered, presentationPolicy)) {
         return false;
       }
       const run: CoalescedRun = (this.run ??= {
         items: [],
-        readCallIds: new Set(),
-        bashLines: new Map(),
+        silentCallIds: new Set(),
+        callLines: new Map(),
         hadThinking: false,
         thoughtMs: 0,
         thoughtComputable: false,
       });
-      if (rendered.content.some((block) => block.type === "thinking")) {
+      if (
+        rendered.content.some((block) => block.type === "thinking") &&
+        policyLevel(presentationPolicy, { kind: "thinking" }) !== "hidden"
+      ) {
         run.hadThinking = true;
         const timestampMs = recordTimestampMs(record);
         if (
@@ -442,18 +455,22 @@ export class MessageFormatter {
           name: block.name,
           input: block.arguments,
         });
+        const level = policyLevel(presentationPolicy, blockElementKind(block));
         const arg = coalescedCallArg(
           block.arguments,
           this.options.maxToolArgChars,
         );
-        if (block.name === BASH_TOOL) {
-          const line: CoalescedBashLine = {
-            kind: "bash",
-            command: arg,
+        if (level === "hidden") {
+          run.silentCallIds.add(block.id);
+        } else if (level === "one-line") {
+          const line: CoalescedCallLine = {
+            kind: "call",
+            name: block.name,
+            arg,
             resultSummary: undefined,
           };
           run.items.push(line);
-          run.bashLines.set(block.id, line);
+          run.callLines.set(block.id, line);
         } else {
           const last = run.items.at(-1);
           const segment: CoalescedToolClauses =
@@ -466,7 +483,7 @@ export class MessageFormatter {
           const args = segment.toolArgs.get(block.name) ?? [];
           args.push(arg);
           segment.toolArgs.set(block.name, args);
-          run.readCallIds.add(block.id);
+          run.silentCallIds.add(block.id);
         }
       }
       this.trackTimestamp(record);
@@ -477,7 +494,11 @@ export class MessageFormatter {
       const message = record as SDKUserMessage;
       if (
         ("isReplay" in message && message.isReplay) ||
-        userText(message.message.content) !== ""
+        userBody(
+          message.message.content,
+          userTextKind(message),
+          this.options,
+        ) !== ""
       ) {
         return false;
       }
@@ -490,14 +511,14 @@ export class MessageFormatter {
         !results.every(
           (result) =>
             !result.isError &&
-            (run.readCallIds.has(result.toolCallId) ||
-              run.bashLines.has(result.toolCallId)),
+            (run.silentCallIds.has(result.toolCallId) ||
+              run.callLines.has(result.toolCallId)),
         )
       ) {
         return false;
       }
       for (const result of results) {
-        const line = run.bashLines.get(result.toolCallId);
+        const line = run.callLines.get(result.toolCallId);
         if (line !== undefined) {
           line.resultSummary = `${countLines(result.content)}L, ${Buffer.byteLength(result.content, "utf8")}B`;
         }

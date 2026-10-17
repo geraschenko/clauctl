@@ -1,13 +1,14 @@
 /**
  * Entry views: a session entry's tree row — a glyph (glyphs.ts vocabulary),
- * a one-line summary and an approximate size in model-visible chars —
- * shared by `format tree`, `/tree` and `format entries`
- * (docs/specs/entry-views.md). Classified once by `entryContent`; the
- * summary joins the block views' one-line headers.
+ * a rendering of its shown elements and an approximate size in
+ * model-visible chars — shared by `format tree`, `/tree` and `format
+ * entries` (docs/specs/entry-views.md). Classified once by `entryContent`;
+ * the rendering's header joins the block views' one-line headers.
  */
 
 import { isRecord } from "../../core/generated/util.ts";
 import {
+  hookAdditionalContext,
   queuedCommandPrompt,
   messageContent,
   type SessionEntry,
@@ -25,26 +26,29 @@ import {
   USER_BUT_NON_HUMAN_GLYPH,
   USER_GLYPH,
 } from "../glyphs.ts";
-import { oneLinePrefix } from "../../core/generated/text.ts";
+import { oneLinePrefix, truncateText } from "../../core/generated/text.ts";
 import { PLAIN_STYLE } from "../style.ts";
 import type { RenderToolResult } from "../render-types.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
+import { blockElementKind, type ElementKind } from "./element-kind.ts";
+import type { ExpansionLevel, ShownLevel } from "./expansion-level.ts";
+import type { ViewBlock, ViewRendering } from "./view-rendering.ts";
 import { attachmentRendering } from "./attachment-view/index.ts";
 import { entryContent, type EntryContent } from "./entry-content.ts";
 import { jsonLength, recordCharCount } from "./payload.ts";
 import { textRendering, thinkingSummary } from "./text-view.ts";
 import { oneLineHeader, toolViewFor } from "./tool-view/index.ts";
-import { userTurnRendering } from "./user-turn-view.ts";
+import { userTurnElementKind, userTurnRendering } from "./user-turn-view.ts";
 
 export interface EntryView<C extends EntryContent> {
   /** Reads content for the variants: failed result, thinking-only
    *  assistant, attachment rendered to nothing. */
   glyph(content: C): string;
-  /** One line joining the one-line headers of the entry's blocks;
-   *  `maxChars` is the sink's width — an upper bound on what it can show
-   *  (the sink still truncates: it alone knows its columns). Reads the raw
-   *  entry for its cwd (tool headers abbreviate paths). */
-  summary(
+  /** One line joining the one-line headers of the entry's shown
+   *  elements, cut to `maxChars`. Reads the raw entry for its cwd (tool
+   *  headers abbreviate paths). */
+  // TDC: why not render instead of header?
+  header(
     entry: SessionEntry,
     content: C,
     toolCalls: ReadonlyMap<string, ToolCall>,
@@ -61,10 +65,15 @@ type EntryViews = {
   >;
 };
 
-export interface EntryRow {
+/** An entry with at least one shown element (`shownEntry`): what a tree
+ *  needs to place its row before rendering it at the row's width. */
+export interface ShownEntry {
+  readonly entry: SessionEntry;
+  /** Describes the whole entry, hidden elements included. */
   readonly glyph: string;
-  readonly summary: string;
   readonly size: number;
+  /** The entry's content restricted to its shown elements. */
+  readonly shown: EntryContent;
 }
 
 function recordBlocks(entry: SessionEntry): Record<string, unknown>[] {
@@ -169,7 +178,7 @@ function assistantSize(entry: SessionEntry): number {
 const ENTRY_VIEWS: EntryViews = {
   compactBoundary: {
     glyph: () => COMPACT_BOUNDARY_GLYPH,
-    summary: (_entry, { preTokens }) =>
+    header: (_entry, { preTokens }) =>
       typeof preTokens === "number"
         ? `[compaction: ${Math.round(preTokens / 1000)}k tokens]`
         : "[compaction]",
@@ -177,13 +186,20 @@ const ENTRY_VIEWS: EntryViews = {
   },
   compactSummary: {
     glyph: () => COMPACT_SUMMARY_GLYPH,
-    summary: (_entry, { text }, _toolCalls, maxChars) =>
+    header: (_entry, { text }, _toolCalls, maxChars) =>
       textRendering(text, "plain", "one-line", { maxChars }).header ?? "",
     size: messageTextLength,
   },
   userTurn: {
-    glyph: ({ isPrompt }) => (isPrompt ? USER_GLYPH : USER_BUT_NON_HUMAN_GLYPH),
-    summary: (_entry, { views }, _toolCalls, maxChars) =>
+    glyph: ({ textKind }) => {
+      switch (textKind) {
+        case "prompt":
+          return USER_GLYPH;
+        case "injected":
+          return USER_BUT_NON_HUMAN_GLYPH;
+      }
+    },
+    header: (_entry, { views }, _toolCalls, maxChars) =>
       oneLinePrefix(
         views
           .map(
@@ -203,7 +219,7 @@ const ENTRY_VIEWS: EntryViews = {
         : thinkingOnly
           ? OTHER_ENTRY_GLYPH
           : ASSISTANT_GLYPH,
-    summary(entry, { message, abnormalStopReason }, _toolCalls, maxChars) {
+    header(entry, { message, abnormalStopReason }, _toolCalls, maxChars) {
       const parts: string[] = [];
       const texts: string[] = [];
       for (const block of message.content) {
@@ -241,7 +257,7 @@ const ENTRY_VIEWS: EntryViews = {
   toolResults: {
     glyph: ({ anyFailed }) =>
       anyFailed ? TOOL_RESULT_ERROR_GLYPH : TOOL_RESULT_GLYPH,
-    summary: (entry, { results, anyFailed }, toolCalls, maxChars) =>
+    header: (entry, { results, anyFailed }, toolCalls, maxChars) =>
       toolResultSummary(
         results,
         anyFailed,
@@ -257,7 +273,7 @@ const ENTRY_VIEWS: EntryViews = {
     // (docs/specs/api-messages.md edge cases) but still shows `·`.
     glyph: ({ wireTexts }) =>
       wireTexts === undefined ? OTHER_ENTRY_GLYPH : ATTACHMENT_GLYPH,
-    summary: (_entry, { type, payload, wireTexts }, _toolCalls, maxChars) =>
+    header: (_entry, { type, payload, wireTexts }, _toolCalls, maxChars) =>
       attachmentRendering(type, payload, wireTexts, "one-line", { maxChars })
         .header ?? type,
     // Sized by what the attachment puts on the wire
@@ -267,25 +283,256 @@ const ENTRY_VIEWS: EntryViews = {
   },
   other: {
     glyph: () => OTHER_ENTRY_GLYPH,
-    summary: (_entry, { summary }, _toolCalls, maxChars) =>
+    header: (_entry, { summary }, _toolCalls, maxChars) =>
       oneLinePrefix(summary, maxChars),
     size: () => 0,
   },
 };
 
-/** An entry's tree row: `entryContent`, then its kind's view. */
-export function entryRow(
+function toolKind(
+  toolCalls: ReadonlyMap<string, ToolCall>,
+  toolCallId: string,
+): ElementKind {
+  return {
+    kind: "tool",
+    name: (toolCalls.get(toolCallId) ?? UNKNOWN_TOOL_CALL).name,
+  };
+}
+
+/** A hook context is its call's element; any other attachment its own. */
+function attachmentKind(
+  content: Extract<EntryContent, { kind: "attachment" }>,
+  toolCalls: ReadonlyMap<string, ToolCall>,
+): ElementKind {
+  const hookContext = hookAdditionalContext(content.payload);
+  return hookContext === undefined
+    ? { kind: "attachment", type: content.type }
+    : toolKind(toolCalls, hookContext.toolUseId);
+}
+
+/** The content with only its shown elements (levelOf not hidden);
+ *  undefined when none is shown and no abnormal stop shows the entry. An
+ *  absorbed element takes its absorber's kind: a result or hook context
+ *  its call's `tool:<Name>` (a steer is already a prompt userTurn). An
+ *  entry without elements (no views, blocks or id-carrying results) counts
+ *  as one element of its default kind. */
+function shownContent(
+  content: EntryContent,
+  toolCalls: ReadonlyMap<string, ToolCall>,
+  levelOf: (kind: ElementKind) => ExpansionLevel,
+): EntryContent | undefined {
+  const isShown = (kind: ElementKind): boolean => levelOf(kind) !== "hidden";
+  switch (content.kind) {
+    case "compactBoundary":
+    case "compactSummary":
+    case "other":
+      return isShown({ kind: content.kind }) ? content : undefined;
+    case "attachment":
+      return isShown(attachmentKind(content, toolCalls)) ? content : undefined;
+    case "userTurn": {
+      if (content.views.length === 0) {
+        return isShown({ kind: content.textKind }) ? content : undefined;
+      }
+      const views = content.views.filter((view) =>
+        isShown(userTurnElementKind(view, content.textKind)),
+      );
+      return views.length === 0 ? undefined : { ...content, views };
+    }
+    case "assistant": {
+      if (content.message.content.length === 0) {
+        return isShown({ kind: "assistantText" }) ||
+          content.abnormalStopReason !== undefined
+          ? content
+          : undefined;
+      }
+      const blocks = content.message.content.filter((block) =>
+        isShown(blockElementKind(block)),
+      );
+      return blocks.length === 0 && content.abnormalStopReason === undefined
+        ? undefined
+        : { ...content, message: { ...content.message, content: blocks } };
+    }
+    case "toolResults": {
+      if (content.results.length === 0) {
+        return isShown({ kind: "tool", name: UNKNOWN_TOOL_CALL.name })
+          ? content
+          : undefined;
+      }
+      const results = content.results.filter((result) =>
+        isShown(toolKind(toolCalls, result.toolCallId)),
+      );
+      if (results.length === 0) {
+        return undefined;
+      }
+      // anyFailed also counts id-less blocks, which no result carries.
+      return results.length === content.results.length
+        ? content
+        : { ...content, results, anyFailed: results.some((r) => r.isError) };
+    }
+  }
+}
+
+/** The body and `nextLevelShowsMore` of a rendering at some level. */
+type ElementBody = Pick<ViewRendering<unknown>, "body" | "nextLevelShowsMore">;
+
+/** The bodies of `shown`'s elements, each at its level (coalesced renders
+ *  as one-line), one-line and collapsed lines cut to `maxChars` (expanded
+ *  and conversation lines stay whole); a result keeps only its "result"
+ *  blocks (its call's row carries the call's body). */
+function entryBody(
+  entry: SessionEntry,
+  shown: EntryContent,
+  toolCalls: ReadonlyMap<string, ToolCall>,
+  levelOf: (kind: ElementKind) => ExpansionLevel,
+  maxChars: number,
+): ElementBody {
+  const context = { maxChars };
+  const bodies: ElementBody[] = [];
+  const add = (
+    kind: ElementKind,
+    render: (level: ShownLevel) => ElementBody,
+  ): void => {
+    const level = levelOf(kind);
+    if (level === "hidden") {
+      return;
+    }
+    const { body, nextLevelShowsMore } = render(
+      level === "coalesced" ? "one-line" : level,
+    );
+    bodies.push({
+      body:
+        level === "expanded"
+          ? body
+          : body.map((block) => cutBlock(block, maxChars)),
+      nextLevelShowsMore,
+    });
+  };
+  switch (shown.kind) {
+    case "compactSummary":
+      add({ kind: "compactSummary" }, (level) =>
+        textRendering(shown.text, "plain", level, context),
+      );
+      break;
+    case "userTurn":
+      for (const view of shown.views) {
+        add(userTurnElementKind(view, shown.textKind), (level) =>
+          userTurnRendering(view, level, context),
+        );
+      }
+      break;
+    case "assistant":
+      for (const block of shown.message.content) {
+        add(blockElementKind(block), (level) => {
+          switch (block.type) {
+            case "thinking":
+              return textRendering(block.thinking, "thinking", level, context);
+            case "text":
+              return textRendering(block.text, "markdown", level, context);
+            case "toolCall":
+              return toolViewFor(block.name).render(block.arguments, level, {
+                cwd: entryCwd(entry),
+                style: PLAIN_STYLE,
+                toolName: block.name,
+              });
+          }
+        });
+      }
+      break;
+    case "toolResults":
+      for (const result of shown.results) {
+        const call = toolCalls.get(result.toolCallId) ?? UNKNOWN_TOOL_CALL;
+        add(toolKind(toolCalls, result.toolCallId), (level) => {
+          const rendering = toolViewFor(call.name).render(
+            call.input,
+            level,
+            { cwd: entryCwd(entry), style: PLAIN_STYLE, toolName: call.name },
+            result,
+          );
+          return {
+            body: rendering.body.filter((block) => block.kind === "result"),
+            nextLevelShowsMore: rendering.nextLevelShowsMore,
+          };
+        });
+      }
+      break;
+    case "attachment":
+      add(attachmentKind(shown, toolCalls), (level) =>
+        attachmentRendering(
+          shown.type,
+          shown.payload,
+          shown.wireTexts,
+          level,
+          context,
+        ),
+      );
+      break;
+    case "compactBoundary":
+    case "other":
+      break;
+  }
+  return {
+    body: bodies.flatMap(({ body }) => body),
+    nextLevelShowsMore: bodies.some((body) => body.nextLevelShowsMore),
+  };
+}
+
+/** A block with each line cut to `maxChars`; a conversation block is never
+ *  cut (ViewBlock.isConversation). */
+function cutBlock(block: ViewBlock, maxChars: number): ViewBlock {
+  return block.isConversation === true
+    ? block
+    : {
+        ...block,
+        text: block.text
+          .split("\n")
+          .map((line) => truncateText(line, maxChars))
+          .join("\n"),
+      };
+}
+
+/** The entry with only its shown elements (`entryContent`, then
+ *  `levelOf`); undefined when every element is hidden and no abnormal stop
+ *  shows the entry. */
+export function shownEntry(
   entry: SessionEntry,
   toolCalls: ReadonlyMap<string, ToolCall>,
-  maxChars: number,
-): EntryRow {
+  levelOf: (kind: ElementKind) => ExpansionLevel,
+): ShownEntry | undefined {
   const content = entryContent(entry);
+  const shown = shownContent(content, toolCalls, levelOf);
+  if (shown === undefined) {
+    return undefined;
+  }
+  const view = entryView(content);
+  return {
+    entry,
+    glyph: view.glyph(content),
+    size: view.size(entry, content),
+    shown,
+  };
+}
+
+/** The shown elements at their levels, at a text column `maxChars` wide:
+ *  the header joins their one-line headers; the body holds their blocks,
+ *  one-line and collapsed lines cut to `maxChars`. */
+export function entryRendering(
+  { entry, shown }: ShownEntry,
+  toolCalls: ReadonlyMap<string, ToolCall>,
+  levelOf: (kind: ElementKind) => ExpansionLevel,
+  maxChars: number,
+): ViewRendering<string> {
+  return {
+    // A view's header can exceed maxChars by one per joined part.
+    header: truncateText(
+      entryView(shown).header(entry, shown, toolCalls, maxChars),
+      maxChars,
+    ),
+    ...entryBody(entry, shown, toolCalls, levelOf, maxChars),
+  };
+}
+
+function entryView(content: EntryContent): EntryView<EntryContent> {
   // The mapped EntryViews type pairs each kind with its view; TypeScript
   // cannot correlate the two through the union, hence the widening.
-  const view = ENTRY_VIEWS[content.kind] as EntryView<EntryContent>;
-  return {
-    glyph: view.glyph(content),
-    summary: view.summary(entry, content, toolCalls, maxChars),
-    size: view.size(entry, content),
-  };
+  return ENTRY_VIEWS[content.kind] as EntryView<EntryContent>;
 }

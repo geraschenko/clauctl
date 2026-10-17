@@ -12,7 +12,7 @@
 const DEPENDENCY_DAG = {
   "main.ts": ["app.ts", "core"],
   "app.ts": ["commands", "core"],
-  commands: ["tui", "format", "core"],
+  commands: ["tui", "format", "view", "core"],
   tui: ["view", "core"],
   format: ["view", "core"],
   view: ["core"],

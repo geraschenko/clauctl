@@ -50,6 +50,8 @@ export function hasUuid(entry: SessionEntry): entry is UuidEntry {
 export type SessionMessageOnWire = SessionMessage & {
   timestamp?: string;
   tool_use_result?: unknown;
+  origin?: unknown;
+  version?: string;
 };
 
 /** The SDK's entry→SessionMessage mapping (user/assistant only;
@@ -82,6 +84,10 @@ export function entryToSessionMessage(
     ...(entry.toolUseResult !== undefined && {
       tool_use_result: entry.toolUseResult,
     }),
+    // Beyond the SDK's mapping: userTextKind classifies stored records by
+    // these, as it does entries.
+    ...(entry.origin !== undefined && { origin: entry.origin }),
+    ...(typeof entry.version === "string" && { version: entry.version }),
   };
 }
 

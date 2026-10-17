@@ -3,7 +3,6 @@ import {
   booleanFlag,
   optionalBooleanFlag,
   commandNoTarget,
-  enumFlag,
   parsedFlag,
   stringArg,
   stringFlag,
@@ -40,8 +39,13 @@ import {
   DEFAULT_MESSAGE_FORMAT_OPTIONS,
   MessageFormatter,
 } from "../format/messages.ts";
-import { FILTER_MODES, formatSnapshotDocument } from "../format/tree.ts";
+import { formatSnapshotDocument } from "../format/tree.ts";
 import type { MessageFormatOptions } from "../format/types.ts";
+import {
+  atMostOneLineSource,
+  DEFAULT_SOURCE,
+} from "../view/presentation-policy/index.ts";
+import { policyFromFlags, showFlags } from "./show-flag.ts";
 
 function parsePositiveInteger(input: string): number {
   const value = Number(input);
@@ -52,10 +56,7 @@ function parsePositiveInteger(input: string): number {
 }
 
 const formatFlags = {
-  toolResults: enumFlag(
-    "Tool call and result level (one-line|collapsed|expanded)",
-    ["one-line", "collapsed", "expanded"],
-  ),
+  ...showFlags,
   maxToolArgChars: parsedFlag(
     "Maximum tool argument characters",
     parsePositiveInteger,
@@ -66,8 +67,7 @@ type FormatFlags = InferFlags<typeof formatFlags>;
 
 function formatOptions(flags: FormatFlags): MessageFormatOptions {
   return {
-    toolResults:
-      flags.toolResults ?? DEFAULT_MESSAGE_FORMAT_OPTIONS.toolResults,
+    presentationPolicy: policyFromFlags(DEFAULT_SOURCE, flags),
     maxToolArgChars:
       flags.maxToolArgChars ?? DEFAULT_MESSAGE_FORMAT_OPTIONS.maxToolArgChars,
   };
@@ -189,7 +189,10 @@ async function formatEntries(
 }
 
 const treeFlags = {
-  filter: enumFlag("Tree filter", FILTER_MODES),
+  ...showFlags,
+  fullTree: booleanFlag(
+    "Show the full tree (buildTree's output verbatim) instead of the display tree",
+  ),
   width: parsedFlag("Output width", parsePositiveInteger, "num"),
   omitUuids: booleanFlag("Omit the uuid column"),
   sizes: optionalBooleanFlag(
@@ -213,7 +216,11 @@ async function formatTree(
   };
   this.process.stdout.write(
     formatSnapshotDocument(parseSnapshotDocument(input), {
-      filter: flags.filter ?? "conversation",
+      presentationPolicy: policyFromFlags(
+        atMostOneLineSource(DEFAULT_SOURCE),
+        flags,
+      ),
+      fullTree: flags.fullTree,
       width: flags.width ?? DEFAULT_FORMAT_WIDTH,
       omitUuids: flags.omitUuids,
       sizes: flags.sizes ?? sizesFromSettings(),

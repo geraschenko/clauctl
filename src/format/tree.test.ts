@@ -5,8 +5,13 @@ import { buildTree } from "../core/tree/build-tree.ts";
 import { toContextTree } from "../core/tree/context-tree.ts";
 import { entriesByUuid, type SessionEntry } from "../core/session/file.ts";
 import type { SnapshotDocument } from "./input.ts";
-import { formatSnapshotDocument, type TreeFormatOptions } from "./tree.ts";
+import { formatSnapshotDocument } from "./tree.ts";
 import { treeLines } from "../view/tree-lines.ts";
+import {
+  atMostOneLineSource,
+  DEFAULT_SOURCE,
+  parseShow,
+} from "../view/presentation-policy/index.ts";
 import type { ToolCall } from "../core/session/track-tool-calls.ts";
 
 /** Deterministic uuids whose first 8 chars are readable: uuid(1) renders as
@@ -60,14 +65,35 @@ function assistantEntry(
   };
 }
 
-/** formatSnapshotDocument with defaults; sizes off unless asked, so the
- *  geometry and label tests read as rows. */
-function render(
-  input: SnapshotDocument,
-  options: Partial<TreeFormatOptions> = {},
-): string {
+/** `--show` arguments: every element at one-line, and today's user-only
+ *  view. */
+const ALL = ["*=one-line"];
+const USER_ONLY = ["*=hidden", "prompt=one-line", "compact-summary=one-line"];
+
+interface RenderOptions {
+  /** `--show` arguments (default: conversation). */
+  show?: readonly string[];
+  fullTree?: boolean;
+  width?: number;
+  sizes?: boolean;
+  /** `--show` applies as given (rows carry bodies at their levels). */
+  bodies?: boolean;
+}
+
+/** formatSnapshotDocument with every source rounded to one-line, so rows
+ *  carry no bodies; sizes off unless asked, so the geometry and label
+ *  tests read as rows. */
+function render(input: SnapshotDocument, options: RenderOptions = {}): string {
   return formatSnapshotDocument(input, {
-    filter: options.filter ?? "conversation",
+    presentationPolicy: [
+      atMostOneLineSource(DEFAULT_SOURCE),
+      ...(options.show ?? ["conversation"])
+        .map(parseShow)
+        .map((source) =>
+          options.bodies === true ? source : atMostOneLineSource(source),
+        ),
+    ],
+    fullTree: options.fullTree ?? false,
     width: options.width ?? 100,
     omitUuids: false,
     sizes: options.sizes ?? false,
@@ -226,7 +252,7 @@ test("a hidden boundary's relinked leaf ends the chain on its representative raw
 // chain.
 test("raw mode shows the boundary block with ~ on relinked rows", () => {
   assert.equal(
-    render(hiddenBoundarySession(), { filter: "raw" }),
+    render(hiddenBoundarySession(), { fullTree: true, show: ALL }),
     "❯  00000001 Start\n" +
       "●  00000002 Reply\n" +
       "═  00000003 [compaction: 1k tokens]\n" +
@@ -236,11 +262,13 @@ test("raw mode shows the boundary block with ~ on relinked rows", () => {
   );
 });
 
-// A filter that hides the representative row ends the chain at its nearest
-// visible ancestor; the cursor line is unaffected.
-test("a filter-hidden representative row ends the chain at its visible ancestor", () => {
-  const output = render(hiddenBoundarySession(), { filter: "user-only" });
-  assert.equal(output, "❯  00000001 Start\n" + `[cursor: ${uuid(2)}]\n`);
+// The current-leaf exemption holds under every presentation policy.
+test("a hidden representative leaf row shows at one-line", () => {
+  const output = render(hiddenBoundarySession(), { show: USER_ONLY });
+  assert.equal(
+    output,
+    "❯  00000001 Start\n" + "●  00000002 Reply\n" + `[cursor: ${uuid(2)}]\n`,
+  );
 });
 
 // End-to-end over loadedContext (the get-entries handler's leaf
@@ -278,7 +306,7 @@ test("a compacted session renders linear with the chain ending on the summary", 
     ).leaf,
   };
   assert.equal(
-    render(input, { filter: "all" }),
+    render(input, { show: ALL }),
     "❯  00000001 Start\n" +
       "●  00000002 Reply\n" +
       "═  00000003 [compaction: 2k tokens]\n" +
@@ -339,7 +367,7 @@ test("an up_to compaction with a follow-up turn renders as one linear chain", ()
 // place under 2, ending that column.
 test("raw mode shows the up_to block connected under its summary row", () => {
   assert.equal(
-    render(upToSession(), { filter: "raw" }),
+    render(upToSession(), { fullTree: true, show: ALL }),
     "❯  00000001 Start\n" +
       "●    00000002 First reply\n" +
       "├─╮\n" +
@@ -437,15 +465,13 @@ function toolSession(): SnapshotDocument {
   };
 }
 
-test("conversation and no-tools hide tool traffic and re-attach visible descendants", () => {
-  for (const filter of ["conversation", "no-tools"] as const) {
-    assert.equal(
-      render(toolSession(), { filter }),
-      "❯  00000001 Run a tool\n" +
-        "●  00000004 Done\n" +
-        `[cursor: ${uuid(4)}]\n`,
-    );
-  }
+test("conversation hides tool traffic and re-attaches visible descendants", () => {
+  assert.equal(
+    render(toolSession()),
+    "❯  00000001 Run a tool\n" +
+      "●  00000004 Done\n" +
+      `[cursor: ${uuid(4)}]\n`,
+  );
 });
 
 // The leaf exemption keeps the tool call visible; as a leaf with a child
@@ -453,30 +479,26 @@ test("conversation and no-tools hide tool traffic and re-attach visible descenda
 test("a tool-only assistant that is the current leaf stays visible", () => {
   const input = toolSession();
   input.leaf = { uuid: uuid(2) };
-  for (const filter of ["conversation", "no-tools"] as const) {
-    assert.equal(
-      render(input, { filter }),
-      "❯  00000001 Run a tool\n" +
-        "▸    00000002 [Bash]\n" +
-        "├─╮\n" +
-        "│ │\n" +
-        "~ │\n" +
-        "  │\n" +
-        "  ●  00000004 Done\n" +
-        `[cursor: ${uuid(2)}]\n`,
-    );
-  }
+  assert.equal(
+    render(input),
+    "❯  00000001 Run a tool\n" +
+      "▸    00000002 [Bash]\n" +
+      "├─╮\n" +
+      "│ │\n" +
+      "~ │\n" +
+      "  │\n" +
+      "  ●  00000004 Done\n" +
+      `[cursor: ${uuid(2)}]\n`,
+  );
 });
 
-// The tool_result exemption does not exist under no-tools: the hidden leaf
-// ends the chain at its nearest visible ancestor (the user row), which gets
-// the reserved column; the cursor line keeps the true leaf.
-test("a filter-hidden tool_result leaf ends the chain at its visible ancestor", () => {
+test("a hidden tool_result leaf shows at one-line", () => {
   const input = toolSession();
   input.leaf = { uuid: uuid(3) };
   assert.equal(
-    render(input, { filter: "no-tools" }),
-    "❯    00000001 Run a tool\n" +
+    render(input),
+    "❯  00000001 Run a tool\n" +
+      "⤷    00000003 [Bash: ok]\n" +
       "├─╮\n" +
       "│ │\n" +
       "~ │\n" +
@@ -486,16 +508,18 @@ test("a filter-hidden tool_result leaf ends the chain at its visible ancestor", 
   );
 });
 
-test("user-only shows only user entries with text", () => {
+test("user-only shows only user entries with text, and the current leaf", () => {
   assert.equal(
-    render(toolSession(), { filter: "user-only" }),
-    "❯  00000001 Run a tool\n" + `[cursor: ${uuid(4)}]\n`,
+    render(toolSession(), { show: USER_ONLY }),
+    "❯  00000001 Run a tool\n" +
+      "●  00000004 Done\n" +
+      `[cursor: ${uuid(4)}]\n`,
   );
 });
 
 test("all shows every node, with the tool call and result glyphs", () => {
   assert.equal(
-    render(toolSession(), { filter: "all" }),
+    render(toolSession(), { show: ALL }),
     "❯  00000001 Run a tool\n" +
       "▸  00000002 [Bash]\n" +
       "⤷  00000003 [Bash: ok]\n" +
@@ -506,7 +530,7 @@ test("all shows every node, with the tool call and result glyphs", () => {
 
 test("size column: char counts right-aligned at the width on every row", () => {
   assert.equal(
-    render(toolSession(), { filter: "all", width: 40, sizes: true }),
+    render(toolSession(), { show: ALL, width: 40, sizes: true }),
     "❯  00000001 Run a tool                10\n" +
       "▸  00000002 [Bash]\n" +
       "⤷  00000003 [Bash: ok]                 2\n" +
@@ -560,7 +584,7 @@ function commandEchoSession(): SnapshotDocument {
 
 test("command echoes draw ◌ under all and vanish under conversation and user-only", () => {
   assert.equal(
-    render(commandEchoSession(), { filter: "all" }),
+    render(commandEchoSession(), { show: ALL }),
     "❯  00000001 Start\n" +
       "●  00000002 Reply\n" +
       "◌  00000003 /compact\n" +
@@ -580,10 +604,11 @@ test("command echoes draw ◌ under all and vanish under conversation and user-o
       `[cursor: ${uuid(7)}]\n`,
   );
   assert.equal(
-    render(commandEchoSession(), { filter: "user-only" }),
+    render(commandEchoSession(), { show: USER_ONLY }),
     "❯  00000001 Start\n" +
       "□  00000005 recap\n" +
       "❯  00000006 Continue\n" +
+      "●  00000007 Sure\n" +
       `[cursor: ${uuid(7)}]\n`,
   );
 });
@@ -595,7 +620,7 @@ test("command echoes draw ◌ under all and vanish under conversation and user-o
 function summaryOf(entry: SessionEntry): string {
   const output = render(
     { entries: [{ ...entry, uuid: uuid(1) }], leaf: null },
-    { filter: "all" },
+    { show: ALL },
   );
   return output.split("\n")[0]!.replace("00000001 ", "");
 }
@@ -809,12 +834,12 @@ test("a steered prompt's queued_command attachment is a ❯ row with the prompt 
     ],
     leaf: { uuid: uuid(5) },
   };
-  for (const filter of ["conversation", "user-only"] as const) {
-    const rows = render(input, { filter }).split("\n");
-    assert.ok(rows.includes("❯  00000003 also say QUEUED"), filter);
-    assert.ok(!rows.some((row) => row.includes("00000004")), filter);
+  for (const show of [["conversation"], USER_ONLY]) {
+    const rows = render(input, { show }).split("\n");
+    assert.ok(rows.includes("❯  00000003 also say QUEUED"), show.join(" "));
+    assert.ok(!rows.some((row) => row.includes("00000004")), show.join(" "));
   }
-  assert.ok(render(input, { filter: "all" }).includes("⎘  00000004"));
+  assert.ok(render(input, { show: ALL }).includes("⎘  00000004"));
 });
 
 // --- treeLines (the /tree rendering) ----------------------------------------------
@@ -839,7 +864,7 @@ test("treeLines omitUuid drops the uuid column and the ~ marker", () => {
   const toolCalls = new Map<string, ToolCall>();
   const labels = (omitUuids: boolean): string[] =>
     treeLines(fullTree, byUuid, null, toolCalls, {
-      filter: () => true,
+      levelOf: () => "one-line",
       width: 100,
       omitUuids,
       sizes: false,
@@ -867,11 +892,131 @@ test("treeLines rejects a row preceding its parent", () => {
   assert.throws(
     () =>
       treeLines(outOfOrder, entriesByUuid(entries), null, new Map(), {
-        filter: () => true,
+        levelOf: () => "one-line",
         width: 100,
         omitUuids: false,
         sizes: false,
       }),
     /precedes its parent/,
+  );
+});
+
+// --- presentation policy -----------------------------------------------------------
+
+/** Prompt → assistant thinking + AskUserQuestion call → its result → an
+ *  attachment → assistant thinking + text. */
+function askSession(): SnapshotDocument {
+  return {
+    entries: [
+      userEntry(uuid(1), "Pick"),
+      {
+        uuid: uuid(2),
+        parentUuid: uuid(1),
+        type: "assistant",
+        message: {
+          role: "assistant",
+          content: [
+            { type: "thinking", thinking: "ask" },
+            {
+              type: "tool_use",
+              id: "q1",
+              name: "AskUserQuestion",
+              input: { questions: [{ question: "Which?" }] },
+            },
+          ],
+          stop_reason: "tool_use",
+        },
+      },
+      {
+        uuid: uuid(3),
+        parentUuid: uuid(2),
+        type: "user",
+        message: {
+          role: "user",
+          content: [{ type: "tool_result", tool_use_id: "q1", content: "A" }],
+        },
+      },
+      {
+        uuid: uuid(4),
+        parentUuid: uuid(3),
+        type: "attachment",
+        attachment: { type: "date_change" },
+      },
+      {
+        uuid: uuid(5),
+        parentUuid: uuid(4),
+        type: "assistant",
+        message: {
+          role: "assistant",
+          content: [
+            { type: "thinking", thinking: "fine" },
+            { type: "text", text: "A it is" },
+          ],
+          stop_reason: "end_turn",
+        },
+      },
+    ],
+    leaf: { uuid: uuid(5) },
+  };
+}
+
+test("bare format tree shows every row but attachments", () => {
+  const rows = render(askSession(), { show: [] }).split("\n");
+  assert.deepEqual(
+    rows.map((row) => row.slice(0, 12)),
+    [
+      "❯  00000001 ",
+      "▸  00000002 ",
+      "⤷  00000003 ",
+      "●  00000005 ",
+      "[cursor: 000",
+      "",
+    ],
+  );
+});
+
+test("conversation shows AskUserQuestion's rows, summaries from shown elements only", () => {
+  const output = render(askSession());
+  assert.ok(!output.includes("thinking"), output);
+  const rows = output.split("\n").map((row) => row.slice(0, 22));
+  assert.deepEqual(rows, [
+    "❯  00000001 Pick",
+    "▸  00000002 [AskUserQu",
+    "⤷  00000003 [AskUserQu",
+    "●  00000005 A it is",
+    `[cursor: ${uuid(5)}]`.slice(0, 22),
+    "",
+  ]);
+});
+
+test("tool:*=expanded shows tool bodies under their rows with intact graph columns", () => {
+  const input = toolSession();
+  input.entries[2] = {
+    ...input.entries[2]!,
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_01",
+          content: "first line of output\nsecond line, long enough to wrap",
+        },
+      ],
+    },
+  };
+  input.entries.push(assistantEntry(uuid(5), "Elsewhere", uuid(1)));
+  // The wrapped continuation starts at the label column.
+  assert.equal(
+    render(input, { show: ["tool:*=expanded"], bodies: true, width: 34 }),
+    "❯    00000001 Run a tool\n" +
+      "├─╮\n" +
+      "▸ │  00000002 [Bash]\n" +
+      "⤷ │  00000003 [Bash: 2 lines, 53 …\n" +
+      "│ │  ⤷ first line of output\n" +
+      "│ │    second line, long enough to\n" +
+      "│ │  wrap\n" +
+      "● │  00000004 Done\n" +
+      "  ●  00000005 Elsewhere\n" +
+      `[cursor: ${uuid(4)}]\n`,
   );
 });

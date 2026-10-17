@@ -29,14 +29,27 @@ import {
 } from "../../core/tree/nodes.ts";
 import { dagLineText, type DagLine } from "../../view/dag-lines.ts";
 import { extractTextContent } from "../../core/generated/text.ts";
-import { passesFilter, treeLines } from "../../view/tree-lines.ts";
-import { isHumanPrompt } from "../../core/session/entry-predicates.ts";
+import { treeLines } from "../../view/tree-lines.ts";
+import {
+  atMostOneLine,
+  CONVERSATION_SOURCE,
+  DEFAULT_SOURCE,
+  policyLevel,
+  type PresentationPolicy,
+} from "../../view/presentation-policy/index.ts";
+import { userTextKind } from "../../core/session/entry-predicates.ts";
 import type { TreeSettings } from "../../core/settings.ts";
 import { keyHints } from "../keybindings.ts";
 import { theme } from "../theme.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 
 const MAX_VISIBLE_LINES = 15;
+
+/** /tree's rows: the conversation preset, each row one line. */
+const TREE_PRESENTATION_POLICY: PresentationPolicy = [
+  DEFAULT_SOURCE,
+  CONVERSATION_SOURCE,
+];
 
 /** A pick is always a rewind: `rewindTo` names the occurrence whose
  *  context becomes the session's (null: the empty context); `editorText`
@@ -78,7 +91,7 @@ function compactionTip(
 /**
  * What a picked row asks for, in context-tree terms.
  *  * Summary or boundary → the compaction stays in effect: its `compactionTip`
- *  * A human prompt (`isHumanPrompt`) → the state just before it, its
+ *  * A human prompt (`userTextKind`) → the state just before it, its
  *    context-tree parent (null at a root), with the prompt's text as
  *    editorText so it can be edited and re-sent
  *  * Anything else (assistant, non-human user entry, tool result, system or
@@ -121,7 +134,7 @@ export function resolveTreePick(
       ),
     };
   }
-  if (picked === undefined || !isHumanPrompt(picked)) {
+  if (picked === undefined || userTextKind(picked) !== "prompt") {
     return { rewindTo: pick };
   }
   const parent = contextTree.parentMap.get(formatTreeNodeRef(pick)) ?? null;
@@ -180,8 +193,8 @@ class TreeLines {
         this.currentLeafId,
         this.toolCalls,
         {
-          filter: (id, entry) =>
-            passesFilter(entry, id === this.currentLeafId, "conversation"),
+          levelOf: (kind) =>
+            atMostOneLine(policyLevel(TREE_PRESENTATION_POLICY, kind)),
           width,
           omitUuids: true,
           sizes: this.treeSettings.showSizes,

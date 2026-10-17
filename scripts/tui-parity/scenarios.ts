@@ -1,7 +1,8 @@
 /**
  * The committed corpus definition for the TUI parity harness
  * (docs/specs/tui-parity.md). Sessions are generated from these scenarios by
- * generate.ts; the session files themselves are never committed.
+ * generate.ts; the session files themselves are never committed. Expected
+ * differences from claude are listed in DEVIATIONS.md.
  */
 
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
@@ -113,7 +114,8 @@ export const scenarios: Scenario[] = [
     name: "write-preview",
     description: "successful Write's numbered content preview on a long file",
     // Long enough to reveal whether claude truncates the preview (the
-    // readonly-fold writes are 1–2 lines, which it shows in full).
+    // readonly-fold writes are 1–2 lines, which it shows in full). clauctl
+    // deliberately differs here (DEVIATIONS.md).
     prompts: [
       "Create a file at the exact path ./lines.txt containing " +
         "exactly 40 lines: 'line 1' through 'line 40'. Use a single Write " +

@@ -62,32 +62,3 @@ export interface ToolView<A> {
    *  line). Undefined/absent → plain text. */
   headerLink?(args: A): string | undefined;
 }
-
-/** Claude Code's built-in tools without side effects: the single
- *  classification behind both presentations of read-only activity — the
- *  TUI's coalesced runs (transcript-levels.ts) and the text formatter's
- *  coalesced runs (src/format/messages.ts). Skill/Agent and MCP tools
- *  (`mcp__*`) stay visible: their activity is meaningful (or their effects
- *  unknowable). WebSearch is excluded despite being conceptually read-only:
- *  a network operation heavy enough that its activity stays visible in both
- *  presentations (claude keeps it visible too). ToolSearch stays despite
- *  claude hiding its calls entirely — the fold clause is informative. Bash
- *  is handled separately by each consumer (the formatter coalesces it with
- *  visible commands; the TUI never folds it — decided divergence from
- *  claude, which folds read-only-looking commands). Update on drift of the
- *  CLI's tool set. */
-export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
-  "Read",
-  "Grep",
-  "Glob",
-  "NotebookRead",
-  "WebFetch",
-  "ToolSearch",
-  "TaskGet",
-  "TaskList",
-  "ListMcpResources",
-  "ReadMcpResource",
-  // Removed from the CLI in 2.1.280; kept so older transcripts still fold.
-  // Remove after 2026-12-22.
-  "TaskOutput",
-]);

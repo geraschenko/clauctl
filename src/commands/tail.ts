@@ -24,6 +24,9 @@
 import type { UUID } from "node:crypto";
 import { EventFormatter } from "../format/events.ts";
 import { DEFAULT_MESSAGE_FORMAT_OPTIONS } from "../format/messages.ts";
+import type { MessageFormatOptions } from "../format/types.ts";
+import { DEFAULT_SOURCE } from "../view/presentation-policy/index.ts";
+import { policyFromFlags, showFlags } from "./show-flag.ts";
 import type { TailRecord } from "../format/types.ts";
 import {
   describeSession,
@@ -91,6 +94,7 @@ type TailType = (typeof TAIL_TYPES)[number];
 const tailFlags = {
   type: enumFlag("Stream type (default messages)", TAIL_TYPES),
   json: booleanFlag("Emit canonical JSONL instead of formatted text"),
+  ...showFlags,
   since: parsedFlag(
     "Replay after this session-entry uuid (any unique prefix)",
     parseUuidPrefixFlag,
@@ -223,9 +227,10 @@ function tailDormant(
   agent: AgentRecord,
   type: "messages" | "entries",
   json: boolean,
+  formatOptions: MessageFormatOptions,
   sinceFlag: string | undefined,
 ): void {
-  const sink = entrySink(context, type, json);
+  const sink = entrySink(context, type, json, formatOptions);
   const sessionFile = agent.sessions.at(-1)?.sessionFile;
   if (sessionFile === undefined) {
     if (sinceFlag !== undefined) {
@@ -273,6 +278,7 @@ async function tailLive(
   agent: AgentRecord,
   type: "messages" | "entries",
   json: boolean,
+  formatOptions: MessageFormatOptions,
   sinceFlag: string | undefined,
   condition: UntilCondition | undefined,
   timeoutMs: number | undefined,
@@ -296,7 +302,7 @@ async function tailLive(
       ...(since !== undefined && { since }),
     });
     const snapshot = data as GetEntriesResponse;
-    const sink = entrySink(context, type, json);
+    const sink = entrySink(context, type, json, formatOptions);
     for (const entry of snapshot.entries!) {
       sink.push(entry);
     }
@@ -342,6 +348,7 @@ async function tailEvents(
   context: CommandContext,
   agent: AgentRecord,
   json: boolean,
+  formatOptions: MessageFormatOptions,
   condition: UntilCondition | undefined,
   timeoutMs: number | undefined,
 ): Promise<void> {
@@ -349,9 +356,7 @@ async function tailEvents(
     agentSocketPath(agent.agentDir),
     SOCKET_CONNECT_DEADLINE_MS,
   );
-  const formatter = json
-    ? undefined
-    : new EventFormatter(DEFAULT_MESSAGE_FORMAT_OPTIONS);
+  const formatter = json ? undefined : new EventFormatter(formatOptions);
   const write = (record: TailRecord): void => {
     const text =
       formatter === undefined
@@ -418,6 +423,10 @@ async function tail(this: CommandContext, flags: TailFlags): Promise<void> {
       "--since replays session entries; --type events has no historical event log",
     );
   }
+  const formatOptions: MessageFormatOptions = {
+    ...DEFAULT_MESSAGE_FORMAT_OPTIONS,
+    presentationPolicy: policyFromFlags(DEFAULT_SOURCE, flags),
+  };
   const agent = oneTarget(this);
   if (!isPidAlive(agent.daemonPid)) {
     if (type === "events") {
@@ -430,11 +439,18 @@ async function tail(this: CommandContext, flags: TailFlags): Promise<void> {
           `to revive it first`,
       );
     }
-    tailDormant(this, agent, type, flags.json, flags.since);
+    tailDormant(this, agent, type, flags.json, formatOptions, flags.since);
     return;
   }
   if (type === "events") {
-    await tailEvents(this, agent, flags.json, condition, timeoutMs);
+    await tailEvents(
+      this,
+      agent,
+      flags.json,
+      formatOptions,
+      condition,
+      timeoutMs,
+    );
     return;
   }
   await tailLive(
@@ -442,6 +458,7 @@ async function tail(this: CommandContext, flags: TailFlags): Promise<void> {
     agent,
     type,
     flags.json,
+    formatOptions,
     flags.since,
     condition,
     timeoutMs,

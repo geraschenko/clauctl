@@ -30,6 +30,9 @@ import type {
 } from "@anthropic-ai/sdk/resources";
 import { EventFormatter } from "../format/events.ts";
 import { DEFAULT_MESSAGE_FORMAT_OPTIONS } from "../format/messages.ts";
+import type { MessageFormatOptions } from "../format/types.ts";
+import { DEFAULT_SOURCE } from "../view/presentation-policy/index.ts";
+import { policyFromFlags, showFlags } from "./show-flag.ts";
 import type { TailRecord } from "../format/types.ts";
 import { entrySink } from "./entry-sink.ts";
 import {
@@ -80,6 +83,7 @@ const PRIORITIES = ["now", "next", "later"] as const;
 const promptFlags = {
   type: enumFlag("Stream type (default messages)", PROMPT_TYPES),
   json: booleanFlag("Emit canonical JSONL instead of formatted text"),
+  ...showFlags,
   until: parsedFlag(
     `Stream until ${UNTIL_USAGE} (default input-needed)`,
     parseUntilCondition,
@@ -182,6 +186,7 @@ async function promptLive(
   agent: AgentRecord,
   type: "messages" | "entries",
   json: boolean,
+  formatOptions: MessageFormatOptions,
   submitPromptFn: () => Promise<UUID | undefined>,
   condition: UntilCondition,
   timeoutMs: number | undefined,
@@ -190,7 +195,7 @@ async function promptLive(
     agentSocketPath(agent.agentDir),
     SOCKET_CONNECT_DEADLINE_MS,
   );
-  const sink = entrySink(context, type, json);
+  const sink = entrySink(context, type, json, formatOptions);
   const settlement = new UntilSettlement(condition);
   let promptId: UUID | undefined;
   let gateOpen = false;
@@ -261,6 +266,7 @@ async function promptEvents(
   context: CommandContext,
   agent: AgentRecord,
   json: boolean,
+  formatOptions: MessageFormatOptions,
   submitPromptFn: () => Promise<UUID | undefined>,
   condition: UntilCondition,
   timeoutMs: number | undefined,
@@ -269,9 +275,7 @@ async function promptEvents(
     agentSocketPath(agent.agentDir),
     SOCKET_CONNECT_DEADLINE_MS,
   );
-  const formatter = json
-    ? undefined
-    : new EventFormatter(DEFAULT_MESSAGE_FORMAT_OPTIONS);
+  const formatter = json ? undefined : new EventFormatter(formatOptions);
   const write = (record: TailRecord): void => {
     const text =
       formatter === undefined
@@ -361,14 +365,19 @@ async function promptCommand(
     detach &&
     (flags.type !== undefined ||
       flags.json ||
+      flags.show.length > 0 ||
       flags.until !== undefined ||
       flags.timeout !== undefined)
   ) {
     throw new UsageError(
       "--detach (or --no-query, which implies it) cannot combine with " +
-        "--type/--json/--until/--timeout",
+        "--type/--json/--show/--until/--timeout",
     );
   }
+  const formatOptions: MessageFormatOptions = {
+    ...DEFAULT_MESSAGE_FORMAT_OPTIONS,
+    presentationPolicy: policyFromFlags(DEFAULT_SOURCE, flags),
+  };
   const agent = await ensureAgentRunning(oneTarget(this).id);
   if (detach) {
     await submitPrompt(agent, flags, text);
@@ -379,6 +388,7 @@ async function promptCommand(
       this,
       agent,
       flags.json,
+      formatOptions,
       () => submitPrompt(agent, flags, text),
       condition,
       timeoutMs,
@@ -390,6 +400,7 @@ async function promptCommand(
     agent,
     type,
     flags.json,
+    formatOptions,
     () => submitPrompt(agent, flags, text),
     condition,
     timeoutMs,

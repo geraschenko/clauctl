@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { DEFAULT_POLICY } from "../../view/presentation-policy/index.ts";
 import { stripAnsi } from "../../core/generated/text.ts";
 import { test } from "node:test";
 import { Container } from "@earendil-works/pi-tui";
@@ -88,7 +89,7 @@ function makeRenderer(): {
   container: Container;
 } {
   const container = new Container();
-  return { renderer: new Transcript(container), container };
+  return { renderer: new Transcript(container, DEFAULT_POLICY), container };
 }
 
 test("assistant text renders; a resolved Read folds by default and expands", () => {
@@ -823,7 +824,7 @@ test("output entry attaches to its parent command even when a pending item follo
 
 test("showResolvedBoundary draws a full-width rule between the resolved and pending parts, also with nothing pending", () => {
   const container = new Container();
-  const renderer = new Transcript(container, true);
+  const renderer = new Transcript(container, DEFAULT_POLICY, true);
   renderer.appendEntry(userEntry("r1", "resolved prompt"));
   const rule = "─".repeat(80);
   assert.equal(renderedText(container).split("\n").at(-1), rule);

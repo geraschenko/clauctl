@@ -11,7 +11,8 @@ import {
   toolViewFor,
 } from "../view/entry-view/index.ts";
 import type { RenderToolResult } from "../view/render-types.ts";
-import { blockLines } from "./view-block-lines.ts";
+import { blockLines } from "../view/view-block-lines.ts";
+
 import { PLAIN_STYLE } from "../view/style.ts";
 
 /** The header line, then the body lines (none at "one-line"); `result`

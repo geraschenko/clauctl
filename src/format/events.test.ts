@@ -5,10 +5,11 @@ import type { AgentState, AgentEvent } from "../core/protocol/index.ts";
 import { initialAgentState } from "../core/agent-state/index.ts";
 import { EventFormatter } from "./events.ts";
 import type { MessageFormatOptions, TailRecord } from "./types.ts";
+import { DEFAULT_POLICY } from "../view/presentation-policy/index.ts";
 import { uuidN } from "../test-support/uuids.ts";
 
 const OPTIONS: MessageFormatOptions = {
-  toolResults: "collapsed",
+  presentationPolicy: DEFAULT_POLICY,
   maxToolArgChars: 120,
 };
 

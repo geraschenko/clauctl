@@ -11,7 +11,11 @@ import {
   queuedCommandSourceUuid,
   type SessionEntry,
 } from "../../core/session/file.ts";
-import { interruptMarkerText } from "../../core/session/entry-predicates.ts";
+import {
+  interruptMarkerText,
+  frameTextKind,
+  type UserTextKind,
+} from "../../core/session/entry-predicates.ts";
 import type { EntryContent } from "../../view/entry-view/index.ts";
 import type {
   RenderAssistant,
@@ -44,6 +48,8 @@ export interface UserFrame {
   readonly parentToolUseId: string | null;
   readonly timestampMs: number | undefined;
   readonly interruptMarker: string | undefined;
+  /** Who wrote its text: its text views take that kind's level. */
+  readonly textKind: UserTextKind;
   readonly views: readonly UserTurnView[];
   readonly results: readonly RenderToolResult[];
 }
@@ -101,6 +107,7 @@ export function messageUserFrame(
     parentToolUseId: message.parent_tool_use_id,
     timestampMs: messageTimestampMs(message),
     interruptMarker: isReplay ? undefined : interruptMarkerText(message),
+    textKind: frameTextKind(message),
     views: isReplay ? [] : userTurnViews(message.message.content),
     results: toolResultsOfContent(
       message.message.content,
@@ -121,6 +128,7 @@ export function entryUserFrame(
     parentToolUseId: null,
     timestampMs: timestampMs(entry.timestamp),
     interruptMarker: isTurn ? content.interruptMarker : undefined,
+    textKind: isTurn ? content.textKind : "injected",
     views: isTurn ? content.views : [],
     results: content.results,
   };

@@ -46,7 +46,7 @@ function hangingBlock(
   context: ToolViewContext,
 ): string | undefined {
   return view
-    .render(args, "collapsed", context, toolResult)
+    .render(args, "expanded", context, toolResult)
     .body.find((block) => block.kind === "plain")?.text;
 }
 
@@ -397,16 +397,11 @@ test("writeView preview: line-numbered content preview", () => {
     hangingBlock(writeView, {}, result(fruitWrite), PLAIN),
     [" 1 apple", " 2 banana"].join("\n"),
   );
-  // Truncation past 10 lines, pinned by write-preview.claude.txt (40 lines
-  // → 10 shown + marker; number field sized by the full count).
-  const long = { ...fruitWrite, content: Array(40).fill("x").join("\n") };
-  const longBody = hangingBlock(writeView, {}, result(long), PLAIN)!.split(
-    "\n",
+  // The preview is expanded only: collapsed is the outcome.
+  assert.deepEqual(
+    writeView.render({}, "collapsed", PLAIN, result(fruitWrite)).body,
+    [{ text: "Wrote 2 lines to /home/anton/fruit.txt", kind: "result" }],
   );
-  assert.equal(longBody.length, 11);
-  assert.equal(longBody[0], "  1 x");
-  assert.equal(longBody[9], " 10 x");
-  assert.equal(longBody.at(-1), "… +30 lines");
   assert.equal(
     hangingBlock(writeView, {}, result(undefined), PLAIN),
     undefined,

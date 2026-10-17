@@ -7,14 +7,14 @@
  */
 
 import type { SessionEntry } from "../core/session/file.ts";
-import {
-  formatSize,
-  padEndCodePoints,
-  truncateText,
-} from "../core/generated/text.ts";
+import { formatSize, padEndCodePoints } from "../core/generated/text.ts";
 import { displayUuid } from "../core/uuid.ts";
 import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
-import { entryRow } from "../view/entry-view/index.ts";
+import {
+  entryRendering,
+  shownEntry,
+  type ExpansionLevel,
+} from "../view/entry-view/index.ts";
 import type { ToolCall } from "../core/session/track-tool-calls.ts";
 
 export type EntryFormatOptions = Readonly<{
@@ -43,6 +43,10 @@ const TIMESTAMP_COLUMN_WIDTH = 24;
 /** Never truncate a summary below something recognizable, however deep the
  *  prefix columns cut into a narrow width. */
 const MIN_SUMMARY_CHARS = 16;
+
+/** `format entries` dumps every record: the presentation policy does not
+ *  apply. */
+const EVERY_ELEMENT_LEVEL = (): ExpansionLevel => "one-line";
 
 function stringField(entry: SessionEntry, key: string): string {
   const value = entry[key];
@@ -73,14 +77,16 @@ export function formatEntryLine(
   const type = typeof entry.type === "string" ? entry.type : "unknown";
   columns.push(type.padEnd(TYPE_COLUMN_WIDTH));
   const head = `${columns.join(" ")} `;
-  const row = entryRow(entry, toolCalls, options.width);
-  const size = row.size;
+  const shown = shownEntry(entry, toolCalls, EVERY_ELEMENT_LEVEL)!;
+  const size = shown.size;
   const sizeColumn = size === 0 ? "" : ` ${formatSize(size)}`;
   const bodyWidth = options.width - sizeColumn.length;
-  const summary = truncateText(
-    row.summary,
+  const summary = entryRendering(
+    shown,
+    toolCalls,
+    EVERY_ELEMENT_LEVEL,
     Math.max(bodyWidth - head.length, MIN_SUMMARY_CHARS),
-  );
+  ).header;
   const body = `${head}${summary}`.trimEnd();
   const line =
     sizeColumn === ""

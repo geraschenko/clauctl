@@ -1,16 +1,19 @@
 /**
- * The level each transcript element renders at, from the TUI's toggles.
- * TODO(presentation policy stage 3): replace with the policy's level(kind).
+ * The level each transcript element renders at: the presentation policy
+ * and the TUI's toggles.
  */
 
 import type { SessionEntry } from "../../core/session/file.ts";
 import type { AssistantExpansionLevels } from "../components/assistant-message.ts";
 import type { UserTurnExpansionLevels } from "../components/user-turn.ts";
-import {
-  type ElementKind,
-  type ExpansionLevel,
-  READ_ONLY_TOOLS,
+import type {
+  ElementKind,
+  ExpansionLevel,
 } from "../../view/entry-view/index.ts";
+import {
+  policyLevel,
+  type PresentationPolicy,
+} from "../../view/presentation-policy/index.ts";
 
 export interface TranscriptToggles {
   readonly toolsExpanded: boolean;
@@ -18,51 +21,68 @@ export interface TranscriptToggles {
   readonly compactSummaryExpanded: boolean;
 }
 
-/** The stand-in for the policy's level(kind). Read-only tools coalesce
- *  only while thinking is hidden, as today's fold. */
+/** The presentation policy's level, adjusted by the toggles (stage 4 turns
+ *  them into presentation-policy edits): ctrl+o expands shown tools and
+ *  commands; ctrl+t expands thinking and lifts coalesced tools to
+ *  collapsed, as today's fold. */
 export function transcriptLevel(
   kind: ElementKind,
+  presentationPolicy: PresentationPolicy,
   toggles: TranscriptToggles,
 ): ExpansionLevel {
+  const level = policyLevel(presentationPolicy, kind);
   switch (kind.kind) {
     case "tool":
+      if (level === "hidden") {
+        return level;
+      }
       if (toggles.toolsExpanded) {
         return "expanded";
       }
-      return READ_ONLY_TOOLS.has(kind.name) && !toggles.showThinking
-        ? "coalesced"
-        : "collapsed";
+      return level === "coalesced" && toggles.showThinking
+        ? "collapsed"
+        : level;
     case "command":
-      return toggles.toolsExpanded ? "expanded" : "collapsed";
+      return toggles.toolsExpanded && level !== "hidden" ? "expanded" : level;
     case "thinking":
-      return toggles.showThinking ? "expanded" : "coalesced";
+      return toggles.showThinking ? "expanded" : level;
     case "compactSummary":
-      return toggles.compactSummaryExpanded ? "expanded" : "collapsed";
-    case "prompt":
-    case "assistantText":
-      return "expanded";
-    case "attachment":
-      // TODO(presentation policy stage 3): the per-type audit (e.g. file
-      // reads coalesced).
-      return "hidden";
+      return toggles.compactSummaryExpanded ? "expanded" : level;
+    default:
+      return level;
   }
 }
 
 export function assistantExpansionLevels(
+  presentationPolicy: PresentationPolicy,
   toggles: TranscriptToggles,
 ): AssistantExpansionLevels {
   return {
-    text: transcriptLevel({ kind: "assistantText" }, toggles),
-    thinking: transcriptLevel({ kind: "thinking" }, toggles),
+    text: transcriptLevel(
+      { kind: "assistantText" },
+      presentationPolicy,
+      toggles,
+    ),
+    thinking: transcriptLevel(
+      { kind: "thinking" },
+      presentationPolicy,
+      toggles,
+    ),
   };
 }
 
 export function userTurnExpansionLevels(
+  presentationPolicy: PresentationPolicy,
   toggles: TranscriptToggles,
 ): UserTurnExpansionLevels {
   return {
-    prompt: transcriptLevel({ kind: "prompt" }, toggles),
-    command: transcriptLevel({ kind: "command" }, toggles),
+    prompt: transcriptLevel({ kind: "prompt" }, presentationPolicy, toggles),
+    injected: transcriptLevel(
+      { kind: "injected" },
+      presentationPolicy,
+      toggles,
+    ),
+    command: transcriptLevel({ kind: "command" }, presentationPolicy, toggles),
   };
 }
 

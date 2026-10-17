@@ -6,6 +6,7 @@ import type { ElementKind } from "./element-kind.ts";
 import type { ShownLevel } from "./expansion-level.ts";
 import { textRendering } from "./text-view.ts";
 import { collapsedOutputSummary } from "./tool-view/index.ts";
+import type { UserTextKind } from "../../core/session/entry-predicates.ts";
 import type { TextRendering, TextViewContext } from "./view-rendering.ts";
 
 /** The text an output view shows; undefined for other views and when there
@@ -37,12 +38,16 @@ function commandLine(view: UserTurnView): string | undefined {
   }
 }
 
-/** A user's words (prompt, contextTag) are a prompt; the rest is a
+/** Text (prompt, contextTag) takes the turn's `textKind`; the rest is a
  *  command or its output. */
-export function userTurnElementKind(view: UserTurnView): ElementKind {
-  return view.kind === "prompt" || view.kind === "contextTag"
-    ? { kind: "prompt" }
-    : { kind: "command" };
+export function userTurnElementKind(
+  view: UserTurnView,
+  textKind: UserTextKind,
+): ElementKind {
+  if (view.kind === "prompt" || view.kind === "contextTag") {
+    return { kind: textKind };
+  }
+  return { kind: "command" };
 }
 
 /** prompt, contextTag: textRendering(…, "plain"). slashCommand, bashInput:

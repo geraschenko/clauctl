@@ -1,8 +1,12 @@
-/** View renderings as `format` text: no wrapping and no generated ANSI. */
+/** View renderings as plain-text lines (`format`, the tree bodies): no
+ *  wrapping and no generated ANSI. */
 
 import { truncateText } from "../core/generated/text.ts";
-import type { TextRendering, ViewBlock } from "../view/entry-view/index.ts";
-import { TOOL_RESULT_GLYPH } from "../view/glyphs.ts";
+import type { TextRendering, ViewBlock } from "./entry-view/index.ts";
+import { TOOL_RESULT_GLYPH } from "./glyphs.ts";
+
+/** Columns `blockLines` puts before a nested block's text. */
+export const NESTED_BLOCK_INDENT = 2;
 
 /** A block nested under a header: a result block's first line after `⤷ `,
  *  its later lines and a plain block's lines indented two spaces.

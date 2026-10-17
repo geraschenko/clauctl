@@ -11,10 +11,8 @@ import {
   DEFAULT_ENTRY_FORMAT_OPTIONS,
   formatEntryLine,
 } from "../format/entries.ts";
-import {
-  DEFAULT_MESSAGE_FORMAT_OPTIONS,
-  MessageFormatter,
-} from "../format/messages.ts";
+import { MessageFormatter } from "../format/messages.ts";
+import type { MessageFormatOptions } from "../format/types.ts";
 import {
   type ToolCall,
   trackToolCalls,
@@ -32,6 +30,7 @@ export function entrySink(
   context: CommandContext,
   type: "messages" | "entries",
   json: boolean,
+  formatOptions: MessageFormatOptions,
 ): EntrySink {
   const write = (text: string): void => {
     if (text !== "") {
@@ -65,7 +64,7 @@ export function entrySink(
       end: () => {},
     };
   }
-  const formatter = new MessageFormatter(DEFAULT_MESSAGE_FORMAT_OPTIONS);
+  const formatter = new MessageFormatter(formatOptions);
   return {
     push: (entry) => {
       for (const record of projector.push(entry)) {

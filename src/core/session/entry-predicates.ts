@@ -1,6 +1,6 @@
 /**
  * Predicates over session entries that the tree filters, the entry views
- * and the TUI share: what a human typed (`isHumanPrompt`, `isPromptEntry`),
+ * and the TUI share: what a human typed (`userTextKind`, `isPromptEntry`),
  * what an entry's message contains (`hasText`, `toolResultOnly`), the
  * CLI's interrupt marker (`interruptMarkerText`) and whether a turn ended
  * abnormally (`abnormalStopReason`).
@@ -43,16 +43,48 @@ export function toolResultOnly(entry: SessionEntry): boolean {
  *  written earlier take the pre-origin fallback. */
 const ORIGIN_FIELD_SINCE = "2.1.190";
 
-/** A prompt the human typed. Entries whose writer (`entry.version`) knew
- *  the field carry the CLI's verdict in `origin`; older entries go through
- *  the pre-origin fallback (see docs/follow-ups/subagent-activity.md). */
-export function isHumanPrompt(entry: SessionEntry): boolean {
-  return (
-    entry.type === "user" &&
-    (writtenBefore(entry, ORIGIN_FIELD_SINCE)
-      ? preOriginHumanPrompt(entry)
-      : isRecord(entry.origin) && entry.origin.kind === "human")
-  );
+/** Who wrote a user turn's text: the human (`prompt`) or the CLI
+ *  (`injected`, e.g. isMeta text, task notifications). The names are the
+ *  text's presentation-policy element kinds. */
+export type UserTextKind = "prompt" | "injected";
+
+/** The fields `userTextKind` reads: a session entry, or a stored
+ *  message record (`entryToSessionMessage` copies `origin` and `version`). */
+export interface StoredUserMessage {
+  readonly type?: string;
+  readonly origin?: unknown;
+  readonly version?: unknown;
+  readonly isMeta?: unknown;
+  readonly message?: unknown;
+}
+
+/** Who wrote a stored user record's text (a non-user record:
+ *  `injected`). Entries whose writer (`version`) knew the field carry the
+ *  CLI's verdict in `origin`; older entries go through the pre-origin
+ *  fallback (see docs/follow-ups/subagent-activity.md). Live frames use
+ *  frameTextKind. */
+export function userTextKind(stored: StoredUserMessage): UserTextKind {
+  return stored.type === "user" &&
+    (writtenBefore(stored.version, ORIGIN_FIELD_SINCE)
+      ? preOriginHumanPrompt(stored)
+      : isHumanOrigin(stored.origin))
+    ? "prompt"
+    : "injected";
+}
+
+/** Who wrote a live user frame's text. Live frames come from the pinned
+ *  CLI, never an old one, so only `origin` decides: the daemon stamps
+ *  `{ kind: "human" }` on prompts it submits
+ *  (protocol-server/request-handlers.ts), and a frame without it is not
+ *  human. */
+export function frameTextKind(frame: {
+  readonly origin?: unknown;
+}): UserTextKind {
+  return isHumanOrigin(frame.origin) ? "prompt" : "injected";
+}
+
+function isHumanOrigin(origin: unknown): boolean {
+  return isRecord(origin) && origin.kind === "human";
 }
 
 const INTERRUPT_MARKER_PREFIX = "[Request interrupted";
@@ -80,20 +112,22 @@ export function interruptMarkerText(
  *  mid-turn). Compact summaries are prompt rows too for the filters, but
  *  not prompts. */
 export function isPromptEntry(entry: SessionEntry): boolean {
-  return isHumanPrompt(entry) || queuedCommandPrompt(entry) !== undefined;
+  return (
+    userTextKind(entry) === "prompt" || queuedCommandPrompt(entry) !== undefined
+  );
 }
 
-/** `entry.version` (dotted numeric) is older than `version`; a missing or
+/** `writerVersion` (dotted numeric) is older than `version`; a missing or
  *  unparsable version counts as older. */
-function writtenBefore(entry: SessionEntry, version: string): boolean {
-  if (typeof entry.version !== "string") {
+function writtenBefore(writerVersion: unknown, version: string): boolean {
+  if (typeof writerVersion !== "string") {
     return true;
   }
   const parse = (dotted: string): number[] | undefined => {
     const parts = dotted.split(".").map(Number);
     return parts.every(Number.isInteger) ? parts : undefined;
   };
-  const written = parse(entry.version);
+  const written = parse(writerVersion);
   const since = parse(version);
   if (written === undefined || since === undefined) {
     return true;
@@ -118,10 +152,12 @@ const PRE_ORIGIN_NON_HUMAN_PREFIXES = [
 ];
 /** Not isMeta, has text, text not starting with a known non-human prefix.
  *  Callers guard `type === "user"`. */
-function preOriginHumanPrompt(entry: SessionEntry): boolean {
-  const text = extractTextContent(messageContent(entry)).trim();
+function preOriginHumanPrompt(stored: StoredUserMessage): boolean {
+  const text = extractTextContent(
+    isRecord(stored.message) ? stored.message.content : undefined,
+  ).trim();
   return (
-    entry.isMeta !== true &&
+    stored.isMeta !== true &&
     text !== "" &&
     !PRE_ORIGIN_NON_HUMAN_PREFIXES.some((prefix) => text.startsWith(prefix))
   );

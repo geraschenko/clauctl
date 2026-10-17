@@ -17,6 +17,7 @@ import {
   interruptMarkerText,
   isPromptEntry,
   toolResultOnly,
+  type UserTextKind,
 } from "../../core/session/entry-predicates.ts";
 import {
   messageContent,
@@ -42,8 +43,8 @@ export type EntryContent =
   | { readonly kind: "compactSummary"; readonly text: string }
   | {
       readonly kind: "userTurn";
-      /** isPromptEntry: human-typed (idle or steered). */
-      readonly isPrompt: boolean;
+      /** "prompt" for isPromptEntry: human-typed (idle or steered). */
+      readonly textKind: UserTextKind;
       readonly views: readonly UserTurnView[];
       readonly interruptMarker: string | undefined;
       /** Tool results beside the text: an interrupt during a tool call is
@@ -106,13 +107,13 @@ function userContent(entry: SessionEntry): MessageParam["content"] | undefined {
 
 function userTurn(
   entry: SessionEntry,
-  isPrompt: boolean,
+  textKind: UserTextKind,
   views: readonly UserTurnView[],
   content: MessageParam["content"] | undefined,
 ): EntryContent {
   return {
     kind: "userTurn",
-    isPrompt,
+    textKind,
     views,
     interruptMarker: interruptMarkerText(entry),
     results:
@@ -231,7 +232,7 @@ export function entryContent(entry: SessionEntry): EntryContent {
         : content === undefined
           ? []
           : userTurnViews(content);
-    return userTurn(entry, true, views, content);
+    return userTurn(entry, "prompt", views, content);
   }
   if (entry.type === "attachment") {
     const payload = entry.attachment;
@@ -253,7 +254,7 @@ export function entryContent(entry: SessionEntry): EntryContent {
   ) {
     return userTurn(
       entry,
-      false,
+      "injected",
       userTurnViewsFromText(entry.content),
       undefined,
     );
@@ -271,7 +272,7 @@ export function entryContent(entry: SessionEntry): EntryContent {
       };
     }
     if (hasText(entry)) {
-      return userTurn(entry, false, userTurnViews(content), content);
+      return userTurn(entry, "injected", userTurnViews(content), content);
     }
   }
   if (entry.type === "assistant") {

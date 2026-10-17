@@ -1,8 +1,8 @@
 // claude 2.1.280's Write rendering: success is "Wrote N lines to <path>"
-// (the path cwd-relative, unlike the ~-abbreviated header) with the written
-// content as a line-numbered preview hanging beneath it, truncated past the
-// first 10 lines by a "… +N lines" marker (the TUI appends the expand hint) (every line
-// when expanded); a collapsed error is a fixed message (the raw error text
+// (the path cwd-relative, unlike the ~-abbreviated header), with the written
+// content as a line-numbered preview hanging beneath it when expanded
+// (claude truncates its preview at 10 lines; expanded shows every line,
+// collapsed none); a collapsed error is a fixed message (the raw error text
 // is in the generic expanded form). Formats captured
 // in scripts/tui-parity/out/{readonly-fold,write-preview}.claude.txt.
 // Colors approximate claude's: bold count and dim line numbers per the
@@ -18,6 +18,7 @@ import {
   renderCoalesced,
 } from "./default-tool-view.ts";
 import type { ToolView } from "./tool-view.ts";
+import type { ViewBlock } from "../view-rendering.ts";
 
 /** The SDK's FileWriteOutput filePath/content, validated; undefined on any
  *  unexpected shape — the cast is Partial and the wire payload is
@@ -35,10 +36,6 @@ function writtenFile(
   // empty row ("…line 40\n" is "Wrote 40 lines", write-preview capture).
   return { filePath, lines: content.replace(/\n$/, "").split("\n") };
 }
-
-/** Content lines claude previews before the "… +N lines" marker
- *  (write-preview capture: 10 of 40 shown). */
-const PREVIEW_LINES = 10;
 
 export const writeView: ToolView<WriteInput> = {
   render(args, level, context, result) {
@@ -91,31 +88,19 @@ export const writeView: ToolView<WriteInput> = {
         ? normalize(written.filePath)
         : relative(context.cwd, resolve(context.cwd, written.filePath));
     const summary = `Wrote ${context.style.bold(String(count))} line${count === 1 ? "" : "s"} to ${path}`;
-    // Number field sized by the full count, not the shown maximum (the two
-    // coincide in the captures; full count matches claude's Edit sizing).
+    // Number field sized like claude's Edit numbering.
     const numberWidth = 1 + String(count).length;
-    // TODO(presentation policy stage 3): collapsed becomes the summary only
-    // once `tool:Write` defaults to expanded
-    // (docs/specs/presentation-policy.md).
-    const shown =
-      level === "expanded"
-        ? written.lines
-        : written.lines.slice(0, PREVIEW_LINES);
-    const preview = shown.map((text, index) =>
+    const outcome: ViewBlock = { text: summary, kind: "result" };
+    if (level === "collapsed") {
+      return { header, body: [outcome], nextLevelShowsMore: true };
+    }
+    const preview = written.lines.map((text, index) =>
       `${context.style.dim(String(index + 1).padStart(numberWidth))} ${text}`.trimEnd(),
     );
-    const hidden = count - shown.length;
-    if (hidden > 0) {
-      const marker = `… +${hidden} lines`;
-      preview.push(context.style.dim(marker));
-    }
     return {
       header,
-      body: [
-        { text: summary, kind: "result" },
-        { text: preview.join("\n"), kind: "plain" },
-      ],
-      nextLevelShowsMore: hidden > 0,
+      body: [outcome, { text: preview.join("\n"), kind: "plain" }],
+      nextLevelShowsMore: false,
     };
   },
   headerLink(args) {

@@ -1,3 +1,5 @@
+import type { RenderBlock } from "../render-types.ts";
+
 /** What a presentation policy maps to an `ExpansionLevel`. Every element
  *  has a concrete kind (a tool always has its name); policy rules match
  *  kinds through patterns (presentation policy stage 3). */
@@ -9,6 +11,13 @@ export type ElementKind =
   | { readonly kind: "assistantText" }
   | { readonly kind: "thinking" }
   | { readonly kind: "compactSummary" }
+  | { readonly kind: "compactBoundary" }
+  /** EntryContent's `other`: system entries besides the boundary,
+   *  unclassified entries. */
+  | { readonly kind: "other" }
+  /** Text of a user turn that is not a human prompt (isMeta text, task
+   *  notifications, other CLI-injected user text). */
+  | { readonly kind: "injected" }
   /** A call with what it absorbed: its result and hook context. */
   | { readonly kind: "tool"; readonly name: string }
   | { readonly kind: "attachment"; readonly type: string };
@@ -21,4 +30,15 @@ export function sameElementKind(a: ElementKind, b: ElementKind): boolean {
     return a.type === b.type;
   }
   return a.kind === b.kind;
+}
+
+export function blockElementKind(block: RenderBlock): ElementKind {
+  switch (block.type) {
+    case "thinking":
+      return { kind: "thinking" };
+    case "text":
+      return { kind: "assistantText" };
+    case "toolCall":
+      return { kind: "tool", name: block.name };
+  }
 }

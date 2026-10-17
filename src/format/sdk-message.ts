@@ -15,6 +15,10 @@ import type {
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { CompactionMetadata } from "../core/session/file.ts";
+import {
+  frameTextKind,
+  type UserTextKind,
+} from "../core/session/entry-predicates.ts";
 import type {
   RenderAssistant,
   RenderToolResult,
@@ -34,8 +38,9 @@ import {
   userTurnElementKind,
   userTurnRendering,
 } from "../view/entry-view/index.ts";
+import { renderingLines } from "../view/view-block-lines.ts";
 import { messageLevel } from "./message-level.ts";
-import { renderingLines } from "./view-block-lines.ts";
+
 import { toolTextLines } from "./tool-text.ts";
 import type { MessageFormatOptions } from "./types.ts";
 
@@ -69,20 +74,22 @@ export function annotation(content: string): string {
   return `[${truncateText(oneLine(content), ANNOTATION_CHARS)}]`;
 }
 
-/** A result rendered through its call's view. */
+/** A result rendered through its call's view; undefined when its tool is
+ *  hidden. */
 export function toolResultText(
   result: RenderToolResult,
   formatState: FormatState,
   options: MessageFormatOptions,
-): string {
+): string | undefined {
   const call =
     formatState.toolCalls.get(result.toolCallId) ?? UNKNOWN_TOOL_CALL;
-  return toolTextLines(
-    call,
-    messageLevel({ kind: "tool", name: call.name }, options),
-    options.maxToolArgChars,
-    result,
-  ).join("\n");
+  const level = messageLevel(
+    { kind: "tool", name: call.name },
+    options.presentationPolicy,
+  );
+  return level === undefined
+    ? undefined
+    : toolTextLines(call, level, options.maxToolArgChars, result).join("\n");
 }
 
 function formatUser(
@@ -94,35 +101,43 @@ function formatUser(
     message.message.content,
     message.tool_use_result,
   );
-  if (results.length === 0) {
-    return `== user ==\n${userBody(message.message.content, options)}`;
-  }
   // Mixed content (text alongside tool_result blocks) renders both; a
-  // results-only message gets no user header.
-  const text = userBody(message.message.content, options);
+  // results-only or all-hidden message gets no user header.
+  const text = userBody(
+    message.message.content,
+    frameTextKind(message),
+    options,
+  );
   const chunks = text === "" ? [] : [`== user ==\n${text}`];
   for (const result of results) {
-    chunks.push(toolResultText(result, formatState, options));
+    const resultText = toolResultText(result, formatState, options);
+    if (resultText !== undefined) {
+      chunks.push(resultText);
+    }
   }
   return chunks.length === 0 ? undefined : chunks.join("\n\n");
 }
 
-/** The user's text without the speaker header, through its user-turn
- *  views ("" for a tool-result carrier). */
+/** The user's shown text without the speaker header, through its user-turn
+ *  views ("" for a tool-result carrier or when every view is hidden).
+ *  `textKind`: who wrote its text. */
 export function userBody(
   content: SDKUserMessage["message"]["content"],
+  textKind: UserTextKind,
   options: MessageFormatOptions,
 ): string {
   return userTurnViews(content)
-    .flatMap((view) =>
-      renderingLines(
-        userTurnRendering(
-          view,
-          messageLevel(userTurnElementKind(view), options),
-          { maxChars: DEFAULT_FORMAT_WIDTH },
-        ),
-      ),
-    )
+    .flatMap((view) => {
+      const level = messageLevel(
+        userTurnElementKind(view, textKind),
+        options.presentationPolicy,
+      );
+      return level === undefined
+        ? []
+        : renderingLines(
+            userTurnRendering(view, level, { maxChars: DEFAULT_FORMAT_WIDTH }),
+          );
+    })
     .join("\n");
 }
 
@@ -137,11 +152,15 @@ export function assistantBody(
   const thinkingBlocks = rendered.content.flatMap((block) =>
     block.type === "thinking" ? [block.thinking] : [],
   );
-  if (thinkingBlocks.length > 0) {
+  const thinkingLevel = messageLevel(
+    { kind: "thinking" },
+    options.presentationPolicy,
+  );
+  if (thinkingBlocks.length > 0 && thinkingLevel !== undefined) {
     const thinking = textRendering(
       thinkingBlocks.join("\n\n"),
       "thinking",
-      messageLevel({ kind: "thinking" }, options),
+      thinkingLevel,
       { maxChars: DEFAULT_FORMAT_WIDTH },
     );
     lines.push(
@@ -153,24 +172,27 @@ export function assistantBody(
     if (block.type === "toolCall") {
       const call: ToolCall = { name: block.name, input: block.arguments };
       formatState.toolCalls.set(block.id, call);
-      lines.push(
-        ...toolTextLines(
-          call,
-          messageLevel({ kind: "tool", name: call.name }, options),
-          options.maxToolArgChars,
-        ),
+      const level = messageLevel(
+        { kind: "tool", name: call.name },
+        options.presentationPolicy,
       );
+      if (level !== undefined) {
+        lines.push(...toolTextLines(call, level, options.maxToolArgChars));
+      }
     } else if (block.type === "text") {
-      lines.push(
-        ...renderingLines(
-          textRendering(
-            block.text,
-            "markdown",
-            messageLevel({ kind: "assistantText" }, options),
-            { maxChars: DEFAULT_FORMAT_WIDTH },
-          ),
-        ),
+      const level = messageLevel(
+        { kind: "assistantText" },
+        options.presentationPolicy,
       );
+      if (level !== undefined) {
+        lines.push(
+          ...renderingLines(
+            textRendering(block.text, "markdown", level, {
+              maxChars: DEFAULT_FORMAT_WIDTH,
+            }),
+          ),
+        );
+      }
     }
   }
   if (rendered.errorMessage !== undefined) {
@@ -183,13 +205,13 @@ function formatAssistant(
   message: SDKAssistantMessage,
   formatState: FormatState,
   options: MessageFormatOptions,
-): string {
+): string | undefined {
   const body = assistantBody(
     renderAssistant(message.message.content, message.message.stop_reason),
     formatState,
     options,
   );
-  return body === "" ? "== assistant ==" : `== assistant ==\n${body}`;
+  return body === "" ? undefined : `== assistant ==\n${body}`;
 }
 
 export function formatResult(message: SDKMessage & { type: "result" }): string {

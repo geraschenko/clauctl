@@ -11,11 +11,22 @@ import { decodeFormatInput } from "./input.ts";
 import { MessageFormatter } from "./messages.ts";
 import { formatSdkMessage, newFormatState } from "./sdk-message.ts";
 import type { MessageFormatOptions } from "./types.ts";
+import {
+  DEFAULT_POLICY,
+  DEFAULT_SOURCE,
+  parseShow,
+  type PresentationPolicy,
+} from "../view/presentation-policy/index.ts";
 
 const OPTIONS: MessageFormatOptions = {
-  toolResults: "collapsed",
+  presentationPolicy: DEFAULT_POLICY,
   maxToolArgChars: 120,
 };
+
+/** The default policy with every tool at `level` (`--show tool:*=<level>`). */
+function toolsAt(level: string): PresentationPolicy {
+  return [DEFAULT_SOURCE, parseShow(`tool:*=${level}`)];
+}
 
 let uuidCounter = 0;
 function uuid(): string {
@@ -134,16 +145,19 @@ test("an expanded tool header is not clipped to maxToolArgChars", () => {
   const path = `src/${"x".repeat(40)}.ts`;
   const output = formatBody(
     [assistant([toolUse("t1", "Read", { file_path: path })])],
-    { maxToolArgChars: 20, toolResults: "expanded" },
+    { maxToolArgChars: 20, presentationPolicy: toolsAt("expanded") },
   );
   assert.equal(output, `== assistant ==\n[Read: ${path}]\n`);
 });
 
 test("tool results are named by the preceding tool_use id", () => {
-  const output = format([
-    assistant([toolUse("t1", "Edit", { file_path: "a.ts" })]),
-    toolResult("t1", "line1\nline2"),
-  ]);
+  const output = format(
+    [
+      assistant([toolUse("t1", "Edit", { file_path: "a.ts" })]),
+      toolResult("t1", "line1\nline2"),
+    ],
+    { presentationPolicy: toolsAt("collapsed") },
+  );
   assert.match(output, /^\[Edit: a\.ts\]\n⤷ 2 lines$/mu);
 });
 
@@ -151,32 +165,46 @@ test("tool result with no known call falls back to 'tool'", () => {
   assert.match(format([toolResult("mystery", "x")]), /^\[tool\]\n⤷ x$/mu);
 });
 
-test("--tool-results one-line shows the call and a result row, no bodies", () => {
+test("a one-line tool in a run gets its own call line", () => {
   const output = formatBody(
     [
       assistant([toolUse("t1", "Edit", { file_path: "a.ts" })]),
       toolResult("t1", "line1\nline2"),
     ],
-    { toolResults: "one-line" },
+    { presentationPolicy: toolsAt("one-line") },
+  );
+  assert.equal(output, "== assistant ==\n[Edit a.ts → 2L, 11B]\n");
+});
+
+test("a one-line tool outside a run shows the call and a result row, no bodies", () => {
+  const output = formatBody(
+    [
+      assistant([
+        { type: "text", text: "Editing" },
+        toolUse("t1", "Edit", { file_path: "a.ts" }),
+      ]),
+      toolResult("t1", "line1\nline2"),
+    ],
+    { presentationPolicy: toolsAt("one-line") },
   );
   assert.equal(
     output,
-    "== assistant ==\n[Edit: a.ts]\n\n[Edit: 2 lines, 11 bytes]\n",
+    "== assistant ==\nEditing\n[Edit: a.ts]\n\n== assistant ==\n[Edit: 2 lines, 11 bytes]\n",
   );
 });
 
-test("--tool-results expanded shows the whole result text", () => {
+test("tool:*=expanded shows the whole result text", () => {
   const output = format(
     [assistant([toolUse("t1", "Read", {})]), toolResult("t1", "a\nb\nc")],
-    { toolResults: "expanded" },
+    { presentationPolicy: toolsAt("expanded") },
   );
   assert.match(output, /^\[Read\]\n⤷ a\n {2}b\n {2}c$/mu);
 });
 
-test("--tool-results expanded shows a pending call's args below its header", () => {
+test("tool:*=expanded shows a pending call's args below its header", () => {
   const output = formatBody(
     [assistant([toolUse("t1", "Grep", { pattern: "x", glob: "*.ts" })])],
-    { toolResults: "expanded" },
+    { presentationPolicy: toolsAt("expanded") },
   );
   assert.equal(
     output,
@@ -209,10 +237,13 @@ test("collapsed, AskUserQuestion's answers and notes are never cut", () => {
 });
 
 test("a collapsed error result shows its first line", () => {
-  const output = format([
-    assistant([toolUse("t1", "Grep", { pattern: "x" })]),
-    toolResult("t1", "e1\ne2\ne3", true),
-  ]);
+  const output = format(
+    [
+      assistant([toolUse("t1", "Grep", { pattern: "x" })]),
+      toolResult("t1", "e1\ne2\ne3", true),
+    ],
+    { presentationPolicy: toolsAt("collapsed") },
+  );
   assert.match(output, /^\[Grep: pattern: x → error\]\n⤷ e1$/mu);
   assert.doesNotMatch(output, /e2/u);
 });
@@ -369,36 +400,44 @@ test("coalescing renders bare thought when no duration is computable", () => {
   assert.equal(output, "== assistant ==\n[thought]\n");
 });
 
-test("a failed tool result breaks the run and renders normally", () => {
+test("a failed tool result breaks the run and renders at one-line", () => {
   const output = formatBody([
     assistant([toolUse("r1", "Read", { file_path: "a.ts" })]),
     toolResult("r1", "boom", true),
   ]);
   assert.equal(
     output,
-    "== assistant ==\n[Read a.ts]\n\n[Read: a.ts → error]\n⤷ boom\n",
+    "== assistant ==\n[Read a.ts]\n\n[Read → error: boom]\n",
   );
 });
 
-test("bash calls coalesce onto their own lines with aligned result summaries", () => {
-  const output = formatBody([
-    timestamped(user("go"), 1000),
-    timestamped(
-      assistant([
-        { type: "thinking", thinking: "..." },
-        toolUse("r1", "Read", { file_path: "a.ts" }),
-        toolUse("b1", "Bash", { command: "ls" }),
-        toolUse("r2", "Read", { file_path: "b.ts" }),
-        toolUse("b2", "Bash", { command: "wc -l a.ts" }),
-      ]),
-      2000,
-    ),
-    toolResult("r1", "ok"),
-    toolResult("b1", "one\ntwo"),
-    toolResult("r2", "ok"),
-    toolResult("b2", "3 a.ts"),
-    user("done"),
-  ]);
+const ONE_LINE_BASH: PresentationPolicy = [
+  DEFAULT_SOURCE,
+  parseShow("tool:Bash=one-line"),
+];
+
+test("one-line calls coalesce onto their own lines with aligned result summaries", () => {
+  const output = formatBody(
+    [
+      timestamped(user("go"), 1000),
+      timestamped(
+        assistant([
+          { type: "thinking", thinking: "..." },
+          toolUse("r1", "Read", { file_path: "a.ts" }),
+          toolUse("b1", "Bash", { command: "ls" }),
+          toolUse("r2", "Read", { file_path: "b.ts" }),
+          toolUse("b2", "Bash", { command: "wc -l a.ts" }),
+        ]),
+        2000,
+      ),
+      toolResult("r1", "ok"),
+      toolResult("b1", "one\ntwo"),
+      toolResult("r2", "ok"),
+      toolResult("b2", "3 a.ts"),
+      user("done"),
+    ],
+    { presentationPolicy: ONE_LINE_BASH },
+  );
   assert.equal(
     output,
     "== user ==\ngo\n\n" +
@@ -411,20 +450,57 @@ test("bash calls coalesce onto their own lines with aligned result summaries", (
   );
 });
 
-test("a bash call whose result never arrives renders without a summary", () => {
-  const output = formatBody([
-    assistant([toolUse("b1", "Bash", { command: "true" })]),
-  ]);
+test("a call line whose result never arrives renders without a summary", () => {
+  const output = formatBody(
+    [assistant([toolUse("b1", "Bash", { command: "true" })])],
+    { presentationPolicy: ONE_LINE_BASH },
+  );
   assert.equal(output, "== assistant ==\n[Bash true]\n");
 });
 
-test("--tool-results expanded disables coalescing", () => {
+test("by default Bash is collapsed, outside runs", () => {
+  const output = formatBody([
+    assistant([toolUse("r1", "Read", { file_path: "a.ts" })]),
+    toolResult("r1", "ok"),
+    assistant([toolUse("b1", "Bash", { command: "ls" })]),
+    toolResult("b1", "one\ntwo"),
+  ]);
+  assert.equal(
+    output,
+    "== assistant ==\n[Read a.ts]\n\n[Bash: ls]\n\n[Bash: ls]\n⤷ 2 lines\n",
+  );
+});
+
+test("hidden elements print nothing and stay out of runs", () => {
+  const output = formatBody(
+    [
+      assistant([
+        { type: "thinking", thinking: "..." },
+        toolUse("r1", "Read", { file_path: "a.ts" }),
+        toolUse("b1", "Bash", { command: "ls" }),
+      ]),
+      toolResult("r1", "ok"),
+      toolResult("b1", "one"),
+      assistant([{ type: "text", text: "secret" }]),
+    ],
+    {
+      presentationPolicy: [
+        DEFAULT_SOURCE,
+        parseShow("*=hidden"),
+        parseShow("tool:Bash=one-line"),
+      ],
+    },
+  );
+  assert.equal(output, "== assistant ==\n[Bash ls → 1L, 3B]\n");
+});
+
+test("tool:*=expanded disables coalescing", () => {
   const output = formatBody(
     [
       assistant([toolUse("r1", "Read", { file_path: "a.ts" })]),
       toolResult("r1", "ok"),
     ],
-    { toolResults: "expanded" },
+    { presentationPolicy: toolsAt("expanded") },
   );
   assert.equal(output, "== assistant ==\n[Read: a.ts]\n\n[Read: a.ts]\n⤷ ok\n");
 });
@@ -512,4 +588,31 @@ test("formatted entries ≡ their projected records piped back as message JSONL"
   }
   piped += formatter.end();
   assert.equal(piped, direct);
+});
+
+test("user text the human did not type is injected, hideable apart from prompts", () => {
+  const entries = [
+    entry({
+      type: "user",
+      version: "2.1.200",
+      origin: { kind: "human" },
+      message: { role: "user", content: "typed" },
+    }),
+    entry({
+      type: "user",
+      version: "2.1.200",
+      origin: { kind: "task-notification" },
+      message: { role: "user", content: "notified" },
+    }),
+  ];
+  assert.equal(
+    formatBody(entries),
+    "== user ==\ntyped\n\n== user ==\nnotified\n",
+  );
+  assert.equal(
+    formatBody(entries, {
+      presentationPolicy: [DEFAULT_SOURCE, parseShow("injected=hidden")],
+    }),
+    "== user ==\ntyped\n",
+  );
 });

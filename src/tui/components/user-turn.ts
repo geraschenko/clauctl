@@ -12,6 +12,7 @@ import {
 } from "../../view/entry-view/index.ts";
 import type { UserTurnView } from "../../view/sdk-render.ts";
 import { type CommandView, UserCommandComponent } from "./user-command.ts";
+import type { UserTextKind } from "../../core/session/entry-predicates.ts";
 import { UserMessageComponent } from "./user-message.ts";
 
 export const isOutputView = (view: UserTurnView): boolean =>
@@ -19,6 +20,7 @@ export const isOutputView = (view: UserTurnView): boolean =>
 
 export interface UserTurnExpansionLevels {
   readonly prompt: ExpansionLevel;
+  readonly injected: ExpansionLevel;
   readonly command: ExpansionLevel;
 }
 
@@ -31,6 +33,8 @@ interface CommandChild {
 
 export class UserTurnComponent extends Container {
   private userTurnExpansionLevels: UserTurnExpansionLevels;
+  /** Who wrote the turn's text: it takes that kind's level. */
+  private readonly textKind: UserTextKind;
   /** Output attached after rendering (a later frame or entry); re-applied
    *  on every re-render. */
   private attachedOutput: string | undefined;
@@ -39,9 +43,11 @@ export class UserTurnComponent extends Container {
 
   constructor(
     views: readonly UserTurnView[],
+    textKind: UserTextKind,
     expansionLevels: UserTurnExpansionLevels,
   ) {
     super();
+    this.textKind = textKind;
     this.userTurnExpansionLevels = expansionLevels;
     this.updateContent(views);
   }
@@ -55,7 +61,10 @@ export class UserTurnComponent extends Container {
         case "prompt":
         case "contextTag":
           this.addChild(
-            new UserMessageComponent(view, this.userTurnExpansionLevels.prompt),
+            new UserMessageComponent(
+              view,
+              this.textLevel(this.userTurnExpansionLevels),
+            ),
           );
           break;
         case "slashCommand":
@@ -96,8 +105,17 @@ export class UserTurnComponent extends Container {
       if (child instanceof UserCommandComponent) {
         child.setExpansionLevel(expansionLevels.command);
       } else if (child instanceof UserMessageComponent) {
-        child.setExpansionLevel(expansionLevels.prompt);
+        child.setExpansionLevel(this.textLevel(expansionLevels));
       }
+    }
+  }
+
+  private textLevel(expansionLevels: UserTurnExpansionLevels): ExpansionLevel {
+    switch (this.textKind) {
+      case "prompt":
+        return expansionLevels.prompt;
+      case "injected":
+        return expansionLevels.injected;
     }
   }
 

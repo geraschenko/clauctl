@@ -1,4 +1,9 @@
-export { entryRow, UNKNOWN_TOOL_CALL } from "./entry-view.ts";
+export {
+  entryRendering,
+  shownEntry,
+  UNKNOWN_TOOL_CALL,
+  type ShownEntry,
+} from "./entry-view.ts";
 export { entryContent, type EntryContent } from "./entry-content.ts";
 export { attachmentRendering } from "./attachment-view/index.ts";
 export {
@@ -11,8 +16,16 @@ export {
   userTurnElementKind,
   userTurnRendering,
 } from "./user-turn-view.ts";
-export { type ExpansionLevel, type ShownLevel } from "./expansion-level.ts";
-export { type ElementKind, sameElementKind } from "./element-kind.ts";
+export {
+  EXPANSION_LEVELS,
+  type ExpansionLevel,
+  type ShownLevel,
+} from "./expansion-level.ts";
+export {
+  blockElementKind,
+  type ElementKind,
+  sameElementKind,
+} from "./element-kind.ts";
 export {
   type CoalescedClause,
   type TextRendering,
@@ -22,7 +35,6 @@ export {
   formatToolArguments,
   oneLineHeader,
   PREFERRED_ARG_KEYS,
-  READ_ONLY_TOOLS,
   stringArg,
   type ToolHeader,
   type ToolInputMap,

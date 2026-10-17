@@ -17,28 +17,26 @@ import {
   type TreeNodeStr,
 } from "../core/tree/nodes.ts";
 import { dagLineText } from "../view/dag-lines.ts";
+import { treeLines } from "../view/tree-lines.ts";
 import {
-  passesFilter,
-  treeLines,
-  type FilterMode,
-} from "../view/tree-lines.ts";
+  policyLevel,
+  type PresentationPolicy,
+} from "../view/presentation-policy/index.ts";
 import type { SnapshotDocument } from "./input.ts";
 
-// The `--filter` choices; commands reach view only through format.
-export { FILTER_MODES } from "../view/tree-lines.ts";
-
-/** `format tree` / CLI options: the filter is one of the named modes. */
+/** `format tree` / CLI options. `fullTree`: buildTree's output verbatim
+ *  instead of the display tree. */
 export interface TreeFormatOptions {
-  filter: FilterMode;
+  presentationPolicy: PresentationPolicy;
+  fullTree: boolean;
   width: number;
   omitUuids: boolean;
   sizes: boolean;
 }
 
 /** Whole-input formatter for `format tree`: builds the tree from the
- * snapshot's entries, renders treeLines + the cursor line. `raw` mode
- * renders buildTree's output verbatim; every other mode renders the
- * display tree, with a hidden leaf occurrence mapped to its nearest
+ * snapshot's entries, renders treeLines + the cursor line. The display
+ * tree (unless `fullTree`) has a hidden leaf occurrence mapped to its nearest
  * visible row (the `[cursor: …]` line keeps the true leaf uuid). Relink
  * diagnostics are declared-ignored: interleaving them with the rendered
  * tree would corrupt the output, and invalid relinks still render
@@ -51,7 +49,7 @@ export function formatSnapshotDocument(
   const fullTree = buildTree(snapshot.entries, () => {});
   let parentMap: ParentMap;
   let currentLeafId: TreeNodeStr | null;
-  if (options.filter === "raw") {
+  if (options.fullTree) {
     parentMap = fullTree;
     currentLeafId =
       snapshot.leaf === null ? null : formatTreeNodeRef(snapshot.leaf);
@@ -73,9 +71,10 @@ export function formatSnapshotDocument(
     trackToolCalls(entry, toolCalls);
   }
   const lines = treeLines(parentMap, byUuid, currentLeafId, toolCalls, {
-    ...options,
-    filter: (id, entry) =>
-      passesFilter(entry, id === currentLeafId, options.filter),
+    levelOf: (kind) => policyLevel(options.presentationPolicy, kind),
+    width: options.width,
+    omitUuids: options.omitUuids,
+    sizes: options.sizes,
   }).map((line) => dagLineText(line, options.width));
   lines.push(`[cursor: ${snapshot.leaf?.uuid ?? "null"}]`);
   return `${lines.join("\n")}\n`;

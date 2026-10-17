@@ -7,6 +7,7 @@
  * keybindings and the AgentEvent → component dispatch.
  */
 
+import { DEFAULT_POLICY } from "../../view/presentation-policy/index.ts";
 import {
   Container,
   getKeybindings,
@@ -325,6 +326,7 @@ export class InteractiveMode {
   private freshTranscript(): Transcript {
     const transcript = new Transcript(
       this.chatContainer,
+      DEFAULT_POLICY,
       this.settings.showResolvedBoundary,
     );
     transcript.setCwd(this.agentState.cwd);

@@ -35,9 +35,11 @@
  * (`coalesced-line.ts`). Thinking durations: `TimeTracker`.
  */
 
+import type { PresentationPolicy } from "../../view/presentation-policy/index.ts";
 import type { UUID } from "node:crypto";
 import { type Component, Container } from "@earendil-works/pi-tui";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { UserTextKind } from "../../core/session/entry-predicates.ts";
 import {
   hookAdditionalContext,
   type SessionEntry,
@@ -151,8 +153,15 @@ export class Transcript {
    *  `showResolvedBoundary` setting asks for it. */
   private readonly pendingBoundary: PendingBoundaryComponent | undefined;
 
-  constructor(container: Container, showResolvedBoundary = false) {
+  private readonly presentationPolicy: PresentationPolicy;
+
+  constructor(
+    container: Container,
+    presentationPolicy: PresentationPolicy,
+    showResolvedBoundary = false,
+  ) {
     this.container = container;
+    this.presentationPolicy = presentationPolicy;
     this.pendingBoundary = showResolvedBoundary
       ? new PendingBoundaryComponent()
       : undefined;
@@ -377,6 +386,7 @@ export class Transcript {
       this.addUserContent(
         frame.interruptMarker,
         frame.views,
+        frame.textKind,
         frame.uuid,
         part,
         outputTarget,
@@ -415,6 +425,7 @@ export class Transcript {
       if (this.firstRender(message.uuid)) {
         this.addUserTurn(
           [{ kind: "commandOutput", text: message.content }],
+          "injected",
           message.uuid,
           part,
           this.lastUserTurnItem(),
@@ -460,6 +471,7 @@ export class Transcript {
   private addUserContent(
     marker: string | undefined,
     views: readonly UserTurnView[],
+    textKind: UserTextKind,
     key: UUID | undefined,
     part: ItemPart,
     outputTarget: UserTurnItem | undefined,
@@ -469,7 +481,7 @@ export class Transcript {
         this.addPlain(bannerComponent({ text: marker }), key, part);
       }
     } else if (views.length > 0 && this.firstRender(key)) {
-      this.addUserTurn(views, key, part, outputTarget);
+      this.addUserTurn(views, textKind, key, part, outputTarget);
     }
   }
 
@@ -487,6 +499,7 @@ export class Transcript {
    *  standalone output turn. */
   private addUserTurn(
     views: readonly UserTurnView[],
+    textKind: UserTextKind,
     uuid: UUID | undefined,
     part: ItemPart,
     outputTarget: UserTurnItem | undefined,
@@ -503,7 +516,8 @@ export class Transcript {
     }
     const component = new UserTurnComponent(
       views,
-      userTurnExpansionLevels(this.transcriptToggles),
+      textKind,
+      userTurnExpansionLevels(this.presentationPolicy, this.transcriptToggles),
     );
     const item: UserTurnItem = { kind: "userTurn", uuid, component };
     this.addItem(item, part);
@@ -536,7 +550,11 @@ export class Transcript {
     if (this.firstRender(uuid)) {
       const component = new CompactSummaryComponent(text);
       component.setExpansionLevel(
-        transcriptLevel({ kind: "compactSummary" }, this.transcriptToggles),
+        transcriptLevel(
+          { kind: "compactSummary" },
+          this.presentationPolicy,
+          this.transcriptToggles,
+        ),
       );
       this.compactSummaries.push(component);
       this.addPlain(component, uuid, part);
@@ -591,6 +609,7 @@ export class Transcript {
               content,
               transcriptLevel(
                 { kind: "attachment", type: content.type },
+                this.presentationPolicy,
                 this.transcriptToggles,
               ),
             ),
@@ -742,7 +761,10 @@ export class Transcript {
     };
     this.applyToolLevels();
     this.applyAttachmentLevels();
-    const turnExpansionLevels = userTurnExpansionLevels(this.transcriptToggles);
+    const turnExpansionLevels = userTurnExpansionLevels(
+      this.presentationPolicy,
+      this.transcriptToggles,
+    );
     for (const item of [...this.items.resolved, ...this.items.pending]) {
       if (item.kind === "userTurn") {
         item.component.setExpansionLevels(turnExpansionLevels);
@@ -758,6 +780,7 @@ export class Transcript {
     };
     const level = transcriptLevel(
       { kind: "compactSummary" },
+      this.presentationPolicy,
       this.transcriptToggles,
     );
     for (const component of this.compactSummaries) {
@@ -768,7 +791,10 @@ export class Transcript {
 
   setShowThinking(show: boolean): void {
     this.transcriptToggles = { ...this.transcriptToggles, showThinking: show };
-    const expansionLevels = assistantExpansionLevels(this.transcriptToggles);
+    const expansionLevels = assistantExpansionLevels(
+      this.presentationPolicy,
+      this.transcriptToggles,
+    );
     for (const component of this.assistantComponents) {
       component.setExpansionLevels(expansionLevels);
     }
@@ -780,6 +806,7 @@ export class Transcript {
   private toolLevel(tool: ToolExecutionComponent): ExpansionLevel {
     return transcriptLevel(
       { kind: "tool", name: tool.toolName },
+      this.presentationPolicy,
       this.transcriptToggles,
     );
   }
@@ -796,6 +823,7 @@ export class Transcript {
         item.component.setExpansionLevel(
           transcriptLevel(
             { kind: "attachment", type: item.component.attachmentType },
+            this.presentationPolicy,
             this.transcriptToggles,
           ),
         );
@@ -829,7 +857,7 @@ export class Transcript {
   ): AssistantMessageComponent {
     const component = new AssistantMessageComponent(
       rendered,
-      assistantExpansionLevels(this.transcriptToggles),
+      assistantExpansionLevels(this.presentationPolicy, this.transcriptToggles),
     );
     this.assistantComponents.push(component);
     return component;
