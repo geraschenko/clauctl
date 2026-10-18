@@ -26,18 +26,19 @@ import type {
 import {
   renderAssistant,
   toolResultsOfContent,
-  userTurnViews,
+  userTurnParts,
 } from "../view/sdk-render.ts";
 import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
 import { oneLine, truncateText } from "../core/generated/text.ts";
 import type { ToolCall } from "../core/session/track-tool-calls.ts";
 import {
-  textRendering,
+  markdownTextView,
+  thinkingView,
   thinkingSummary,
   UNKNOWN_TOOL_CALL,
-  userTurnElementKind,
-  userTurnRendering,
-} from "../view/entry-view/index.ts";
+  userTurnPartElementKind,
+  userTurnPartView,
+} from "../view/element-view/index.ts";
 import { renderingLines } from "../view/view-block-lines.ts";
 import { messageLevel } from "./message-level.ts";
 
@@ -119,23 +120,25 @@ function formatUser(
 }
 
 /** The user's shown text without the speaker header, through its user-turn
- *  views ("" for a tool-result carrier or when every view is hidden).
+ *  parts ("" for a tool-result carrier or when every part is hidden).
  *  `textKind`: who wrote its text. */
 export function userBody(
   content: SDKUserMessage["message"]["content"],
   textKind: UserTextKind,
   options: MessageFormatOptions,
 ): string {
-  return userTurnViews(content)
-    .flatMap((view) => {
+  return userTurnParts(content)
+    .flatMap((part) => {
       const level = messageLevel(
-        userTurnElementKind(view, textKind),
+        userTurnPartElementKind(part, textKind),
         options.presentationPolicy,
       );
       return level === undefined
         ? []
         : renderingLines(
-            userTurnRendering(view, level, { maxChars: DEFAULT_FORMAT_WIDTH }),
+            userTurnPartView.render(part, level, {
+              maxChars: DEFAULT_FORMAT_WIDTH,
+            }),
           );
     })
     .join("\n");
@@ -157,9 +160,8 @@ export function assistantBody(
     options.presentationPolicy,
   );
   if (thinkingBlocks.length > 0 && thinkingLevel !== undefined) {
-    const thinking = textRendering(
+    const thinking = thinkingView.render(
       thinkingBlocks.join("\n\n"),
-      "thinking",
       thinkingLevel,
       { maxChars: DEFAULT_FORMAT_WIDTH },
     );
@@ -187,7 +189,7 @@ export function assistantBody(
       if (level !== undefined) {
         lines.push(
           ...renderingLines(
-            textRendering(block.text, "markdown", level, {
+            markdownTextView.render(block.text, level, {
               maxChars: DEFAULT_FORMAT_WIDTH,
             }),
           ),

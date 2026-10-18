@@ -1,0 +1,443 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { SessionEntry } from "../../core/session/file.ts";
+import { entryRendering, shownEntry } from "./shown-entry.ts";
+import type { ElementKind, ExpansionLevel } from "../element-view/index.ts";
+import type { ToolCall } from "../../core/session/track-tool-calls.ts";
+
+const WIDTH = 80;
+const NO_TOOLS: ReadonlyMap<string, ToolCall> = new Map();
+const EVERY_ELEMENT_LEVEL = (): ExpansionLevel => "one-line";
+
+interface Row {
+  readonly glyph: string;
+  readonly header: string;
+  readonly size: number;
+}
+
+/** The entry's row at `levelOf`; undefined when nothing is shown. */
+function rowOf(
+  entry: SessionEntry,
+  toolCalls: ReadonlyMap<string, ToolCall>,
+  levelOf: (kind: ElementKind) => ExpansionLevel,
+  maxChars: number,
+): Row | undefined {
+  const shown = shownEntry(entry, toolCalls, levelOf);
+  return shown === undefined
+    ? undefined
+    : {
+        glyph: shown.glyph,
+        header: entryRendering(shown, toolCalls, levelOf, maxChars).header,
+        size: shown.size,
+      };
+}
+
+/** The row with every element shown (it always exists). */
+function shownRow(
+  entry: SessionEntry,
+  toolCalls: ReadonlyMap<string, ToolCall>,
+  maxChars: number,
+): Row {
+  const row = rowOf(entry, toolCalls, EVERY_ELEMENT_LEVEL, maxChars);
+  assert.ok(row !== undefined);
+  return row;
+}
+
+/** `<glyph> <summary> <size>` of an entry, the shape every sink derives. */
+function viewOf(
+  entry: SessionEntry,
+  toolCalls: ReadonlyMap<string, ToolCall> = NO_TOOLS,
+): [string, string, number] {
+  const row = shownRow(entry, toolCalls, WIDTH);
+  return [row.glyph, row.header, row.size];
+}
+
+function userEntry(
+  content: unknown,
+  extra: Record<string, unknown> = {},
+): SessionEntry {
+  return {
+    type: "user",
+    version: "2.1.258",
+    origin: { kind: "human" },
+    message: { role: "user", content },
+    ...extra,
+  };
+}
+
+function assistantEntry(
+  content: unknown,
+  extra: Record<string, unknown> = {},
+): SessionEntry {
+  return {
+    type: "assistant",
+    message: { role: "assistant", content, stop_reason: "end_turn", ...extra },
+  };
+}
+
+test("compact boundary and compact summary", () => {
+  assert.deepEqual(
+    viewOf({
+      type: "system",
+      subtype: "compact_boundary",
+      compactMetadata: { preTokens: 42_000 },
+    }),
+    ["═", "[compaction: 42k tokens]", 0],
+  );
+  assert.deepEqual(viewOf({ type: "system", subtype: "compact_boundary" }), [
+    "═",
+    "[compaction]",
+    0,
+  ]);
+  assert.deepEqual(
+    viewOf(
+      userEntry("earlier\nwe", { isCompactSummary: true, origin: undefined }),
+    ),
+    ["□", "earlier we", 10],
+  );
+});
+
+test("prompts: typed and steered", () => {
+  assert.deepEqual(viewOf(userEntry("hi\n there")), ["❯", "hi there", 9]);
+  assert.deepEqual(
+    viewOf({
+      type: "attachment",
+      attachment: {
+        type: "queued_command",
+        prompt: "also\nsay",
+        source_uuid: "x",
+      },
+    }),
+    ["❯", "also say", 8],
+  );
+});
+
+test("attachments: type-prefixed view summary, sized by the wire rendering", () => {
+  // A `rendered` snapshot is the size, wrapper included.
+  assert.deepEqual(
+    viewOf({
+      type: "attachment",
+      attachment: { type: "file", displayPath: "a.ts" },
+      rendered: [{ content: "<system-reminder>\nabc\n</system-reminder>" }],
+    }),
+    ["⎘", "file: a.ts", 40],
+  );
+  // Without a snapshot the renderer's fallback guess is the size; an
+  // empty view summary leaves the bare type.
+  assert.deepEqual(
+    viewOf({ type: "attachment", attachment: { type: "date_change" } }),
+    ["⎘", "date_change", '{"type":"date_change"}'.length],
+  );
+  // The CLI renders nothing for this type: never reaches the assistant.
+  assert.deepEqual(
+    viewOf({
+      type: "attachment",
+      attachment: { type: "todo_reminder", content: [{ id: 1 }] },
+    }),
+    ["·", "todo_reminder: 1 item", 0],
+  );
+});
+
+test("tool results: named through the tool-name map, error glyph, content size", () => {
+  const result = (isError: boolean): SessionEntry => ({
+    type: "user",
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "t1",
+          content: [{ type: "text", text: "abc" }, { type: "image" }],
+          ...(isError && { is_error: true }),
+        },
+        { type: "tool_result", tool_use_id: "t2", content: "de" },
+      ],
+    },
+  });
+  assert.deepEqual(viewOf(result(false)), [
+    "⤷",
+    "[tool: abc]",
+    3 + '{"type":"image"}'.length + 2,
+  ]);
+  const toolCalls = new Map([["t1", { name: "Read", input: {} }]]);
+  assert.deepEqual(viewOf(result(true), toolCalls).slice(0, 2), [
+    "✗",
+    "[Read → error: abc]",
+  ]);
+  // A failure in a later or malformed (id-less) block marks the entry too.
+  // The row shows the failing block (t2's call is unknown here).
+  for (const [failed, summary] of [
+    [
+      { type: "tool_result", tool_use_id: "t2", content: "x", is_error: true },
+      "[tool → error: x]",
+    ],
+    [
+      { type: "tool_result", content: "x", is_error: true },
+      "[Read: ok → error]",
+    ],
+  ] as const) {
+    const entry: SessionEntry = {
+      type: "user",
+      message: {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "t1", content: "ok" },
+          failed,
+        ],
+      },
+    };
+    assert.deepEqual(viewOf(entry, toolCalls).slice(0, 2), ["✗", summary]);
+  }
+});
+
+test("tool results: the call's view resolves the header from the entry's structured result", () => {
+  const question = {
+    question: "Cats or dogs?",
+    options: [{ label: "Cats" }, { label: "Dogs" }],
+  };
+  const toolCalls = new Map([
+    ["q1", { name: "AskUserQuestion", input: { questions: [question] } }],
+  ]);
+  const entry: SessionEntry = {
+    type: "user",
+    message: {
+      role: "user",
+      content: [{ type: "tool_result", tool_use_id: "q1", content: "…" }],
+    },
+    toolUseResult: { answers: { "Cats or dogs?": "Dogs" } },
+  };
+  assert.deepEqual(viewOf(entry, toolCalls).slice(0, 2), [
+    "⤷",
+    "[AskUserQuestion, user answered: · Cats or dogs? → Dogs]",
+  ]);
+});
+
+test("user text that is not a prompt", () => {
+  assert.deepEqual(
+    viewOf(userEntry("<command-name>/x</command-name>", { origin: undefined })),
+    ["◌", "/x", 31],
+  );
+});
+
+test("assistant: thinking, tool headers, text, stop reason, sizes", () => {
+  assert.deepEqual(
+    viewOf(
+      assistantEntry(
+        [
+          { type: "thinking", thinking: "hmm\n  hm" },
+          {
+            type: "tool_use",
+            id: "t1",
+            name: "Bash",
+            input: { description: "List", command: "ls\n-la", timeout: 5 },
+          },
+          { type: "text", text: "Looking." },
+        ],
+        { stop_reason: "tool_use" },
+      ),
+    ),
+    [
+      "▸",
+      "[thinking] hmm hm [Bash: List — ls -la] Looking.",
+      8 + (4 + 6 + 1) + 8,
+    ],
+  );
+  // All-thinking: the CLI drops the message from the wire.
+  assert.deepEqual(
+    viewOf(assistantEntry([{ type: "thinking", thinking: "" }])),
+    ["·", "[thinking]", 0],
+  );
+  assert.deepEqual(
+    viewOf(assistantEntry([{ type: "redacted_thinking", data: "x" }])),
+    ["·", "(no content)", 0],
+  );
+  assert.deepEqual(
+    viewOf(
+      assistantEntry([
+        { type: "thinking", thinking: "hm" },
+        { type: "text", text: "" },
+      ]),
+    ),
+    ["●", "[thinking] hm", 2],
+  );
+  assert.deepEqual(viewOf(assistantEntry([], { stop_reason: "refusal" })), [
+    "●",
+    "(refusal)",
+    0,
+  ]);
+  assert.deepEqual(viewOf(assistantEntry([])), ["●", "(no content)", 0]);
+  // A string content is both the summary and the size.
+  assert.deepEqual(viewOf(assistantEntry("plain\ntext")), [
+    "●",
+    "plain text",
+    10,
+  ]);
+  // Header parts use the tool's display name and the entry's cwd.
+  assert.deepEqual(
+    viewOf({
+      ...assistantEntry([
+        {
+          type: "tool_use",
+          id: "t1",
+          name: "Read",
+          input: { file_path: "/repo/a.ts" },
+        },
+        {
+          type: "tool_use",
+          id: "t2",
+          name: "WebSearch",
+          input: { query: "q" },
+        },
+        { type: "tool_use", id: "t3", name: "Grep", input: "not a record" },
+      ]),
+      cwd: "/repo",
+    }).slice(0, 2),
+    ["▸", '[Read: a.ts] [Web Search: "q"] [Grep: not a record]'],
+  );
+});
+
+test("headers are cut to maxChars", () => {
+  assert.equal(
+    shownRow(userEntry("x".repeat(1000)), NO_TOOLS, 10).header.length,
+    10,
+  );
+});
+
+test("other: bookkeeping summaries, else type and subtype", () => {
+  assert.deepEqual(viewOf({ type: "mode", mode: "normal" }), [
+    "·",
+    "normal",
+    0,
+  ]);
+  assert.deepEqual(viewOf({ type: "system", subtype: "local_command" }), [
+    "·",
+    "system: local_command",
+    0,
+  ]);
+  assert.deepEqual(viewOf({ type: "system" }), ["·", "system", 0]);
+  assert.deepEqual(viewOf({ type: "new-type", subtype: "s" }), [
+    "·",
+    "new-type: s",
+    0,
+  ]);
+  assert.deepEqual(viewOf({}), ["·", "unknown", 0]);
+});
+
+test("assistant blocks missing the fields the conversions read classify as other, not a crash", () => {
+  for (const block of [
+    { type: "thinking" },
+    { type: "text", text: 3 },
+    { type: "tool_use", id: "t1" },
+  ]) {
+    const row = shownRow(assistantEntry([block]), NO_TOOLS, WIDTH);
+    assert.equal(typeof row.header, "string");
+  }
+});
+
+/** Hides the named kinds (`tool:<Name>` for tools), shows the rest. */
+function hiding(...hidden: string[]): (kind: ElementKind) => ExpansionLevel {
+  return (kind) =>
+    hidden.includes(kind.kind === "tool" ? `tool:${kind.name}` : kind.kind)
+      ? "hidden"
+      : "one-line";
+}
+
+function summaryOf(
+  entry: SessionEntry,
+  levelOf: (kind: ElementKind) => ExpansionLevel,
+  toolCalls: ReadonlyMap<string, ToolCall> = NO_TOOLS,
+): string | undefined {
+  return rowOf(entry, toolCalls, levelOf, WIDTH)?.header;
+}
+
+test("hidden elements drop out of the summary; the glyph keeps the whole entry", () => {
+  const entry = assistantEntry([
+    { type: "thinking", thinking: "hmm" },
+    { type: "tool_use", id: "t1", name: "Read", input: { file_path: "a" } },
+    { type: "text", text: "done" },
+  ]);
+  const row = rowOf(entry, NO_TOOLS, hiding("thinking", "tool:Read"), WIDTH);
+  assert.deepEqual([row?.glyph, row?.header], ["▸", "done"]);
+  assert.equal(
+    summaryOf(entry, hiding("thinking", "tool:Read", "assistantText")),
+    undefined,
+  );
+});
+
+test("an abnormal stop shows its row with every element hidden", () => {
+  const entry = assistantEntry([{ type: "text", text: "" }], {
+    stop_reason: "refusal",
+  });
+  assert.equal(summaryOf(entry, hiding("assistantText")), "(refusal)");
+});
+
+test("absorbed entries take their call's tool kind", () => {
+  const toolCalls = new Map([
+    ["t1", { name: "Read", input: {} }],
+    ["t2", { name: "Bash", input: {} }],
+  ]);
+  const results: SessionEntry = {
+    type: "user",
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "t1",
+          content: "a",
+          is_error: true,
+        },
+        { type: "tool_result", tool_use_id: "t2", content: "b" },
+      ],
+    },
+  };
+  // The hidden Read's failure neither shows nor marks the summary.
+  assert.equal(summaryOf(results, hiding("tool:Read"), toolCalls), "[Bash: b]");
+  assert.equal(
+    summaryOf(results, hiding("tool:Read", "tool:Bash"), toolCalls),
+    undefined,
+  );
+  const hookContext: SessionEntry = {
+    type: "attachment",
+    attachment: {
+      type: "hook_additional_context",
+      toolUseID: "t2",
+      hookName: "PostToolUse",
+      content: ["note"],
+    },
+  };
+  assert.equal(
+    summaryOf(hookContext, hiding("tool:Bash"), toolCalls),
+    undefined,
+  );
+  assert.notEqual(
+    summaryOf(hookContext, hiding("attachment"), toolCalls),
+    undefined,
+  );
+});
+
+test("user text is prompt or injected by the turn's origin", () => {
+  assert.equal(summaryOf(userEntry("hi"), hiding("injected")), "hi");
+  assert.equal(summaryOf(userEntry("hi"), hiding("prompt")), undefined);
+  const injected = userEntry("note", { origin: undefined, isMeta: true });
+  assert.equal(summaryOf(injected, hiding("injected")), undefined);
+});
+
+test("an entry without elements counts as one of its default kind", () => {
+  assert.equal(summaryOf(assistantEntry([]), hiding()), "(no content)");
+  assert.equal(
+    summaryOf(assistantEntry([]), hiding("assistantText")),
+    undefined,
+  );
+});
+
+test("a multi-line command's row header is one line", () => {
+  const entry: SessionEntry = {
+    type: "user",
+    message: {
+      role: "user",
+      content: "<bash-input>echo a\n  echo   b</bash-input>",
+    },
+  };
+  assert.equal(shownRow(entry, NO_TOOLS, WIDTH).header, "! echo a echo b");
+});

@@ -571,7 +571,29 @@ Tracer order: policy core first (every sink needs it), then each sink.
       (`nextLevelShowsMore: true`), expanded adds the diff / every numbered
       line. TODOs removed; tool-view.test.ts's `hangingBlock` renders at
       expanded, collapsed Write pinned. `npm run ready` green.
-- [ ] I9. Critical review (review.md), docs, overview WORK LOG. Still to
+- [x] I9. Moved to stage 3.5 (stage-3.5-element-views.md, step 6), done
+      there.
+      Critical review (fresh-context sub-agent, during 3.5) found, open
+      for Anton's decision:
+      - R2a. The tree never shows Edit's diff or Write's preview: the
+      call row has no result (args JSON body), and the result row keeps
+      only "result" blocks while the diff/preview are "plain".
+      - R2b. `compact-summary`, `compact-boundary` and `other` are ignored
+      by the message sinks: `entryToSessionMessage` drops
+      `isCompactSummary` (the summary prints as prompt/injected text,
+      expanded); `renderControl` prints `[compaction…]` and system
+      annotations unconditionally. Criterion 5's "compact summary
+      collapsed" is not true.
+      - R2c. A record whose elements are all hidden splits an open run in
+      `format messages` (`--show thinking=hidden` turns `[thought; Read
+        a, b]` into two blocks). Stage 4 rewrites runs.
+      - R2d. Untested: Edit/Write expanded in `format messages`; `/tree`
+      rows (criterion 8).
+      - Fixed in 3.5: stale "filter" comments (entry-predicates.ts,
+      build-tree.ts, tree-selector.ts) and DEFAULT_MESSAGE_FORMAT_OPTIONS'
+      doc. Doc gap: Type design/Data flow still describe `entryRow`,
+      `DagRow.body`, `isHumanPrompt`; Implementation-Time Decision 1's
+      "until the sync" is stale (variadicParsedFlag synced). Original list: critical review (review.md), docs, overview WORK LOG. Still to
       do: grep docs/ and skills for `--filter`, `--tool-results`,
       `FILTER_MODES`, `passesFilter` (format-tree.md, tree-presentation.md,
       entry-views.md, the overview spec); the transcript test named

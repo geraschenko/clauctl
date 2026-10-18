@@ -1,5 +1,5 @@
 /**
- * Per-tool permission dialog content (title / body / question), replicating
+ * Per-tool permission dialog content (PermissionRendering), replicating
  * claude's prompts (scripts/tui-parity/capture-dialogs.ts captures the
  * bundled version's dialogs).
  * TUI-specific — a dialog, not transcript formatting — so it lives beside
@@ -15,7 +15,7 @@ import {
   type ToolName,
   type ToolViewContext,
   toolViewFor,
-} from "../view/entry-view/index.ts";
+} from "../view/element-view/index.ts";
 
 /** A body line the component widens to a full-width `╌` rule. */
 export const DASHED_RULE = "╌";
@@ -24,11 +24,16 @@ export const DASHED_RULE = "╌";
  *  or a markdown block the component renders. */
 export type PermissionBodyLine = string | { markdown: string };
 
-export interface PermissionView<A> {
-  title(args: A): string;
-  question(args: A): string;
+/** What a permission dialog shows above its options. */
+export interface PermissionRendering {
+  readonly title: string;
+  readonly question: string;
   /** Body lines; the component indents and rules them. */
-  body(args: A, context: ToolViewContext): PermissionBodyLine[];
+  readonly body: readonly PermissionBodyLine[];
+}
+
+export interface PermissionView<A> {
+  render(args: A, context: ToolViewContext): PermissionRendering;
 }
 
 /** ExitPlanMode is not among the generated tool inputs. */
@@ -48,63 +53,69 @@ export const permissionViews: {
   // Decided divergence: claude puts the description under the command;
   // the title carries it here so the body is the command alone.
   Bash: {
-    title(args) {
+    render(args) {
       const description = stringArg(args, "description");
-      return description === undefined
-        ? "Bash command"
-        : `Bash: ${description}`;
+      return {
+        title:
+          description === undefined ? "Bash command" : `Bash: ${description}`,
+        question: PROCEED,
+        body: [stringArg(args, "command") ?? ""],
+      };
     },
-    question: () => PROCEED,
-    body: (args) => [stringArg(args, "command") ?? ""],
   },
   Edit: {
-    title: () => "Edit file",
-    question: (args) =>
-      `Do you want to make this edit to ${basename(stringArg(args, "file_path") ?? "")}?`,
-    // Decided divergence from claude's numbered file diff: the replacement
-    // itself, unnumbered (the diff exists only once the tool has run).
-    body(args, { style }) {
-      return [
-        basename(stringArg(args, "file_path") ?? ""),
-        DASHED_RULE,
-        ...lines(stringArg(args, "old_string") ?? "").map((line) =>
-          style.error(`-${line}`),
-        ),
-        ...lines(stringArg(args, "new_string") ?? "").map((line) =>
-          style.success(`+${line}`),
-        ),
-        DASHED_RULE,
-      ];
+    render(args, { style }) {
+      const file = basename(stringArg(args, "file_path") ?? "");
+      return {
+        title: "Edit file",
+        question: `Do you want to make this edit to ${file}?`,
+        // Decided divergence from claude's numbered file diff: the
+        // replacement itself, unnumbered (the diff exists only once the
+        // tool has run).
+        body: [
+          file,
+          DASHED_RULE,
+          ...lines(stringArg(args, "old_string") ?? "").map((line) =>
+            style.error(`-${line}`),
+          ),
+          ...lines(stringArg(args, "new_string") ?? "").map((line) =>
+            style.success(`+${line}`),
+          ),
+          DASHED_RULE,
+        ],
+      };
     },
   },
   Write: {
-    title: () => "Create file",
-    question: (args) =>
-      `Do you want to create ${basename(stringArg(args, "file_path") ?? "")}?`,
-    body(args, { style }) {
+    render(args, { style }) {
+      const file = basename(stringArg(args, "file_path") ?? "");
       const content = lines(stringArg(args, "content") ?? "");
       const width = String(content.length).length;
-      return [
-        basename(stringArg(args, "file_path") ?? ""),
-        DASHED_RULE,
-        ...content.map(
-          (line, index) =>
-            `${style.dim(String(index + 1).padStart(width))} ${line}`,
-        ),
-        DASHED_RULE,
-      ];
+      return {
+        title: "Create file",
+        question: `Do you want to create ${file}?`,
+        body: [
+          file,
+          DASHED_RULE,
+          ...content.map(
+            (line, index) =>
+              `${style.dim(String(index + 1).padStart(width))} ${line}`,
+          ),
+          DASHED_RULE,
+        ],
+      };
     },
   },
   Read: {
-    title: () => "Read file",
-    question: () => PROCEED,
-    body: (args) => [`Read(${stringArg(args, "file_path") ?? ""})`],
+    render: (args) => ({
+      title: "Read file",
+      question: PROCEED,
+      body: [`Read(${stringArg(args, "file_path") ?? ""})`],
+    }),
   },
   // Decided divergence: the url is the title (claude: a `url:` body line).
   WebFetch: {
-    title: (args) => `Fetch: ${stringArg(args, "url") ?? ""}`,
-    question: () => "Do you want to allow Claude to fetch this content?",
-    body(args) {
+    render(args) {
       const url = stringArg(args, "url") ?? "";
       let host = url;
       try {
@@ -112,22 +123,28 @@ export const permissionViews: {
       } catch {
         // Not a URL: the raw text names the host well enough.
       }
-      return [
-        `prompt: ${stringArg(args, "prompt") ?? ""}`,
-        `Claude wants to fetch content from ${host}`,
-      ];
+      return {
+        title: `Fetch: ${url}`,
+        question: "Do you want to allow Claude to fetch this content?",
+        body: [
+          `prompt: ${stringArg(args, "prompt") ?? ""}`,
+          `Claude wants to fetch content from ${host}`,
+        ],
+      };
     },
   },
   ExitPlanMode: {
-    title: () => "Ready to code?",
-    question: () =>
-      "Claude has written up a plan and is ready to execute. Would you like to proceed?",
-    body: (args) => [
-      "Here is Claude's plan:",
-      DASHED_RULE,
-      { markdown: stringArg(args, "plan") ?? "" },
-      DASHED_RULE,
-    ],
+    render: (args) => ({
+      title: "Ready to code?",
+      question:
+        "Claude has written up a plan and is ready to execute. Would you like to proceed?",
+      body: [
+        "Here is Claude's plan:",
+        DASHED_RULE,
+        { markdown: stringArg(args, "plan") ?? "" },
+        DASHED_RULE,
+      ],
+    }),
   },
 };
 
@@ -136,17 +153,19 @@ function genericPermissionView(
   displayName: string | undefined,
 ): PermissionView<Record<string, unknown>> {
   return {
-    title: () => displayName ?? toolName,
-    question: () => PROCEED,
-    body(args, context) {
+    render(args, context) {
       const arg = toolViewFor(toolName).render(args, "one-line", context).header
         .arg;
-      return [
-        arg === undefined ? toolName : `${toolName}(${arg})`,
-        ...Object.entries(args).map(
-          ([key, value]) => `${key}: ${JSON.stringify(value)}`,
-        ),
-      ];
+      return {
+        title: displayName ?? toolName,
+        question: PROCEED,
+        body: [
+          arg === undefined ? toolName : `${toolName}(${arg})`,
+          ...Object.entries(args).map(
+            ([key, value]) => `${key}: ${JSON.stringify(value)}`,
+          ),
+        ],
+      };
     },
   };
 }

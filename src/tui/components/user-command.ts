@@ -10,31 +10,31 @@
 // bare ⤷ block.
 
 import {
-  userTurnRendering,
+  userTurnPartView,
   type ExpansionLevel,
-} from "../../view/entry-view/index.ts";
-import type { UserTurnView } from "../../view/sdk-render.ts";
+} from "../../view/element-view/index.ts";
+import type { UserTurnPart } from "../../view/sdk-render.ts";
 import { keyHint } from "../keybindings.ts";
 import { CachedLinesComponent } from "./cached-lines.ts";
 import { withExpandHint } from "./expand-hint-line.ts";
 import { RESULT_BLOCK_STYLE, resultBlockLines } from "./tool-execution.ts";
 import { userPromptLines } from "./user-message.ts";
 
-/** The views a command line shows. */
-export type CommandView = Extract<
-  UserTurnView,
+/** The parts a command line shows. */
+export type CommandPart = Extract<
+  UserTurnPart,
   { kind: "slashCommand" | "bashInput" }
 >;
 
 export class UserCommandComponent extends CachedLinesComponent {
-  private readonly commandView: CommandView | undefined;
+  private readonly commandPart: CommandPart | undefined;
   private output: string | undefined;
   private expansionLevel: ExpansionLevel = "collapsed";
 
-  /** An undefined `commandView` renders a standalone output block. */
-  constructor(commandView: CommandView | undefined) {
+  /** An undefined `commandPart` renders a standalone output block. */
+  constructor(commandPart: CommandPart | undefined) {
     super();
-    this.commandView = commandView;
+    this.commandPart = commandPart;
   }
 
   setOutput(text: string): void {
@@ -60,12 +60,16 @@ export class UserCommandComponent extends CachedLinesComponent {
     }
     const context = { maxChars: width };
     const lines = [""];
-    if (this.commandView !== undefined) {
-      const { header } = userTurnRendering(this.commandView, level, context);
+    if (this.commandPart !== undefined) {
+      const { header } = userTurnPartView.render(
+        this.commandPart,
+        level,
+        context,
+      );
       lines.push(...userPromptLines(header ?? "", width));
     }
     if (this.output !== undefined) {
-      const output = userTurnRendering(
+      const output = userTurnPartView.render(
         { kind: "commandOutput", text: this.output.trim() },
         level,
         context,

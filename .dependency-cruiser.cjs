@@ -113,6 +113,23 @@ module.exports = {
     },
     ...dependencyDagRules,
     {
+      name: "entry-view-importers",
+      severity: "error",
+      comment:
+        "Entry views compose a session entry's rendering; only the tree sinks use them " +
+        "(src/view/AGENTS.md). The TUI transcript and `format messages` have no " +
+        "SessionEntry and use element views. A DEPENDENCY_DAG edge grants all of " +
+        "`view`, so this boundary is its own rule.",
+      from: {
+        pathNot: [
+          "^src/view/tree-lines\\.ts$",
+          "^src/format/entries\\.ts$",
+          "^src/view/entry-view/",
+        ],
+      },
+      to: { path: "^src/view/entry-view/" },
+    },
+    {
       name: "no-orphans",
       comment:
         "This is an orphan module - it's likely not used (anymore?). Either use it or " +

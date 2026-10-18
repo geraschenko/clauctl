@@ -1,6 +1,6 @@
 /**
- * Predicates over session entries that the tree filters, the entry views
- * and the TUI share: what a human typed (`userTextKind`, `isPromptEntry`),
+ * Predicates over session entries that the entry views, `format` and the
+ * TUI share: what a human typed (`userTextKind`, `isPromptEntry`),
  * what an entry's message contains (`hasText`, `toolResultOnly`), the
  * CLI's interrupt marker (`interruptMarkerText`) and whether a turn ended
  * abnormally (`abnormalStopReason`).
@@ -20,8 +20,8 @@ export function hasText(entry: SessionEntry): boolean {
 }
 
 /** The stop_reason when it signals an abnormal end: present and neither of
- *  the two ordinary values. Aborted/errored turns are kept visible by the
- *  filters through this. */
+ *  the two ordinary values. An aborted or errored turn's row stays
+ *  visible through this even when its elements are hidden. */
 export function abnormalStopReason(entry: SessionEntry): string | undefined {
   const stopReason = isRecord(entry.message)
     ? entry.message.stop_reason
@@ -109,8 +109,7 @@ export function interruptMarkerText(
 
 /** A prompt the human typed, whichever way the CLI recorded it: a `user`
  *  entry (submitted idle) or a `queued_command` attachment (steered
- *  mid-turn). Compact summaries are prompt rows too for the filters, but
- *  not prompts. */
+ *  mid-turn). */
 export function isPromptEntry(entry: SessionEntry): boolean {
   return (
     userTextKind(entry) === "prompt" || queuedCommandPrompt(entry) !== undefined

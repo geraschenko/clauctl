@@ -1,6 +1,6 @@
 /**
- * The full occurrence tree over raw jsonl entries: what `raw` filter mode
- * shows, and the superset every navigation target lives in (see
+ * The full occurrence tree over raw jsonl entries: what `format tree
+ * --full-tree` shows, and the superset every navigation target lives in (see
  * docs/specs/session-tree.md). All relink rules live in loader.ts.
  */
 
@@ -23,7 +23,7 @@ import {
 /** The full tree as its dependents (context and display builders) read
  *  it: the live relation, the same nodes as an indexable sequence for a
  *  dependent's cursor, and the boundaries still waiting for an anchor. */
-export interface FullTreeView {
+export interface FullTree {
   readonly parentMap: ParentMap;
   /** parentMap's keys, only ever appended. Kept as an array because a
    *  dependent resumes from an index across pushes, which a Map key
@@ -34,7 +34,7 @@ export interface FullTreeView {
 }
 
 /** A finished tree has nothing deferred. */
-export function finishedTreeView(parentMap: ParentMap): FullTreeView {
+export function finishedFullTree(parentMap: ParentMap): FullTree {
   return { parentMap, nodes: [...parentMap.keys()], awaitingAnchors: [] };
 }
 
@@ -46,7 +46,7 @@ export function finishedTreeView(parentMap: ParentMap): FullTreeView {
  *  block node deferred behind it. Rules and edge cases (last-wins
  *  boundaries, first-wins duplicates, dangling anchors) in
  *  docs/specs/session-tree.md. */
-export class SessionTreeBuilder implements FullTreeView {
+export class SessionTreeBuilder implements FullTree {
   /** Live views; grow with push. */
   readonly parentMap = new Map<TreeNodeStr, TreeNodeStr | null>();
   readonly nodes: TreeNodeStr[] = [];

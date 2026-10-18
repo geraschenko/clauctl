@@ -11,7 +11,7 @@ import type {
   PermissionUpdate,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { PermissionRequest } from "../core/protocol/index.ts";
-import type { ToolViewContext } from "../view/entry-view/index.ts";
+import type { ToolViewContext } from "../view/element-view/index.ts";
 import {
   type ExitPlanModeInput,
   type PermissionBodyLine,
@@ -25,7 +25,7 @@ export interface PermissionRow {
 
 export interface PermissionDialog {
   title: string;
-  body: PermissionBodyLine[];
+  body: readonly PermissionBodyLine[];
   question: string;
   rows: PermissionRow[];
   /** What Esc sends. */
@@ -149,11 +149,11 @@ export function permissionDialog(
     const input = request.input as ExitPlanModeInput;
     const updatedInput =
       editedPlan === undefined ? undefined : { ...input, plan: editedPlan };
-    const shown = updatedInput ?? input;
+    const rendering = view.render(updatedInput ?? input, context);
     return {
-      title: view.title(shown),
-      body: view.body(shown, context),
-      question: request.title ?? view.question(shown),
+      title: rendering.title,
+      body: rendering.body,
+      question: request.title ?? rendering.question,
       rows: exitPlanModeRows(updatedInput),
       cancelDecision: PLAIN_DENY,
       defaultToNo: request.defaultToNo === true,
@@ -161,9 +161,12 @@ export function permissionDialog(
       planFilePath: input.planFilePath,
     };
   }
-  const title = view.title(request.input);
-  const body = view.body(request.input, context);
-  const question = request.title ?? view.question(request.input);
+  const {
+    title,
+    body,
+    question: viewQuestion,
+  } = view.render(request.input, context);
+  const question = request.title ?? viewQuestion;
   const rows = [
     decide("Yes", ALLOW),
     ...(request.suggestions.length === 0 ||

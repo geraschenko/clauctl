@@ -1,85 +1,62 @@
-/** The block view of a user turn's parts (`UserTurnView`). */
+/** The entry view of a user turn: one element per part. */
 
 import { oneLinePrefix } from "../../core/generated/text.ts";
-import type { UserTurnView } from "../sdk-render.ts";
-import type { ElementKind } from "./element-kind.ts";
-import type { ShownLevel } from "./expansion-level.ts";
-import { textRendering } from "./text-view.ts";
-import { collapsedOutputSummary } from "./tool-view/index.ts";
-import type { UserTextKind } from "../../core/session/entry-predicates.ts";
-import type { TextRendering, TextViewContext } from "./view-rendering.ts";
+import { queuedCommandPrompt } from "../../core/session/file.ts";
+import {
+  userTurnPartElementKind,
+  userTurnPartView,
+} from "../element-view/index.ts";
+import type { EntryContent } from "../entry-content.ts";
+import { USER_BUT_NON_HUMAN_GLYPH, USER_GLYPH } from "../glyphs.ts";
+import { elementsBody, joinedHeader } from "./element-bodies.ts";
+import type { EntryView } from "./entry-view.ts";
+import { messageTextLength } from "./message-content.ts";
 
-/** The text an output view shows; undefined for other views and when there
- *  is none (empty bash stdout and stderr). */
-export function outputText(view: UserTurnView): string | undefined {
-  switch (view.kind) {
-    case "commandOutput":
-      return view.text;
-    case "bashOutput": {
-      const parts = [view.stdout, view.stderr].filter(
-        (part) => part.trim() !== "",
-      );
-      return parts.length > 0 ? parts.join("\n") : undefined;
+export const userTurnEntryView: EntryView<
+  Extract<EntryContent, { kind: "userTurn" }>
+> = {
+  glyph: ({ textKind }) => {
+    switch (textKind) {
+      case "prompt":
+        return USER_GLYPH;
+      case "injected":
+        return USER_BUT_NON_HUMAN_GLYPH;
     }
-    default:
-      return undefined;
-  }
-}
-
-/** The one line naming a command view: `/name args` or `! cmd`. */
-function commandLine(view: UserTurnView): string | undefined {
-  switch (view.kind) {
-    case "slashCommand":
-      return view.args === "" ? view.command : `${view.command} ${view.args}`;
-    case "bashInput":
-      return `! ${view.command}`;
-    default:
-      return undefined;
-  }
-}
-
-/** Text (prompt, contextTag) takes the turn's `textKind`; the rest is a
- *  command or its output. */
-export function userTurnElementKind(
-  view: UserTurnView,
-  textKind: UserTextKind,
-): ElementKind {
-  if (view.kind === "prompt" || view.kind === "contextTag") {
-    return { kind: textKind };
-  }
-  return { kind: "command" };
-}
-
-/** prompt, contextTag: textRendering(…, "plain"). slashCommand, bashInput:
- *  header only (`/name args`, `! cmd`) at every level. commandOutput,
- *  bashOutput: a "result" block — collapsedOutputSummary at collapsed, the
- *  full output at expanded. Declines coalesced with the one-line
- *  rendering. */
-export function userTurnRendering(
-  view: UserTurnView,
-  level: ShownLevel,
-  context: TextViewContext,
-): TextRendering {
-  if (view.kind === "prompt" || view.kind === "contextTag") {
-    return textRendering(view.text, "plain", level, context);
-  }
-  const line = commandLine(view);
-  if (line !== undefined) {
-    return { header: line, body: [], nextLevelShowsMore: false };
-  }
-  const output = outputText(view) ?? "";
-  const summary = collapsedOutputSummary(output);
-  if (level === "one-line" || level === "coalesced") {
-    return {
-      header: oneLinePrefix(summary, context.maxChars),
-      body: [],
-      nextLevelShowsMore: output !== "",
-    };
-  }
-  const shown = level === "collapsed" ? summary : output;
-  return {
-    header: undefined,
-    body: output === "" ? [] : [{ text: shown, kind: "result" }],
-    nextLevelShowsMore: shown !== output,
-  };
-}
+  },
+  size: (entry) =>
+    queuedCommandPrompt(entry)?.length ?? messageTextLength(entry),
+  shown(content, _toolCalls, levelOf) {
+    if (content.parts.length === 0) {
+      return levelOf({ kind: content.textKind }) === "hidden"
+        ? undefined
+        : content;
+    }
+    const parts = content.parts.filter(
+      (part) =>
+        levelOf(userTurnPartElementKind(part, content.textKind)) !== "hidden",
+    );
+    return parts.length === 0 ? undefined : { ...content, parts };
+  },
+  render: (_entry, { parts, textKind }, _toolCalls, levelOf, maxChars) => ({
+    header: joinedHeader(
+      parts.map(
+        // A command part's header is its raw command line; collapse it.
+        (part) =>
+          oneLinePrefix(
+            userTurnPartView.render(part, "one-line", { maxChars }).header ??
+              "",
+            maxChars,
+          ),
+      ),
+      maxChars,
+    ),
+    ...elementsBody(
+      parts.map((part) => ({
+        kind: userTurnPartElementKind(part, textKind),
+        render: (level) => userTurnPartView.render(part, level, { maxChars }),
+      })),
+      levelOf,
+      maxChars,
+    ),
+  }),
+};

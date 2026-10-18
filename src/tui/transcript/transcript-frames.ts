@@ -16,7 +16,7 @@ import {
   frameTextKind,
   type UserTextKind,
 } from "../../core/session/entry-predicates.ts";
-import type { EntryContent } from "../../view/entry-view/index.ts";
+import type { EntryContent } from "../../view/entry-content.ts";
 import type {
   RenderAssistant,
   RenderToolResult,
@@ -24,8 +24,8 @@ import type {
 import {
   renderAssistant,
   toolResultsOfContent,
-  userTurnViews,
-  type UserTurnView,
+  userTurnParts,
+  type UserTurnPart,
 } from "../../view/sdk-render.ts";
 import { suppressNoResponse } from "./suppress-no-response.ts";
 import { timestampMs } from "./time-tracker.ts";
@@ -48,9 +48,9 @@ export interface UserFrame {
   readonly parentToolUseId: string | null;
   readonly timestampMs: number | undefined;
   readonly interruptMarker: string | undefined;
-  /** Who wrote its text: its text views take that kind's level. */
+  /** Who wrote its text: its text parts take that kind's level. */
   readonly textKind: UserTextKind;
-  readonly views: readonly UserTurnView[];
+  readonly parts: readonly UserTurnPart[];
   readonly results: readonly RenderToolResult[];
 }
 
@@ -108,7 +108,7 @@ export function messageUserFrame(
     timestampMs: messageTimestampMs(message),
     interruptMarker: isReplay ? undefined : interruptMarkerText(message),
     textKind: frameTextKind(message),
-    views: isReplay ? [] : userTurnViews(message.message.content),
+    parts: isReplay ? [] : userTurnParts(message.message.content),
     results: toolResultsOfContent(
       message.message.content,
       message.tool_use_result,
@@ -129,7 +129,7 @@ export function entryUserFrame(
     timestampMs: timestampMs(entry.timestamp),
     interruptMarker: isTurn ? content.interruptMarker : undefined,
     textKind: isTurn ? content.textKind : "injected",
-    views: isTurn ? content.views : [],
+    parts: isTurn ? content.parts : [],
     results: content.results,
   };
 }

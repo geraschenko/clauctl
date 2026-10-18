@@ -48,21 +48,20 @@ import { hookContextDisplayText } from "../../core/protocol/index.ts";
 import { AssistantMessageComponent } from "../components/assistant-message.ts";
 import { PendingBoundaryComponent } from "../components/pending-boundary.ts";
 import { ToolExecutionComponent } from "../components/tool-execution.ts";
-import { isOutputView, UserTurnComponent } from "../components/user-turn.ts";
+import { isOutputPart, UserTurnComponent } from "../components/user-turn.ts";
 import {
   beginMessage,
   foldStreamEvent,
   withoutBlock,
   type StreamingMessage,
-  type UserTurnView,
+  type UserTurnPart,
 } from "../../view/sdk-render.ts";
 import {
   type CoalescedClause,
-  entryContent,
-  type EntryContent,
   type ExpansionLevel,
   outputText,
-} from "../../view/entry-view/index.ts";
+} from "../../view/element-view/index.ts";
+import { entryContent, type EntryContent } from "../../view/entry-content.ts";
 import { bannerComponent, type Banner } from "./banner.ts";
 import { CompactSummaryComponent, compactBanner } from "./compact-summary.ts";
 import { keyHint } from "../keybindings.ts";
@@ -385,7 +384,7 @@ export class Transcript {
       this.timeTracker.stamp(frame.timestampMs);
       this.addUserContent(
         frame.interruptMarker,
-        frame.views,
+        frame.parts,
         frame.textKind,
         frame.uuid,
         part,
@@ -466,11 +465,11 @@ export class Transcript {
   }
 
   /** The interrupt marker as a banner when there is one, else the user
-   *  turn of `views`; claims `key` (`firstRender`) for a marker always,
-   *  for views only when there are any. */
+   *  turn of `parts`; claims `key` (`firstRender`) for a marker always,
+   *  for parts only when there are any. */
   private addUserContent(
     marker: string | undefined,
-    views: readonly UserTurnView[],
+    parts: readonly UserTurnPart[],
     textKind: UserTextKind,
     key: UUID | undefined,
     part: ItemPart,
@@ -480,8 +479,8 @@ export class Transcript {
       if (this.firstRender(key)) {
         this.addPlain(bannerComponent({ text: marker }), key, part);
       }
-    } else if (views.length > 0 && this.firstRender(key)) {
-      this.addUserTurn(views, textKind, key, part, outputTarget);
+    } else if (parts.length > 0 && this.firstRender(key)) {
+      this.addUserTurn(parts, textKind, key, part, outputTarget);
     }
   }
 
@@ -493,19 +492,19 @@ export class Transcript {
     }
   }
 
-  /** One user-turn item for `views` under `uuid`. Views that are all
+  /** One user-turn item for `parts` under `uuid`. Parts that are all
    *  output (a command's stdout arrives as its own message) attach to
    *  `outputTarget` when it has a command to hold them, else render as a
    *  standalone output turn. */
   private addUserTurn(
-    views: readonly UserTurnView[],
+    parts: readonly UserTurnPart[],
     textKind: UserTextKind,
     uuid: UUID | undefined,
     part: ItemPart,
     outputTarget: UserTurnItem | undefined,
   ): void {
-    if (views.every(isOutputView)) {
-      const texts = views.map(outputText).filter((text) => text !== undefined);
+    if (parts.every(isOutputPart)) {
+      const texts = parts.map(outputText).filter((text) => text !== undefined);
       if (texts.length === 0) {
         return;
       }
@@ -515,7 +514,7 @@ export class Transcript {
       }
     }
     const component = new UserTurnComponent(
-      views,
+      parts,
       textKind,
       userTurnExpansionLevels(this.presentationPolicy, this.transcriptToggles),
     );
@@ -711,8 +710,8 @@ export class Transcript {
    *  run's joined text, a steer's attachment) and carries the tool results
    *  only the file has. */
   private replaceUserTurn(item: UserTurnItem, content: EntryContent): void {
-    if (content.kind === "userTurn" && content.views.length > 0) {
-      item.component.updateContent(content.views);
+    if (content.kind === "userTurn" && content.parts.length > 0) {
+      item.component.updateContent(content.parts);
     }
     if (content.kind === "userTurn" || content.kind === "toolResults") {
       this.applyToolResults(content.results);

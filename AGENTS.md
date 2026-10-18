@@ -20,6 +20,8 @@ No spawned claude or clauctl instance (derisk probes, `tests/sdk/`, the `scripts
 ## Naming
 
 - Generic words that collide in this codebase: `model` (the assistant model, `SessionModel`, `QueueModel`) and `state` (`AgentState`).
+- A type named `…View` has a method named `render` returning its rendering; parsed data is a part, not a view. Transcript views and who may use entry views: `src/view/AGENTS.md`.
+- Directory instructions go in `AGENTS.md`; `npm run ready` symlinks `CLAUDE.md` to it (`scripts/normalize-agent-files.sh`).
 
 ## User Override
 

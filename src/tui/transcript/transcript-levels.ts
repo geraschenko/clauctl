@@ -9,7 +9,7 @@ import type { UserTurnExpansionLevels } from "../components/user-turn.ts";
 import type {
   ElementKind,
   ExpansionLevel,
-} from "../../view/entry-view/index.ts";
+} from "../../view/element-view/index.ts";
 import {
   policyLevel,
   type PresentationPolicy,

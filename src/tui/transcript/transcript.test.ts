@@ -111,7 +111,7 @@ test("assistant text renders; a resolved Read folds by default and expands", () 
   assert.match(expanded, /file contents here/);
 });
 
-test("READ_ONLY_TOOLS without a bespoke view fold with a generic clause", () => {
+test('a coalesced tool without its own clause folds as "Used <Name> N times"', () => {
   const { renderer, container } = makeRenderer();
   renderer.append(
     assistantMessage([

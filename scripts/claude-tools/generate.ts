@@ -1,5 +1,5 @@
 /**
- * Generates src/view/entry-view/tool-view/generated.ts from the captured
+ * Generates src/view/element-view/tool-view/generated.ts from the captured
  * tool-schemas.json (see capture.ts): one input interface per tool via
  * json-schema-to-typescript, the ToolName union, TOOL_NAMES, and
  * ToolInputMap. Output is formatted with the repo's prettier so treefmt is a
@@ -28,7 +28,7 @@ const generatedPath = join(
   repoRoot,
   "src",
   "view",
-  "entry-view",
+  "element-view",
   "tool-view",
   "generated.ts",
 );

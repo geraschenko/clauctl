@@ -9,7 +9,7 @@ import {
   type ShownLevel,
   oneLineHeader,
   toolViewFor,
-} from "../view/entry-view/index.ts";
+} from "../view/element-view/index.ts";
 import type { RenderToolResult } from "../view/render-types.ts";
 import { blockLines } from "../view/view-block-lines.ts";
 

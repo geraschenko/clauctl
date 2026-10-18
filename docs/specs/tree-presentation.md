@@ -1,5 +1,10 @@
 # Spec: tree presentation — renderdag rendering of the session tree
 
+> **Superseded (row visibility):** `--filter`, `FILTER_MODES` and
+> `passesFilter` are replaced by `--show` and the presentation policy
+> (`docs/specs/presentation-policy/stage-3-policy.md`); `/tree` renders
+> `--show conversation` at one line per row.
+
 > Status: **IMPLEMENTED** (2026-09-02; review round 49c77d5 and the TUI glyph unification follow-up done 2026-09-03; suite + presubmit green; awaiting Anton's review and commit)
 > (2026-09-02). Phase A of the tree-presentation effort; phases B
 > (explicit-playlist boundary display) and C (`set-context --rewind-to X

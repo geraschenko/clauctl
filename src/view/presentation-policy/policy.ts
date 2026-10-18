@@ -5,7 +5,7 @@ import {
   type ElementKind,
   sameElementKind,
   type ExpansionLevel,
-} from "../entry-view/index.ts";
+} from "../element-view/index.ts";
 
 export type KindPattern =
   | { readonly match: "exact"; readonly kind: ElementKind }

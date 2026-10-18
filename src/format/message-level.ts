@@ -1,6 +1,6 @@
 /** The level each element renders at in `format` output. */
 
-import type { ElementKind, ShownLevel } from "../view/entry-view/index.ts";
+import type { ElementKind, ShownLevel } from "../view/element-view/index.ts";
 import {
   policyLevel,
   type PresentationPolicy,

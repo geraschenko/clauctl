@@ -1020,3 +1020,38 @@ test("tool:*=expanded shows tool bodies under their rows with intact graph colum
       `[cursor: ${uuid(4)}]\n`,
   );
 });
+
+// Stage 3 criterion 6 (docs/specs/presentation-policy/stage-3-policy.md).
+test("--show conversation: summaries from shown elements, prompt and text bodies below their rows", () => {
+  const thinkingAndText: SessionEntry = {
+    uuid: uuid(2),
+    parentUuid: uuid(1),
+    type: "assistant",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "private musing" },
+        { type: "text", text: "First line\nsecond line" },
+      ],
+      stop_reason: "end_turn",
+    },
+  };
+  const output = render(
+    {
+      entries: [userEntry(uuid(1), "Question\nwith detail"), thinkingAndText],
+      leaf: { uuid: uuid(2) },
+    },
+    { bodies: true },
+  );
+  // The hidden thinking drops out of the assistant row's summary.
+  assert.equal(
+    output,
+    "❯  00000001 Question with detail\n" +
+      "│  Question\n" +
+      "│  with detail\n" +
+      "●  00000002 First line second line\n" +
+      "   First line\n" +
+      "   second line\n" +
+      `[cursor: ${uuid(2)}]\n`,
+  );
+});

@@ -1,14 +1,14 @@
-// An attachment entry at its transcript level, through attachmentRendering.
+// An attachment entry at its transcript level, through its attachment view.
 // Attachments render hidden until the policy's per-type audit
 // (TODO(presentation policy stage 3)); the visible layout is provisional:
 // grey, indented 2, after one blank line.
 
-import type { CoalescedClause } from "../../view/entry-view/index.ts";
+import type { CoalescedClause } from "../../view/element-view/index.ts";
 import {
-  attachmentRendering,
-  type EntryContent,
+  attachmentViewFor,
   type ExpansionLevel,
-} from "../../view/entry-view/index.ts";
+} from "../../view/element-view/index.ts";
+import type { EntryContent } from "../../view/entry-content.ts";
 import { ANSI_STYLE } from "../../view/style.ts";
 import { CachedLinesComponent } from "./cached-lines.ts";
 
@@ -47,15 +47,14 @@ export class AttachmentComponent extends CachedLinesComponent {
       return [];
     }
     const { type, payload, wireTexts } = this.content;
-    const rendering = attachmentRendering(
-      type,
+    const rendering = attachmentViewFor(type).render(
       payload,
       wireTexts,
       this.expansionLevel,
-      { maxChars: Math.max(1, width - 2) },
+      { maxChars: Math.max(1, width - 2), type },
     );
     const texts = [
-      ...(rendering.header === undefined ? [] : [rendering.header]),
+      rendering.header,
       ...rendering.body.map((block) => block.text),
     ];
     return [

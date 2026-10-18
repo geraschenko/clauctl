@@ -1,8 +1,10 @@
 # Spec: `clauctl format tree` — readable rendering of the session tree
 
-> **Superseded (layout):** the indented layout described here is replaced
-> by the renderdag DAG rendering of `docs/specs/tree-presentation.md`;
-> filters and `entrySummary` remain as specified here.
+> **Superseded:** the indented layout by the renderdag DAG rendering of
+> `docs/specs/tree-presentation.md`; `--filter` and `passesFilter` by
+> `--show` and the presentation policy
+> (`docs/specs/presentation-policy/stage-3-policy.md`); `entrySummary` by
+> the entry views (`src/view/entry-view/`, `src/view/AGENTS.md`).
 
 > Status: **implemented; superseded (layout) by docs/specs/tree-presentation.md.** Follow-up to
 > `docs/specs/format.md` (which deferred `format tree`) and

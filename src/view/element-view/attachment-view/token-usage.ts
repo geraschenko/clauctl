@@ -1,0 +1,26 @@
+// `token_usage`: `{used, total, remaining}` — the wire text without its
+// `<system-reminder>` wrapper.
+
+import type { AttachmentView } from "./attachment-view.ts";
+import { wireTextRendering } from "./wire-text-rendering.ts";
+import { numberField } from "../../payload.ts";
+
+interface TokenUsagePayload {
+  used?: number;
+  total?: number;
+  remaining?: number;
+}
+
+export const tokenUsageView: AttachmentView<TokenUsagePayload> = {
+  render: (payload, wireTexts, level, context) =>
+    wireTextRendering(context.type, summary(payload), wireTexts, level),
+};
+
+function summary(payload: TokenUsagePayload): string {
+  const used = numberField(payload, "used");
+  const total = numberField(payload, "total");
+  const remaining = numberField(payload, "remaining");
+  return used === undefined || total === undefined || remaining === undefined
+    ? ""
+    : `${used}/${total}; ${remaining} remaining`;
+}

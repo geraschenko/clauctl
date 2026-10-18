@@ -1,6 +1,6 @@
 // Custom, pi lineage (coding-agent's assistant-message.ts): renders a
 // RenderAssistant's text and thinking through the text block views
-// (textRendering) at its AssistantExpansionLevels. Rendering improvements arrive
+// (markdownTextView, thinkingView) at its AssistantExpansionLevels. Rendering improvements arrive
 // through the pi-tui package (Markdown); this component keeps only layout:
 // - claude-style layout (parity spec): text blocks carry a `●` gutter
 //   overlaid on their first line, markdown wraps with no right margin
@@ -27,12 +27,13 @@ import { getMarkdownTheme, theme } from "../theme.ts";
 import type { RenderAssistant } from "../../view/render-types.ts";
 import {
   type CoalescedClause,
-  textRendering,
+  markdownTextView,
+  thinkingView,
   type ExpansionLevel,
   type TextRendering,
   type ViewBlock,
   displayThinkingSeconds,
-} from "../../view/entry-view/index.ts";
+} from "../../view/element-view/index.ts";
 
 /** The one-line header scans the whole text; TruncatedText cuts it at the
  *  render width, which updateContent does not know. */
@@ -148,15 +149,10 @@ export class AssistantMessageComponent extends Container {
     if (thinking !== "coalesced") {
       return undefined;
     }
-    const { coalescedClause } = textRendering(
-      thinkingText,
-      "thinking",
-      thinking,
-      {
-        maxChars: 0,
-        thinkingSeconds: this.thinkingSeconds,
-      },
-    );
+    const { coalescedClause } = thinkingView.render(thinkingText, thinking, {
+      maxChars: 0,
+      thinkingSeconds: this.thinkingSeconds,
+    });
     return coalescedClause === undefined ? undefined : [coalescedClause];
   }
 
@@ -241,7 +237,7 @@ export class AssistantMessageComponent extends Container {
         // Assistant text messages with no background - trim the text
         // Set paddingY=0 to avoid extra spacing before tool executions
         this.addTextRendering(
-          textRendering(content.text.trim(), "markdown", level, ONE_LINE_SCAN),
+          markdownTextView.render(content.text.trim(), level, ONE_LINE_SCAN),
         );
       } else if (content.type === "thinking") {
         const thinkingBlocks: string[] = [];
@@ -283,9 +279,8 @@ export class AssistantMessageComponent extends Container {
         } else {
           // Render each run of thinking blocks as one section.
           this.addTextRendering(
-            textRendering(
+            thinkingView.render(
               thinkingBlocks.join("\n\n"),
-              "thinking",
               thinkingLevel,
               ONE_LINE_SCAN,
             ),

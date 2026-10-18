@@ -28,7 +28,7 @@ import {
   blockElementKind,
   formatToolArguments,
   PREFERRED_ARG_KEYS,
-} from "../view/entry-view/index.ts";
+} from "../view/element-view/index.ts";
 import {
   DEFAULT_POLICY,
   policyLevel,
@@ -48,8 +48,9 @@ import {
 import type { MessageFormatOptions } from "./types.ts";
 
 /** The defaults `format messages`/`format events` apply for omitted flags,
- *  and everything tail renders with — shared so tail's formatted output is
- *  byte-equal to its `--json` output piped through `format`. */
+ *  and what tail renders with apart from its `--show` policy — shared so
+ *  tail's formatted output is byte-equal to its `--json` output piped
+ *  through `format` with the same `--show`. */
 export const DEFAULT_MESSAGE_FORMAT_OPTIONS: MessageFormatOptions = {
   presentationPolicy: DEFAULT_POLICY,
   maxToolArgChars: DEFAULT_FORMAT_WIDTH,

@@ -10,11 +10,8 @@ import type { SessionEntry } from "../core/session/file.ts";
 import { formatSize, padEndCodePoints } from "../core/generated/text.ts";
 import { displayUuid } from "../core/uuid.ts";
 import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
-import {
-  entryRendering,
-  shownEntry,
-  type ExpansionLevel,
-} from "../view/entry-view/index.ts";
+import { type ExpansionLevel } from "../view/element-view/index.ts";
+import { entryRendering, shownEntry } from "../view/entry-view/index.ts";
 import type { ToolCall } from "../core/session/track-tool-calls.ts";
 
 export type EntryFormatOptions = Readonly<{

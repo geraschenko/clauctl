@@ -8,7 +8,7 @@
 
 import type { UUID } from "node:crypto";
 import type { SessionEntry } from "../session/file.ts";
-import { finishedTreeView, type FullTreeView } from "./build-tree.ts";
+import { finishedFullTree, type FullTree } from "./build-tree.ts";
 import {
   formatTreeNodeRef,
   parseTreeNodeRef,
@@ -60,7 +60,7 @@ export class DisplayTree {
  *  rows, which the full tree materializes after it), so each row's
  *  visible ancestor is settled as it arrives. */
 export class DisplayTreeBuilder {
-  private readonly fullTree: FullTreeView;
+  private readonly fullTree: FullTree;
   private readonly contextTree: Pick<ContextTreeBuilder, "tree">;
   private readonly byUuid: ReadonlyMap<UUID, SessionEntry>;
   /** The display relation over every occurrence, hidden rows included. */
@@ -81,7 +81,7 @@ export class DisplayTreeBuilder {
   private cursor = 0;
 
   constructor(
-    fullTree: FullTreeView,
+    fullTree: FullTree,
     contextTree: Pick<ContextTreeBuilder, "tree">,
     byUuid: ReadonlyMap<UUID, SessionEntry>,
   ) {
@@ -200,7 +200,7 @@ export function toDisplayTree(
   byUuid: ReadonlyMap<UUID, SessionEntry>,
 ): DisplayTree {
   const builder = new DisplayTreeBuilder(
-    finishedTreeView(fullTree),
+    finishedFullTree(fullTree),
     { tree: contextTree },
     byUuid,
   );

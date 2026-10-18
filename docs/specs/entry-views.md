@@ -1,5 +1,10 @@
 # Spec: entry views — readable tree/entries rows and the collapsed Bash block
 
+> **Superseded in part:** `--filter all` is now `--show '*=one-line'`
+> (presentation policy stage 3), which also removed `isHumanPrompt`; the
+> single `entry-view.ts` is now `src/view/entry-view/`, one file per entry
+> kind composing element views (stage 3.5; see `src/view/AGENTS.md`).
+
 > Status: **SPEC WRITTEN** (2026-09-23; derisked with Anton 2026-09-22/23).
 > Follow-up to `docs/specs/tree-presentation.md` (rows, glyphs) and
 > `docs/specs/format.md` (`format entries`). Attachment inventory:

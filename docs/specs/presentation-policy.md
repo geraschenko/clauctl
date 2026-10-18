@@ -51,12 +51,13 @@ type ExpansionLevel =
   | "expanded";
 ```
 
-- hidden: not shown. Block views take `ShownLevel = Exclude<ExpansionLevel,
+- hidden: not shown. Element views take `ShownLevel = Exclude<ExpansionLevel,
   "hidden">`: a host skips a hidden element.
 - coalesced: one clause in a coalesced line, together with consecutive
-  coalesced elements.
-- one-line: the element's header alone, on its own line. Consecutive
-  coalesced and one-line elements form one compact run.
+  coalesced elements. A coalesced element outside a run (alone, or its
+  view declines a clause) renders at one-line.
+- one-line: the element's header alone, on its own line; never part of a
+  run.
 - collapsed: header plus the collapsed body.
 - expanded: header plus the expanded body.
 
@@ -72,7 +73,7 @@ shows only Bash.
 Kinds:
 
 - one per element kind (`ElementKind`,
-  src/view/entry-view/element-kind.ts): prompt, command, assistant text,
+  src/view/element-view/element-kind.ts): prompt, command, assistant text,
   thinking, compact summary; their string forms are settled in stage 3;
 - `tool:<Name>` for every tool in `toolViews`
   (tool-view/tool-view-for.ts) and every read-only tool (coalesced by
@@ -84,7 +85,7 @@ Kinds:
   any other.
 
 The entry's kind comes from the one classification, `entryContent`
-(src/view/entry-view/entry-content.ts); it is not computed a second
+(src/view/entry-content.ts); it is not computed a second
 time.
 
 **Absorption.** Some entries absorb others: a tool call absorbs its
@@ -204,13 +205,13 @@ interface ToolView<A> {
 
 ### AttachmentView
 
-`AttachmentView` mirrors `ToolView`: today's one-line `summary` becomes
-`header(payload) → string` (the tree and `format entries` line), and
-`body(payload, level, …)` gives the collapsed and expanded forms with
-the same convention as `ToolView`'s bodies. Stage 1 does only the rename; `body`
-arrives with its first consumer, after a pass over every attachment
-type deciding each one's collapsed and expanded body (e.g. `file`'s
-expanded body is the full file).
+`AttachmentView` mirrors `ToolView`: `render(payload, wireTexts, level,
+context)` returns a `ViewRendering<string>` whose header is
+
+`<type>: <summary>` and whose body is the attachment's wire texts
+(`wireTextRendering`, stage 3.5). A per-type body (e.g. `file`'s
+expanded body is the full file) is a later pass over every attachment
+type.
 
 ### AskUserQuestion
 
@@ -422,3 +423,10 @@ written when the stage starts.
 - [x] Stage 2 (level-aware entry views):
       presentation-policy/stage-2-level-aware-entry-views.md,
       implemented and reviewed. The edit.ts/write.ts TODOs belong to stage 3.
+- [x] Stage 3 (policy, `--show`, presets, tree rows from shown elements):
+      presentation-policy/stage-3-policy.md, implemented and reviewed
+      (Anton's R1); its I9 carry-over finished in stage 3.5.
+- [ ] Stage 3.5 (element and entry views, `render` everywhere):
+      presentation-policy/stage-3.5-element-views.md, implemented;
+      awaiting Anton's review.
+- [ ] Stage 4 (folds): presentation-policy/stage-4-folds.md (preliminary).

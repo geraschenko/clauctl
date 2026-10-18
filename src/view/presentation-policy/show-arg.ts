@@ -6,7 +6,7 @@ import {
   EXPANSION_LEVELS,
   type ElementKind,
   type ExpansionLevel,
-} from "../entry-view/index.ts";
+} from "../element-view/index.ts";
 import type { KindPattern, PolicySource } from "./policy.ts";
 import { PRESETS } from "./presets.ts";
 

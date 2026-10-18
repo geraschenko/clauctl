@@ -56,7 +56,7 @@ import {
   type ToolHeader,
   type ToolView,
   type ToolViewContext,
-} from "../../view/entry-view/index.ts";
+} from "../../view/element-view/index.ts";
 
 const HEADER_MAX_LINES = 2;
 /** Continuation indent of a wrapped header ("▸ Bash(…" second line) and

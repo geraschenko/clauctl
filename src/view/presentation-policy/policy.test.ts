@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { UsageError } from "../../core/generated/util.ts";
-import type { ElementKind } from "../entry-view/index.ts";
+import type { ElementKind } from "../element-view/index.ts";
 import {
   atMostOneLineSource,
   DEFAULT_SOURCE,

@@ -8,7 +8,7 @@ import { hintFits } from "../components/expand-hint-line.ts";
 import { formatTokens } from "../components/footer.ts";
 import { keyHint } from "../keybindings.ts";
 import { getMarkdownTheme } from "../theme.ts";
-import type { ExpansionLevel } from "../../view/entry-view/index.ts";
+import type { ExpansionLevel } from "../../view/element-view/index.ts";
 import { bannerComponent } from "./banner.ts";
 
 /** A compaction summary as claude 2.1.211 shows it: a dim "Compacted

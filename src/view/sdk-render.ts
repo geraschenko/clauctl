@@ -272,7 +272,7 @@ export function userText(content: MessageParam["content"]): string {
  * sessions (docs/specs/tui-rendering-parity.md, WORK LOG 2026-07-18
  * critique round).
  */
-export type UserTurnView =
+export type UserTurnPart =
   | { kind: "prompt"; text: string }
   | { kind: "slashCommand"; command: string; args: string }
   | { kind: "commandOutput"; text: string }
@@ -313,19 +313,19 @@ function extractTag(
 const COMMAND_TAGS = ["command-name", "command-message", "command-args"];
 
 /**
- * Parse one user turn's text into views. Command tags appear in any order
+ * Parse one user turn's text into parts. Command tags appear in any order
  * (both name-first and message-first occur in real sessions), whitespace-
  * separated; `<local-command-caveat>` renders nothing (its entries are
  * normally isMeta-filtered anyway); text outside known tags is a prompt.
- * A malformed known tag (unclosed) falls back to one verbatim prompt view.
+ * A malformed known tag (unclosed) falls back to one verbatim prompt part.
  */
-export function userTurnViewsFromText(text: string): UserTurnView[] {
-  const views: UserTurnView[] = [];
+export function userTurnPartsFromText(text: string): UserTurnPart[] {
+  const parts: UserTurnPart[] = [];
   let rest = text;
   let plain = "";
   const flushPlain = (): void => {
     if (plain.trim() !== "") {
-      views.push({ kind: "prompt", text: plain.trim() });
+      parts.push({ kind: "prompt", text: plain.trim() });
     }
     plain = "";
   };
@@ -347,13 +347,13 @@ export function userTurnViewsFromText(text: string): UserTurnView[] {
         return [{ kind: "prompt", text }];
       }
       flushPlain();
-      views.push({ kind: "slashCommand", command, args });
+      parts.push({ kind: "slashCommand", command, args });
       continue;
     }
     const stdout = extractTag(rest, "local-command-stdout");
     if (stdout !== undefined) {
       flushPlain();
-      views.push({
+      parts.push({
         kind: "commandOutput",
         text: unescapeTagContent(stdout.inner),
       });
@@ -368,7 +368,7 @@ export function userTurnViewsFromText(text: string): UserTurnView[] {
     const bashInput = extractTag(rest, "bash-input");
     if (bashInput !== undefined) {
       flushPlain();
-      views.push({
+      parts.push({
         kind: "bashInput",
         command: unescapeTagContent(bashInput.inner),
       });
@@ -383,7 +383,7 @@ export function userTurnViewsFromText(text: string): UserTurnView[] {
         return [{ kind: "prompt", text }];
       }
       flushPlain();
-      views.push({
+      parts.push({
         kind: "bashOutput",
         stdout: unescapeTagContent(bashStdout?.inner ?? ""),
         stderr: unescapeTagContent(bashStderr?.inner ?? ""),
@@ -398,7 +398,7 @@ export function userTurnViewsFromText(text: string): UserTurnView[] {
         return [{ kind: "prompt", text }];
       }
       flushPlain();
-      views.push({
+      parts.push({
         kind: "contextTag",
         tag: contextTag,
         text: extracted.inner,
@@ -416,7 +416,7 @@ export function userTurnViewsFromText(text: string): UserTurnView[] {
     rest = rest.slice(next);
   }
   flushPlain();
-  return views;
+  return parts;
 }
 
 function extractCommandTag(
@@ -457,10 +457,10 @@ function nextKnownTagIndex(source: string): number {
   return source.length;
 }
 
-/** The claude-style views of a user turn (empty for tool-result carriers). */
-export function userTurnViews(
+/** The claude-style parts of a user turn (empty for tool-result carriers). */
+export function userTurnParts(
   content: MessageParam["content"],
-): UserTurnView[] {
+): UserTurnPart[] {
   const text = userText(content);
-  return text === "" ? [] : userTurnViewsFromText(text);
+  return text === "" ? [] : userTurnPartsFromText(text);
 }

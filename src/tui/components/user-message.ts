@@ -20,14 +20,14 @@ import { ANSI_STYLE } from "../../view/style.ts";
 import { USER_GLYPH } from "../../view/glyphs.ts";
 import { wrapHeaderArg } from "./tool-execution.ts";
 import {
-  userTurnRendering,
+  userTurnPartView,
   type ExpansionLevel,
-} from "../../view/entry-view/index.ts";
-import type { UserTurnView } from "../../view/sdk-render.ts";
+} from "../../view/element-view/index.ts";
+import type { UserTurnPart } from "../../view/sdk-render.ts";
 
-/** The views a prompt band shows: a user's words. */
-export type PromptView = Extract<
-  UserTurnView,
+/** The parts a prompt band shows: a user's words. */
+export type PromptPart = Extract<
+  UserTurnPart,
   { kind: "prompt" | "contextTag" }
 >;
 
@@ -106,12 +106,12 @@ function promptEchoLines(text: string, width: number): string[] {
 }
 
 export class UserMessageComponent extends CachedLinesComponent {
-  private readonly view: PromptView;
+  private readonly promptPart: PromptPart;
   private expansionLevel: ExpansionLevel;
 
-  constructor(view: PromptView, level: ExpansionLevel) {
+  constructor(promptPart: PromptPart, level: ExpansionLevel) {
     super();
-    this.view = view;
+    this.promptPart = promptPart;
     this.expansionLevel = level;
   }
 
@@ -127,9 +127,13 @@ export class UserMessageComponent extends CachedLinesComponent {
     if (this.expansionLevel === "hidden") {
       return [];
     }
-    const rendering = userTurnRendering(this.view, this.expansionLevel, {
-      maxChars: width,
-    });
+    const rendering = userTurnPartView.render(
+      this.promptPart,
+      this.expansionLevel,
+      {
+        maxChars: width,
+      },
+    );
     const text =
       rendering.header ?? rendering.body.map((block) => block.text).join("\n");
     const out = ["", ...promptEchoLines(text, width)];

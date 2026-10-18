@@ -1,7 +1,7 @@
 /**
- * The `/tree` picker: the session tree rendered exactly as `clauctl format
- * tree --filter conversation` renders it (shared treeLines, uuids omitted), with
- * pi-style search and navigation over the row lines. Pick semantics
+ * The `/tree` picker: the session tree rendered as `clauctl format tree
+ * --show conversation` renders it, each row one line (shared treeLines,
+ * uuids omitted), with pi-style search and navigation over the row lines. Pick semantics
  * (resolveTreePick) live here too; interactive-mode owns the busy gate and
  * the set-context request.
  */
@@ -208,7 +208,7 @@ class TreeLines {
 /** The lines a search shows: all of `lines` when `searchQuery` is blank,
  *  else the row lines whose label contains every whitespace-separated token
  *  of it (case-insensitive) — a flat list, connector lines dropped. The
- *  current-leaf exemption is part of the tree filter only: a search that
+ *  current-leaf exemption is part of treeLines' row visibility only: a search that
  *  doesn't match the leaf hides it (pi parity). */
 function filterLines(
   lines: readonly DagLine[],

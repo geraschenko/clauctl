@@ -2,21 +2,21 @@
 // component, so a dequeue echo's provisional rendering is replaced in place
 // by the entry's (Transcript.replaceItem). Composes
 // UserMessageComponent (prompt, contextTag) and UserCommandComponent
-// (slashCommand, bashInput; an output view attaches to the turn's command
+// (slashCommand, bashInput; an output part attaches to the turn's command
 // child while it holds none, else renders as a standalone ⤷ block).
 
 import { Container } from "@earendil-works/pi-tui";
 import {
   outputText,
   type ExpansionLevel,
-} from "../../view/entry-view/index.ts";
-import type { UserTurnView } from "../../view/sdk-render.ts";
-import { type CommandView, UserCommandComponent } from "./user-command.ts";
+} from "../../view/element-view/index.ts";
+import type { UserTurnPart } from "../../view/sdk-render.ts";
+import { type CommandPart, UserCommandComponent } from "./user-command.ts";
 import type { UserTextKind } from "../../core/session/entry-predicates.ts";
 import { UserMessageComponent } from "./user-message.ts";
 
-export const isOutputView = (view: UserTurnView): boolean =>
-  view.kind === "commandOutput" || view.kind === "bashOutput";
+export const isOutputPart = (part: UserTurnPart): boolean =>
+  part.kind === "commandOutput" || part.kind === "bashOutput";
 
 export interface UserTurnExpansionLevels {
   readonly prompt: ExpansionLevel;
@@ -38,44 +38,44 @@ export class UserTurnComponent extends Container {
   /** Output attached after rendering (a later frame or entry); re-applied
    *  on every re-render. */
   private attachedOutput: string | undefined;
-  /** The turn's command child, the target of output views. */
+  /** The turn's command child, the target of output parts. */
   private commandChild: CommandChild | undefined;
 
   constructor(
-    views: readonly UserTurnView[],
+    parts: readonly UserTurnPart[],
     textKind: UserTextKind,
     expansionLevels: UserTurnExpansionLevels,
   ) {
     super();
     this.textKind = textKind;
     this.userTurnExpansionLevels = expansionLevels;
-    this.updateContent(views);
+    this.updateContent(parts);
   }
 
-  /** Re-renders from `views`; attached output and levels carry over. */
-  updateContent(views: readonly UserTurnView[]): void {
+  /** Re-renders from `parts`; attached output and levels carry over. */
+  updateContent(parts: readonly UserTurnPart[]): void {
     this.clear();
     this.commandChild = undefined;
-    for (const view of views) {
-      switch (view.kind) {
+    for (const part of parts) {
+      switch (part.kind) {
         case "prompt":
         case "contextTag":
           this.addChild(
             new UserMessageComponent(
-              view,
+              part,
               this.textLevel(this.userTurnExpansionLevels),
             ),
           );
           break;
         case "slashCommand":
-          this.addCommand(view, view.command);
+          this.addCommand(part, part.command);
           break;
         case "bashInput":
-          this.addCommand(view, undefined);
+          this.addCommand(part, undefined);
           break;
         case "commandOutput":
         case "bashOutput": {
-          const text = outputText(view);
+          const text = outputText(part);
           if (text !== undefined) {
             this.addOutput(text);
           }
@@ -119,8 +119,8 @@ export class UserTurnComponent extends Container {
     }
   }
 
-  private addCommand(view: CommandView, command: string | undefined): void {
-    const component = new UserCommandComponent(view);
+  private addCommand(part: CommandPart, command: string | undefined): void {
+    const component = new UserCommandComponent(part);
     component.setExpansionLevel(this.userTurnExpansionLevels.command);
     this.addChild(component);
     this.commandChild = { component, command, hasOutput: false };
@@ -135,7 +135,7 @@ export class UserTurnComponent extends Container {
     return true;
   }
 
-  /** An output view inside the turn: attached like `attachOutput`, but a
+  /** An output part inside the turn: attached like `attachOutput`, but a
    *  turn without a command to hold it shows the output as a bare block. */
   private addOutput(text: string): void {
     if (this.attachToCommand(text)) {

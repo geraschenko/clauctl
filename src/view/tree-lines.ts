@@ -5,7 +5,7 @@
  * dag-lines.ts (generic); this file owns the clauctl-specific parts: which
  * rows show (presentation policy) and the visible relation; row glyphs,
  * renderings and sizes come from the entry views
- * (src/view/entry-view/entry-view.ts), rendered once the graph layout
+ * (src/view/entry-view/), rendered once the graph layout
  * gives each row its text width. Lenient like `format messages` —
  * verbatim entries drift with Anthropic CLI versions, so unrecognized shapes
  * render generically rather than rejecting.
@@ -21,11 +21,10 @@ import {
 } from "../core/tree/nodes.ts";
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { displayUuid } from "../core/uuid.ts";
+import { type ElementKind, type ExpansionLevel } from "./element-view/index.ts";
 import {
   entryRendering,
   shownEntry,
-  type ElementKind,
-  type ExpansionLevel,
   type ShownEntry,
 } from "./entry-view/index.ts";
 import { renderDagLines, type DagLine, type DagRow } from "./dag-lines.ts";

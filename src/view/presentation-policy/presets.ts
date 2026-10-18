@@ -1,7 +1,7 @@
 /** The built-in sources: the default and the presets `--show` names
  *  (docs/specs/presentation-policy/stage-3-policy.md, Presets). */
 
-import type { ElementKind, ExpansionLevel } from "../entry-view/index.ts";
+import type { ElementKind, ExpansionLevel } from "../element-view/index.ts";
 import type { PolicyRule, PolicySource, PresentationPolicy } from "./policy.ts";
 
 /** Claude Code's built-in tools without side effects: coalesced in

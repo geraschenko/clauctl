@@ -7,7 +7,7 @@ import {
 import {
   type CoalescedClause,
   sameElementKind,
-} from "../../view/entry-view/index.ts";
+} from "../../view/element-view/index.ts";
 import { ANSI_STYLE } from "../../view/style.ts";
 import { withExpandHint } from "../components/expand-hint-line.ts";
 import type { TranscriptItem } from "./transcript-item.ts";

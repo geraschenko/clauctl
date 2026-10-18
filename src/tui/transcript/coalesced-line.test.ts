@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type {
   CoalescedClause,
   ElementKind,
-} from "../../view/entry-view/index.ts";
+} from "../../view/element-view/index.ts";
 import { stripAnsi } from "../../core/generated/text.ts";
 import { coalescedLineComponent } from "./coalesced-line.ts";
 

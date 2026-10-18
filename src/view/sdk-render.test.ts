@@ -11,8 +11,8 @@ import {
   renderAssistant,
   toolResultsOfContent,
   userText,
-  userTurnViews,
-  userTurnViewsFromText,
+  userTurnParts,
+  userTurnPartsFromText,
   type StreamingMessage,
 } from "./sdk-render.ts";
 
@@ -274,59 +274,59 @@ test("userText handles string and block content", () => {
   );
 });
 
-// userTurnViews fixtures are verbatim tag shapes from captured 2.1.211
+// userTurnParts fixtures are verbatim tag shapes from captured 2.1.211
 // sessions (docs/specs/tui-rendering-parity.md, WORK LOG 2026-07-18
 // critique round).
 
-test("userTurnViews: plain prompt and tool-result carrier", () => {
-  assert.deepEqual(userTurnViews(userContent("just a question")), [
+test("userTurnParts: plain prompt and tool-result carrier", () => {
+  assert.deepEqual(userTurnParts(userContent("just a question")), [
     { kind: "prompt", text: "just a question" },
   ]);
   assert.deepEqual(
-    userTurnViews(
+    userTurnParts(
       userContent([{ type: "tool_result", tool_use_id: "t", content: [] }]),
     ),
     [],
   );
 });
 
-test("userTurnViews: command tags in either order, args captured", () => {
+test("userTurnParts: command tags in either order, args captured", () => {
   assert.deepEqual(
-    userTurnViewsFromText(
+    userTurnPartsFromText(
       "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>",
     ),
     [{ kind: "slashCommand", command: "/compact", args: "" }],
   );
   assert.deepEqual(
-    userTurnViewsFromText(
+    userTurnPartsFromText(
       "<command-message>spec</command-message>\n<command-name>/spec</command-name>\n<command-args>do the thing</command-args>",
     ),
     [{ kind: "slashCommand", command: "/spec", args: "do the thing" }],
   );
 });
 
-test("userTurnViews: local-command stdout and caveat", () => {
+test("userTurnParts: local-command stdout and caveat", () => {
   assert.deepEqual(
-    userTurnViewsFromText(
+    userTurnPartsFromText(
       "<local-command-stdout>Login successful</local-command-stdout>",
     ),
     [{ kind: "commandOutput", text: "Login successful" }],
   );
   assert.deepEqual(
-    userTurnViewsFromText(
+    userTurnPartsFromText(
       "<local-command-caveat>Caveat: local commands.</local-command-caveat>",
     ),
     [],
   );
 });
 
-test("userTurnViews: bash passthrough with <>-only entity unescaping", () => {
+test("userTurnParts: bash passthrough with <>-only entity unescaping", () => {
   assert.deepEqual(
-    userTurnViewsFromText("<bash-input>git show HEAD</bash-input>"),
+    userTurnPartsFromText("<bash-input>git show HEAD</bash-input>"),
     [{ kind: "bashInput", command: "git show HEAD" }],
   );
   assert.deepEqual(
-    userTurnViewsFromText(
+    userTurnPartsFromText(
       "<bash-stdout>Author: A &lt;a@b.c&gt; & more</bash-stdout><bash-stderr></bash-stderr>",
     ),
     // & stays: the CLI escapes exactly < and > (empirical).
@@ -334,9 +334,9 @@ test("userTurnViews: bash passthrough with <>-only entity unescaping", () => {
   );
 });
 
-test("userTurnViews: ide_selection then the real prompt", () => {
+test("userTurnParts: ide_selection then the real prompt", () => {
   assert.deepEqual(
-    userTurnViewsFromText(
+    userTurnPartsFromText(
       "<ide_selection>The user selected lines 1 to 2.</ide_selection>\nWhat does it do?",
     ),
     [
@@ -350,13 +350,13 @@ test("userTurnViews: ide_selection then the real prompt", () => {
   );
 });
 
-test("userTurnViews: malformed known tag falls back to one verbatim prompt", () => {
+test("userTurnParts: malformed known tag falls back to one verbatim prompt", () => {
   const malformed = "<bash-input>unclosed";
-  assert.deepEqual(userTurnViewsFromText(malformed), [
+  assert.deepEqual(userTurnPartsFromText(malformed), [
     { kind: "prompt", text: malformed },
   ]);
   const unknownTag = "see <not-a-real-tag> in the docs";
-  assert.deepEqual(userTurnViewsFromText(unknownTag), [
+  assert.deepEqual(userTurnPartsFromText(unknownTag), [
     { kind: "prompt", text: unknownTag },
   ]);
 });

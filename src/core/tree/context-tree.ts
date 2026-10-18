@@ -14,7 +14,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import { toNonNullableUsage } from "../to-non-nullable-usage.ts";
 import { hasUuid, type SessionEntry, type UuidEntry } from "../session/file.ts";
-import { finishedTreeView, type FullTreeView } from "./build-tree.ts";
+import { finishedFullTree, type FullTree } from "./build-tree.ts";
 import {
   formatTreeNodeRef,
   parseTreeNodeRef,
@@ -106,7 +106,7 @@ export class ContextTree {
  *  which deliberately differs from the loader's splice order
  *  (docs/specs/context-tree.md, Edge cases). */
 export class ContextTreeBuilder {
-  private readonly fullTree: FullTreeView;
+  private readonly fullTree: FullTree;
   private readonly byUuid: ReadonlyMap<UUID, SessionEntry>;
   private readonly parentMap = new Map<TreeNodeStr, TreeNodeStr | null>();
   private readonly relinkedOccurrencesOf = new Map<UUID, TreeNodeStr[]>();
@@ -127,7 +127,7 @@ export class ContextTreeBuilder {
   private cursor = 0;
   private finished = false;
 
-  constructor(fullTree: FullTreeView, byUuid: ReadonlyMap<UUID, SessionEntry>) {
+  constructor(fullTree: FullTree, byUuid: ReadonlyMap<UUID, SessionEntry>) {
     this.fullTree = fullTree;
     this.byUuid = byUuid;
   }
@@ -274,7 +274,7 @@ export function toContextTree(
   fullTree: ParentMap,
   byUuid: ReadonlyMap<UUID, SessionEntry>,
 ): ContextTree {
-  const builder = new ContextTreeBuilder(finishedTreeView(fullTree), byUuid);
+  const builder = new ContextTreeBuilder(finishedFullTree(fullTree), byUuid);
   builder.push();
   builder.finish();
   return builder.tree;

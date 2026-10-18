@@ -2,7 +2,7 @@
  *  wrapping and no generated ANSI. */
 
 import { truncateText } from "../core/generated/text.ts";
-import type { TextRendering, ViewBlock } from "./entry-view/index.ts";
+import type { TextRendering, ViewBlock } from "./element-view/index.ts";
 import { TOOL_RESULT_GLYPH } from "./glyphs.ts";
 
 /** Columns `blockLines` puts before a nested block's text. */
