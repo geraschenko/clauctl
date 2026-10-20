@@ -6,7 +6,8 @@ import {
 } from "@earendil-works/pi-tui";
 import {
   type CoalescedClause,
-  sameElementKind,
+  coalescedLine,
+  isCoalescedRun,
 } from "../../view/element-view/index.ts";
 import { ANSI_STYLE } from "../../view/style.ts";
 import { withExpandHint } from "../components/expand-hint-line.ts";
@@ -31,23 +32,6 @@ export function itemClauses(
   }
 }
 
-/** Clauses of equal kind merged in order of first appearance; see
- *  CoalescedClause. */
-function mergedPhrases(clauses: readonly CoalescedClause[]): string[] {
-  const merged: { first: CoalescedClause; amount: number | undefined }[] = [];
-  for (const clause of clauses) {
-    const entry = merged.find((m) =>
-      sameElementKind(m.first.kind, clause.kind),
-    );
-    if (entry === undefined) {
-      merged.push({ first: clause, amount: clause.amount });
-    } else if (clause.amount !== undefined) {
-      entry.amount = (entry.amount ?? 0) + clause.amount;
-    }
-  }
-  return merged.map(({ first, amount }) => first.phrase(amount, ANSI_STYLE));
-}
-
 /**
  * One run as a single line — "Thought for 4s, read 2 files, searched for 1
  * pattern (ctrl+o to expand)" — grey with bold numbers, first letter
@@ -58,12 +42,10 @@ export function coalescedLineComponent(
   clauses: readonly CoalescedClause[],
   hint: () => string | undefined,
 ): Component | undefined {
-  const parts = mergedPhrases(clauses);
-  if (parts.length === 0) {
+  if (!isCoalescedRun(clauses)) {
     return undefined;
   }
-  let line = parts.join(", ");
-  line = line.charAt(0).toUpperCase() + line.slice(1);
+  const line = coalescedLine(clauses, ANSI_STYLE);
   const text = new Text("", 1, 0);
   const container = new Container();
   container.addChild(new Spacer(1));

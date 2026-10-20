@@ -21,7 +21,7 @@ export interface TranscriptToggles {
   readonly compactSummaryExpanded: boolean;
 }
 
-/** The presentation policy's level, adjusted by the toggles (stage 4 turns
+/** The presentation policy's level, adjusted by the toggles (presentation policy stage 5 turns
  *  them into presentation-policy edits): ctrl+o expands shown tools and
  *  commands; ctrl+t expands thinking and lifts coalesced tools to
  *  collapsed, as today's fold. */

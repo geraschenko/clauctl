@@ -22,6 +22,8 @@ import { wrapHeaderArg } from "./tool-execution.ts";
 import {
   userTurnPartView,
   type ExpansionLevel,
+  renderingBody,
+  renderingHeader,
 } from "../../view/element-view/index.ts";
 import type { UserTurnPart } from "../../view/sdk-render.ts";
 
@@ -135,7 +137,10 @@ export class UserMessageComponent extends CachedLinesComponent {
       },
     );
     const text =
-      rendering.header ?? rendering.body.map((block) => block.text).join("\n");
+      renderingHeader(rendering) ??
+      renderingBody(rendering)
+        .map((block) => block.text)
+        .join("\n");
     const out = ["", ...promptEchoLines(text, width)];
     out[0] = OSC133_ZONE_START + out[0];
     out[out.length - 1] =

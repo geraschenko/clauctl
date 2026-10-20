@@ -42,7 +42,7 @@
     "depcruise": "dependency-cruise src --include-only \"^src\"",
     "test": "node --test \"src/**/*.test.ts\"",
     "test:api": "node --test \"src/**/*.apitest.ts\"",
-    "test:sdk": "node --test \"tests/sdk/**/*.test.ts\"",
+    "test:sdk": "CLAUCTL_LIVE_CLI=1 node --test \"tests/sdk/**/*.test.ts\"",
     "fmt": "treefmt",
     "sync": "node scripts/sync-from-pictl.mjs",
     "presubmit": "scripts/normalize-agent-files.sh --check && npm run check && npm run lint && npm run depcruise && node scripts/sync-from-pictl.mjs --check && node scripts/claude-tools/generate.ts --check && treefmt --fail-on-change && npm test",

@@ -4,17 +4,20 @@ import { defaultAttachmentView } from "./attachment-view.ts";
 import { attachmentViewFor } from "./attachment-view-for.ts";
 import { oneLinePrefix } from "../../../core/generated/text.ts";
 import { allowFeedbackContext } from "../../../core/protocol/index.ts";
+import { renderingHeader } from "../view-rendering.ts";
+import { PLAIN_STYLE } from "../../style.ts";
 
 const WIDTH = 80;
 
 /** The one-line header after its `<type>: ` prefix. */
 function summaryOf(type: string, payload: unknown, maxChars = WIDTH): string {
-  const { header } = attachmentViewFor(type).render(
-    payload,
-    undefined,
-    "one-line",
-    { maxChars, type },
+  const header = renderingHeader(
+    attachmentViewFor(type).render(payload, undefined, "one-line", {
+      maxChars,
+      type,
+    }),
   );
+  assert.ok(header !== undefined);
   if (header === type) {
     return "";
   }
@@ -169,4 +172,23 @@ test("hook_additional_context: allow feedback as typed; another hook's context u
     summaryOf("hook_additional_context", payload(["lint passed"])),
     "PostToolUse:Bash: lint passed",
   );
+});
+
+test("coalesced, an attachment gives a clause naming its type, with a count above one", () => {
+  const rendering = attachmentViewFor("token_usage").render(
+    { used: 1 },
+    ["Token usage: 1"],
+    "coalesced",
+    { maxChars: WIDTH, type: "token_usage" },
+  );
+  assert.ok(rendering.level === "coalesced");
+  const { coalescedClause } = rendering;
+  assert.deepEqual(coalescedClause.kind, {
+    kind: "attachment",
+    type: "token_usage",
+  });
+  assert.equal(coalescedClause.pending, false);
+  assert.equal(coalescedClause.amount, 1);
+  assert.equal(coalescedClause.phrase(1, PLAIN_STYLE), "token_usage");
+  assert.equal(coalescedClause.phrase(2, PLAIN_STYLE), "2×token_usage");
 });

@@ -6,6 +6,7 @@ import {
   plainTextView,
   thinkingView,
 } from "./text-view.ts";
+import { renderingBody } from "./view-rendering.ts";
 
 const CONTEXT = { maxChars: 80 };
 
@@ -16,11 +17,12 @@ test("text views: one-line prefix, collapsed source lines, expanded in full", ()
   );
   const text = lines.join("\n");
   assert.deepEqual(markdownTextView.render(text, "one-line", CONTEXT), {
+    level: "one-line",
     header: lines.join(" "),
-    body: [],
     nextLevelShowsMore: true,
   });
   assert.deepEqual(markdownTextView.render(text, "collapsed", CONTEXT), {
+    level: "collapsed",
     header: undefined,
     body: [
       {
@@ -32,14 +34,16 @@ test("text views: one-line prefix, collapsed source lines, expanded in full", ()
     nextLevelShowsMore: true,
   });
   assert.deepEqual(thinkingView.render(text, "expanded", CONTEXT), {
+    level: "expanded",
     header: undefined,
     body: [{ text, kind: "thinking", isConversation: true }],
-    nextLevelShowsMore: false,
   });
   // Text within the collapsed bound: collapsed already shows it all.
-  assert.equal(
-    plainTextView.render("a\nb", "collapsed", CONTEXT).nextLevelShowsMore,
-    false,
+  const withinBound = plainTextView.render("a\nb", "collapsed", CONTEXT);
+  assert.ok(withinBound.level === "collapsed");
+  assert.equal(withinBound.nextLevelShowsMore, false);
+  assert.deepEqual(
+    renderingBody(plainTextView.render("  ", "expanded", CONTEXT)),
+    [],
   );
-  assert.deepEqual(plainTextView.render("  ", "expanded", CONTEXT).body, []);
 });

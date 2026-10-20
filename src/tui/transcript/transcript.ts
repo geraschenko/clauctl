@@ -901,7 +901,7 @@ export class Transcript {
    *  itself information). */
   private rebuild(): void {
     this.container.clear();
-    // TODO(presentation policy stage 4): the toggles become policy edits
+    // TODO(presentation policy stage 5): the toggles become policy edits
     // and choose the hint.
     const { toolsExpanded } = this.transcriptToggles;
     const hint = (): string | undefined =>

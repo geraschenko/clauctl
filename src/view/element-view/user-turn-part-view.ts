@@ -6,7 +6,11 @@ import type { ShownLevel } from "./expansion-level.ts";
 import { commandLine, outputText } from "./part-text.ts";
 import { plainTextView } from "./text-view.ts";
 import { collapsedOutputSummary } from "./tool-view/index.ts";
-import type { TextRendering, TextViewContext } from "./view-rendering.ts";
+import type {
+  TextRendering,
+  TextViewContext,
+  ViewBlock,
+} from "./view-rendering.ts";
 
 /** prompt, contextTag: plainTextView. slashCommand, bashInput:
  *  header only (`/name args`, `! cmd`) at every level. commandOutput,
@@ -33,21 +37,25 @@ function render(
   }
   const line = commandLine(part);
   if (line !== undefined) {
-    return { header: line, body: [], nextLevelShowsMore: false };
+    return level === "one-line" || level === "coalesced"
+      ? { level: "one-line", header: line, nextLevelShowsMore: false }
+      : level === "expanded"
+        ? { level, header: line, body: [] }
+        : { level, header: line, body: [], nextLevelShowsMore: false };
   }
   const output = outputText(part) ?? "";
   const summary = collapsedOutputSummary(output);
   if (level === "one-line" || level === "coalesced") {
     return {
+      level: "one-line",
       header: oneLinePrefix(summary, context.maxChars),
-      body: [],
       nextLevelShowsMore: output !== "",
     };
   }
   const shown = level === "collapsed" ? summary : output;
-  return {
-    header: undefined,
-    body: output === "" ? [] : [{ text: shown, kind: "result" }],
-    nextLevelShowsMore: shown !== output,
-  };
+  const body: ViewBlock[] =
+    output === "" ? [] : [{ text: shown, kind: "result" }];
+  return level === "expanded"
+    ? { level, header: undefined, body }
+    : { level, header: undefined, body, nextLevelShowsMore: shown !== output };
 }

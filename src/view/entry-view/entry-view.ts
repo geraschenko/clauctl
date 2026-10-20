@@ -11,9 +11,17 @@ import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import type {
   ElementKind,
   ExpansionLevel,
-  ViewRendering,
+  ViewBlock,
 } from "../element-view/index.ts";
 import type { EntryContent } from "../entry-content.ts";
+
+/** An entry's shown elements as a tree row and its body; its elements
+ *  render each at its own level, so the rendering has none. */
+export interface EntryRendering {
+  readonly header: string;
+  readonly body: readonly ViewBlock[];
+  readonly nextLevelShowsMore: boolean;
+}
 
 export interface EntryView<C extends EntryContent> {
   /** Reads content for the variants: failed result, thinking-only
@@ -44,5 +52,5 @@ export interface EntryView<C extends EntryContent> {
     toolCalls: ReadonlyMap<string, ToolCall>,
     levelOf: (kind: ElementKind) => ExpansionLevel,
     maxChars: number,
-  ): ViewRendering<string>;
+  ): EntryRendering;
 }

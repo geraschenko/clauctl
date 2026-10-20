@@ -2,7 +2,11 @@
 
 import { hookAdditionalContext } from "../../core/session/file.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
-import { attachmentViewFor, type ElementKind } from "../element-view/index.ts";
+import {
+  attachmentViewFor,
+  type ElementKind,
+  renderingHeader,
+} from "../element-view/index.ts";
 import type { EntryContent } from "../entry-content.ts";
 import { ATTACHMENT_GLYPH, OTHER_ENTRY_GLYPH } from "../glyphs.ts";
 import { elementsBody, joinedHeader } from "./element-bodies.ts";
@@ -31,7 +35,11 @@ export const attachmentEntryView: EntryView<AttachmentContent> = {
     const view = attachmentViewFor(type);
     return {
       header: joinedHeader(
-        [view.render(payload, wireTexts, "one-line", context).header],
+        [
+          renderingHeader(
+            view.render(payload, wireTexts, "one-line", context),
+          ) ?? "",
+        ],
         maxChars,
       ),
       ...elementsBody(

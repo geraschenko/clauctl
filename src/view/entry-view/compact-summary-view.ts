@@ -1,6 +1,6 @@
 /** The entry view of a compaction summary: one plain-text element. */
 
-import { plainTextView } from "../element-view/index.ts";
+import { plainTextView, renderingHeader } from "../element-view/index.ts";
 import type { EntryContent } from "../entry-content.ts";
 import { COMPACT_SUMMARY_GLYPH } from "../glyphs.ts";
 import { elementsBody, joinedHeader } from "./element-bodies.ts";
@@ -16,7 +16,10 @@ export const compactSummaryEntryView: EntryView<
     levelOf({ kind: "compactSummary" }) === "hidden" ? undefined : content,
   render: (_entry, { text }, _toolCalls, levelOf, maxChars) => ({
     header: joinedHeader(
-      [plainTextView.render(text, "one-line", { maxChars }).header ?? ""],
+      [
+        renderingHeader(plainTextView.render(text, "one-line", { maxChars })) ??
+          "",
+      ],
       maxChars,
     ),
     ...elementsBody(

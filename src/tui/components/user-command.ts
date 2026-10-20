@@ -12,6 +12,9 @@
 import {
   userTurnPartView,
   type ExpansionLevel,
+  renderingBody,
+  renderingHeader,
+  renderingNextLevelShowsMore,
 } from "../../view/element-view/index.ts";
 import type { UserTurnPart } from "../../view/sdk-render.ts";
 import { keyHint } from "../keybindings.ts";
@@ -61,10 +64,8 @@ export class UserCommandComponent extends CachedLinesComponent {
     const context = { maxChars: width };
     const lines = [""];
     if (this.commandPart !== undefined) {
-      const { header } = userTurnPartView.render(
-        this.commandPart,
-        level,
-        context,
+      const header = renderingHeader(
+        userTurnPartView.render(this.commandPart, level, context),
       );
       lines.push(...userPromptLines(header ?? "", width));
     }
@@ -75,12 +76,15 @@ export class UserCommandComponent extends CachedLinesComponent {
         context,
       );
       const drawn = resultBlockLines(
-        output.header ?? output.body.map((block) => block.text).join("\n"),
+        renderingHeader(output) ??
+          renderingBody(output)
+            .map((block) => block.text)
+            .join("\n"),
         width,
         RESULT_BLOCK_STYLE,
       ).lines;
       lines.push(
-        ...(output.nextLevelShowsMore
+        ...(renderingNextLevelShowsMore(output)
           ? withExpandHint(
               drawn,
               keyHint("app.tools.expand", "to expand"),

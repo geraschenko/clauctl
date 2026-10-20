@@ -15,9 +15,11 @@ function clause(
   kind: ElementKind,
   amount: number | undefined,
   label: string,
+  pending = false,
 ): CoalescedClause {
   return {
     kind,
+    pending,
     amount,
     phrase: (merged) => `${label}:${merged ?? "?"}`,
   };
@@ -44,6 +46,14 @@ test("equal kinds merge, summing amounts, in order of first appearance; the firs
   assert.equal(
     lineText([read(), thought(2), read("later"), grep, thought(3)]),
     "Read:2, thought:5, grep:1",
+  );
+});
+
+test("a pending and a settled clause of the same kind don't merge", () => {
+  const reading = clause({ kind: "tool", name: "Read" }, 1, "reading", true);
+  assert.equal(
+    lineText([read(), reading, read(), reading]),
+    "Read:2, reading:2",
   );
 });
 

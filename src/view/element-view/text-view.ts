@@ -3,11 +3,7 @@
 import { oneLinePrefix } from "../../core/generated/text.ts";
 import type { ShownLevel } from "./expansion-level.ts";
 import { thinkingPhrase } from "./thinking-phrase.ts";
-import type {
-  CoalescedClause,
-  TextRendering,
-  TextViewContext,
-} from "./view-rendering.ts";
+import type { TextRendering, TextViewContext } from "./view-rendering.ts";
 
 /** Source lines shown at "collapsed": enough to recognize a message when
  *  scanning a conversation at a reduced level. */
@@ -38,35 +34,43 @@ function textView(kind: "markdown" | "thinking" | "plain"): TextView {
       context: TextViewContext,
     ): TextRendering {
       const hasText = text.trim() !== "";
-      if (level === "one-line" || level === "coalesced") {
-        const coalescedClause: CoalescedClause | undefined =
-          level === "coalesced" && kind === "thinking"
-            ? {
-                kind: { kind: "thinking" },
-                amount: context.thinkingSeconds,
-                phrase: thinkingPhrase,
-              }
-            : undefined;
+      if (level === "coalesced" && kind === "thinking") {
         return {
+          level,
+          coalescedClause: {
+            kind: { kind: "thinking" },
+            pending: false,
+            amount: context.thinkingSeconds,
+            phrase: thinkingPhrase,
+          },
+        };
+      }
+      if (level === "one-line" || level === "coalesced") {
+        return {
+          level: "one-line",
           header: oneLinePrefix(text, context.maxChars),
-          body: [],
-          ...(coalescedClause === undefined ? {} : { coalescedClause }),
           nextLevelShowsMore: hasText,
         };
       }
       if (!hasText) {
-        return { header: undefined, body: [], nextLevelShowsMore: false };
+        return level === "expanded"
+          ? { level, header: undefined, body: [] }
+          : { level, header: undefined, body: [], nextLevelShowsMore: false };
       }
       const lines = text.split("\n");
       const shown =
         level === "collapsed" && lines.length > COLLAPSED_TEXT_LINES
           ? lines.slice(0, COLLAPSED_TEXT_LINES).join("\n")
           : text;
-      return {
-        header: undefined,
-        body: [{ text: shown, kind, isConversation: true }],
-        nextLevelShowsMore: shown !== text,
-      };
+      const body = [{ text: shown, kind, isConversation: true as const }];
+      return level === "expanded"
+        ? { level, header: undefined, body }
+        : {
+            level,
+            header: undefined,
+            body,
+            nextLevelShowsMore: shown !== text,
+          };
     },
   };
 }

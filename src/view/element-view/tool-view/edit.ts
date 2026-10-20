@@ -9,13 +9,14 @@ import type { FileEditOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js
 import type { Style } from "../../style.ts";
 import type { EditInput } from "./generated.ts";
 import { abbreviatePath, stringArg } from "./args.ts";
+import { defaultToolView } from "./default-tool-view.ts";
 import {
-  defaultToolView,
   renderOneLine,
   renderCoalesced,
-} from "./default-tool-view.ts";
+  withHeader,
+} from "./shared-renderings.ts";
 import type { RenderToolResult } from "../../render-types.ts";
-import type { ToolView } from "./tool-view.ts";
+import type { ToolView, ToolPhrases } from "./tool-view.ts";
 import type { ViewBlock } from "../view-rendering.ts";
 
 interface PatchHunk {
@@ -158,10 +159,9 @@ export const editView: ToolView<EditInput> = {
     if (level === "coalesced") {
       return renderCoalesced(
         context,
-        editView.render(args, "one-line", context, result),
         result,
         editView.render(args, "collapsed", context, result),
-        editPhrase,
+        editPhrases,
       );
     }
     const path = stringArg(args, "file_path");
@@ -176,18 +176,15 @@ export const editView: ToolView<EditInput> = {
       );
       return changed === undefined
         ? rendering
-        : {
-            ...rendering,
-            header: {
-              arg: `+${changed.counts.added} -${changed.counts.removed}`,
-            },
-          };
+        : withHeader(rendering, {
+            arg: `+${changed.counts.added} -${changed.counts.removed}`,
+          });
     }
     if (changed === undefined) {
-      return {
-        ...defaultToolView.render(args, level, context, result),
-        header: arg,
-      };
+      return withHeader(
+        defaultToolView.render(args, level, context, result),
+        arg,
+      );
     }
     const { added, removed } = changed.counts;
     const parts: string[] = [];
@@ -205,26 +202,29 @@ export const editView: ToolView<EditInput> = {
     }
     const outcome: ViewBlock = { text: parts.join(", "), kind: "result" };
     // The diff is expanded only: collapsed is the outcome.
-    return {
-      header: { ...arg, outcome: `+${added} -${removed}` },
-      body:
-        level === "expanded"
-          ? [
-              outcome,
-              {
-                text: formatStructuredPatch(changed.hunks, context.style),
-                kind: "plain",
-              },
-            ]
-          : [outcome],
-      nextLevelShowsMore: level === "collapsed",
-    };
+    const header = { ...arg, outcome: `+${added} -${removed}` };
+    return level === "expanded"
+      ? {
+          level,
+          header,
+          body: [
+            outcome,
+            {
+              text: formatStructuredPatch(changed.hunks, context.style),
+              kind: "plain",
+            },
+          ],
+        }
+      : { level, header, body: [outcome], nextLevelShowsMore: true };
   },
   headerLink(args) {
     return stringArg(args, "file_path");
   },
 };
 
-function editPhrase(count: number, style: Style): string {
-  return `edited ${style.bold(String(count))} file${count === 1 ? "" : "s"}`;
-}
+const editPhrases: ToolPhrases = {
+  settled: (count, style) =>
+    `edited ${style.bold(String(count))} file${count === 1 ? "" : "s"}`,
+  pending: (count, style) =>
+    `editing ${style.bold(String(count))} file${count === 1 ? "" : "s"}`,
+};

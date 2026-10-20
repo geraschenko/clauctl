@@ -236,8 +236,9 @@ AskUserQuestion is closer to a conversational turn than to a tool call.
 - The output is append-only. A call block renders without a result and
   the result block later with one. AskUserQuestion's call is never held
   back (see Non-goals).
-- Coalesced runs stay: thinking, read-only and Bash activity keep their
-  compact run lines until stage 4 drives folds from the policy.
+- A run's line merges the views' clauses, as the TUI's does (stage 4):
+  `format` shows what a TUI user sees, so missing detail is fixed in the
+  views for both.
 
 ### Tree
 
@@ -249,7 +250,7 @@ AskUserQuestion is closer to a conversational turn than to a tool call.
 
 ### TUI and settings
 
-- Folds become a level: "expand folds" (coalesced → collapsed) is a
+- Folds become a level (stage 5): "expand folds" (coalesced → collapsed) is a
   separate action from ctrl+o (everything expanded). A user who folds
   Edit sees, e.g., `Read 3 files, Edited 2 files`. Collapsed Edit shows
   its header and `⤷  Added 11 lines, removed 1 line` without the diff.
@@ -309,9 +310,13 @@ written when the stage starts.
    their text); an explicit collapsed or expanded level takes an element out of
    runs. Edit's diff and Write's preview become expanded-only, with
    Edit and Write defaulting to expanded.
-4. **Folds.** Coalesced lines from clauses in `format messages` and the
-   tree; the toggles as policy edits ("expand folds").
-5. **Settings.** The settings file's policy and `/settings`.
+4. **Folds.** Runs from the views' clauses in every sink: 4a in
+   `format messages`/`events` (their own run code goes), 4b as tree fold
+   rows (presentation-policy/stage-4-folds.md).
+5. **Toggles.** The TUI's toggles as policy edits: ctrl+o and
+   ctrl+shift+o one level step, ctrl+t for thinking, and "expand folds"
+   (coalesced → collapsed) as its own action.
+6. **Settings.** The settings file's policy and `/settings`.
 
 ## Non-goals
 
@@ -388,7 +393,7 @@ written when the stage starts.
     prints it, like width truncation. Open: entry blocks share `ToolBlock`
     or get their own type.
   - Edit/Write expanded-only and their expanded defaults: stage 3.
-  - Toggles (stage 4): Anton's idea, ctrl+o "one step more expanded" and
+  - Toggles (stage 5): Anton's idea, ctrl+o "one step more expanded" and
     ctrl+shift+o "one step more collapsed", a view-time shift over the
     policy along coalesced → one-line → collapsed → expanded (hidden
     stays hidden). Caveat: legacy terminals send ctrl+shift+o as ctrl+o;
@@ -397,9 +402,8 @@ written when the stage starts.
 - Open for stage 4: tree fold lines in interactive `/tree`, where rows
   are selection targets (cursor, leaf highlight, picking a relinked
   occurrence).
-- Open for stage 4: whether a fold line uses the view's count phrase
-  (TUI, claude parity) or the listed one-line headers (`format`), and
-  whether that is itself a policy choice.
+- Decided for stage 4 (Anton, 2026-10-20): every run line, fold lines
+  included, uses the views' phrases; not a policy choice.
 
 # WORK LOG
 
@@ -429,4 +433,5 @@ written when the stage starts.
 - [ ] Stage 3.5 (element and entry views, `render` everywhere):
       presentation-policy/stage-3.5-element-views.md, implemented;
       awaiting Anton's review.
-- [ ] Stage 4 (folds): presentation-policy/stage-4-folds.md (preliminary).
+- [ ] Stage 4 (folds): presentation-policy/stage-4-folds.md, derisking
+      (2026-10-20: phases 4a/4b; toggles moved to stage 5, settings to 6).

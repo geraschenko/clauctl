@@ -12,12 +12,13 @@ import { normalize, relative, resolve } from "node:path";
 import type { FileWriteOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import type { WriteInput } from "./generated.ts";
 import { abbreviatePath, stringArg } from "./args.ts";
+import { defaultToolView } from "./default-tool-view.ts";
 import {
-  defaultToolView,
   renderOneLine,
   renderCoalesced,
-} from "./default-tool-view.ts";
-import type { ToolView } from "./tool-view.ts";
+  withHeader,
+} from "./shared-renderings.ts";
+import type { ToolView, ToolPhrases } from "./tool-view.ts";
 import type { ViewBlock } from "../view-rendering.ts";
 
 /** The SDK's FileWriteOutput filePath/content, validated; undefined on any
@@ -42,10 +43,9 @@ export const writeView: ToolView<WriteInput> = {
     if (level === "coalesced") {
       return renderCoalesced(
         context,
-        writeView.render(args, "one-line", context, result),
         result,
         writeView.render(args, "collapsed", context, result),
-        writePhrase,
+        writePhrases,
       );
     }
     const filePath = stringArg(args, "file_path");
@@ -62,6 +62,7 @@ export const writeView: ToolView<WriteInput> = {
     }
     if (result?.isError === true && level === "collapsed") {
       return {
+        level,
         header,
         body: [{ text: "Error writing file", kind: "result" }],
         nextLevelShowsMore: true,
@@ -72,10 +73,10 @@ export const writeView: ToolView<WriteInput> = {
         ? undefined
         : writtenFile(result.toolUseResult);
     if (written === undefined) {
-      return {
-        ...defaultToolView.render(args, level, context, result),
+      return withHeader(
+        defaultToolView.render(args, level, context, result),
         header,
-      };
+      );
     }
     const count = written.lines.length;
     // The CLI records filePath as the call gave it (absolute, "fruit.txt",
@@ -92,15 +93,15 @@ export const writeView: ToolView<WriteInput> = {
     const numberWidth = 1 + String(count).length;
     const outcome: ViewBlock = { text: summary, kind: "result" };
     if (level === "collapsed") {
-      return { header, body: [outcome], nextLevelShowsMore: true };
+      return { level, header, body: [outcome], nextLevelShowsMore: true };
     }
     const preview = written.lines.map((text, index) =>
       `${context.style.dim(String(index + 1).padStart(numberWidth))} ${text}`.trimEnd(),
     );
     return {
+      level,
       header,
       body: [outcome, { text: preview.join("\n"), kind: "plain" }],
-      nextLevelShowsMore: false,
     };
   },
   headerLink(args) {
@@ -108,6 +109,7 @@ export const writeView: ToolView<WriteInput> = {
   },
 };
 
-function writePhrase(count: number): string {
-  return `wrote ${count} file${count === 1 ? "" : "s"}`;
-}
+const writePhrases: ToolPhrases = {
+  settled: (count) => `wrote ${count} file${count === 1 ? "" : "s"}`,
+  pending: (count) => `writing ${count} file${count === 1 ? "" : "s"}`,
+};

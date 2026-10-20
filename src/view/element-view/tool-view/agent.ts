@@ -7,13 +7,14 @@
 import type { AgentOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import type { AgentInput } from "./generated.ts";
 import { stringArg } from "./args.ts";
+import { defaultToolView } from "./default-tool-view.ts";
 import {
-  defaultToolView,
   renderOneLine,
   renderCoalesced,
-} from "./default-tool-view.ts";
-import type { ToolView } from "./tool-view.ts";
-import type { ViewBlock } from "../view-rendering.ts";
+  withHeader,
+} from "./shared-renderings.ts";
+import type { ToolView, ToolPhrases } from "./tool-view.ts";
+import { renderingBody, type ViewBlock } from "../view-rendering.ts";
 
 interface AgentTotals {
   toolUses: number;
@@ -75,10 +76,9 @@ export const agentView: ToolView<AgentInput> = {
     if (level === "coalesced") {
       return renderCoalesced(
         context,
-        agentView.render(args, "one-line", context, result),
         result,
         agentView.render(args, "collapsed", context, result),
-        agentPhrase,
+        agentPhrases,
       );
     }
     const arg = [
@@ -100,7 +100,7 @@ export const agentView: ToolView<AgentInput> = {
       );
       return totals === undefined
         ? rendering
-        : { ...rendering, header: { arg: doneSummary(totals) } };
+        : withHeader(rendering, { arg: doneSummary(totals) });
     }
     const prompt = stringArg(args, "prompt") ?? "";
     const summary: ViewBlock[] =
@@ -111,10 +111,12 @@ export const agentView: ToolView<AgentInput> = {
       result === undefined
         ? undefined
         : defaultToolView.render(undefined, level, context, result);
-    const resultBody = renderedResult?.body ?? [];
+    const resultBody =
+      renderedResult === undefined ? [] : renderingBody(renderedResult);
     if (level === "collapsed") {
       const [firstLine = ""] = prompt.split("\n");
       return {
+        level,
         header,
         body: [
           ...(firstLine === ""
@@ -127,22 +129,24 @@ export const agentView: ToolView<AgentInput> = {
         nextLevelShowsMore:
           prompt.includes("\n") ||
           (totals === undefined
-            ? renderedResult?.nextLevelShowsMore === true
+            ? renderedResult?.level === "collapsed" &&
+              renderedResult.nextLevelShowsMore
             : result?.content.trim() !== ""),
       };
     }
     return {
+      level,
       header,
       body: [
         ...summary,
         ...(prompt === "" ? [] : [{ text: prompt, kind: "plain" as const }]),
         ...resultBody,
       ],
-      nextLevelShowsMore: false,
     };
   },
 };
 
-function agentPhrase(count: number): string {
-  return `ran ${count} agent${count === 1 ? "" : "s"}`;
-}
+const agentPhrases: ToolPhrases = {
+  settled: (count) => `ran ${count} agent${count === 1 ? "" : "s"}`,
+  pending: (count) => `running ${count} agent${count === 1 ? "" : "s"}`,
+};

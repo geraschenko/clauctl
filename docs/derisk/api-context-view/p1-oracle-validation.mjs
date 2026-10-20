@@ -4,7 +4,7 @@
 // the forwarding shim (one real haiku request) and once through the
 // answering shim — and diffs the two captured /v1/messages bodies after
 // removing the nonce. Usage:
-//   node docs/derisk/api-context-view/p1-oracle-validation.mjs <session.jsonl>
+//   CLAUCTL_LIVE_CLI=1 node docs/derisk/api-context-view/p1-oracle-validation.mjs <session.jsonl>
 // Prints the diff summary; exit 1 when the bodies differ.
 
 import fs from "node:fs";

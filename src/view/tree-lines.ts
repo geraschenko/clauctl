@@ -60,7 +60,7 @@ function rowMessage(
     levelOf,
     Math.max(0, textWidth - NESTED_BLOCK_INDENT),
   );
-  const body = renderingLines({ ...rendering, header: undefined })
+  const body = renderingLines(undefined, rendering.body)
     .flatMap((line) => line.split("\n"))
     .flatMap((line) =>
       textWidth > 0 && line !== "" ? wrapTextWithAnsi(line, textWidth) : [line],

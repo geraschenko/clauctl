@@ -28,6 +28,15 @@ probes that import either (directly or via `round2.mjs`) — both CLI
 spawns (`baseEnv` spreads `process.env`) and in-process SDK calls. New
 experiment harnesses in other subdirectories must do the equivalent.
 
+## Live gate: `CLAUCTL_LIVE_CLI=1`
+
+`tests/sdk/harness.ts` throws on import unless `CLAUCTL_LIVE_CLI=1`, so
+that a stray test runner cannot start live CLI runs (slow, using the
+account's usage, some rewriting checked-in captures). Every probe imports
+it, so run probes as `CLAUCTL_LIVE_CLI=1 node docs/derisk/<dir>/<probe>.mjs`;
+`npm run test:sdk` sets it for the SDK tests. Offline scripts (such as
+`check-reports.mjs`) don't import the harness and run without it.
+
 ## Searching the CLI binary
 
 The bundled claude binary

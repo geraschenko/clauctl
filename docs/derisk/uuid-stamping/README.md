@@ -4,7 +4,7 @@ Question: when clauctl sets `uuid` on a streamed user message, does the
 session log's `user` entry carry that uuid, so the daemon can recognise
 its own submissions in the file by id instead of inferring placement?
 
-Run: `node docs/derisk/uuid-stamping/probe.mjs` (LIVE, haiku, ~4 calls).
+Run: `CLAUCTL_LIVE_CLI=1 node docs/derisk/uuid-stamping/probe.mjs` (LIVE, haiku, ~4 calls).
 Artifacts in `captures/` (SDK 0.3.258, 2026-09-11).
 
 ## Findings

@@ -11,11 +11,12 @@
 import type { AskUserQuestionOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import { isRecord } from "../../../core/generated/util.ts";
 import type { RenderToolResult } from "../../render-types.ts";
+import { defaultToolView } from "./default-tool-view.ts";
 import {
-  defaultToolView,
   renderCoalesced,
-  usedToolPhrase,
-} from "./default-tool-view.ts";
+  usedToolPhrases,
+  withHeader,
+} from "./shared-renderings.ts";
 import type { AskUserQuestionInput } from "./generated.ts";
 import type { ToolHeader, ToolView } from "./tool-view.ts";
 
@@ -153,10 +154,9 @@ export const askUserQuestionView: ToolView<AskUserQuestionInput> = {
     if (level === "coalesced") {
       return renderCoalesced(
         context,
-        askUserQuestionView.render(args, "one-line", context, result),
         result,
         askUserQuestionView.render(args, "collapsed", context, result),
-        usedToolPhrase(context.toolName),
+        usedToolPhrases(context.toolName),
       );
     }
     if (
@@ -165,13 +165,12 @@ export const askUserQuestionView: ToolView<AskUserQuestionInput> = {
     ) {
       const rendering = defaultToolView.render(args, level, context, result);
       // A result row keeps the generic result summary (`→ error: …`).
-      return {
-        ...rendering,
-        header:
-          level === "one-line" && result !== undefined
-            ? { ...rendering.header, ...INVALID_INPUT_HEADER }
-            : INVALID_INPUT_HEADER,
-      };
+      return withHeader(
+        rendering,
+        rendering.level === "one-line" && result !== undefined
+          ? { ...rendering.header, ...INVALID_INPUT_HEADER }
+          : INVALID_INPUT_HEADER,
+      );
     }
     const answerOf =
       result === undefined || result.isError
@@ -179,8 +178,8 @@ export const askUserQuestionView: ToolView<AskUserQuestionInput> = {
         : answersOf(result.toolUseResult);
     if (level === "one-line") {
       return {
+        level,
         header: oneLineHeader(args, result, answerOf),
-        body: [],
         // Collapsed lists each question's options: at least two, per the
         // SDK's `@minItems 2` (sdk-tools.d.ts).
         nextLevelShowsMore: true,
@@ -188,28 +187,32 @@ export const askUserQuestionView: ToolView<AskUserQuestionInput> = {
     }
     const header = result === undefined ? {} : { name: outcomeName(result) };
     if (answerOf === undefined) {
-      return {
-        ...defaultToolView.render(args, level, context, result),
+      return withHeader(
+        defaultToolView.render(args, level, context, result),
         header,
-      };
+      );
     }
     const text = args.questions
       .flatMap((question) =>
         questionLines(question, level, answerOf(question.question)),
       )
       .join("\n");
-    return {
-      header,
-      body: [{ text, kind: "result", isConversation: true }],
-      nextLevelShowsMore:
-        level === "collapsed" &&
-        args.questions.some(({ options }) =>
-          options.some(
-            (option) =>
-              nonEmptyString(option.description) !== undefined ||
-              nonEmptyString(option.preview) !== undefined,
+    const body = [
+      { text, kind: "result" as const, isConversation: true as const },
+    ];
+    return level === "expanded"
+      ? { level, header, body }
+      : {
+          level,
+          header,
+          body,
+          nextLevelShowsMore: args.questions.some(({ options }) =>
+            options.some(
+              (option) =>
+                nonEmptyString(option.description) !== undefined ||
+                nonEmptyString(option.preview) !== undefined,
+            ),
           ),
-        ),
-    };
+        };
   },
 };

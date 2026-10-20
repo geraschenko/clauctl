@@ -62,3 +62,10 @@ export interface ToolView<A> {
    *  line). Undefined/absent → plain text. */
   headerLink?(args: A): string | undefined;
 }
+
+/** A tool's clause phrases: the settled one past tense (`read 2 files`),
+ *  the pending one present (`reading 2 files`). */
+export interface ToolPhrases {
+  readonly settled: (count: number, style: Style) => string;
+  readonly pending: (count: number, style: Style) => string;
+}

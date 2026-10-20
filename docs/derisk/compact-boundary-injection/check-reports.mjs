@@ -1,6 +1,6 @@
 // Hard pass/fail assertions over the recorded experiment reports.
 //
-// Usage: `node run-suite.mjs` runs every probe (regenerating
+// Usage: `CLAUCTL_LIVE_CLI=1 node run-suite.mjs` runs every probe (regenerating
 // captures/*-report.json) and then this script; or run it alone after
 // rerunning individual probes:
 //   node check-reports.mjs
@@ -15,7 +15,12 @@
 // synthetic "No response requested." assistant) are asserted structurally.
 
 import fs from "node:fs";
-import { EXP_DIR } from "./harness.mjs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Not harness.mjs: that imports the live gate (docs/derisk/AGENTS.md), and
+// this check reads captures offline.
+const EXP_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 const load = (name) => JSON.parse(fs.readFileSync(`${EXP_DIR}/captures/${name}.json`, "utf8"));
 let count = 0;

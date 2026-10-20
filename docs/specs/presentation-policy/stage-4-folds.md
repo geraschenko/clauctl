@@ -1,71 +1,109 @@
-# Presentation policy stage 4: folds and toggles (preliminary)
+# Presentation policy stage 4: folds (overview)
 
-Status: preliminary notes, not a spec. Recorded 2026-10-18 during stage 3's
-review so the plan survives compaction; derisk with Anton before writing
-the spec. Next task after stage 3 closes.
+Status: overview of stage 4. Each phase gets its own spec under
+docs/specs/presentation-policy/stage-4-folds/ when it starts. Parent
+overview: docs/specs/presentation-policy.md (Implementation order, item 4).
 
-Overview: docs/specs/presentation-policy.md (Implementation order, item 4;
-Tree; TUI and settings; the stage-4 items under IMPLEMENTATION IDEAS).
+# SPEC
 
-## Motivation (stage 3 review, Anton)
+## Problem
 
-- `format tree … --show 'tool:*=coalesced' --show thinking=coalesced`
-  prints every call, result and thought on its own row: stage 3 rounds
-  coalesced down to one-line in the tree. Anton expected them coalesced.
+A coalesced element should look the same in every sink: one clause in a
+run line built from its view's `CoalescedClause`, as the TUI does today.
+Two sinks don't do that:
+
 - `format messages` keeps its own idea of a run (`CoalescedRun`,
-  `CoalescedCallLine`, `isCoalescableAssistant`, `callLineWidth`) and its
-  own clause text, and `messageLevel` exists only to turn coalesced into
-  one-line for it. Anton's TDCs (src/format/messages.ts,
-  src/format/message-level.ts): one-line is not coalescable; a one-line
-  element renders on its own line; `format messages` must not decide how
-  calls present independently of the views.
-- The overview's definition "consecutive coalesced and one-line elements
-  form one compact run" is wrong; the TUI already gets it right (runs hold
-  only items with coalesced clauses; a one-line item stands alone).
+  `CoalescedCallLine`, `isCoalescableAssistant`, `callLineWidth`), its own
+  clause text (`[thought for 4.3s; Read a, b]`), and puts one-line calls
+  in runs. `messageLevel` exists only to turn coalesced into one-line for
+  it.
+- The tree has no runs: `format tree --show 'tool:*=coalesced'` prints
+  every call, result and thought on its own row.
 
-## Scope
+The point of the stage is consistency: `format` shows a CLI agent what a
+TUI user sees. When `format` output lacks detail an agent needs (the run
+line drops the args), the fix goes into the views, for both sinks.
 
-1. **Runs from clauses, in every sink.** A run is a maximal sequence of
-   consecutive elements at coalesced whose view gives a clause; a view
-   that declines renders at the level it chose and breaks the run. One-line
-   is never in a run. The run's line merges the clauses as
-   `coalescedLineComponent` does (`CoalescedClause` merge rule).
-   - `format messages`/`events`: runs come from the views' clauses, as in
-     the TUI. Delete `CoalescedRun`, `CoalescedCallLine`,
-     `isCoalescableAssistant`, `callLineWidth` and the per-tool clause text;
-     delete `messageLevel` (callers use `policyLevel`; hidden is a level
-     the host skips). Open: append-only output means a run is still held
-     back until a breaker or `end()` (today's mechanism), and a result
-     still joins its call's run.
-   - Bash: `format messages` today coalesces Bash with its command, the
-     TUI does not. The policy decides now (Bash's view gives or declines a
-     clause; default `tool:Bash=collapsed`).
-2. **Tree fold lines.** Consecutive rows whose shown elements are all
-   coalesced fold into one row: glyph `⋮`, the merged clauses, the run's
-   first uuid. A run spans only a straight chain; a fork or merge point,
-   the current leaf, or a row with a body ends it. Needs the entry's
-   clauses, which the EntryView `render` → `ViewRendering` change (stage 3
-   review) provides through `coalescedClause`.
-   - Open (overview): fold text from the views' count phrases (TUI, claude
-     parity) or the listed one-line headers (`format`), and whether that is
-     itself a policy choice.
-   - Open (overview): fold lines in interactive `/tree`, where rows are
-     selection targets (cursor, leaf highlight, picking a relinked
-     occurrence). Today `/tree` rounds every level to one-line.
-3. **Toggles as policy edits.** ctrl+o "one step more expanded",
-   ctrl+shift+o "one step more collapsed": a view-time shift along
-   coalesced → one-line → collapsed → expanded (hidden stays hidden);
-   ctrl+shift+o needs the kitty keyboard protocol (check pi-tui).
-   ctrl+t toggles thinking coalesced ↔ expanded. "Expand folds"
-   (coalesced → collapsed) is a separate action from ctrl+o. Replaces
-   `transcriptLevel`'s toggles (src/tui/transcript/transcript-levels.ts).
+## Decisions (Anton, 2026-10-20)
 
-## Open questions to derisk
+- **A run** is a maximal sequence of consecutive elements at coalesced
+  whose view gives a clause. A view that declines renders at the level it
+  chose and breaks the run. An element that renders nothing joins
+  silently. One-line is never in a run: a one-line element renders its
+  own line. A run of one element still renders its run line.
+- **The run line** merges the clauses as the TUI does (`CoalescedClause`'s
+  merge rule) and phrases them with the views' phrases in every sink,
+  `Thought for 4s, read 2 files`; not a policy choice.
+- **The unit of coalescing is the tool element: the call with its
+  result**, as in the TUI. A tool view gives a clause only for a settled
+  non-error result (`renderCoalesced`, default-tool-view.ts), and a
+  pending call a pending clause (`reading 1 file`; 4a step 3, Anton
+  2026-10-21); a failed call declines with its collapsed rendering. Where the call and
+  the result are separate records (`format`, the tree), the coalesced
+  decision is made on the call with its result, and each part prints on
+  its own record: with a clause the result record prints nothing (it is
+  counted at the call); with a decline the call prints alone at collapsed
+  and the result prints its own block.
+- **One-line calls** print their own view line (`oneLineHeader`; the
+  result summary once the result is in). `format messages`' aligned
+  `[Bash cmd → 3L, 45B]` lines go. Bash coalesces only if its view gives
+  a clause; the default stays `tool:Bash=collapsed`.
+- **The tree carries a coalesced tool element on the call row** (as the
+  TUI places a tool item at its call). The call row renders the call with
+  its looked-up result; the result row's element for that call adds
+  nothing when the call gave a clause.
+- **Shared code**, in src/view/element-view/: `RenderableElement` (moved
+  from entry-view's `EntryElement`), `assistantElements` (an assistant
+  message's elements, used by the entry view and `format`) and
+  `coalescedLine` (the merged run text, used by the TUI, `format` and the
+  tree). The TUI keeps its own components: it splits a message across
+  components and streams, so it shares the element views and
+  `coalescedLine`, not `assistantElements`.
 
-- Whether items 1–2 and item 3 are one stage or two (Anton, 2026-10-18:
-  "come back to that as our immediate next task").
-- The overview's level definitions and its "Coalesced runs stay" line
-  under `format` output need correcting (one-line is never in a run).
-- `format messages` intended output differences from stage 3's: list them
-  (Bash call lines go; one-line tools print their header on their own
-  line).
+## Phases
+
+1. **4a, runs in `format`** (stage-4-folds/4a-format-runs.md): the shared
+   code above; `format messages` runs from the views' clauses; its own
+   run code and `messageLevel` go.
+2. **4b, tree fold rows**: consecutive rows whose shown elements all give
+   clauses or render nothing fold into one row (glyph `⋮`, the run line,
+   the run's first uuid). A run spans only a straight chain; a fork or
+   merge point, the current leaf, or a row with a body ends it.
+   `treeLines` builds the call id → result lookup in its existing pass.
+   Open: fold rows in interactive `/tree`, where rows are selection
+   targets (cursor, leaf highlight, picking a relinked occurrence); today
+   `/tree` rounds every level to one-line.
+
+Deferred to stage 5 (toggles) in the parent overview: ctrl+o and
+ctrl+shift+o as level steps, ctrl+t for thinking, "expand folds".
+
+## Non-goals
+
+- A result row that renders only the result, without its call (Anton's
+  follow-up, after stage 4).
+- Toggles (stage 5).
+
+# IMPLEMENTATION IDEAS
+
+- 4b needs an entry rendering to expose its elements' clauses; the
+  EntryView `render` → `ViewRendering` change (stage 3.5) gives
+  `coalescedClause` a place, but an entry has several elements. Settle in
+  4b's spec.
+- 4b: a thinking clause's amount needs the entry's thinking seconds (its
+  timestamp delta), as `format messages` computes it.
+
+# WORK LOG
+
+**Instructions**: Update this section during each work session. Add new tasks, mark completed ones with [x], document decisions and problems encountered.
+
+- [x] 2026-10-18: preliminary notes from stage 3's review (this file's
+      first version).
+- [x] 2026-10-20: derisked with Anton (phases, the tool element as call
+      plus result, call-row placement in the tree, views' phrases,
+      one-line calls on their own lines); toggles moved to stage 5.
+- [x] 4a: stage-4-folds/4a-format-runs.md, implemented and reviewed
+      2026-10-20, awaiting Anton's review. Decision that 4b inherits:
+      where call and result are separate records, lines after a pending
+      coalesced call are held until its result decides, and a held call's
+      result is placed after that call (Anton, 2026-10-20).
+- [ ] 4b: spec when 4a lands.

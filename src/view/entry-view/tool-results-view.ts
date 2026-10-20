@@ -5,6 +5,7 @@ import { isRecord } from "../../core/generated/util.ts";
 import type { SessionEntry } from "../../core/session/file.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import {
+  renderingHeader,
   oneLineHeader,
   toolViewFor,
   UNKNOWN_TOOL_CALL,
@@ -70,10 +71,15 @@ export const toolResultsEntryView: EntryView<
               { cwd: entryCwd(entry), style: PLAIN_STYLE, toolName: call.name },
               result,
             );
-            return {
-              ...rendering,
-              body: rendering.body.filter((block) => block.kind === "result"),
-            };
+            return rendering.level === "collapsed" ||
+              rendering.level === "expanded"
+              ? {
+                  ...rendering,
+                  body: rendering.body.filter(
+                    (block) => block.kind === "result",
+                  ),
+                }
+              : rendering;
           },
         };
       }),
@@ -100,12 +106,15 @@ function toolResultSummary(
   const call =
     (first === undefined ? undefined : toolCalls.get(first.toolCallId)) ??
     UNKNOWN_TOOL_CALL;
-  const { header } = toolViewFor(call.name).render(
-    call.input,
-    "one-line",
-    { cwd, style: PLAIN_STYLE, toolName: call.name },
-    first,
-  );
+  const header =
+    renderingHeader(
+      toolViewFor(call.name).render(
+        call.input,
+        "one-line",
+        { cwd, style: PLAIN_STYLE, toolName: call.name },
+        first,
+      ),
+    ) ?? {};
   return oneLineHeader(call.name, header, isError, maxChars);
 }
 

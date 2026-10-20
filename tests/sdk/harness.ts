@@ -16,10 +16,23 @@
 // leaves error reporting on). Set here at module scope so it covers every
 // probe path: spawned CLIs inherit it via baseEnv's process.env spread, and
 // in-process SDK calls read process.env directly.
+//
+// LIVE GATE: importing this module throws unless CLAUCTL_LIVE_CLI=1. Its
+// importers run the real CLI against the API, which is slow and costs
+// usage, and some rewrite checked-in captures; the gate keeps an unscoped
+// test runner (vitest, `node --test` without a path) from starting them.
+// `npm run test:sdk` sets it; docs/derisk/AGENTS.md says how to run a probe.
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+if (process.env.CLAUCTL_LIVE_CLI !== "1") {
+  throw new Error(
+    "tests/sdk/harness.ts runs the live CLI; set CLAUCTL_LIVE_CLI=1 " +
+      "(npm run test:sdk does) to run SDK tests or derisk probes",
+  );
+}
 
 // See TELEMETRY note above; docs/derisk/AGENTS.md states the policy.
 process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";

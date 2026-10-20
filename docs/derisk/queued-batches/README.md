@@ -7,7 +7,7 @@ stamped uuid, or must it hold a batch under a representative uuid? And
 does an append (`shouldQuery: false`) ever share an entry with a
 neighbouring prompt?
 
-Run: `node docs/derisk/queued-batches/probe.mjs` (LIVE, haiku, ~12 calls,
+Run: `CLAUCTL_LIVE_CLI=1 node docs/derisk/queued-batches/probe.mjs` (LIVE, haiku, ~12 calls,
 `includePartialMessages` like the daemon). Artifacts in `captures/`
 (SDK 0.3.258, 2026-09-16).
 

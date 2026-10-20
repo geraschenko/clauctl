@@ -48,6 +48,7 @@ import { keyHint } from "../keybindings.ts";
 import { CachedLinesComponent } from "./cached-lines.ts";
 import { hintFits, withExpandHint } from "./expand-hint-line.ts";
 import {
+  renderingBody,
   toolViewFor,
   type CoalescedClause,
   type ExpansionLevel,
@@ -222,13 +223,15 @@ export class ToolExecutionComponent extends CachedLinesComponent {
     ) {
       return undefined;
     }
-    const { coalescedClause } = this.view.render(
+    const rendering = this.view.render(
       this.args,
       level,
       this.viewContext(),
       this.result,
     );
-    return coalescedClause === undefined ? undefined : [coalescedClause];
+    return rendering.level === "coalesced"
+      ? [rendering.coalescedClause]
+      : undefined;
   }
 
   protected computeLines(width: number): string[] {
@@ -239,12 +242,18 @@ export class ToolExecutionComponent extends CachedLinesComponent {
     ) {
       return [];
     }
-    const { header, body, nextLevelShowsMore } = this.view.render(
+    const rendering = this.view.render(
       this.args,
       level,
       this.viewContext(),
       this.result,
     );
+    // A clause draws in its run's line (coalescedClauses), not here.
+    if (rendering.level === "coalesced") {
+      return [];
+    }
+    const { header } = rendering;
+    const body = renderingBody(rendering);
     const drawnHeader = this.headerLines(header, width);
     let headerLines = drawnHeader.lines;
     let bodyLines: string[] = [];
@@ -254,7 +263,10 @@ export class ToolExecutionComponent extends CachedLinesComponent {
       bodyLines.push(...drawnBlock.lines);
       didCut ||= drawnBlock.didCut;
     }
-    if (level !== "expanded" && (nextLevelShowsMore || didCut)) {
+    if (
+      rendering.level !== "expanded" &&
+      (rendering.nextLevelShowsMore || didCut)
+    ) {
       const hint = keyHint("app.tools.expand", "to expand");
       const lastBlock = body.at(-1);
       if (lastBlock === undefined) {

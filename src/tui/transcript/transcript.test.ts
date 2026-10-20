@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { DEFAULT_POLICY } from "../../view/presentation-policy/index.ts";
+import {
+  DEFAULT_POLICY,
+  DEFAULT_SOURCE,
+  parseShow,
+} from "../../view/presentation-policy/index.ts";
 import { stripAnsi } from "../../core/generated/text.ts";
 import { test } from "node:test";
 import { Container } from "@earendil-works/pi-tui";
@@ -433,6 +437,26 @@ test("appendEntry renders a queued_command attachment as the user turn it was; o
   assert.equal(container.children.length, rendered);
 });
 
+test("coalesced attachments join the run as their type, counted per type", () => {
+  const container = new Container();
+  const renderer = new Transcript(container, [
+    DEFAULT_SOURCE,
+    parseShow("attachment:*=coalesced"),
+  ]);
+  for (const [uuid, type] of [
+    ["t1", "total_tokens_reminder"],
+    ["t2", "total_tokens_reminder"],
+    ["d1", "date_change"],
+  ]) {
+    renderer.appendEntry(
+      sessionEntry({ type: "attachment", uuid, attachment: { type } }),
+    );
+  }
+  const text = renderedText(container);
+  assert.match(text, /^2×total_tokens_reminder, date_change/);
+  assert.doesNotMatch(text, /^ {2}total_tokens_reminder/m);
+});
+
 test("appendEntry renders a hook_additional_context attachment once, under the tool it names, which then does not fold", () => {
   const { renderer, container } = makeRenderer();
   renderer.appendEntry(
@@ -624,6 +648,55 @@ test("a message's late second arrival does not move the thinking baseline backwa
   // The two thinking-only messages share one run line, summing a1's 2s and
   // a2's 3s; a2 measured from u1 would make it 7s.
   assert.match(renderedText(container), /Thought for 5s \(ctrl\+t to show\)/);
+});
+
+test("a running coalesced Read says reading, then read once its result arrives", () => {
+  const { renderer, container } = makeRenderer();
+  renderer.append(
+    assistantMessage([
+      { type: "tool_use", id: "r1", name: "Read", input: { file: "a" } },
+    ]),
+  );
+  assert.match(renderedText(container), /Reading 1 file/);
+  renderer.append(toolResultMessage("r1", "a contents"));
+  const text = renderedText(container);
+  assert.match(text, /Read 1 file/);
+  assert.doesNotMatch(text, /Reading/);
+});
+
+test("blank thinking above coalesced renders nothing and leaves the run whole", () => {
+  const container = new Container();
+  const renderer = new Transcript(container, [
+    DEFAULT_SOURCE,
+    parseShow("thinking=collapsed"),
+  ]);
+  renderer.append(
+    assistantMessage([
+      { type: "tool_use", id: "r1", name: "Read", input: { file: "a" } },
+    ]),
+  );
+  renderer.append(toolResultMessage("r1", "a contents"));
+  renderer.append(assistantMessage([{ type: "thinking", thinking: "  " }]));
+  renderer.append(
+    assistantMessage([
+      { type: "tool_use", id: "r2", name: "Read", input: { file: "b" } },
+    ]),
+  );
+  renderer.append(toolResultMessage("r2", "b contents"));
+  assert.match(renderedText(container), /Read 2 files/);
+});
+
+test("blank thinking at coalesced shows its label before visible text", () => {
+  const { renderer, container } = makeRenderer();
+  renderer.append(
+    assistantMessage([
+      { type: "thinking", thinking: "" },
+      { type: "text", text: "done" },
+    ]),
+  );
+  const text = renderedText(container);
+  assert.match(text, /Thinking…|Thought for/);
+  assert.match(text, /done/);
 });
 
 test("error results and non-readOnly tools break fold runs", () => {

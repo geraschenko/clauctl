@@ -8,13 +8,13 @@
 import type { FileReadOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import type { ReadInput } from "./generated.ts";
 import { abbreviatePath, stringArg } from "./args.ts";
+import { defaultToolView } from "./default-tool-view.ts";
 import {
-  defaultToolView,
   renderOneLine,
   renderCoalesced,
-} from "./default-tool-view.ts";
-import type { ToolView } from "./tool-view.ts";
-import type { Style } from "../../style.ts";
+  withHeader,
+} from "./shared-renderings.ts";
+import type { ToolView, ToolPhrases } from "./tool-view.ts";
 
 function numberArg(args: unknown, key: string): number | undefined {
   if (typeof args !== "object" || args === null) {
@@ -54,10 +54,9 @@ export const readView: ToolView<ReadInput> = {
     if (level === "coalesced") {
       return renderCoalesced(
         context,
-        readView.render(args, "one-line", context, result),
         result,
         readView.render(args, "collapsed", context, result),
-        readPhrase,
+        readPhrases,
       );
     }
     const path = stringArg(args, "file_path");
@@ -79,10 +78,10 @@ export const readView: ToolView<ReadInput> = {
         ? undefined
         : readLineCount(result.toolUseResult);
     if (result === undefined || count === undefined) {
-      return {
-        ...defaultToolView.render(args, level, context, result),
+      return withHeader(
+        defaultToolView.render(args, level, context, result),
         header,
-      };
+      );
     }
     const summary = {
       text: `Read ${context.style.bold(String(count))} line${count === 1 ? "" : "s"}`,
@@ -90,14 +89,19 @@ export const readView: ToolView<ReadInput> = {
     };
     const contents = result.content.trim();
     return level === "collapsed"
-      ? { header, body: [summary], nextLevelShowsMore: contents !== "" }
+      ? {
+          level: "collapsed",
+          header,
+          body: [summary],
+          nextLevelShowsMore: contents !== "",
+        }
       : {
+          level: "expanded",
           header,
           body:
             contents === ""
               ? [summary]
               : [summary, { text: contents, kind: "result" }],
-          nextLevelShowsMore: false,
         };
   },
   headerLink(args) {
@@ -105,6 +109,9 @@ export const readView: ToolView<ReadInput> = {
   },
 };
 
-function readPhrase(count: number, style: Style): string {
-  return `read ${style.bold(String(count))} file${count === 1 ? "" : "s"}`;
-}
+const readPhrases: ToolPhrases = {
+  settled: (count, style) =>
+    `read ${style.bold(String(count))} file${count === 1 ? "" : "s"}`,
+  pending: (count, style) =>
+    `reading ${style.bold(String(count))} file${count === 1 ? "" : "s"}`,
+};

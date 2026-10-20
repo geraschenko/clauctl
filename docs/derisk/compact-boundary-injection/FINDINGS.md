@@ -36,7 +36,7 @@ p18–p20 assert request captures only); **source** = minified JS read out of th
 binary (offsets in README-20260828.md; behaviors attributed to named
 functions only where the call graph from resume to request was traced);
 **probe-indirect** = jsonl/report observations. Upgrade-regression gate on
-every SDK bump: `node run-suite.mjs` reruns every probe in order (p10+ fail
+every SDK bump: `CLAUCTL_LIVE_CLI=1 node run-suite.mjs` reruns every probe in order (p10+ fail
 their process on violations) and then `check-reports.mjs`, which
 hard-asserts over the full p0b–p20 report set; it is a standing step of
 the update-claude-agent-sdk skill (live, about $1).

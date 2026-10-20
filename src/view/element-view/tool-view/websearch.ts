@@ -9,14 +9,14 @@ import type { WebSearchOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.j
 import type { WebSearchInput } from "./generated.ts";
 import { stringArg } from "./args.ts";
 import { isRecord } from "../../../core/generated/util.ts";
+import { defaultToolView } from "./default-tool-view.ts";
 import {
-  defaultToolView,
   renderOneLine,
   renderCoalesced,
-  usedToolPhrase,
-} from "./default-tool-view.ts";
+  usedToolPhrases,
+} from "./shared-renderings.ts";
 import type { ToolView } from "./tool-view.ts";
-import type { ViewBlock } from "../view-rendering.ts";
+import { renderingBody, type ViewBlock } from "../view-rendering.ts";
 
 /** The structured result's `results` as text blocks: each link list one
  *  `title — url` line per hit, each commentary string as is; undefined
@@ -61,10 +61,9 @@ export const webSearchView: ToolView<WebSearchInput> = {
     if (level === "coalesced") {
       return renderCoalesced(
         context,
-        webSearchView.render(args, "one-line", context, result),
         result,
         webSearchView.render(args, "collapsed", context, result),
-        usedToolPhrase(context.toolName),
+        usedToolPhrases(context.toolName),
       );
     }
     const query = stringArg(args, "query");
@@ -98,17 +97,22 @@ export const webSearchView: ToolView<WebSearchInput> = {
       result === undefined
         ? undefined
         : defaultToolView.render(undefined, level, context, result);
+    const genericBody =
+      genericRendering === undefined ? [] : renderingBody(genericRendering);
     const linkAndCommentaryBlocks = resultBlocks(structured);
     if (level === "collapsed") {
       return summary.length === 0
         ? {
+            level,
             header,
-            body: genericRendering?.body ?? [],
+            body: genericBody,
             nextLevelShowsMore:
-              genericRendering?.nextLevelShowsMore === true ||
+              (genericRendering?.level === "collapsed" &&
+                genericRendering.nextLevelShowsMore) ||
               (linkAndCommentaryBlocks?.length ?? 0) > 0,
           }
         : {
+            level,
             header,
             body: summary,
             nextLevelShowsMore:
@@ -118,12 +122,9 @@ export const webSearchView: ToolView<WebSearchInput> = {
           };
     }
     return {
+      level,
       header,
-      body: [
-        ...summary,
-        ...(linkAndCommentaryBlocks ?? genericRendering?.body ?? []),
-      ],
-      nextLevelShowsMore: false,
+      body: [...summary, ...(linkAndCommentaryBlocks ?? genericBody)],
     };
   },
 };

@@ -2,8 +2,8 @@
  * Incremental renderer for canonical message records (`format messages` and
  * the default tail/prompt streams). Individual pieces (tool-call lines,
  * result summaries) render via the shared sdk-message.ts; this file owns the
- * stream driver: speaker headers, blank-line separation, coalescing of
- * coalesced and one-line activity, control-record rendering, and the
+ * stream driver: speaker headers, blank-line separation, runs of
+ * coalesced elements, control-record rendering, and the
  * trailing cursor line. Lenient — unknown message types degrade to the
  * generic annotation rather than being rejected. The events path
  * (`format events`, `--type events`) deliberately does not share this
@@ -20,24 +20,24 @@ import type {
   MessageRecord,
 } from "../core/session/messages.ts";
 import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
-import { isRecord } from "../core/generated/util.ts";
 import { userTextKind } from "../core/session/entry-predicates.ts";
-import type { RenderAssistant } from "../view/render-types.ts";
+import type { RenderToolResult } from "../view/render-types.ts";
 import { renderAssistant, toolResultsOfContent } from "../view/sdk-render.ts";
 import {
-  blockElementKind,
-  formatToolArguments,
-  PREFERRED_ARG_KEYS,
+  type CoalescedClause,
+  isCoalescedRun,
 } from "../view/element-view/index.ts";
+import type { HeldLinesSlot, PendingCallSlot, RunSlot } from "./message-run.ts";
 import {
   DEFAULT_POLICY,
   policyLevel,
-  type PresentationPolicy,
 } from "../view/presentation-policy/index.ts";
-import { countLines, oneLine, truncateText } from "../core/generated/text.ts";
 import {
   annotation,
   assistantBody,
+  elementLines,
+  plainAssistantElements,
+  registerToolCalls,
   userBody,
   formatResult,
   genericAnnotation,
@@ -45,6 +45,7 @@ import {
   toolResultText,
   type FormatState,
 } from "./sdk-message.ts";
+import { runLine } from "./run-line.ts";
 import type { MessageFormatOptions } from "./types.ts";
 
 /** The defaults `format messages`/`format events` apply for omitted flags,
@@ -117,7 +118,7 @@ function renderMessageBlocks(
       for (const result of results) {
         const body = toolResultText(result, formatState, options);
         if (body !== undefined) {
-          blocks.push({ header: "== assistant ==", body });
+          blocks.push({ header: ASSISTANT_HEADER, body });
         }
       }
       return blocks;
@@ -128,7 +129,7 @@ function renderMessageBlocks(
         formatState,
         options,
       );
-      return body === "" ? [] : [{ header: "== assistant ==", body }];
+      return body === "" ? [] : [{ header: ASSISTANT_HEADER, body }];
     }
     case "result":
       return [{ header: undefined, body: formatResult(message) }];
@@ -145,157 +146,7 @@ function renderMessageBlocks(
   }
 }
 
-/** Consecutive coalesced calls between call lines, merged into per-tool
- *  clauses. */
-interface CoalescedToolClauses {
-  readonly kind: "tools";
-  /** Tool name → rendered args in call order; insertion order is first
-   *  appearance. */
-  readonly toolArgs: Map<string, string[]>;
-}
-
-/** One one-line call rendered on its own line (`[Bash cmd → 3L, 45B]`). */
-// TDC: I'm confused. If a call is coalesced, then we should coalesce it with everything else in the run. If the expansion level is "one-line", then we should render it on its own line. Why are these things getting mixed up here?
-interface CoalescedCallLine {
-  readonly kind: "call";
-  readonly name: string;
-  readonly arg: string;
-  /** `"3L, 45B"` once the call's successful result is absorbed; undefined
-   *  until then. */
-  resultSummary: string | undefined;
-}
-
-/** A run of coalesced and one-line activity, held back until a breaker or
- *  `end()` closes it (an open run is deliberately silent — any visible
- *  activity is itself a breaker). */
-// TDC: Again, why are we including one-line activity in the run?
-// TDC: Why does `format messages` have its own notion of a run any more?
-interface CoalescedRun {
-  /** Clause segments and call lines in call order; a call line closes the
-   *  open clause segment so rendering preserves operation order. */
-  readonly items: (CoalescedToolClauses | CoalescedCallLine)[];
-  /** Clause and hidden call ids whose successful results are absorbed
-   *  silently (their summaries are the noise being removed). */
-  readonly silentCallIds: Set<string>;
-  /** One-line call id → rendered line awaiting its result summary. */
-  readonly callLines: Map<string, CoalescedCallLine>;
-  hadThinking: boolean;
-  thoughtMs: number;
-  thoughtComputable: boolean;
-}
-
-/** Every shown thinking and tool element coalesced or one-line, at least
- *  one of them, no non-blank shown text and no error. */
-function isCoalescableAssistant(
-  rendered: RenderAssistant,
-  presentationPolicy: PresentationPolicy,
-): boolean {
-  if (rendered.stopReason === "error" || rendered.errorMessage !== undefined) {
-    return false;
-  }
-  let contributes = false;
-  for (const block of rendered.content) {
-    const level = policyLevel(presentationPolicy, blockElementKind(block));
-    if (level === "hidden") {
-      continue;
-    }
-    if (block.type === "text") {
-      if (block.text.trim() !== "") {
-        return false;
-      }
-    } else if (level === "coalesced" || level === "one-line") {
-      // TDC: one-line is not coalescable!
-      contributes = true;
-    } else {
-      return false;
-    }
-  }
-  return contributes;
-}
-
-/** The bare value of the first preferred key; calls without one fall back to
- *  the JSON argument summary. */
-function coalescedCallArg(args: unknown, maxChars: number): string {
-  if (isRecord(args)) {
-    for (const key of PREFERRED_ARG_KEYS) {
-      if (args[key] !== undefined) {
-        return truncateText(oneLine(String(args[key])), maxChars);
-      }
-    }
-  }
-  return formatToolArguments(args, maxChars);
-}
-
-function toolClauses(segment: CoalescedToolClauses): string[] {
-  return [...segment.toolArgs].map(([name, args]) => {
-    const shown = args.filter((arg) => arg !== "");
-    return shown.length === 0 ? name : `${name} ${shown.join(", ")}`;
-  });
-}
-
-/** `Name arg`, or the bare name for a call without arguments. */
-function callLineHead(line: CoalescedCallLine): string {
-  return line.arg === "" ? line.name : `${line.name} ${line.arg}`;
-}
-
-/** Width driving right-edge alignment: head plus summary code points (the
- *  `[`, ` → `, `]` parts are constant per line). */
-function callLineWidth(line: CoalescedCallLine): number {
-  // TDC: why is `format messages` deciding how to present calls independently? The point of this change is to use consistent styles everywhere, which means getting rid of all the custom formatting in `format messages`.
-  return (
-    [...callLineHead(line)].length + [...(line.resultSummary ?? "")].length
-  );
-}
-
-/** `[thought for 4.3s; Read a, b; Grep TODO]` — one summed thought clause
- *  first (durations that would round to 0.0s render in milliseconds; bare
- *  `thought` when no duration was computable), then one clause per tool name
- *  in first-appearance order — followed by one `[Bash cmd → 3L, 45B]` line
- *  per one-line call, padded so result summaries share a right edge within
- *  the run. Later clause segments render as further clause lines,
- *  preserving operation order around call lines. */
-function renderRunLines(run: CoalescedRun): string {
-  const leadingClauses: string[] = [];
-  if (run.hadThinking) {
-    const seconds = (run.thoughtMs / 1000).toFixed(1);
-    leadingClauses.push(
-      !run.thoughtComputable
-        ? "thought"
-        : seconds === "0.0"
-          ? `thought for ${run.thoughtMs}ms`
-          : `thought for ${seconds}s`,
-    );
-  }
-  const items = [...run.items];
-  if (items[0]?.kind === "tools") {
-    leadingClauses.push(...toolClauses(items[0]));
-    items.shift();
-  }
-  const lines: string[] = [];
-  if (leadingClauses.length > 0) {
-    lines.push(`[${leadingClauses.join("; ")}]`);
-  }
-  const rightEdge = Math.max(
-    ...run.items
-      .filter(
-        (item): item is CoalescedCallLine =>
-          item.kind === "call" && item.resultSummary !== undefined,
-      )
-      .map(callLineWidth),
-    0,
-  );
-  for (const item of items) {
-    if (item.kind === "tools") {
-      lines.push(`[${toolClauses(item).join("; ")}]`);
-    } else if (item.resultSummary === undefined) {
-      lines.push(`[${callLineHead(item)}]`);
-    } else {
-      const padding = " ".repeat(rightEdge - callLineWidth(item));
-      lines.push(`[${callLineHead(item)}${padding} → ${item.resultSummary}]`);
-    }
-  }
-  return lines.join("\n");
-}
+const ASSISTANT_HEADER = "== assistant ==";
 
 /** Bracketed lines (`[...]`) are self-delimiting; any other non-blank line
  *  is raw text whose boundary with a following same-speaker block would be
@@ -316,11 +167,13 @@ function hasRawTextLine(body: string): boolean {
  * cursor line last — byte-equal to formatting the same finite record
  * sequence whole.
  *
- * Runs of messages whose shown thinking and tool calls are all coalesced or
- * one-line coalesce into one compact block (isCoalescableAssistant).
- * `push()` returns "" for records joining the run; the breaker's `push()` —
- * or `end()` at EOF — emits the completed block first, then the breaker's
- * own block.
+ * Consecutive coalesced elements whose views give clauses print one run
+ * line. A coalesced call awaiting its result holds back the lines after
+ * it in its message, and later controls, so that its result decides
+ * whether it joins the run settled or splits the run with an error. Any
+ * other record that prints flushes the run, which prints the call's
+ * pending clause. `push()` returns "" while everything it rendered is
+ * held.
  *
  * Speaker headers (`== user ==`, `== assistant ==`) are emitted only when
  * the speaker changes; tool results and coalesced runs count as assistant
@@ -332,7 +185,14 @@ export class MessageFormatter {
   private readonly formatState = newFormatState();
   private emitted = false;
   private lastUuid: string | undefined;
-  private run: CoalescedRun | undefined;
+  /** The open run in print order: its clauses, its coalesced calls
+   *  awaiting results, and the lines held behind them. */
+  private openSlots: RunSlot[] = [];
+  /** A result while its pending call renders with it (the coalesced
+   *  decision); removed right after. */
+  private readonly joinedResults = new Map<string, RenderToolResult>();
+  /** The id of the next `HeldLinesSlot` block. */
+  private nextBlockId = 0;
   /** Header of the last speaker-attributed block; a matching next block
    *  omits its header unless raw text forced re-emission. */
   private lastHeader: string | undefined;
@@ -346,17 +206,22 @@ export class MessageFormatter {
     this.options = options;
   }
 
-  /** The record's formatted chunk (with any separator), "" when it renders
-   *  to nothing or joined the open coalescing run. Tracks the last uuid
-   *  consumed regardless of rendering. */
+  /** The text this record appends to the output, separator included;
+   *  empty while nothing is due (the record renders nothing, or its output
+   *  is held in the open run). Tracks the last uuid consumed regardless of
+   *  rendering. */
   push(record: MessageRecord): string {
     if (typeof record.uuid === "string") {
       this.lastUuid = record.uuid;
     }
-    if (this.absorbIntoRun(record)) {
-      return "";
+    if (record.type === "assistant") {
+      return this.pushAssistant(record as SDKAssistantMessage & MessageRecord);
     }
-    let output = this.flushRun();
+    const absorbed =
+      record.type === "user" ? this.absorbResults(record) : undefined;
+    if (absorbed !== undefined) {
+      return absorbed;
+    }
     this.trackTimestamp(record);
     const blocks =
       record.type === "control"
@@ -366,6 +231,24 @@ export class MessageFormatter {
             this.formatState,
             this.options,
           );
+    // Controls and records that print nothing wait behind a pending call;
+    // any other record flushes it.
+    if (
+      (record.type === "control" || blocks.length === 0) &&
+      this.openSlots.some((slot) => slot.kind === "pendingCall")
+    ) {
+      for (const block of blocks) {
+        this.openSlots.push({
+          kind: "lines",
+          header: undefined,
+          body: block.body,
+          blockId: this.nextBlockId++,
+          awaitedResultCallId: undefined,
+        });
+      }
+      return this.release();
+    }
+    let output = this.flushRun();
     for (const block of blocks) {
       output += this.block(block.header, block.body);
     }
@@ -406,128 +289,255 @@ export class MessageFormatter {
     return `${separator}${chunk}`;
   }
 
+  /** Prints every slot of the run and empties it. */
   private flushRun(): string {
-    if (this.run === undefined) {
-      return "";
-    }
-    const lines = renderRunLines(this.run);
-    this.run = undefined;
-    return this.block("== assistant ==", lines);
+    const output = this.printSlots(this.openSlots);
+    this.openSlots = [];
+    return output;
   }
 
-  private absorbIntoRun(record: MessageRecord): boolean {
-    if (record.type === "assistant") {
-      const rendered = renderAssistant(
-        (record as SDKAssistantMessage).message.content,
-        (record as SDKAssistantMessage).message.stop_reason,
-      );
-      const presentationPolicy = this.options.presentationPolicy;
-      if (!isCoalescableAssistant(rendered, presentationPolicy)) {
-        return false;
+  /** Prints the slots nothing holds back: the longest prefix ending at
+   *  held lines before the first pending call (and, while one is pending,
+   *  the first held call awaiting its result). Later clauses stay open. */
+  private release(): string {
+    const hasPending = this.openSlots.some(
+      (slot) => slot.kind === "pendingCall",
+    );
+    const firstHeld = this.openSlots.findIndex(
+      (slot) =>
+        slot.kind === "pendingCall" ||
+        (hasPending &&
+          slot.kind === "lines" &&
+          slot.awaitedResultCallId !== undefined),
+    );
+    const free =
+      firstHeld === -1 ? this.openSlots : this.openSlots.slice(0, firstHeld);
+    const end = free.findLastIndex((slot) => slot.kind === "lines") + 1;
+    const output = this.printSlots(this.openSlots.slice(0, end));
+    this.openSlots = this.openSlots.slice(end);
+    return output;
+  }
+
+  /** Clause and pending slots (their pending clauses) print as run lines;
+   *  held lines sharing a block id print as one block. */
+  private printSlots(slots: readonly RunSlot[]): string {
+    const groups: {
+      header: string | undefined;
+      blockId: number | "run";
+      lines: string[];
+    }[] = [];
+    let clauses: CoalescedClause[] = [];
+    const append = (
+      header: string | undefined,
+      blockId: number | "run",
+      lines: readonly string[],
+    ): void => {
+      const last = groups.at(-1);
+      if (last?.blockId === blockId && last.header === header) {
+        last.lines.push(...lines);
+      } else {
+        groups.push({ header, blockId, lines: [...lines] });
       }
-      const run: CoalescedRun = (this.run ??= {
-        items: [],
-        silentCallIds: new Set(),
-        callLines: new Map(),
-        hadThinking: false,
-        thoughtMs: 0,
-        thoughtComputable: false,
-      });
-      if (
-        rendered.content.some((block) => block.type === "thinking") &&
-        policyLevel(presentationPolicy, { kind: "thinking" }) !== "hidden"
-      ) {
-        run.hadThinking = true;
-        const timestampMs = recordTimestampMs(record);
-        if (
-          timestampMs !== undefined &&
-          this.previousTimestampMs !== undefined &&
-          timestampMs >= this.previousTimestampMs
-        ) {
-          run.thoughtMs += timestampMs - this.previousTimestampMs;
-          run.thoughtComputable = true;
-        }
+    };
+    const endClauses = (): void => {
+      if (isCoalescedRun(clauses)) {
+        append(ASSISTANT_HEADER, "run", [runLine(clauses)]);
+        clauses = [];
       }
-      for (const block of rendered.content) {
-        if (block.type !== "toolCall") {
+    };
+    for (const slot of slots) {
+      if (slot.kind === "clause") {
+        clauses.push(slot.clause);
+        continue;
+      }
+      if (slot.kind === "pendingCall") {
+        const rendering = slot.element.render("coalesced");
+        if (rendering.level === "coalesced") {
+          clauses.push(rendering.coalescedClause);
           continue;
         }
-        this.formatState.toolCalls.set(block.id, {
-          name: block.name,
-          input: block.arguments,
-        });
-        const level = policyLevel(presentationPolicy, blockElementKind(block));
-        const arg = coalescedCallArg(
-          block.arguments,
-          this.options.maxToolArgChars,
+        endClauses();
+        append(
+          ASSISTANT_HEADER,
+          "run",
+          elementLines(
+            slot.element.kind,
+            rendering,
+            this.options.maxToolArgChars,
+          ),
         );
-        if (level === "hidden") {
-          run.silentCallIds.add(block.id);
-        } else if (level === "one-line") {
-          const line: CoalescedCallLine = {
-            kind: "call",
-            name: block.name,
-            arg,
-            resultSummary: undefined,
-          };
-          run.items.push(line);
-          run.callLines.set(block.id, line);
-        } else {
-          const last = run.items.at(-1);
-          const segment: CoalescedToolClauses =
-            last?.kind === "tools"
-              ? last
-              : { kind: "tools", toolArgs: new Map() };
-          if (segment !== last) {
-            run.items.push(segment);
-          }
-          const args = segment.toolArgs.get(block.name) ?? [];
-          args.push(arg);
-          segment.toolArgs.set(block.name, args);
-          run.silentCallIds.add(block.id);
-        }
+        continue;
       }
-      this.trackTimestamp(record);
-      return true;
+      endClauses();
+      append(slot.header, slot.blockId, [slot.body]);
     }
-    if (record.type === "user" && this.run !== undefined) {
-      const run = this.run;
-      const message = record as SDKUserMessage;
-      if (
-        ("isReplay" in message && message.isReplay) ||
-        userBody(
-          message.message.content,
-          userTextKind(message),
-          this.options,
-        ) !== ""
-      ) {
-        return false;
+    endClauses();
+    return groups
+      .map(({ header, lines }) => this.block(header, lines.join("\n")))
+      .join("");
+  }
+
+  private pushAssistant(record: SDKAssistantMessage & MessageRecord): string {
+    const timestampMs = recordTimestampMs(record);
+    const thinkingSeconds =
+      timestampMs !== undefined &&
+      this.previousTimestampMs !== undefined &&
+      timestampMs >= this.previousTimestampMs
+        ? (timestampMs - this.previousTimestampMs) / 1000
+        : undefined;
+    this.trackTimestamp(record);
+    const rendered = renderAssistant(
+      record.message.content,
+      record.message.stop_reason,
+    );
+    registerToolCalls(rendered, this.formatState);
+    let blockId = this.nextBlockId++;
+    const hold = (
+      lines: readonly string[],
+      awaitedResultCallId?: string,
+    ): void => {
+      this.openSlots.push({
+        kind: "lines",
+        header: ASSISTANT_HEADER,
+        body: lines.join("\n"),
+        blockId,
+        awaitedResultCallId,
+      });
+    };
+    const pushRunSlot = (slot: RunSlot): void => {
+      this.openSlots.push(slot);
+      blockId = this.nextBlockId++;
+    };
+    const elements = plainAssistantElements(
+      rendered,
+      thinkingSeconds,
+      (toolCallId) => this.joinedResults.get(toolCallId),
+    );
+    elements.forEach((element, index) => {
+      const contentBlock = rendered.content[index]!;
+      const level = policyLevel(this.options.presentationPolicy, element.kind);
+      if (level === "hidden") {
+        return;
       }
-      const results = toolResultsOfContent(
-        message.message.content,
-        message.tool_use_result,
+      if (level === "coalesced" && contentBlock.type === "toolCall") {
+        pushRunSlot({
+          kind: "pendingCall",
+          toolCallId: contentBlock.id,
+          element,
+        });
+        return;
+      }
+      const rendering = element.render(level);
+      if (rendering.level === "coalesced") {
+        pushRunSlot({ kind: "clause", clause: rendering.coalescedClause });
+        return;
+      }
+      const shown = elementLines(
+        element.kind,
+        rendering,
+        this.options.maxToolArgChars,
       );
-      if (
-        results.length === 0 ||
-        !results.every(
-          (result) =>
-            !result.isError &&
-            (run.silentCallIds.has(result.toolCallId) ||
-              run.callLines.has(result.toolCallId)),
-        )
-      ) {
-        return false;
+      if (shown.length === 0) {
+        return;
       }
-      for (const result of results) {
-        const line = run.callLines.get(result.toolCallId);
-        if (line !== undefined) {
-          line.resultSummary = `${countLines(result.content)}L, ${Buffer.byteLength(result.content, "utf8")}B`;
-        }
+      if (contentBlock.type === "toolCall") {
+        hold(shown, contentBlock.id);
+      } else {
+        hold(shown);
       }
-      this.trackTimestamp(record);
-      return true;
+    });
+    if (rendered.errorMessage !== undefined) {
+      hold([`[error: ${rendered.errorMessage}]`]);
     }
-    return false;
+    return this.release();
+  }
+
+  /** The output of a results-only user record while the run holds a
+   *  pending call; undefined otherwise (the record flushes the run). */
+  private absorbResults(record: MessageRecord): string | undefined {
+    const message = record as SDKUserMessage;
+    if (
+      ("isReplay" in message && message.isReplay) ||
+      !this.openSlots.some((slot) => slot.kind === "pendingCall") ||
+      userBody(message.message.content, userTextKind(message), this.options) !==
+        ""
+    ) {
+      return undefined;
+    }
+    const results = toolResultsOfContent(
+      message.message.content,
+      message.tool_use_result,
+    );
+    if (results.length === 0) {
+      return undefined;
+    }
+    for (const result of results) {
+      this.placeResult(result);
+    }
+    this.trackTimestamp(record);
+    return this.release();
+  }
+
+  /** Puts a result into the open slots: joined to its pending call,
+   *  after its held call, or at the end. */
+  private placeResult(result: RenderToolResult): void {
+    const { toolCallId } = result;
+    const heldSlot = (lines: readonly string[]): RunSlot => ({
+      kind: "lines",
+      header: ASSISTANT_HEADER,
+      body: lines.join("\n"),
+      blockId: this.nextBlockId++,
+      awaitedResultCallId: undefined,
+    });
+    const resultSlots = (): RunSlot[] => {
+      const text = toolResultText(result, this.formatState, this.options);
+      return text === undefined ? [] : [heldSlot([text])];
+    };
+    const pendingIndex = this.openSlots.findIndex(
+      (slot) => slot.kind === "pendingCall" && slot.toolCallId === toolCallId,
+    );
+    if (pendingIndex !== -1) {
+      const { element } = this.openSlots[pendingIndex] as PendingCallSlot;
+      this.joinedResults.set(toolCallId, result);
+      const rendering = element.render("coalesced");
+      this.joinedResults.delete(toolCallId);
+      if (rendering.level === "coalesced") {
+        this.openSlots[pendingIndex] = {
+          kind: "clause",
+          clause: rendering.coalescedClause,
+        };
+        return;
+      }
+      // The view declined (an error): the call without its result, at the
+      // level the view chose with the result, then the result.
+      const callLines = elementLines(
+        element.kind,
+        element.render(rendering.level),
+        this.options.maxToolArgChars,
+      );
+      this.openSlots.splice(
+        pendingIndex,
+        1,
+        heldSlot(callLines),
+        ...resultSlots(),
+      );
+      return;
+    }
+    const heldIndex = this.openSlots.findIndex(
+      (slot) =>
+        slot.kind === "lines" && slot.awaitedResultCallId === toolCallId,
+    );
+    if (heldIndex === -1) {
+      this.openSlots.push(...resultSlots());
+      return;
+    }
+    const held = this.openSlots[heldIndex] as HeldLinesSlot;
+    this.openSlots.splice(
+      heldIndex,
+      1,
+      { ...held, awaitedResultCallId: undefined },
+      ...resultSlots(),
+    );
   }
 
   private trackTimestamp(record: MessageRecord): void {

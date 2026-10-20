@@ -2,7 +2,7 @@
  *  wrapping and no generated ANSI. */
 
 import { truncateText } from "../core/generated/text.ts";
-import type { TextRendering, ViewBlock } from "./element-view/index.ts";
+import type { ViewBlock } from "./element-view/index.ts";
 import { TOOL_RESULT_GLYPH } from "./glyphs.ts";
 
 /** Columns `blockLines` puts before a nested block's text. */
@@ -29,13 +29,16 @@ export function blockLines(
   );
 }
 
-/** A rendering as message-body lines: its header, then its body blocks.
- *  Conversation text stands verbatim at top level; any other block nests
- *  as under a tool header (blockLines). */
-export function renderingLines(rendering: TextRendering): string[] {
+/** A text rendering's `header` and `body` as message-body lines: the
+ *  header, then the body blocks. Conversation text stands verbatim at top
+ *  level; any other block nests as under a tool header (blockLines). */
+export function renderingLines(
+  header: string | undefined,
+  body: readonly ViewBlock[],
+): string[] {
   return [
-    ...(rendering.header === undefined ? [] : [rendering.header]),
-    ...rendering.body.flatMap((block) =>
+    ...(header === undefined ? [] : [header]),
+    ...body.flatMap((block) =>
       block.isConversation === true
         ? [block.text]
         : blockLines(block, undefined),

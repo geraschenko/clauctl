@@ -1,6 +1,7 @@
 /**
  * Plain-text rendering of individual SDK messages: the piece renderers
- * (assistant bodies, tool results via tool-text.ts) shared by the messages
+ * (assistant elements, tool results via tool-text.ts, run lines via
+ * run-line.ts) shared by the messages
  * path (messages.ts) and the events path, plus `formatSdkMessage`, the
  * whole-message assembly `format events` uses. Conversions from SDK shapes
  * reuse src/view/sdk-render.ts (single source of truth with the TUI); this
@@ -32,17 +33,26 @@ import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
 import { oneLine, truncateText } from "../core/generated/text.ts";
 import type { ToolCall } from "../core/session/track-tool-calls.ts";
 import {
-  markdownTextView,
-  thinkingView,
+  assistantElements,
+  type CoalescedClause,
+  isCoalescedRun,
+  type ElementKind,
+  type RenderableElement,
+  renderingBody,
+  renderingHeader,
   thinkingSummary,
+  type TextRendering,
+  type ToolRendering,
+  type ViewRendering,
   UNKNOWN_TOOL_CALL,
   userTurnPartElementKind,
   userTurnPartView,
 } from "../view/element-view/index.ts";
 import { renderingLines } from "../view/view-block-lines.ts";
-import { messageLevel } from "./message-level.ts";
-
-import { toolTextLines } from "./tool-text.ts";
+import { policyLevel } from "../view/presentation-policy/index.ts";
+import { PLAIN_STYLE } from "../view/style.ts";
+import { runLine } from "./run-line.ts";
+import { toolRenderingLines, toolTextLines } from "./tool-text.ts";
 import type { MessageFormatOptions } from "./types.ts";
 
 /**
@@ -75,8 +85,9 @@ export function annotation(content: string): string {
   return `[${truncateText(oneLine(content), ANNOTATION_CHARS)}]`;
 }
 
-/** A result rendered through its call's view; undefined when its tool is
- *  hidden. */
+/** A result printed apart from its call: through its call's view at the
+ *  call's policy level, a run of one at coalesced; undefined when its tool
+ *  is hidden. */
 export function toolResultText(
   result: RenderToolResult,
   formatState: FormatState,
@@ -84,11 +95,11 @@ export function toolResultText(
 ): string | undefined {
   const call =
     formatState.toolCalls.get(result.toolCallId) ?? UNKNOWN_TOOL_CALL;
-  const level = messageLevel(
-    { kind: "tool", name: call.name },
-    options.presentationPolicy,
-  );
-  return level === undefined
+  const level = policyLevel(options.presentationPolicy, {
+    kind: "tool",
+    name: call.name,
+  });
+  return level === "hidden"
     ? undefined
     : toolTextLines(call, level, options.maxToolArgChars, result).join("\n");
 }
@@ -129,78 +140,132 @@ export function userBody(
 ): string {
   return userTurnParts(content)
     .flatMap((part) => {
-      const level = messageLevel(
-        userTurnPartElementKind(part, textKind),
+      const level = policyLevel(
         options.presentationPolicy,
+        userTurnPartElementKind(part, textKind),
       );
-      return level === undefined
-        ? []
-        : renderingLines(
-            userTurnPartView.render(part, level, {
-              maxChars: DEFAULT_FORMAT_WIDTH,
-            }),
-          );
+      if (level === "hidden") {
+        return [];
+      }
+      const rendering = userTurnPartView.render(part, level, {
+        maxChars: DEFAULT_FORMAT_WIDTH,
+      });
+      return rendering.level === "coalesced"
+        ? [runLine([rendering.coalescedClause])]
+        : renderingLines(renderingHeader(rendering), renderingBody(rendering));
     })
     .join("\n");
 }
 
-/** The assistant lines without the speaker header (the messages path decides
- *  headers itself). Registers tool calls in `formatState.toolCalls`. */
+/** An assistant element's rendering as `format` lines, a clause as a run
+ *  of one; `kind` says which view rendered it (and so its header type). */
+export function elementLines(
+  kind: ElementKind,
+  rendering: ViewRendering<unknown>,
+  maxToolArgChars: number,
+): string[] {
+  if (rendering.level === "coalesced") {
+    return [runLine([rendering.coalescedClause])];
+  }
+  switch (kind.kind) {
+    case "tool":
+      return toolRenderingLines(
+        kind.name,
+        rendering as ToolRendering,
+        maxToolArgChars,
+        false,
+      );
+    case "thinking": {
+      const thinking = rendering as TextRendering;
+      return [
+        thinkingSummary(renderingHeader(thinking)),
+        ...renderingLines(undefined, renderingBody(thinking)),
+      ];
+    }
+    default: {
+      const text = rendering as TextRendering;
+      return renderingLines(renderingHeader(text), renderingBody(text));
+    }
+  }
+}
+
+/** The assistant elements of one message as `format` renders them: plain
+ *  style, no cwd, the default width; a call renders with `resultOf`'s
+ *  result (`assistantBody`, MessageFormatter). */
+export function plainAssistantElements(
+  rendered: RenderAssistant,
+  thinkingSeconds: number | undefined,
+  resultOf: (toolCallId: string) => RenderToolResult | undefined,
+): RenderableElement[] {
+  return assistantElements(rendered, {
+    cwd: undefined,
+    maxChars: DEFAULT_FORMAT_WIDTH,
+    style: PLAIN_STYLE,
+    ...(thinkingSeconds === undefined ? {} : { thinkingSeconds }),
+    resultOf,
+  });
+}
+
+/** The assistant lines without the speaker header, runs formed within the
+ *  message only (`format events`). Registers tool calls in
+ *  `formatState.toolCalls`. */
 export function assistantBody(
   rendered: RenderAssistant,
   formatState: FormatState,
   options: MessageFormatOptions,
 ): string {
+  registerToolCalls(rendered, formatState);
   const lines: string[] = [];
-  const thinkingBlocks = rendered.content.flatMap((block) =>
-    block.type === "thinking" ? [block.thinking] : [],
-  );
-  const thinkingLevel = messageLevel(
-    { kind: "thinking" },
-    options.presentationPolicy,
-  );
-  if (thinkingBlocks.length > 0 && thinkingLevel !== undefined) {
-    const thinking = thinkingView.render(
-      thinkingBlocks.join("\n\n"),
-      thinkingLevel,
-      { maxChars: DEFAULT_FORMAT_WIDTH },
-    );
-    lines.push(
-      thinkingSummary(thinking.header),
-      ...renderingLines({ ...thinking, header: undefined }),
-    );
-  }
-  for (const block of rendered.content) {
-    if (block.type === "toolCall") {
-      const call: ToolCall = { name: block.name, input: block.arguments };
-      formatState.toolCalls.set(block.id, call);
-      const level = messageLevel(
-        { kind: "tool", name: call.name },
-        options.presentationPolicy,
-      );
-      if (level !== undefined) {
-        lines.push(...toolTextLines(call, level, options.maxToolArgChars));
-      }
-    } else if (block.type === "text") {
-      const level = messageLevel(
-        { kind: "assistantText" },
-        options.presentationPolicy,
-      );
-      if (level !== undefined) {
-        lines.push(
-          ...renderingLines(
-            markdownTextView.render(block.text, level, {
-              maxChars: DEFAULT_FORMAT_WIDTH,
-            }),
-          ),
-        );
-      }
+  let clauses: CoalescedClause[] = [];
+  for (const element of plainAssistantElements(
+    rendered,
+    undefined,
+    () => undefined,
+  )) {
+    const level = policyLevel(options.presentationPolicy, element.kind);
+    if (level === "hidden") {
+      continue;
     }
+    const rendering = element.render(level);
+    if (rendering.level === "coalesced") {
+      clauses.push(rendering.coalescedClause);
+      continue;
+    }
+    const shown = elementLines(
+      element.kind,
+      rendering,
+      options.maxToolArgChars,
+    );
+    if (shown.length === 0) {
+      continue;
+    }
+    if (isCoalescedRun(clauses)) {
+      lines.push(runLine(clauses));
+      clauses = [];
+    }
+    lines.push(...shown);
+  }
+  if (isCoalescedRun(clauses)) {
+    lines.push(runLine(clauses));
   }
   if (rendered.errorMessage !== undefined) {
     lines.push(`[error: ${rendered.errorMessage}]`);
   }
   return lines.join("\n");
+}
+
+export function registerToolCalls(
+  rendered: RenderAssistant,
+  formatState: FormatState,
+): void {
+  for (const block of rendered.content) {
+    if (block.type === "toolCall") {
+      formatState.toolCalls.set(block.id, {
+        name: block.name,
+        input: block.arguments,
+      });
+    }
+  }
 }
 
 function formatAssistant(

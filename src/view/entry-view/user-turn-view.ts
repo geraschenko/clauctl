@@ -3,6 +3,7 @@
 import { oneLinePrefix } from "../../core/generated/text.ts";
 import { queuedCommandPrompt } from "../../core/session/file.ts";
 import {
+  renderingHeader,
   userTurnPartElementKind,
   userTurnPartView,
 } from "../element-view/index.ts";
@@ -43,8 +44,9 @@ export const userTurnEntryView: EntryView<
         // A command part's header is its raw command line; collapse it.
         (part) =>
           oneLinePrefix(
-            userTurnPartView.render(part, "one-line", { maxChars }).header ??
-              "",
+            renderingHeader(
+              userTurnPartView.render(part, "one-line", { maxChars }),
+            ) ?? "",
             maxChars,
           ),
       ),

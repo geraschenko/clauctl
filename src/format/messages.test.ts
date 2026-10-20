@@ -109,7 +109,7 @@ test("user message renders fully, cursor line last", () => {
   );
 });
 
-test("assistant renders thinking summary, tool call, and text", () => {
+test("runs form per element: a run line, then the message's text in its own block", () => {
   const output = formatBody([
     assistant([
       { type: "thinking", thinking: "hidden reasoning" },
@@ -119,7 +119,7 @@ test("assistant renders thinking summary, tool call, and text", () => {
   ]);
   assert.equal(
     output,
-    "== assistant ==\n[thinking] hidden reasoning\n[Read: src/foo.ts]\nReading the file.\n",
+    "== assistant ==\n[Thought, reading 1 file]\n\nReading the file.\n",
   );
 });
 
@@ -165,7 +165,7 @@ test("tool result with no known call falls back to 'tool'", () => {
   assert.match(format([toolResult("mystery", "x")]), /^\[tool\]\n⤷ x$/mu);
 });
 
-test("a one-line tool in a run gets its own call line", () => {
+test("a one-line call prints its own view line, its result a row of its own", () => {
   const output = formatBody(
     [
       assistant([toolUse("t1", "Edit", { file_path: "a.ts" })]),
@@ -173,7 +173,10 @@ test("a one-line tool in a run gets its own call line", () => {
     ],
     { presentationPolicy: toolsAt("one-line") },
   );
-  assert.equal(output, "== assistant ==\n[Edit a.ts → 2L, 11B]\n");
+  assert.equal(
+    output,
+    "== assistant ==\n[Edit: a.ts]\n\n[Edit: 2 lines, 11 bytes]\n",
+  );
 });
 
 test("a one-line tool outside a run shows the call and a result row, no bodies", () => {
@@ -362,7 +365,7 @@ function timestamped(fields: SessionEntry, epochMs: number): SessionEntry {
   return { ...fields, timestamp: new Date(epochMs).toISOString() };
 }
 
-test("read-only calls coalesce with summed thinking time, grouped by first appearance", () => {
+test("a run line merges the views' clauses across messages, thinking time summed", () => {
   const output = formatBody([
     timestamped(user("go"), 1000),
     timestamped(
@@ -388,7 +391,7 @@ test("read-only calls coalesce with summed thinking time, grouped by first appea
   assert.equal(
     output,
     "== user ==\ngo\n\n" +
-      "== assistant ==\n[thought for 4.3s; Read a.ts, b.ts; Grep TODO]\n\n" +
+      "== assistant ==\n[Thought for 4s, read 2 files, used Grep 1 time]\n\n" +
       "== user ==\ndone\n",
   );
 });
@@ -397,17 +400,192 @@ test("coalescing renders bare thought when no duration is computable", () => {
   const output = formatBody([
     assistant([{ type: "thinking", thinking: "..." }]),
   ]);
-  assert.equal(output, "== assistant ==\n[thought]\n");
+  assert.equal(output, "== assistant ==\n[Thought]\n");
 });
 
-test("a failed tool result breaks the run and renders at one-line", () => {
+test("a coalesced call with an error result prints alone at collapsed, then its result", () => {
   const output = formatBody([
     assistant([toolUse("r1", "Read", { file_path: "a.ts" })]),
     toolResult("r1", "boom", true),
   ]);
   assert.equal(
     output,
-    "== assistant ==\n[Read a.ts]\n\n[Read → error: boom]\n",
+    "== assistant ==\n[Read: a.ts]\n\n[Read: a.ts → error]\n⤷ boom\n",
+  );
+});
+
+test("thinking blocks at collapsed render one per block", () => {
+  const output = formatBody(
+    [
+      assistant([
+        { type: "thinking", thinking: "first" },
+        { type: "thinking", thinking: "second" },
+      ]),
+    ],
+    { presentationPolicy: [DEFAULT_SOURCE, parseShow("thinking=collapsed")] },
+  );
+  assert.equal(
+    output,
+    "== assistant ==\n[thinking]\nfirst\n[thinking]\nsecond\n",
+  );
+});
+
+test("blank (scrubbed) thinking still gives its clause", () => {
+  const output = formatBody([
+    assistant([
+      { type: "thinking", thinking: "", signature: "sig" },
+      { type: "text", text: "Done." },
+    ]),
+  ]);
+  assert.equal(output, "== assistant ==\n[Thought]\n\nDone.\n");
+});
+
+test("pending and settled clauses of one kind stay apart in a flushed run", () => {
+  const output = formatBody([
+    assistant([
+      toolUse("r1", "Read", { file_path: "a.ts" }),
+      toolUse("r2", "Read", { file_path: "b.ts" }),
+    ]),
+    toolResult("r1", "ok"),
+    user("stop"),
+  ]);
+  assert.equal(
+    output,
+    "== assistant ==\n[Read 1 file, reading 1 file]\n\n== user ==\nstop\n",
+  );
+});
+
+test("a header-less record is held while a coalesced call is pending", () => {
+  const output = formatBody([
+    assistant([toolUse("r1", "Read", { file_path: "a.ts" })]),
+    entry({
+      type: "queue-operation",
+      operation: "enqueue",
+      content: "Also update the tests",
+    }),
+    toolResult("r1", "ok"),
+  ]);
+  assert.equal(
+    output,
+    "== assistant ==\n[Read 1 file]\n\n[queued: Also update the tests]\n",
+  );
+});
+
+test("a coalesced call still pending when the run is flushed gives its pending clause; its result a run of one", () => {
+  const output = formatBody([
+    assistant([toolUse("r1", "Read", { file_path: "a.ts" })]),
+    user("stop"),
+    toolResult("r1", "ok"),
+  ]);
+  assert.equal(
+    output,
+    "== assistant ==\n[Reading 1 file]\n\n== user ==\nstop\n\n" +
+      "== assistant ==\n[Read 1 file]\n",
+  );
+});
+
+test("the result of an already-flushed pending call, arriving while another call is pending, is a run of one", () => {
+  const output = formatBody([
+    assistant([toolUse("r1", "Read", { file_path: "a.ts" })]),
+    user("stop"),
+    assistant([toolUse("r2", "Read", { file_path: "b.ts" })]),
+    user([
+      { type: "tool_result", tool_use_id: "r1", content: "ok" },
+      { type: "tool_result", tool_use_id: "r2", content: "ok" },
+    ]),
+  ]);
+  assert.equal(
+    output,
+    "== assistant ==\n[Reading 1 file]\n\n== user ==\nstop\n\n" +
+      "== assistant ==\n[Read 1 file]\n\n[Read 1 file]\n",
+  );
+});
+
+/** The formatter's output for raw message records, cursor line dropped. */
+function formatRecords(records: readonly unknown[]): string {
+  const formatter = new MessageFormatter(OPTIONS);
+  let output = "";
+  for (const record of records) {
+    output += formatter.push(record as MessageRecord);
+  }
+  return (output + formatter.end()).replace(/\n*\[cursor: [^\]]*\]\n$/u, "\n");
+}
+
+const pendingReadRecord = {
+  type: "assistant",
+  uuid: "a1",
+  message: {
+    content: [toolUse("r1", "Read", { file_path: "a.ts" })],
+    stop_reason: "tool_use",
+  },
+};
+
+test("a record that prints nothing waits behind a pending call", () => {
+  const output = formatRecords([
+    pendingReadRecord,
+    { type: "stream_event", uuid: "s1", event: { type: "message_stop" } },
+    {
+      type: "user",
+      uuid: "u1",
+      message: {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: "r1", content: "ok" }],
+      },
+    },
+  ]);
+  assert.equal(output, "== assistant ==\n[Read 1 file]\n");
+});
+
+test("a result record flushes a pending call with its pending clause", () => {
+  const formatter = new MessageFormatter(OPTIONS);
+  assert.equal(formatter.push(pendingReadRecord as MessageRecord), "");
+  const output = formatter.push({
+    type: "result",
+    uuid: "r",
+    subtype: "error_during_execution",
+    num_turns: 1,
+    duration_ms: 1000,
+    total_cost_usd: 0.01,
+  } as unknown as MessageRecord);
+  assert.match(output, /^== assistant ==\n\[Reading 1 file\]\n\n\[result: /u);
+});
+
+test("a message's thinking blocks count its thinking time once", () => {
+  const output = formatBody([
+    timestamped(user("go"), 1000),
+    timestamped(
+      assistant([
+        { type: "thinking", thinking: "first" },
+        { type: "thinking", thinking: "second" },
+      ]),
+      5000,
+    ),
+  ]);
+  assert.equal(output, "== user ==\ngo\n\n== assistant ==\n[Thought for 4s]\n");
+});
+
+test("an error result splits its run: the run so far, the call and result, a new run", () => {
+  const output = formatBody([
+    assistant([
+      toolUse("r1", "Read", { file_path: "a.ts" }),
+      toolUse("r2", "Read", { file_path: "b.ts" }),
+      toolUse("r3", "Read", { file_path: "c.ts" }),
+    ]),
+    user([
+      { type: "tool_result", tool_use_id: "r1", content: "ok" },
+      {
+        type: "tool_result",
+        tool_use_id: "r2",
+        content: "boom",
+        is_error: true,
+      },
+      { type: "tool_result", tool_use_id: "r3", content: "ok" },
+    ]),
+  ]);
+  assert.equal(
+    output,
+    "== assistant ==\n[Read 1 file]\n\n[Read: b.ts]\n\n" +
+      "[Read: b.ts → error]\n⤷ boom\n\n== assistant ==\n[Read 1 file]\n",
   );
 });
 
@@ -416,7 +594,7 @@ const ONE_LINE_BASH: PresentationPolicy = [
   parseShow("tool:Bash=one-line"),
 ];
 
-test("one-line calls coalesce onto their own lines with aligned result summaries", () => {
+test("lines after a pending coalesced call are held; a held call's result follows it", () => {
   const output = formatBody(
     [
       timestamped(user("go"), 1000),
@@ -442,10 +620,12 @@ test("one-line calls coalesce onto their own lines with aligned result summaries
     output,
     "== user ==\ngo\n\n" +
       "== assistant ==\n" +
-      "[thought for 1.0s; Read a.ts]\n" +
-      "[Bash ls         → 2L, 7B]\n" +
-      "[Read b.ts]\n" +
-      "[Bash wc -l a.ts → 1L, 6B]\n\n" +
+      "[Thought for 1s, read 1 file]\n\n" +
+      "[Bash: ls]\n\n" +
+      "[Bash: 2 lines, 7 bytes]\n\n" +
+      "[Read 1 file]\n\n" +
+      "[Bash: wc -l a.ts]\n\n" +
+      "[Bash: 3 a.ts]\n\n" +
       "== user ==\ndone\n",
   );
 });
@@ -455,7 +635,7 @@ test("a call line whose result never arrives renders without a summary", () => {
     [assistant([toolUse("b1", "Bash", { command: "true" })])],
     { presentationPolicy: ONE_LINE_BASH },
   );
-  assert.equal(output, "== assistant ==\n[Bash true]\n");
+  assert.equal(output, "== assistant ==\n[Bash: true]\n");
 });
 
 test("by default Bash is collapsed, outside runs", () => {
@@ -467,7 +647,7 @@ test("by default Bash is collapsed, outside runs", () => {
   ]);
   assert.equal(
     output,
-    "== assistant ==\n[Read a.ts]\n\n[Bash: ls]\n\n[Bash: ls]\n⤷ 2 lines\n",
+    "== assistant ==\n[Read 1 file]\n\n[Bash: ls]\n\n[Bash: ls]\n⤷ 2 lines\n",
   );
 });
 
@@ -491,7 +671,7 @@ test("hidden elements print nothing and stay out of runs", () => {
       ],
     },
   );
-  assert.equal(output, "== assistant ==\n[Bash ls → 1L, 3B]\n");
+  assert.equal(output, "== assistant ==\n[Bash: ls]\n\n[Bash: one]\n");
 });
 
 test("tool:*=expanded disables coalescing", () => {
@@ -547,7 +727,7 @@ test("a run is held back and flushed with the breaker's chunk", () => {
     "== user ==\nhi",
     "",
     "",
-    "\n\n== assistant ==\n[Read a.ts]\n\nDone.",
+    "\n\n== assistant ==\n[Read 1 file]\n\nDone.",
   ]);
   assert.equal(formatter.end(), `\n\n[cursor: ${entries[3]!.uuid}]\n`);
 });

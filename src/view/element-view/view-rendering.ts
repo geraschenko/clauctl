@@ -16,26 +16,64 @@ export interface ViewBlock {
   readonly isConversation?: true;
 }
 
-export interface ViewRendering<H> {
-  readonly header: H;
-  /** Empty at "one-line", and at "coalesced" with a clause. */
-  readonly body: readonly ViewBlock[];
-  /** At "coalesced": the element's clause. Absent when the view declines;
-   *  header and body are then the level the view chose instead. */
-  readonly coalescedClause?: CoalescedClause;
-  /** Rendering at the next level up would show more; always false at
-   *  "expanded". */
-  readonly nextLevelShowsMore: boolean;
+/** An element view's rendering at `level`: the level asked for, or the
+ *  one the view chose when it declined to coalesce. Each level carries
+ *  only what it shows: a clause at coalesced, no body at one-line, and
+ *  no `nextLevelShowsMore` at expanded. `nextLevelShowsMore`: rendering
+ *  at the next level up would show more. */
+export type ViewRendering<H> =
+  | { readonly level: "coalesced"; readonly coalescedClause: CoalescedClause }
+  | {
+      readonly level: "one-line";
+      readonly header: H;
+      readonly nextLevelShowsMore: boolean;
+    }
+  | {
+      readonly level: "collapsed";
+      readonly header: H;
+      readonly body: readonly ViewBlock[];
+      readonly nextLevelShowsMore: boolean;
+    }
+  | {
+      readonly level: "expanded";
+      readonly header: H;
+      readonly body: readonly ViewBlock[];
+    };
+
+/** A rendering's header; none at coalesced. */
+export function renderingHeader<H>(rendering: ViewRendering<H>): H | undefined {
+  return rendering.level === "coalesced" ? undefined : rendering.header;
+}
+
+/** A rendering's body blocks: none at coalesced and one-line. */
+export function renderingBody(
+  rendering: ViewRendering<unknown>,
+): readonly ViewBlock[] {
+  return rendering.level === "collapsed" || rendering.level === "expanded"
+    ? rendering.body
+    : [];
+}
+
+/** A rendering's `nextLevelShowsMore`; false at coalesced and expanded,
+ *  which carry none. */
+export function renderingNextLevelShowsMore(
+  rendering: ViewRendering<unknown>,
+): boolean {
+  return rendering.level === "one-line" || rendering.level === "collapsed"
+    ? rendering.nextLevelShowsMore
+    : false;
 }
 
 /** A view's contribution to a coalesced line. The host merges a run's
- *  clauses of equal `kind` by adding their amounts and phrasing the sum
- *  with the first clause's phrase, in order of first appearance. A
- *  tool's amount is 1 (`read 2 files`); thinking's is its seconds,
- *  undefined without a duration (`Thought`); a sum is undefined only when
- *  every amount is. */
+ *  clauses of equal `kind` and `pending` by adding their amounts and
+ *  phrasing the sum with the first clause's phrase, in order of first
+ *  appearance. A tool's amount is 1 (`read 2 files`); thinking's is its
+ *  seconds, undefined without a duration (`Thought`); a sum is undefined
+ *  only when every amount is. */
 export interface CoalescedClause {
   readonly kind: ElementKind;
+  /** The element is still in progress (a call awaiting its result). */
+  readonly pending: boolean;
   readonly amount: number | undefined;
   readonly phrase: (amount: number | undefined, style: Style) => string;
 }

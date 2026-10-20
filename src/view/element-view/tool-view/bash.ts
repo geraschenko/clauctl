@@ -11,13 +11,14 @@
 
 import type { BashInput } from "./generated.ts";
 import { stringArg } from "./args.ts";
+import { defaultToolView } from "./default-tool-view.ts";
 import {
-  defaultToolView,
   renderOneLine,
   renderCoalesced,
-} from "./default-tool-view.ts";
-import type { ToolView } from "./tool-view.ts";
-import type { ViewBlock } from "../view-rendering.ts";
+  withHeader,
+} from "./shared-renderings.ts";
+import type { ToolView, ToolPhrases } from "./tool-view.ts";
+import { renderingBody, type ViewBlock } from "../view-rendering.ts";
 import { countLines } from "../../../core/generated/text.ts";
 
 /** The exact text the CLI's Bash tool stores as the tool_result of a
@@ -29,10 +30,9 @@ export const bashView: ToolView<BashInput> = {
     if (level === "coalesced") {
       return renderCoalesced(
         context,
-        bashView.render(args, "one-line", context, result),
         result,
         bashView.render(args, "collapsed", context, result),
-        bashPhrase,
+        bashPhrases,
       );
     }
     const description = stringArg(args, "description");
@@ -42,28 +42,23 @@ export const bashView: ToolView<BashInput> = {
       !result.isError &&
       result.content.trim() === EMPTY_OUTPUT_SENTINEL;
     if (level === "one-line") {
-      return isEmptyOutput
-        ? {
-            ...renderOneLine(
-              { description, arg: command },
-              result,
-              bashView.render(args, "collapsed", context, result),
-            ),
-            header: { arg: "ok" },
-          }
-        : renderOneLine(
-            { description, arg: command },
-            result,
-            bashView.render(args, "collapsed", context, result),
-          );
+      const rendering = renderOneLine(
+        { description, arg: command },
+        result,
+        bashView.render(args, "collapsed", context, result),
+      );
+      return isEmptyOutput ? withHeader(rendering, { arg: "ok" }) : rendering;
     }
     const outputBlocks: readonly ViewBlock[] = isEmptyOutput
       ? [{ text: "(No output)", kind: "result" }]
       : result === undefined
         ? []
-        : defaultToolView.render(undefined, level, context, result).body;
+        : renderingBody(
+            defaultToolView.render(undefined, level, context, result),
+          );
     if (level === "collapsed") {
       return {
+        level: "collapsed",
         header: { description, arg: command },
         body: outputBlocks,
         nextLevelShowsMore:
@@ -72,6 +67,7 @@ export const bashView: ToolView<BashInput> = {
       };
     }
     return {
+      level: "expanded",
       header: description === undefined ? {} : { description },
       body: [
         ...(command === undefined
@@ -79,11 +75,11 @@ export const bashView: ToolView<BashInput> = {
           : [{ text: command, kind: "plain" as const }]),
         ...outputBlocks,
       ],
-      nextLevelShowsMore: false,
     };
   },
 };
 
-function bashPhrase(count: number): string {
-  return `ran ${count} command${count === 1 ? "" : "s"}`;
-}
+const bashPhrases: ToolPhrases = {
+  settled: (count) => `ran ${count} command${count === 1 ? "" : "s"}`,
+  pending: (count) => `running ${count} command${count === 1 ? "" : "s"}`,
+};

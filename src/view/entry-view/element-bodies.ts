@@ -4,26 +4,19 @@ import { truncateText } from "../../core/generated/text.ts";
 import type {
   ElementKind,
   ExpansionLevel,
-  ShownLevel,
+  RenderableElement,
   ViewBlock,
-  ViewRendering,
 } from "../element-view/index.ts";
-
-/** One element of an entry: its kind (for levelOf) and its element view's
- *  rendering at a level. */
-export interface EntryElement {
-  readonly kind: ElementKind;
-  readonly render: (level: ShownLevel) => ViewRendering<unknown>;
-}
+import type { EntryRendering } from "./entry-view.ts";
 
 /** Each element at levelOf(kind) (coalesced renders as one-line; hidden
  *  skipped), its one-line and collapsed lines cut to `maxChars` (expanded
  *  and conversation lines stay whole), bodies joined. */
 export function elementsBody(
-  elements: readonly EntryElement[],
+  elements: readonly RenderableElement[],
   levelOf: (kind: ElementKind) => ExpansionLevel,
   maxChars: number,
-): Pick<ViewRendering<string>, "body" | "nextLevelShowsMore"> {
+): Pick<EntryRendering, "body" | "nextLevelShowsMore"> {
   const body: ViewBlock[] = [];
   let nextLevelShowsMore = false;
   for (const element of elements) {
@@ -34,12 +27,18 @@ export function elementsBody(
     const rendering = element.render(
       level === "coalesced" ? "one-line" : level,
     );
-    body.push(
-      ...(level === "expanded"
-        ? rendering.body
-        : rendering.body.map((block) => cutBlock(block, maxChars))),
-    );
-    nextLevelShowsMore ||= rendering.nextLevelShowsMore;
+    if (rendering.level === "coalesced") {
+      continue;
+    }
+    if (rendering.level !== "one-line") {
+      body.push(
+        ...(rendering.level === "expanded"
+          ? rendering.body
+          : rendering.body.map((block) => cutBlock(block, maxChars))),
+      );
+    }
+    nextLevelShowsMore ||=
+      rendering.level !== "expanded" && rendering.nextLevelShowsMore;
   }
   return { body, nextLevelShowsMore };
 }

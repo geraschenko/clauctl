@@ -28,6 +28,9 @@ export {
 } from "./element-kind.ts";
 export {
   type CoalescedClause,
+  renderingBody,
+  renderingNextLevelShowsMore,
+  renderingHeader,
   type TextRendering,
   type ViewBlock,
   type ViewRendering,
@@ -41,8 +44,19 @@ export {
   type ToolHeader,
   type ToolInputMap,
   type ToolName,
+  type ToolRendering,
   type ToolView,
   type ToolViewContext,
   toolViewFor,
   UNKNOWN_TOOL_CALL,
 } from "./tool-view/index.ts";
+export {
+  type AssistantElementContext,
+  assistantElements,
+} from "./assistant-elements.ts";
+export {
+  type CoalescedRun,
+  coalescedLine,
+  isCoalescedRun,
+} from "./coalesced-line.ts";
+export { type RenderableElement } from "./renderable-element.ts";

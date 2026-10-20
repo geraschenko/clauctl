@@ -15,6 +15,7 @@ import {
   type ToolName,
   type ToolViewContext,
   toolViewFor,
+  renderingHeader,
 } from "../view/element-view/index.ts";
 
 /** A body line the component widens to a full-width `╌` rule. */
@@ -154,8 +155,9 @@ function genericPermissionView(
 ): PermissionView<Record<string, unknown>> {
   return {
     render(args, context) {
-      const arg = toolViewFor(toolName).render(args, "one-line", context).header
-        .arg;
+      const arg = renderingHeader(
+        toolViewFor(toolName).render(args, "one-line", context),
+      )?.arg;
       return {
         title: displayName ?? toolName,
         question: PROCEED,

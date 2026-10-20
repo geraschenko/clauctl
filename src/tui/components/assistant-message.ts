@@ -28,6 +28,8 @@ import type { RenderAssistant } from "../../view/render-types.ts";
 import {
   type CoalescedClause,
   markdownTextView,
+  renderingBody,
+  renderingHeader,
   thinkingView,
   type ExpansionLevel,
   type TextRendering,
@@ -119,8 +121,9 @@ export class AssistantMessageComponent extends Container {
   }
 
   /** The message's clauses in a coalesced run: undefined with visible
-   *  text, a visible stop reason, or thinking above coalesced; one
-   *  thinking clause, or none for a message that renders nothing. */
+   *  text, a visible stop reason, or non-blank thinking above coalesced;
+   *  one thinking clause at coalesced (blank thinking included), or none
+   *  for a message that shows no thinking. */
   coalescedClauses(): readonly CoalescedClause[] | undefined {
     const message = this.lastMessage;
     if (message === undefined) {
@@ -140,20 +143,27 @@ export class AssistantMessageComponent extends Container {
     if (visibleText || visibleStop) {
       return undefined;
     }
-    const thinkingText = message.content
-      .flatMap((block) => (block.type === "thinking" ? [block.thinking] : []))
-      .join("\n\n");
-    if (thinkingText.trim() === "" || thinking === "hidden") {
+    const thinkingTexts = message.content.flatMap((block) =>
+      block.type === "thinking" ? [block.thinking] : [],
+    );
+    if (thinkingTexts.length === 0 || thinking === "hidden") {
       return [];
     }
     if (thinking !== "coalesced") {
-      return undefined;
+      // Above coalesced, blank thinking renders nothing (thinkingView).
+      return thinkingTexts.every((text) => text.trim() === "") ? [] : undefined;
     }
-    const { coalescedClause } = thinkingView.render(thinkingText, thinking, {
-      maxChars: 0,
-      thinkingSeconds: this.thinkingSeconds,
-    });
-    return coalescedClause === undefined ? undefined : [coalescedClause];
+    const rendering = thinkingView.render(
+      thinkingTexts.join("\n\n"),
+      thinking,
+      {
+        maxChars: 0,
+        thinkingSeconds: this.thinkingSeconds,
+      },
+    );
+    return rendering.level === "coalesced"
+      ? [rendering.coalescedClause]
+      : undefined;
   }
 
   setOutputPad(padding: number): void {
@@ -176,12 +186,13 @@ export class AssistantMessageComponent extends Container {
   }
 
   private addTextRendering(rendering: TextRendering): void {
-    if (rendering.header !== undefined) {
+    const header = renderingHeader(rendering);
+    if (header !== undefined) {
       this.contentContainer.addChild(
-        new TruncatedText(rendering.header, this.outputPad, 0),
+        new TruncatedText(header, this.outputPad, 0),
       );
     }
-    for (const block of rendering.body) {
+    for (const block of renderingBody(rendering)) {
       this.contentContainer.addChild(this.markdownBlock(block));
     }
   }
@@ -217,7 +228,7 @@ export class AssistantMessageComponent extends Container {
         block.text.trim() !== "" &&
         textLevel !== "hidden") ||
       (block.type === "thinking" &&
-        block.thinking.trim() !== "" &&
+        (block.thinking.trim() !== "" || thinkingLevel === "coalesced") &&
         thinkingLevel !== "hidden");
     const hasVisibleContent = message.content.some(rendersContent);
 
@@ -253,7 +264,12 @@ export class AssistantMessageComponent extends Container {
         }
         i--;
 
-        if (thinkingBlocks.length === 0 || thinkingLevel === "hidden") {
+        // The coalesced label shows blank thinking too: scrubbed thinking
+        // still happened (docs/follow-ups/scrubbed-thinking.md).
+        if (
+          thinkingLevel === "hidden" ||
+          (thinkingBlocks.length === 0 && thinkingLevel !== "coalesced")
+        ) {
           continue;
         }
 

@@ -1,6 +1,7 @@
-export { collapsedOutputSummary } from "./default-tool-view.ts";
+export { collapsedOutputSummary } from "./shared-renderings.ts";
 export {
   type ToolHeader,
+  type ToolRendering,
   type ToolView,
   type ToolViewContext,
 } from "./tool-view.ts";

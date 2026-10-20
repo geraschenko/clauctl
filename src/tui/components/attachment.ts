@@ -6,7 +6,10 @@
 import type { CoalescedClause } from "../../view/element-view/index.ts";
 import {
   attachmentViewFor,
+  renderingBody,
   type ExpansionLevel,
+  type ShownLevel,
+  type ViewRendering,
 } from "../../view/element-view/index.ts";
 import type { EntryContent } from "../../view/entry-content.ts";
 import { ANSI_STYLE } from "../../view/style.ts";
@@ -32,10 +35,28 @@ export class AttachmentComponent extends CachedLinesComponent {
     this.expansionLevel = level;
   }
 
-  /** None at hidden; attachment views offer no clause, so a shown
-   *  attachment breaks a run. */
+  /** The attachment's clause in a coalesced run: `[]` when hidden;
+   *  undefined when it stands alone (its view gave no clause). */
   coalescedClauses(): readonly CoalescedClause[] | undefined {
-    return this.expansionLevel === "hidden" ? [] : undefined;
+    const level = this.expansionLevel;
+    if (level === "hidden") {
+      return [];
+    }
+    const rendering = this.viewRendering(level, Number.POSITIVE_INFINITY);
+    return rendering.level === "coalesced"
+      ? [rendering.coalescedClause]
+      : undefined;
+  }
+
+  private viewRendering(
+    level: ShownLevel,
+    maxChars: number,
+  ): ViewRendering<string> {
+    const { type, payload, wireTexts } = this.content;
+    return attachmentViewFor(type).render(payload, wireTexts, level, {
+      maxChars,
+      type,
+    });
   }
 
   protected cacheKey(): readonly unknown[] {
@@ -43,19 +64,18 @@ export class AttachmentComponent extends CachedLinesComponent {
   }
 
   protected computeLines(width: number): string[] {
-    if (this.expansionLevel === "hidden") {
+    const level = this.expansionLevel;
+    if (level === "hidden") {
       return [];
     }
-    const { type, payload, wireTexts } = this.content;
-    const rendering = attachmentViewFor(type).render(
-      payload,
-      wireTexts,
-      this.expansionLevel,
-      { maxChars: Math.max(1, width - 2), type },
-    );
+    const rendering = this.viewRendering(level, Math.max(1, width - 2));
+    // A clause draws in its run's line (coalescedClauses), not here.
+    if (rendering.level === "coalesced") {
+      return [];
+    }
     const texts = [
       rendering.header,
-      ...rendering.body.map((block) => block.text),
+      ...renderingBody(rendering).map((block) => block.text),
     ];
     return [
       "",
