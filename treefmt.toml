@@ -15,3 +15,8 @@ includes = ["*.ts", "*.js", "*.json"]
 command = "dprint"
 options = ["fmt", "--config", "dprint.json"]
 includes = ["*.md", "*.toml"]
+
+[formatter.ruff]
+command = "ruff"
+options = ["format"]
+includes = ["*.py"]
