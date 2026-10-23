@@ -29,10 +29,10 @@
  * the boundary itself when there is none: a rewind, a bare wipe).
  *
  * Top-level content is kept as an ordered item list and the container's
- * children are rebuilt from it on every change, because runs of coalesced
- * items fold into single lines ("Thought for 4s, read 2 files (ctrl+o to
- * expand)") that form and disband as the toggles change the items' levels
- * (`coalesced-line.ts`). Thinking durations: `TimeTracker`.
+ * children are rebuilt from it on every change (once per `batch`), because
+ * runs of coalesced items fold into single lines ("Thought for 4s, read 2
+ * files (ctrl+o to expand)") that form and disband as the toggles change the
+ * items' levels (`coalesced-line.ts`). Thinking durations: `TimeTracker`.
  */
 
 import type { PresentationPolicy } from "../../view/presentation-policy/index.ts";
@@ -147,6 +147,8 @@ export class Transcript {
    *  frame (see file comment). */
   private expectedSummaryUuid: UUID | undefined;
   private timeTracker = new TimeTracker();
+  /** Set inside `batch`: changes skip their rebuild, `batch` does one. */
+  private rebuildDeferred = false;
 
   /** Drawn between the two parts on every rebuild when the
    *  `showResolvedBoundary` setting asks for it. */
@@ -179,6 +181,20 @@ export class Transcript {
    */
   append(message: SDKMessage): void {
     this.appendMessage(message, "pending");
+  }
+
+  /** Run `changes` with one rebuild at the end instead of one per change:
+   *  a rebuild is linear in the item count, so a history replay rebuilding
+   *  per append is quadratic. The container's children are stale until
+   *  `changes` returns. */
+  batch(changes: () => void): void {
+    this.rebuildDeferred = true;
+    try {
+      changes();
+    } finally {
+      this.rebuildDeferred = false;
+      this.rebuild();
+    }
   }
 
   /** `append` with the part its keyed items join: the pending part for a
@@ -900,6 +916,9 @@ export class Transcript {
    *  ends a run: it is drawn even with nothing pending ("all resolved" is
    *  itself information). */
   private rebuild(): void {
+    if (this.rebuildDeferred) {
+      return;
+    }
     this.container.clear();
     // TODO(presentation policy stage 5): the toggles become policy edits
     // and choose the hint.

@@ -6,7 +6,7 @@
 > the wire, per-session models, resolution-driven retirement). Deferred
 > items: docs/follow-ups/session-tracker-follow-ups.md,
 > docs/follow-ups/old/interactive-mode-test-harness.md,
-> docs/follow-ups/large-sessions.md.
+> docs/follow-ups/old/large-sessions.md.
 > Follow-up to docs/specs/session-tracker.md (phase 4 introduced the
 > rebuild on live `contextChanged`) and
 > docs/follow-ups/delivered-prompt-identity.md. SDK ground truth this rests
@@ -1064,7 +1064,7 @@ Phase 3 (identity):
 - [x] Phase 4 `observeEvent` — implemented 2026-09-22; log in
       `query-pending-list/phase-4-observe-event.md`; committed
 - [x] TUI smoke (Anton, 2026-09-22): works; large sessions load slower
-      than before — docs/follow-ups/large-sessions.md
+      than before — docs/follow-ups/old/large-sessions.md
 - [x] Follow-up (separate): SDK control-request flag audit
       (`cancel_queued` unreachable via `Query.interrupt()`) — recorded in
       docs/follow-ups/session-tracker-follow-ups.md

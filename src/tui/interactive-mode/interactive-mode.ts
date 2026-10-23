@@ -355,7 +355,10 @@ export class InteractiveMode {
    */
   private renderHistory(): void {
     const querySessionModel = this.querySessionModel();
-    if (querySessionModel !== undefined) {
+    if (querySessionModel === undefined) {
+      return;
+    }
+    this.transcript.batch(() => {
       for (const ref of querySessionModel.pathToLeaf()) {
         // pathToLeaf validated every path uuid against byUuid, so the
         // lookup cannot miss.
@@ -366,7 +369,7 @@ export class InteractiveMode {
           this.transcript.append(message);
         }
       }
-    }
+    });
   }
 
   private querySessionModel(): SessionModel | undefined {

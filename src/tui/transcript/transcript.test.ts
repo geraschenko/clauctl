@@ -1601,3 +1601,48 @@ test("resolve: a merged run's echo is replaced by the entry's joined text", () =
   assert.match(renderedText(container), /first[\s\S]*second[\s\S]*third/);
   assert.equal(renderedText(container).match(/first/g)?.length, 1);
 });
+
+test("batch defers the rebuild to its end and renders what per-change rebuilds do", () => {
+  const messages = (): SDKMessage[] => [
+    assistantMessage([{ type: "text", text: "before the reads" }]),
+    assistantMessage([
+      {
+        type: "tool_use",
+        id: "batch-r1",
+        name: "Read",
+        input: { file_path: "/a.ts" },
+      },
+    ]),
+    toolResultMessage("batch-r1", "one"),
+    assistantMessage([
+      {
+        type: "tool_use",
+        id: "batch-r2",
+        name: "Read",
+        input: { file_path: "/b.ts" },
+      },
+    ]),
+    toolResultMessage("batch-r2", "two"),
+    assistantMessage([{ type: "text", text: "after the reads" }]),
+  ];
+  const perChange = makeRenderer();
+  for (const message of messages()) {
+    perChange.renderer.append(message);
+  }
+  const batched = makeRenderer();
+  batched.renderer.batch(() => {
+    for (const message of messages()) {
+      batched.renderer.append(message);
+    }
+    assert.equal(batched.container.children.length, 0);
+  });
+  assert.equal(
+    batched.container.children.length,
+    perChange.container.children.length,
+  );
+  assert.equal(
+    renderedText(batched.container),
+    renderedText(perChange.container),
+  );
+  assert.match(renderedText(batched.container), /read 2 files/i);
+});

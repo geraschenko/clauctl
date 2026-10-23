@@ -39,8 +39,10 @@ export function renderSessionFile(
     leaf === null ? null : (displayTree.nearestVisibleNode(leaf) ?? null);
   const container = new Container();
   const renderer = new Transcript(container, DEFAULT_POLICY);
-  for (const ref of pathToLeaf(displayTree.parentMap, byUuid, leafNode)) {
-    renderer.appendEntry(byUuid.get(ref.uuid)!);
-  }
+  renderer.batch(() => {
+    for (const ref of pathToLeaf(displayTree.parentMap, byUuid, leafNode)) {
+      renderer.appendEntry(byUuid.get(ref.uuid)!);
+    }
+  });
   return container.render(width);
 }
