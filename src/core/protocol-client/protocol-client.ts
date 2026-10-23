@@ -1,4 +1,5 @@
 import { connect, type Socket } from "node:net";
+import { createInterface } from "node:readline";
 import { nextAgentState } from "../agent-state/index.ts";
 import { AsyncQueue } from "../generated/streaming/async-queue.ts";
 import type {
@@ -87,30 +88,29 @@ export class ProtocolClient {
       rejectHello = reject;
     });
 
-    let buffer = "";
-    socket.on("data", (chunk) => {
-      buffer += chunk.toString("utf8");
-      let newlineIndex = buffer.indexOf("\n");
-      while (newlineIndex !== -1) {
-        const line = buffer.slice(0, newlineIndex);
-        buffer = buffer.slice(newlineIndex + 1);
-        if (line.trim() !== "") {
-          if (!helloSeen) {
-            helloSeen = true;
-            const helloError = validateHello(line);
-            if (helloError === undefined) {
-              resolveHello();
-            } else {
-              socket.destroy();
-              rejectHello(helloError);
-            }
-          } else {
-            client.dispatchLine(line);
-          }
+    // readline scans only each new chunk, so a multi-MB line (a long
+    // session's get-entries snapshot) splits in linear time, and its
+    // decoder keeps a UTF-8 character split across chunks intact.
+    createInterface({ input: socket, crlfDelay: Infinity }).on(
+      "line",
+      (line) => {
+        if (line.trim() === "") {
+          return;
         }
-        newlineIndex = buffer.indexOf("\n");
-      }
-    });
+        if (!helloSeen) {
+          helloSeen = true;
+          const helloError = validateHello(line);
+          if (helloError === undefined) {
+            resolveHello();
+          } else {
+            socket.destroy();
+            rejectHello(helloError);
+          }
+        } else {
+          client.dispatchLine(line);
+        }
+      },
+    );
 
     socket.on("close", () => {
       if (!helloSeen) {

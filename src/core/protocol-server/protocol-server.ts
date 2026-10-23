@@ -1,4 +1,5 @@
 import { createServer, type Server, type Socket } from "node:net";
+import { createInterface } from "node:readline";
 import {
   PROTOCOL_NAME,
   PROTOCOL_VERSION,
@@ -69,41 +70,39 @@ export function startProtocolServer(
       }
       connection.write(`${line}\n`);
     };
-    let buffer = "";
-    socket.on("data", (chunk) => {
-      buffer += chunk.toString("utf8");
-      let newlineIndex = buffer.indexOf("\n");
-      while (newlineIndex !== -1) {
-        const line = buffer.slice(0, newlineIndex);
-        buffer = buffer.slice(newlineIndex + 1);
-        if (line.trim() !== "") {
-          let request: ProtocolRequestRecord;
-          try {
-            request = JSON.parse(line) as ProtocolRequestRecord;
-          } catch {
-            continue;
-          }
-          void handleRequest(request, connection).then(
-            (data) => {
-              if (data !== RESPONSE_SENT) {
-                respond({
-                  id: request.id,
-                  ok: true,
-                  ...(data !== undefined && { data }),
-                });
-              }
-            },
-            (error: unknown) =>
+    // readline: linear-time splitting and chunk-safe UTF-8 decoding (see
+    // ProtocolClient.connect).
+    createInterface({ input: socket, crlfDelay: Infinity }).on(
+      "line",
+      (line) => {
+        if (line.trim() === "") {
+          return;
+        }
+        let request: ProtocolRequestRecord;
+        try {
+          request = JSON.parse(line) as ProtocolRequestRecord;
+        } catch {
+          return;
+        }
+        void handleRequest(request, connection).then(
+          (data) => {
+            if (data !== RESPONSE_SENT) {
               respond({
                 id: request.id,
-                ok: false,
-                error: error instanceof Error ? error.message : String(error),
-              }),
-          );
-        }
-        newlineIndex = buffer.indexOf("\n");
-      }
-    });
+                ok: true,
+                ...(data !== undefined && { data }),
+              });
+            }
+          },
+          (error: unknown) =>
+            respond({
+              id: request.id,
+              ok: false,
+              error: error instanceof Error ? error.message : String(error),
+            }),
+        );
+      },
+    );
   });
   server.listen(socketPath);
   return server;
