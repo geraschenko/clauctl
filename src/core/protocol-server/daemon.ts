@@ -173,6 +173,22 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
     childEnv(record.persistedOptions.env, agentId).CLAUDE_CONFIG_DIR ??
     join(homedir(), ".claude");
 
+  // A wrapped session (`spawn -- --resume`) is the agent's session from the
+  // start, but claude only reports it in init on the first turn; record it
+  // now so revival resumes it rather than starting fresh. A fresh spawn's
+  // seed id stays unrecorded: its file exists only after the first turn, so
+  // resuming it would fail.
+  if (existing.kind === "missing" && resumeSessionId !== undefined) {
+    record.sessions.push({
+      sessionId: resumeSessionId,
+      sessionFile: sessionFilePath(
+        configDir,
+        record.cwd,
+        resumeSessionId as UUID,
+      ),
+    });
+  }
+
   // The AgentState seed's settings tier: what the NEXT query would use, for
   // observers of a cold agent (init is only authoritative once a child
   // spawns). Model and effort are display prediction only — the child
