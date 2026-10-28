@@ -869,7 +869,7 @@ test("treeLines omitUuid drops the uuid column and the ~ marker", () => {
       omitUuids,
       sizes: false,
     })
-      .filter((line) => line.rowId !== undefined)
+      .filter((line) => line.kind === "node")
       .map((line) => `${line.glyph} ${line.label}`);
   assert.deepEqual(labels(false), [
     "❯ 00000001 hello",

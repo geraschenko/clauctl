@@ -222,7 +222,7 @@ function filterLines(
     return lines;
   }
   return lines.filter((line) => {
-    if (line.rowId === undefined) {
+    if (line.kind !== "node") {
       return false;
     }
     const label = line.label.toLowerCase();
@@ -248,7 +248,7 @@ export class TreeSelectorComponent extends Container implements Focusable {
    *  the width-rendered tree or the query changes, never on navigation. */
   private shownInputs:
     { tree: readonly DagLine[]; searchQuery: string } | undefined;
-  /** Index into `lines`; always a line with a rowId when any exists. */
+  /** Index into `lines`; always a node line when any exists. */
   private selectedLine = 0;
   private lastSelectedId: TreeNodeStr | null;
   private warning: string | undefined;
@@ -291,7 +291,7 @@ export class TreeSelectorComponent extends Container implements Focusable {
    *  shown (else its nearest shown ancestor, else the nearest row). */
   private showLines(lines: readonly DagLine[]): void {
     const selected = this.lines[this.selectedLine];
-    if (selected?.rowId !== undefined) {
+    if (selected?.kind === "node") {
       this.lastSelectedId = selected.rowId;
     }
     this.lines = lines;
@@ -306,7 +306,7 @@ export class TreeSelectorComponent extends Container implements Focusable {
   private nearestVisibleIndex(id: TreeNodeStr): number {
     const indexById = new Map<TreeNodeStr, number>();
     for (const [index, line] of this.lines.entries()) {
-      if (line.rowId !== undefined) {
+      if (line.kind === "node") {
         indexById.set(line.rowId, index);
       }
     }
@@ -321,7 +321,7 @@ export class TreeSelectorComponent extends Container implements Focusable {
     return this.nearestSelectableLine(this.selectedLine, -1);
   }
 
-  /** The nearest line with a rowId at or beyond `from` (clamped into
+  /** The nearest node line at or beyond `from` (clamped into
    *  range) in `direction` (+1/-1), falling back to the other direction;
    *  the clamped `from` when there is none at all. */
   private nearestSelectableLine(from: number, direction: 1 | -1): number {
@@ -332,7 +332,7 @@ export class TreeSelectorComponent extends Container implements Focusable {
         index >= 0 && index < this.lines.length;
         index += step
       ) {
-        if (this.lines[index]!.rowId !== undefined) {
+        if (this.lines[index]!.kind === "node") {
           return index;
         }
       }
@@ -341,16 +341,20 @@ export class TreeSelectorComponent extends Container implements Focusable {
   }
 
   private lineText(line: DagLine, width: number): string {
-    const dimGlyph = line.rowId?.includes("@") === true;
-    if (this.searchQuery === "") {
-      const text = dagLineText(line, width);
-      return dimGlyph
-        ? text.replace(line.glyph, theme.fg("dim", line.glyph))
-        : text;
+    if (line.kind !== "node") {
+      return dagLineText(line, width);
     }
-    // Search view: a flat list, no connectors.
-    const glyph = dimGlyph ? theme.fg("dim", line.glyph) : line.glyph;
-    return `${glyph} ${dagLineText({ ...line, prefix: "", glyph: "", suffix: "" }, Math.max(0, width - 2))}`;
+    // Search view: a flat list of node lines without their graph.
+    const shown =
+      this.searchQuery === ""
+        ? line
+        : { ...line, graphBeforeGlyph: "", graphAfterGlyph: "" };
+    const isRelinked = line.rowId.includes("@");
+    return dagLineText(
+      shown,
+      width,
+      isRelinked ? (glyph) => theme.fg("dim", glyph) : undefined,
+    );
   }
 
   override render(width: number): string[] {
@@ -429,11 +433,11 @@ export class TreeSelectorComponent extends Container implements Focusable {
         1,
       );
     } else if (keybindings.matches(data, "tui.select.confirm")) {
-      const rowId = this.lines[this.selectedLine]?.rowId;
-      if (rowId !== undefined) {
+      const selectedDagLine = this.lines[this.selectedLine];
+      if (selectedDagLine?.kind === "node") {
         // Row ids ARE formatTreeNodeRef output, so the pick recovers the
         // occurrence directly — no parallel bookkeeping.
-        this.onSelect(parseTreeNodeRef(rowId));
+        this.onSelect(parseTreeNodeRef(selectedDagLine.rowId));
       }
     } else if (keybindings.matches(data, "tui.select.cancel")) {
       if (this.searchQuery !== "") {

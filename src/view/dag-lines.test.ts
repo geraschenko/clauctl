@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dagLineText, renderDagLines, type DagRow } from "./dag-lines.ts";
+import {
+  dagLineText,
+  renderDagLines,
+  type DagLine,
+  type DagRow,
+} from "./dag-lines.ts";
 import { formatSize } from "../core/generated/text.ts";
 
 function row(
@@ -19,13 +24,13 @@ function texts(rows: readonly DagRow[], leaf: string | null) {
 
 // A fork whose active branch is the LATER child: the chain stays in
 // column 0 because the active child is fed first; the link line is a
-// filler line (no rowId).
+// filler line.
 test("active chain stays in column 0 across a fork; connector lines are filler", () => {
   const rows = [row("1", null), row("2", "1"), row("3", "1"), row("4", "3")];
   const lines = renderDagLines(rows, "4", 80);
   assert.deepEqual(
-    lines.map((line) => line.rowId),
-    ["1", undefined, "2", "3", "4"],
+    lines.map((line) => (line.kind === "node" ? line.rowId : line.kind)),
+    ["1", "filler", "2", "3", "4"],
   );
   assert.deepEqual(
     lines.map((line) => dagLineText(line, 80)),
@@ -33,10 +38,11 @@ test("active chain stays in column 0 across a fork; connector lines are filler",
   );
   // The row line splits the graph text around the glyph.
   assert.deepEqual(lines[2], {
+    kind: "node",
     rowId: "2",
-    prefix: "│ ",
+    graphBeforeGlyph: "│ ",
     glyph: "●",
-    suffix: "  ",
+    graphAfterGlyph: " ",
     label: "2",
     size: undefined,
   });
@@ -77,8 +83,9 @@ test("dagLineText truncates to width and trims trailing whitespace", () => {
     null,
     80,
   );
-  assert.equal(dagLineText(line!, 8), "●  a lo…");
-  assert.equal(dagLineText({ ...line!, label: "" }, 80), "●");
+  assert.equal(line?.kind, "node");
+  assert.equal(dagLineText(line, 8), "●  a lo…");
+  assert.equal(dagLineText({ ...line, label: "" }, 80), "●");
 });
 
 test("formatSize: plain under 1k, one decimal under 10k, whole k above", () => {
@@ -124,6 +131,24 @@ test("dagLineText pads by code points, so astral characters keep the size aligne
   assert.equal([...rendered].length, 14);
 });
 
+test("dagLineText styles the node glyph after layout, and only an uncut glyph", () => {
+  const line: DagLine = {
+    kind: "node",
+    rowId: "1",
+    graphBeforeGlyph: "● ",
+    glyph: "●",
+    graphAfterGlyph: " ",
+    label: "label",
+    size: 5,
+  };
+  const bracket = (glyph: string): string => `<${glyph}>`;
+  // The glyph slot is styled, not the same character in the graph; the
+  // style's own characters take no width, so the size stays at column 12.
+  assert.equal(dagLineText(line, 12, bracket), "● <●>  label 5");
+  // Truncation that cuts the glyph leaves the text unstyled.
+  assert.equal(dagLineText(line, 5, bracket), "● … 5");
+});
+
 test("a row preceding its parent is rejected", () => {
   assert.throws(
     () => renderDagLines([row("2", "1"), row("1", null)], null, 80),
@@ -137,6 +162,16 @@ test("a leaf that is not a row is rejected", () => {
     /is not a row/,
   );
 });
+
+/** The message text a line carries: a node line's label, a message
+ *  line's text. */
+function messageText(line: DagLine): string | undefined {
+  return line.kind === "node"
+    ? line.label
+    : line.kind === "message"
+      ? line.text
+      : undefined;
+}
 
 /** A message that reports the text width it was given (`w=N`) after the
  *  label, then two more lines. */
@@ -186,7 +221,7 @@ test("the leaf's reserved column stays blank beside its message", () => {
 test("with no text column left, the message is asked for at width 0", () => {
   const rows = [{ ...row("1", null), message: measuredMessage("1") }];
   assert.deepEqual(
-    renderDagLines(rows, null, 2).map((line) => line.label),
+    renderDagLines(rows, null, 2).map((line) => messageText(line)),
     ["1", "w=0", "m2", "m3"],
   );
 });

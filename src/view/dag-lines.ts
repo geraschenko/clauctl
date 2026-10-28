@@ -37,44 +37,28 @@ export interface DagRow {
   readonly message: (textWidth: number) => readonly string[];
 }
 
-/** One output line. `rowId` is set on the line carrying a row's glyph and
- *  label; undefined on connector/separator lines (filler), whose whole
- *  text is `prefix`, and on the message's later lines (`label` the line's
- *  text). The glyph is split out so a sink can style it (the TUI dims it on
- *  relinked rows). */
-export interface DagLine {
-  readonly rowId: string | undefined;
-  /** Graph columns before the glyph. */
-  readonly prefix: string;
-  /** "" on filler lines. */
-  readonly glyph: string;
-  /** Graph columns after the glyph, through the trailing space; "" on
-   *  filler lines. */
-  readonly suffix: string;
-  /** "" on filler lines. */
-  readonly label: string;
-  /** undefined on filler lines. */
-  readonly size: number | undefined;
-}
+/** One output line: a row's `node` line (its glyph and label, the glyph
+ *  split out so a sink can style it: the TUI dims it on relinked rows), a
+ *  `message` line (one of the row's message lines after the label), or a
+ *  graph-only `filler` line (link, term, padding, the blank separator).
+ *  `dagLineText` puts renderdag's separating space between graph and
+ *  text. */
+export type DagLine =
+  | {
+      readonly kind: "node";
+      readonly rowId: string;
+      readonly graphBeforeGlyph: string;
+      readonly glyph: string;
+      readonly graphAfterGlyph: string;
+      readonly label: string;
+      readonly size: number | undefined;
+    }
+  | { readonly kind: "message"; readonly graph: string; readonly text: string }
+  | { readonly kind: "filler"; readonly graph: string };
 
 /** A column holder that is never fed as a node, so renderdag keeps its
  *  column blank for the rest of the graph. "\0" cannot occur in a row id. */
 const RESERVED_COLUMN_ID = "\0reserved";
-
-function fillerLine(prefix: string): DagLine {
-  return {
-    rowId: undefined,
-    prefix,
-    glyph: "",
-    suffix: "",
-    label: "",
-    size: undefined,
-  };
-}
-
-function messageLine(graph: string, text: string): DagLine {
-  return { ...fillerLine(graph), suffix: " ", label: text };
-}
 
 function prefixLineText(line: PrefixLine, glyph: string): string {
   return line.parts
@@ -82,17 +66,17 @@ function prefixLineText(line: PrefixLine, glyph: string): string {
     .join("");
 }
 
-/** The node line: graph text split around the node glyph slot; the suffix
- *  keeps renderdag's single separating space before the message. */
+/** The node line: graph text split around the node glyph slot. */
 function nodeLine(line: PrefixLine, row: DagRow, label: string): DagLine {
   const glyphIndex = line.parts.findIndex((part) => part.type === "nodeGlyph");
   const textOf = (parts: readonly PrefixLine["parts"][number][]): string =>
     parts.map((part) => (part.type === "text" ? part.text : "")).join("");
   return {
+    kind: "node",
     rowId: row.id,
-    prefix: textOf(line.parts.slice(0, glyphIndex)),
+    graphBeforeGlyph: textOf(line.parts.slice(0, glyphIndex)),
     glyph: row.glyph,
-    suffix: `${textOf(line.parts.slice(glyphIndex + 1))} `,
+    graphAfterGlyph: textOf(line.parts.slice(glyphIndex + 1)),
     label,
     size: row.size,
   };
@@ -133,16 +117,20 @@ function rowLines(
       const graph = prefixLineText(prefixLine, row.glyph);
       const text = pending.shift();
       lines.push(
-        text === undefined ? fillerLine(graph) : messageLine(graph, text),
+        text === undefined
+          ? { kind: "filler", graph }
+          : { kind: "message", graph, text },
       );
     }
   }
   if (paddingLine !== undefined) {
     const graph = prefixLineText(paddingLine, row.glyph);
     if (pending.length > 0) {
-      lines.push(...pending.map((text) => messageLine(graph, text)));
+      lines.push(
+        ...pending.map((text): DagLine => ({ kind: "message", graph, text })),
+      );
     } else if (hasTermLine) {
-      lines.push(fillerLine(graph));
+      lines.push({ kind: "filler", graph });
     }
   }
   return lines;
@@ -219,12 +207,10 @@ export function renderDagLines(
       children.unshift(Ancestor.anonymous<string>());
     }
     const shape = shaper.nextRowShape(row.id, children);
-    const ownLines = [
-      ...(shape.separatorLine && previousRowLineCount === 1
-        ? [fillerLine("")]
-        : []),
-      ...rowLines(row, boxDrawing.nextPrefixLines(shape), width),
-    ];
+    const ownLines = rowLines(row, boxDrawing.nextPrefixLines(shape), width);
+    if (shape.separatorLine && previousRowLineCount === 1) {
+      ownLines.unshift({ kind: "filler", graph: "" });
+    }
     lines.push(...ownLines);
     previousRowLineCount = ownLines.length;
     if (row.id === leafId) {
@@ -234,13 +220,43 @@ export function renderDagLines(
   return lines;
 }
 
-/** prefix + glyph + suffix + label truncated to `width` (truncateText),
- *  trailing whitespace trimmed; with a non-zero size, the text is truncated
- *  to `width - sizeText.length - 1` and the size right-aligned at `width`
- *  (the size survives any width: once no text column remains it stands
- *  alone). A 0 size shows nothing. */
-export function dagLineText(line: DagLine, width: number): string {
-  const text = `${line.prefix}${line.glyph}${line.suffix}${line.label}`;
+/** The line's graph, then one space and its text (a node line's label, a
+ *  message line's text), truncated to `width` (truncateText), trailing
+ *  whitespace trimmed. On a node line with a non-zero size, the text is
+ *  truncated to `width - sizeText.length - 1` and the size right-aligned at
+ *  `width` (the size survives any width: once no text column remains it
+ *  stands alone). A 0 size shows nothing. `styleGlyph` styles a node line's
+ *  glyph after layout, so its escape codes take no width; a glyph cut by
+ *  truncation stays unstyled. */
+export function dagLineText(
+  line: DagLine,
+  width: number,
+  styleGlyph?: (glyph: string) => string,
+): string {
+  if (line.kind === "filler") {
+    return truncateText(line.graph, width).trimEnd();
+  }
+  if (line.kind === "message") {
+    return truncateText(`${line.graph} ${line.text}`, width).trimEnd();
+  }
+  const text = nodeLineText(line, width);
+  if (styleGlyph === undefined) {
+    return text;
+  }
+  const chars = [...text];
+  const glyphStart = [...line.graphBeforeGlyph].length;
+  const glyphEnd = glyphStart + [...line.glyph].length;
+  return chars.slice(glyphStart, glyphEnd).join("") === line.glyph
+    ? `${chars.slice(0, glyphStart).join("")}${styleGlyph(line.glyph)}${chars.slice(glyphEnd).join("")}`
+    : text;
+}
+
+/** dagLineText's plain text of a node line. */
+function nodeLineText(
+  line: Extract<DagLine, { kind: "node" }>,
+  width: number,
+): string {
+  const text = `${line.graphBeforeGlyph}${line.glyph}${line.graphAfterGlyph} ${line.label}`;
   if (line.size === undefined || line.size === 0) {
     return truncateText(text, width).trimEnd();
   }

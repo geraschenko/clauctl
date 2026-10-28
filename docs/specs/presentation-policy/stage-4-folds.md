@@ -72,7 +72,11 @@ line drops the args), the fix goes into the views, for both sinks.
    `treeLines` builds the call id → result lookup in its existing pass.
    Open: fold rows in interactive `/tree`, where rows are selection
    targets (cursor, leaf highlight, picking a relinked occurrence); today
-   `/tree` rounds every level to one-line.
+   `/tree` rounds every level to one-line. With it: `/tree` search
+   filters and shows rendered node `DagLine`s (`filterLines` matches
+   labels already cut to the terminal width; the search view is those
+   lines without their graph); decide whether it should search rows
+   instead.
 
 Deferred to stage 5 (toggles) in the parent overview: ctrl+o and
 ctrl+shift+o as level steps, ctrl+t for thinking, "expand folds".
