@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { homedir } from "node:os";
-import type { RenderToolResult } from "../../render-types.ts";
 import { stripAnsi } from "../../../core/generated/text.ts";
-import { ANSI_STYLE, PLAIN_STYLE } from "../../style.ts";
+import { ANSI_STYLE, PLAIN_STYLE } from "../../style/index.ts";
 import { abbreviatePath } from "./args.ts";
 import { defaultToolView } from "./default-tool-view.ts";
 import {
@@ -14,6 +13,7 @@ import type { ToolRendering, ToolView, ToolViewContext } from "./tool-view.ts";
 import { toolViewFor } from "./tool-view-for.ts";
 import type { CoalescedClause } from "../view-rendering.ts";
 import { renderingBody, renderingHeader } from "../view-rendering.ts";
+import type { ToolResult } from "../../element/index.ts";
 
 const PLAIN = { cwd: undefined, style: PLAIN_STYLE, toolName: "Tool" };
 const REPO = { cwd: "/repo", style: PLAIN_STYLE, toolName: "Tool" };
@@ -47,7 +47,7 @@ function coalescedClause(rendering: ToolRendering): CoalescedClause {
 function collapsedSummary(
   view: ToolView<unknown>,
   args: unknown,
-  toolResult: RenderToolResult | undefined,
+  toolResult: ToolResult | undefined,
   context: ToolViewContext,
 ): string {
   return (
@@ -60,7 +60,7 @@ function collapsedSummary(
 function hangingBlock(
   view: ToolView<unknown>,
   args: unknown,
-  toolResult: RenderToolResult,
+  toolResult: ToolResult,
   context: ToolViewContext,
 ): string | undefined {
   return renderingBody(view.render(args, "expanded", context, toolResult)).find(
@@ -72,8 +72,8 @@ function result(
   toolUseResult: unknown,
   isError = false,
   content = "",
-): RenderToolResult {
-  return { toolCallId: "t", content, isError, toolUseResult };
+): ToolResult {
+  return { toolUseId: "t", content, isError, toolUseResult };
 }
 
 test("abbreviatePath: cwd-relative, ~-abbreviated, absolute", () => {
@@ -671,7 +671,7 @@ test("one-line nextLevelShowsMore: what collapsed adds to the row or pending hea
   const oneLineShowsMore = (
     view: ToolView<unknown>,
     args: unknown,
-    toolResult?: RenderToolResult,
+    toolResult?: ToolResult,
   ): boolean =>
     nextLevelShowsMore(view.render(args, "one-line", PLAIN, toolResult));
   // Pending: collapsed has no body beyond the same header.

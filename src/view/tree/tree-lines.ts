@@ -12,23 +12,27 @@
  */
 
 import type { UUID } from "node:crypto";
-import type { SessionEntry } from "../core/session/file.ts";
-import type { ToolCall } from "../core/session/track-tool-calls.ts";
+import type { SessionEntry } from "../../core/session/file.ts";
+import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import {
   parseTreeNodeRef,
   type ParentMap,
   type TreeNodeStr,
-} from "../core/tree/nodes.ts";
+} from "../../core/tree/nodes.ts";
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { displayUuid } from "../core/uuid.ts";
-import { type ElementKind, type ExpansionLevel } from "./element-view/index.ts";
+import { displayUuid } from "../../core/uuid.ts";
+import {
+  type ElementKind,
+  type ExpansionLevel,
+  NESTED_BLOCK_INDENT,
+  renderingLines,
+} from "../element-view/index.ts";
 import {
   entryRendering,
   shownEntry,
   type ShownEntry,
-} from "./entry-view/index.ts";
+} from "../entry-view/index.ts";
 import { renderDagLines, type DagLine, type DagRow } from "./dag-lines.ts";
-import { NESTED_BLOCK_INDENT, renderingLines } from "./view-block-lines.ts";
 
 /** `treeLines` options. `levelOf`: each element kind's level (`format
  *  tree` passes the presentation policy's lookup, `/tree` its lookup

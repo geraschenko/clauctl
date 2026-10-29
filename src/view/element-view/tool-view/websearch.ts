@@ -17,6 +17,7 @@ import {
 } from "./shared-renderings.ts";
 import type { ToolView } from "./tool-view.ts";
 import { renderingBody, type ViewBlock } from "../view-rendering.ts";
+import { toolResultContentText } from "../../element/index.ts";
 
 /** The structured result's `results` as text blocks: each link list one
  *  `title — url` line per hit, each commentary string as is; undefined
@@ -117,7 +118,8 @@ export const webSearchView: ToolView<WebSearchInput> = {
             body: summary,
             nextLevelShowsMore:
               linkAndCommentaryBlocks === undefined
-                ? result?.content.trim() !== ""
+                ? result === undefined ||
+                  toolResultContentText(result.content).trim() !== ""
                 : linkAndCommentaryBlocks.length > 0,
           };
     }

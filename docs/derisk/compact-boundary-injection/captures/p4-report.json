@@ -18,28 +18,28 @@
     },
     "newBoundaryMetadata": {
       "trigger": "manual",
-      "preTokens": 23948,
-      "durationMs": 30146,
+      "preTokens": 23936,
+      "durationMs": 18495,
       "preservedSegment": {
-        "headUuid": "4b4b2050-cd25-4e58-8c97-4fb4cba9a984",
-        "anchorUuid": "a108a2f0-f9fa-402d-8e24-cd3f367e4d73",
-        "tailUuid": "75ecaeae-e09e-4236-8348-8e971948d809"
+        "headUuid": "4c988eae-e9ca-4df7-bc67-498619d167cc",
+        "anchorUuid": "d22a90cd-1624-4b49-aee2-c9d0b2b638a3",
+        "tailUuid": "f5577ac8-d2aa-4a53-8202-26ae495022aa"
       },
       "preservedMessages": {
-        "anchorUuid": "a108a2f0-f9fa-402d-8e24-cd3f367e4d73",
+        "anchorUuid": "d22a90cd-1624-4b49-aee2-c9d0b2b638a3",
         "uuids": [
-          "4b4b2050-cd25-4e58-8c97-4fb4cba9a984",
-          "98b7d44b-0d13-4731-bec3-d7836f067ed5",
-          "75ecaeae-e09e-4236-8348-8e971948d809"
+          "4c988eae-e9ca-4df7-bc67-498619d167cc",
+          "dab611c4-6d93-499d-93df-54eea86f0611",
+          "f5577ac8-d2aa-4a53-8202-26ae495022aa"
         ],
         "allUuids": [
-          "4b4b2050-cd25-4e58-8c97-4fb4cba9a984",
-          "98b7d44b-0d13-4731-bec3-d7836f067ed5",
-          "75ecaeae-e09e-4236-8348-8e971948d809"
+          "4c988eae-e9ca-4df7-bc67-498619d167cc",
+          "dab611c4-6d93-499d-93df-54eea86f0611",
+          "f5577ac8-d2aa-4a53-8202-26ae495022aa"
         ]
       },
-      "postTokens": 1853,
-      "cumulativeDroppedTokens": 61095
+      "postTokens": 1884,
+      "cumulativeDroppedTokens": 61052
     },
     "postProbe": {
       "nMessages": 3,
@@ -72,7 +72,7 @@
     "contentAfterOnChain": "V1"
   },
   "q9": {
-    "resultToLeafOnDiskMs": 1,
+    "resultToLeafOnDiskMs": 0,
     "fileGrewAfterLeaf": false,
     "bytesAfterLeaf": 0,
     "sentinelSurvivedClose": true,

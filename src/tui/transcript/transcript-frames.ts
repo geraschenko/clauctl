@@ -16,17 +16,17 @@ import {
   frameTextKind,
   type UserTextKind,
 } from "../../core/session/entry-predicates.ts";
-import type { EntryContent } from "../../view/entry-content.ts";
 import type {
+  EntryContent,
   RenderAssistant,
-  RenderToolResult,
-} from "../../view/render-types.ts";
+  ToolResult,
+} from "../../view/element/index.ts";
 import {
   renderAssistant,
-  toolResultsOfContent,
   userTurnParts,
   type UserTurnPart,
-} from "../../view/sdk-render.ts";
+  toolResultsOfContent,
+} from "../../view/element/index.ts";
 import { suppressNoResponse } from "./suppress-no-response.ts";
 import { timestampMs } from "./time-tracker.ts";
 
@@ -51,7 +51,7 @@ export interface UserFrame {
   /** Who wrote its text: its text parts take that kind's level. */
   readonly textKind: UserTextKind;
   readonly parts: readonly UserTurnPart[];
-  readonly results: readonly RenderToolResult[];
+  readonly results: readonly ToolResult[];
 }
 
 /** The SDK types omit `timestamp`, which assistant frames and the

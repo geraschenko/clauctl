@@ -48,7 +48,14 @@ export function transcriptLevel(
       return toggles.showThinking ? "expanded" : level;
     case "compactSummary":
       return toggles.compactSummaryExpanded ? "expanded" : level;
-    default:
+    case "prompt":
+    case "injected":
+    case "assistantText":
+    case "compactBoundary":
+    case "interrupt":
+    case "control":
+    case "attachment":
+    case "other":
       return level;
   }
 }

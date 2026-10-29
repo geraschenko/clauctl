@@ -37,13 +37,14 @@ import {
 } from "@earendil-works/pi-tui";
 import { truncateToVisualLines } from "@earendil-works/pi-coding-agent";
 import { oneLinePrefix } from "../../core/generated/text.ts";
-import { ANSI_STYLE, PLAIN_STYLE, type Style } from "../../view/style.ts";
-import type { RenderToolResult } from "../../view/render-types.ts";
 import {
+  ANSI_STYLE,
+  PLAIN_STYLE,
+  type Style,
   TOOL_CALL_GLYPH,
   TOOL_RESULT_ERROR_GLYPH,
   TOOL_RESULT_GLYPH,
-} from "../../view/glyphs.ts";
+} from "../../view/style/index.ts";
 import { keyHint } from "../keybindings.ts";
 import { CachedLinesComponent } from "./cached-lines.ts";
 import { hintFits, withExpandHint } from "./expand-hint-line.ts";
@@ -58,6 +59,7 @@ import {
   type ToolView,
   type ToolViewContext,
 } from "../../view/element-view/index.ts";
+import type { ToolResult } from "../../view/element/index.ts";
 
 const HEADER_MAX_LINES = 2;
 /** Continuation indent of a wrapped header ("▸ Bash(…" second line) and
@@ -137,7 +139,7 @@ export class ToolExecutionComponent extends CachedLinesComponent {
   private readonly cwd: string | undefined;
   private readonly view: ToolView<unknown>;
   private expansionLevel: ExpansionLevel = "collapsed";
-  private result?: RenderToolResult;
+  private result?: ToolResult;
   private readonly hookContexts: string[] = [];
 
   constructor(toolName: string, args: unknown, cwd: string | undefined) {
@@ -148,7 +150,7 @@ export class ToolExecutionComponent extends CachedLinesComponent {
     this.view = toolViewFor(toolName);
   }
 
-  updateResult(result: RenderToolResult): void {
+  updateResult(result: ToolResult): void {
     this.result = result;
   }
 

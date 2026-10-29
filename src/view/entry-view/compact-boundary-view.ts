@@ -1,7 +1,7 @@
 /** The entry view of a compaction boundary: no elements, a fixed header. */
 
-import type { EntryContent } from "../entry-content.ts";
-import { COMPACT_BOUNDARY_GLYPH } from "../glyphs.ts";
+import type { EntryContent } from "../element/index.ts";
+import { COMPACT_BOUNDARY_GLYPH } from "../style/index.ts";
 import { joinedHeader } from "./element-bodies.ts";
 import type { EntryView } from "./entry-view.ts";
 

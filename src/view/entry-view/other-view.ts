@@ -1,8 +1,8 @@
 /** The entry view of an entry no other view claims: its summary line. */
 
 import { oneLinePrefix } from "../../core/generated/text.ts";
-import type { EntryContent } from "../entry-content.ts";
-import { OTHER_ENTRY_GLYPH } from "../glyphs.ts";
+import type { EntryContent } from "../element/index.ts";
+import { OTHER_ENTRY_GLYPH } from "../style/index.ts";
 import { joinedHeader } from "./element-bodies.ts";
 import type { EntryView } from "./entry-view.ts";
 

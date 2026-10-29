@@ -1,9 +1,9 @@
 /** View renderings as plain-text lines (`format`, the tree bodies): no
  *  wrapping and no generated ANSI. */
 
-import { truncateText } from "../core/generated/text.ts";
-import type { ViewBlock } from "./element-view/index.ts";
-import { TOOL_RESULT_GLYPH } from "./glyphs.ts";
+import { truncateText } from "../../core/generated/text.ts";
+import type { ViewBlock } from "./view-rendering.ts";
+import { TOOL_RESULT_GLYPH } from "../style/index.ts";
 
 /** Columns `blockLines` puts before a nested block's text. */
 export const NESTED_BLOCK_INDENT = 2;

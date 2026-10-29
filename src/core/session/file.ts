@@ -147,26 +147,39 @@ function queuedCommandAttachment(
     : undefined;
 }
 
-/** Context a PostToolUse/PostToolUseFailure hook handed to the agent with
- *  a tool's result, from an entry's `attachment` payload of type
- *  `hook_additional_context` (tests/sdk/amend-allow.test.ts). Undefined for
- *  every other payload. */
+/** A `hook_additional_context` attachment's payload: context a hook
+ *  handed the agent, its names as on the wire (`toolUseID` →
+ *  `toolUseId`). */
+export interface HookAdditionalContext {
+  readonly hookName: string;
+  readonly hookEvent: string;
+  readonly toolUseId: string;
+  readonly content: readonly string[];
+}
+
+/** An entry's `attachment` payload of type `hook_additional_context`
+ *  (tests/sdk/amend-allow.test.ts, which covers clauctl's own PostToolUse
+ *  hook only). Undefined for every other payload. */
 export function hookAdditionalContext(
   attachment: unknown,
-): { toolUseId: string; hookName: string; context: string } | undefined {
+): HookAdditionalContext | undefined {
   if (!isRecord(attachment) || attachment.type !== "hook_additional_context") {
     return undefined;
   }
-  const { toolUseID, hookName, content } = attachment;
+  const { toolUseID, hookName, hookEvent, content } = attachment;
   if (
     typeof toolUseID !== "string" ||
     typeof hookName !== "string" ||
+    typeof hookEvent !== "string" ||
     !Array.isArray(content) ||
     !content.every((line) => typeof line === "string")
   ) {
+    // TODO: a malformed hook_additional_context breaks our SDK
+    // expectation; return a Result carrying the validation failure so a
+    // presentation can warn, with the move from throws to neverthrow.
     return undefined;
   }
-  return { toolUseId: toolUseID, hookName, context: content.join("\n") };
+  return { toolUseId: toolUseID, hookName, hookEvent, content };
 }
 
 /** The `content` of the entry's message: a string or content blocks. */

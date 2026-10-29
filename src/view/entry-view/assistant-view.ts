@@ -3,7 +3,7 @@
 import { messageContent, type SessionEntry } from "../../core/session/file.ts";
 import {
   renderingHeader,
-  assistantElements,
+  assistantRenderableElements,
   blockElementKind,
   type ElementKind,
   markdownTextView,
@@ -12,14 +12,14 @@ import {
   thinkingView,
   toolViewFor,
 } from "../element-view/index.ts";
-import type { EntryContent } from "../entry-content.ts";
+import type { EntryContent } from "../element/index.ts";
 import {
   ASSISTANT_GLYPH,
   OTHER_ENTRY_GLYPH,
   TOOL_CALL_GLYPH,
-} from "../glyphs.ts";
+  PLAIN_STYLE,
+} from "../style/index.ts";
 import { recordCharCount } from "../payload.ts";
-import { PLAIN_STYLE } from "../style.ts";
 import { elementsBody, joinedHeader } from "./element-bodies.ts";
 import type { EntryView } from "./entry-view.ts";
 import { recordBlocks } from "./message-content.ts";
@@ -53,7 +53,7 @@ export const assistantEntryView: EntryView<AssistantContent> = {
   render: (entry, shown, _toolCalls, levelOf, maxChars) => ({
     header: joinedHeader(headerParts(entry, shown, maxChars), maxChars),
     ...elementsBody(
-      assistantElements(shown.message, {
+      assistantRenderableElements(shown.message, {
         cwd: entryCwd(entry),
         maxChars,
         style: PLAIN_STYLE,

@@ -16,8 +16,7 @@
 
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { CachedLinesComponent } from "./cached-lines.ts";
-import { ANSI_STYLE } from "../../view/style.ts";
-import { USER_GLYPH } from "../../view/glyphs.ts";
+import { ANSI_STYLE, USER_GLYPH } from "../../view/style/index.ts";
 import { wrapHeaderArg } from "./tool-execution.ts";
 import {
   userTurnPartView,
@@ -25,7 +24,7 @@ import {
   renderingBody,
   renderingHeader,
 } from "../../view/element-view/index.ts";
-import type { UserTurnPart } from "../../view/sdk-render.ts";
+import type { UserTurnPart } from "../../view/element/index.ts";
 
 /** The parts a prompt band shows: a user's words. */
 export type PromptPart = Extract<

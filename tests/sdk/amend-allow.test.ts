@@ -367,7 +367,7 @@ test("main agent, tool succeeds: PostToolUse context follows the tool_result, st
   });
   assert.equal(recorded.length, 1);
   assert.equal(recorded[0]?.toolUseId, MAIN_TOOL_USE_ID);
-  assert.ok(recorded[0]?.context.includes(FEEDBACK));
+  assert.ok(recorded[0]?.content.join("\n").includes(FEEDBACK));
   assert.equal(run.hookEventFrames, 0);
 });
 

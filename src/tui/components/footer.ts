@@ -28,17 +28,7 @@ import {
   liveTasks,
 } from "../../core/agent-state/index.ts";
 import type { AgentState } from "../../core/protocol/index.ts";
-import { ANSI_STYLE } from "../../view/style.ts";
-
-/** Copied from pi's footer.ts (exported there but not through the package
- *  entrypoint): compact token counts, e.g. 1234 → "1.2k". */
-export function formatTokens(count: number): string {
-  if (count < 1000) return count.toString();
-  if (count < 10000) return `${(count / 1000).toFixed(1)}k`;
-  if (count < 1000000) return `${Math.round(count / 1000)}k`;
-  if (count < 10000000) return `${(count / 1000000).toFixed(1)}M`;
-  return `${Math.round(count / 1000000)}M`;
-}
+import { ANSI_STYLE, formatTokens } from "../../view/style/index.ts";
 
 /** Copied from pi's footer.ts: ~-abbreviate cwd when it is inside home. */
 export function formatCwdForFooter(

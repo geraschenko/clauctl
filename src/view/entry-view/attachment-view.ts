@@ -7,8 +7,8 @@ import {
   type ElementKind,
   renderingHeader,
 } from "../element-view/index.ts";
-import type { EntryContent } from "../entry-content.ts";
-import { ATTACHMENT_GLYPH, OTHER_ENTRY_GLYPH } from "../glyphs.ts";
+import type { EntryContent } from "../element/index.ts";
+import { ATTACHMENT_GLYPH, OTHER_ENTRY_GLYPH } from "../style/index.ts";
 import { elementsBody, joinedHeader } from "./element-bodies.ts";
 import type { EntryView } from "./entry-view.ts";
 import { toolKind } from "./tool-element.ts";

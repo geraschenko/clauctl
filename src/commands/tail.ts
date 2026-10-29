@@ -24,10 +24,9 @@
 import type { UUID } from "node:crypto";
 import { EventFormatter } from "../format/events.ts";
 import { DEFAULT_MESSAGE_FORMAT_OPTIONS } from "../format/messages.ts";
-import type { MessageFormatOptions } from "../format/types.ts";
+import type { MessageFormatOptions, TailRecord } from "../format/types.ts";
 import { DEFAULT_SOURCE } from "../view/presentation-policy/index.ts";
 import { policyFromFlags, showFlags } from "./show-flag.ts";
-import type { TailRecord } from "../format/types.ts";
 import {
   describeSession,
   querySession,
@@ -59,6 +58,9 @@ import {
   parseUntilCondition,
   UNTIL_COMPLETIONS,
   UNTIL_USAGE,
+  untilMetAtSeed,
+  untilMetByEvent,
+  untilQuietMs,
 } from "../core/until.ts";
 import { fileExists, UsageError } from "../core/generated/util.ts";
 import {
@@ -71,11 +73,6 @@ import { sessionEntryUuids } from "./sdk-commands.ts";
 import { connectWithRetry } from "../core/protocol-client/index.ts";
 import { canonicalizeEntries } from "../core/session/entry-stream.ts";
 import { readSessionEntries, type SessionEntry } from "../core/session/file.ts";
-import {
-  untilMetAtSeed,
-  untilMetByEvent,
-  untilQuietMs,
-} from "../core/until.ts";
 import { SOCKET_CONNECT_DEADLINE_MS } from "../core/generated/constants.ts";
 import {
   StoppedOnAskError,

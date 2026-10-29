@@ -1,11 +1,11 @@
-import type { RenderAssistant, RenderToolResult } from "../render-types.ts";
-import type { Style } from "../style.ts";
+import type { RenderAssistant, ToolResult } from "../element/index.ts";
+import type { Style } from "../style/index.ts";
 import { blockElementKind } from "./element-kind.ts";
 import type { RenderableElement } from "./renderable-element.ts";
 import { markdownTextView, thinkingView } from "./text-view.ts";
 import { toolViewFor } from "./tool-view/index.ts";
 
-export interface AssistantElementContext {
+export interface AssistantRenderableElementContext {
   readonly cwd: string | undefined;
   readonly maxChars: number;
   readonly style: Style;
@@ -14,14 +14,14 @@ export interface AssistantElementContext {
   readonly thinkingSeconds?: number;
   /** A call's result as far as the sink knows it; undefined while
    *  pending. */
-  readonly resultOf: (toolCallId: string) => RenderToolResult | undefined;
+  readonly resultOf: (toolCallId: string) => ToolResult | undefined;
 }
 
 /** One element per content block, in order; a tool call renders with
  *  `resultOf(id)` as it stands when `render` is called. */
-export function assistantElements(
+export function assistantRenderableElements(
   rendered: RenderAssistant,
-  context: AssistantElementContext,
+  context: AssistantRenderableElementContext,
 ): RenderableElement[] {
   const { maxChars } = context;
   const firstThinking = rendered.content.findIndex(

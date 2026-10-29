@@ -98,7 +98,7 @@ test("AskUserQuestion renders nothing until it resolves, then its outcome header
   );
   assert.deepEqual(component.render(80), []);
   component.updateResult({
-    toolCallId: "t",
+    toolUseId: "t",
     content: "declined",
     isError: true,
     toolUseResult: undefined,
@@ -141,14 +141,14 @@ test("an expanded header wraps in full instead of cutting", () => {
 test("collapsed result: one source line shown, more counted, errors with ✗", () => {
   const component = new ToolExecutionComponent("Grep", {}, undefined);
   component.updateResult({
-    toolCallId: "t",
+    toolUseId: "t",
     content: "src/a.ts\n",
     isError: false,
     toolUseResult: undefined,
   });
   assert.deepEqual(plainLines(component, 80), ["▸ Grep", "  ⤷  src/a.ts"]);
   component.updateResult({
-    toolCallId: "t",
+    toolUseId: "t",
     content: "a\nb\nc",
     isError: false,
     toolUseResult: undefined,
@@ -158,7 +158,7 @@ test("collapsed result: one source line shown, more counted, errors with ✗", (
     "  ⤷  3 lines (ctrl+o to expand)",
   ]);
   component.updateResult({
-    toolCallId: "t",
+    toolUseId: "t",
     content: "grep: src: No such file",
     isError: true,
     toolUseResult: undefined,
@@ -168,7 +168,7 @@ test("collapsed result: one source line shown, more counted, errors with ✗", (
     "  ✗  grep: src: No such file",
   ]);
   component.updateResult({
-    toolCallId: "t",
+    toolUseId: "t",
     content: "grep: bad pattern\nusage: grep …",
     isError: true,
     toolUseResult: undefined,
@@ -188,7 +188,7 @@ test("collapsed result: one source line shown, more counted, errors with ✗", (
 test("only a collapsed error result is error-styled", () => {
   const component = new ToolExecutionComponent("Grep", {}, undefined);
   component.updateResult({
-    toolCallId: "t",
+    toolUseId: "t",
     content: "boom",
     isError: true,
     toolUseResult: undefined,
@@ -208,7 +208,7 @@ test("only a collapsed error result is error-styled", () => {
 test("the expand hint follows the current app.tools.expand binding", () => {
   const component = new ToolExecutionComponent("Grep", {}, undefined);
   component.updateResult({
-    toolCallId: "t",
+    toolUseId: "t",
     content: "a\nb",
     isError: false,
     toolUseResult: undefined,

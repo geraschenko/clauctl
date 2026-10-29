@@ -1,6 +1,6 @@
 /** The text a user-turn part carries, independent of level. */
 
-import type { UserTurnPart } from "../sdk-render.ts";
+import type { UserTurnPart } from "../element/index.ts";
 
 /** The text an output part shows; undefined for other parts and when there
  *  is none (empty bash stdout and stderr). */
@@ -14,7 +14,10 @@ export function outputText(part: UserTurnPart): string | undefined {
       );
       return parts.length > 0 ? parts.join("\n") : undefined;
     }
-    default:
+    case "prompt":
+    case "slashCommand":
+    case "bashInput":
+    case "contextTag":
       return undefined;
   }
 }
@@ -26,7 +29,10 @@ export function commandLine(part: UserTurnPart): string | undefined {
       return part.args === "" ? part.command : `${part.command} ${part.args}`;
     case "bashInput":
       return `! ${part.command}`;
-    default:
+    case "prompt":
+    case "commandOutput":
+    case "bashOutput":
+    case "contextTag":
       return undefined;
   }
 }

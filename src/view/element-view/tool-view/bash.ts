@@ -20,6 +20,7 @@ import {
 import type { ToolView, ToolPhrases } from "./tool-view.ts";
 import { renderingBody, type ViewBlock } from "../view-rendering.ts";
 import { countLines } from "../../../core/generated/text.ts";
+import { toolResultContentText } from "../../element/index.ts";
 
 /** The exact text the CLI's Bash tool stores as the tool_result of a
  *  command with no output. */
@@ -40,7 +41,7 @@ export const bashView: ToolView<BashInput> = {
     const isEmptyOutput =
       result !== undefined &&
       !result.isError &&
-      result.content.trim() === EMPTY_OUTPUT_SENTINEL;
+      toolResultContentText(result.content).trim() === EMPTY_OUTPUT_SENTINEL;
     if (level === "one-line") {
       const rendering = renderOneLine(
         { description, arg: command },
@@ -63,7 +64,11 @@ export const bashView: ToolView<BashInput> = {
         body: outputBlocks,
         nextLevelShowsMore:
           command?.includes("\n") === true ||
-          countLines(result?.content.trim() ?? "") > 1,
+          countLines(
+            result === undefined
+              ? ""
+              : toolResultContentText(result.content).trim(),
+          ) > 1,
       };
     }
     return {

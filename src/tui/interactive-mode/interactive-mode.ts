@@ -20,8 +20,8 @@ import type {
   EffortLevel,
   ModelInfo,
   SDKControlInitializeResponse,
+  PermissionResult,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { PermissionResult } from "@anthropic-ai/claude-agent-sdk";
 import {
   allPendingAsks,
   anomalyReport,
@@ -55,7 +55,7 @@ import {
   externalEditorCommand,
 } from "../external-editor.ts";
 import { VERSION } from "../../core/generated/version.ts";
-import { userText } from "../../view/sdk-render.ts";
+import { userText } from "../../view/element/index.ts";
 import type { SessionModel } from "../session-model.ts";
 import { SessionModels } from "../session-models.ts";
 import { type ClauctlSettings } from "../../core/settings.ts";
@@ -524,6 +524,9 @@ export class InteractiveMode {
       case "controlApplied":
       case "trackerAnomaly":
       case "querySessionChanged":
+      case "permissionRequested":
+      case "permissionResolved":
+      case "shutdown":
         break;
     }
   }

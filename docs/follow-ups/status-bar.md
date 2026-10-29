@@ -1,1 +1,3 @@
 I'd like the status bar below the input box in the TUI to have some more info, like pi has. Specifically, I want to see total spend in dollars (maybe also tokens, split input/output) and cache hit rate.
+
+Also time since the last message, when we believe the next message will hit the prompt cache. This shouldn't change quickly or be obtrusive. In the typical case (where the user sends a message within a few minutes) maybe we shouldn't show anything at all. Maybe something like "cache time: 12m" to indicate that a message sent in the next 12 minutes will still hit the cache. Whatever our predictor is for whether we'll hit the cache, we can of course verify it by looking at the usage field of the next response.

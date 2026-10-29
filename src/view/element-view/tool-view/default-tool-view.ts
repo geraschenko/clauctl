@@ -11,6 +11,7 @@ import {
   usedToolPhrases,
 } from "./shared-renderings.ts";
 import type { ToolHeader, ToolView } from "./tool-view.ts";
+import { toolResultContentText } from "../../element/index.ts";
 
 function genericCallHeader(args: unknown): ToolHeader {
   // undefined: a result whose call is unknown.
@@ -42,7 +43,10 @@ export const defaultToolView: ToolView<unknown> = {
       header.arg === undefined || identifyingArgsShowAll(args)
         ? undefined
         : JSON.stringify(args, null, 2);
-    const content = result?.content.trim();
+    const content =
+      result === undefined
+        ? undefined
+        : toolResultContentText(result.content).trim();
     if (level === "expanded") {
       const text = [argsJson, content]
         .filter((part) => part !== undefined && part !== "")

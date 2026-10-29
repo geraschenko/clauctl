@@ -1,6 +1,6 @@
 /** The entry-view registry: the only module that imports the views. */
 
-import type { EntryContent } from "../entry-content.ts";
+import type { EntryContent } from "../element/index.ts";
 import { assistantEntryView } from "./assistant-view.ts";
 import { attachmentEntryView } from "./attachment-view.ts";
 import { compactBoundaryEntryView } from "./compact-boundary-view.ts";

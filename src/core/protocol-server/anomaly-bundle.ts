@@ -67,7 +67,20 @@ function summarize(event: AgentEvent): EventSummary {
         apiMessageId: (event.entry.message as { id?: string } | undefined)?.id,
         parentUuid: event.entry.parentUuid ?? undefined,
       };
-    default:
+    case "shutdown":
+    case "userMessageQueued":
+    case "userMessageDequeued":
+    case "compactSent":
+    case "interruptSent":
+    case "controlApplied":
+    case "contextChanged":
+    case "querySessionChanged":
+    case "sessionFileChanged":
+    case "scanComplete":
+    case "sessionAppended":
+    case "trackerAnomaly":
+    case "permissionRequested":
+    case "permissionResolved":
       return { kind: event.kind };
   }
 }

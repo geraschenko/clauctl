@@ -7,8 +7,8 @@ import {
   userTurnPartElementKind,
   userTurnPartView,
 } from "../element-view/index.ts";
-import type { EntryContent } from "../entry-content.ts";
-import { USER_BUT_NON_HUMAN_GLYPH, USER_GLYPH } from "../glyphs.ts";
+import type { EntryContent } from "../element/index.ts";
+import { USER_BUT_NON_HUMAN_GLYPH, USER_GLYPH } from "../style/index.ts";
 import { elementsBody, joinedHeader } from "./element-bodies.ts";
 import type { EntryView } from "./entry-view.ts";
 import { messageTextLength } from "./message-content.ts";

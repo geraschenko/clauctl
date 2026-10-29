@@ -1,0 +1,160 @@
+/** Elements: the pieces of a conversation a presentation can show, as
+ *  data. Builders (element-builders.ts) make them from SDK messages and
+ *  session entries; `elementLevel` levels them and `elementView` renders
+ *  them. */
+
+import type {
+  BetaToolResultBlockParam,
+  BetaUsage,
+} from "@anthropic-ai/sdk/resources/beta/messages/messages.mjs";
+import type { ReadonlyDeep } from "type-fest";
+import type { UserTextKind } from "../../core/session/entry-predicates.ts";
+import type { HookAdditionalContext } from "../../core/session/file.ts";
+import type { MessageControl } from "../../core/session/messages.ts";
+import type { ToolCall } from "../../core/session/track-tool-calls.ts";
+import type { UserTurnPart } from "./sdk-render.ts";
+
+/** A tool call's result: what the agent was told, and the CLI's
+ *  structured output when attributable to this result. */
+export interface ToolResult {
+  readonly toolUseId: string;
+  /** As sent: `BetaToolResultBlockParam["content"]` (text, image,
+   *  search result, document, tool reference, browser state). An absent
+   *  wire `content` builds as "". */
+  readonly content: ReadonlyDeep<
+    NonNullable<BetaToolResultBlockParam["content"]>
+  >;
+  readonly isError: boolean;
+  /** The wire's `tool_use_result`: the SDK's per-tool output (the
+   *  *Output types in `@anthropic-ai/claude-agent-sdk/sdk-tools.js`),
+   *  untrusted, so views check the fields they read. Undefined unless the
+   *  message has exactly one result block. */
+  readonly toolUseResult: unknown;
+}
+
+/** One piece of a conversation a presentation can show, as data: every
+ *  fact any input (SDK messages, session entries) offers about it. A
+ *  streaming update replaces an element; nothing mutates one. */
+export type Element =
+  | ThinkingElement
+  | AssistantTextElement
+  | ToolElement
+  | ToolResultElement
+  | UserTurnPartElement
+  | InterruptMarkerElement
+  | AttachmentElement
+  | HookAdditionalContextElement
+  | CompactSummaryElement
+  | CompactBoundaryElement
+  | ControlElement
+  | OtherElement;
+
+/** Facts of the API message an element came from, the same on each of
+ *  its elements (the CLI files one content block per entry, each with
+ *  the message's full usage and final stop_reason:
+ *  tests/sdk/api-message-facts.test.ts). */
+export interface ApiMessageFacts {
+  readonly id: string;
+  readonly usage: ReadonlyDeep<BetaUsage>;
+  /** Raw; null on live frames and on interrupted messages (written
+   *  with partial usage). */
+  readonly stopReason: string | null;
+  /** From the entries' timestamps, when known. */
+  readonly thinkingSeconds?: number;
+}
+
+export interface ThinkingElement {
+  readonly kind: "thinking";
+  /** Empty when the API redacted the text: a thinking block with only a
+   *  signature, or a `redacted_thinking` block. */
+  readonly text: string;
+  readonly apiMessageFacts: ApiMessageFacts;
+}
+
+export interface AssistantTextElement {
+  readonly kind: "assistantText";
+  readonly text: string;
+  readonly apiMessageFacts: ApiMessageFacts;
+}
+
+/** A call with what it absorbed: its result (absent while pending, or
+ *  when shown apart from it) and its hooks' contexts. */
+export interface ToolElement {
+  readonly kind: "tool";
+  readonly toolCallId: string;
+  /** The message that made the call; undefined when the stream never
+   *  showed the call. */
+  readonly apiMessageFacts: ApiMessageFacts | undefined;
+  /** UNKNOWN_TOOL_CALL when the stream never showed the call. */
+  readonly call: ToolCall;
+  /** The agent's cwd at the call (paths abbreviate against it). */
+  readonly cwd: string | undefined;
+  readonly result?: ToolResult;
+  readonly hookContexts: readonly HookAdditionalContext[];
+}
+
+/** A result shown apart from its call (the tree, `format events`). */
+export interface ToolResultElement {
+  readonly kind: "toolResult";
+  readonly call: ToolCall;
+  readonly cwd: string | undefined;
+  /** Carries the call id (`result.toolUseId`). */
+  readonly result: ToolResult;
+}
+
+export interface UserTurnPartElement {
+  readonly kind: "userTurnPart";
+  readonly part: UserTurnPart;
+  readonly textKind: UserTextKind;
+}
+
+/** The CLI's interrupted-request marker: a user message
+ *  `interruptMarkerText` recognises. */
+export interface InterruptMarkerElement {
+  readonly kind: "interruptMarker";
+  /** The marker's text: the CLI writes more than one. */
+  readonly text: string;
+}
+
+export interface AttachmentElement {
+  readonly kind: "attachment";
+  readonly type: string;
+  readonly payload: unknown;
+  readonly wireTexts: readonly string[] | undefined;
+}
+
+/** A well-formed `hook_additional_context` (a malformed one is an
+ *  `AttachmentElement`). */
+export interface HookAdditionalContextElement {
+  readonly kind: "hookAdditionalContext";
+  readonly hookAdditionalContext: HookAdditionalContext;
+  /** The call `context.toolUseId` names; undefined when it names none
+   *  the stream showed (a non-tool event's context). */
+  readonly call: ToolCall | undefined;
+}
+
+export interface CompactSummaryElement {
+  readonly kind: "compactSummary";
+  readonly text: string;
+}
+
+/** Renders as `context compacted (a → b tokens, auto)`. */
+export interface CompactBoundaryElement {
+  readonly kind: "compactBoundary";
+  /** `manual` or `auto`, where the input says. */
+  readonly trigger: string | undefined;
+  readonly preTokens: unknown;
+  readonly postTokens: unknown;
+}
+
+/** A session control `format messages` prints (a model or
+ *  permission-mode change, queued input; not compaction). */
+export interface ControlElement {
+  readonly kind: "control";
+  readonly control: Exclude<MessageControl, { kind: "compaction" }>;
+}
+
+export interface OtherElement {
+  readonly kind: "other";
+  readonly summary: string;
+}

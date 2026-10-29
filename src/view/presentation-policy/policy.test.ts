@@ -19,19 +19,6 @@ const policyOf = (...shows: string[]): PolicySource[] => [
   ...shows.map(parseShow),
 ];
 
-test("the default source holds the TUI's levels", () => {
-  const policy = policyOf();
-  assert.equal(policyLevel(policy, read), "coalesced");
-  assert.equal(policyLevel(policy, bash), "collapsed");
-  assert.equal(policyLevel(policy, { kind: "tool", name: "Edit" }), "expanded");
-  assert.equal(policyLevel(policy, prompt), "expanded");
-  assert.equal(policyLevel(policy, { kind: "thinking" }), "coalesced");
-  assert.equal(
-    policyLevel(policy, { kind: "attachment", type: "file" }),
-    "hidden",
-  );
-});
-
 test("a later source wins whatever its specificity", () => {
   assert.equal(policyLevel(policyOf("*=collapsed"), read), "collapsed");
   assert.equal(
@@ -91,6 +78,8 @@ test("parseShow: every kind string", () => {
     ["compact-boundary", { kind: "compactBoundary" }],
     ["other", { kind: "other" }],
     ["injected", { kind: "injected" }],
+    ["interrupt", { kind: "interrupt" }],
+    ["control", { kind: "control" }],
     ["tool:mcp__x__y", { kind: "tool", name: "mcp__x__y" }],
     ["attachment:new_type", { kind: "attachment", type: "new_type" }],
   ] as const) {

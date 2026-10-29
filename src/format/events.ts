@@ -25,7 +25,7 @@ import {
 } from "../core/protocol/index.ts";
 import { compactionMetadata } from "../core/session/file.ts";
 import { DEFAULT_MESSAGE_FORMAT_OPTIONS } from "./messages.ts";
-import { userText } from "../view/sdk-render.ts";
+import { userText } from "../view/element/index.ts";
 import { toolTextLines } from "./tool-text.ts";
 import {
   annotation,

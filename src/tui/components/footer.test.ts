@@ -9,7 +9,7 @@ import {
 } from "../../core/agent-state/index.ts";
 import type { AgentState } from "../../core/protocol/index.ts";
 import { stripAnsi } from "../../core/generated/text.ts";
-import { FooterComponent, formatTokens } from "./footer.ts";
+import { FooterComponent } from "./footer.ts";
 
 const provider: ReadonlyFooterDataProvider = {
   getGitBranch: () => "main",
@@ -100,11 +100,4 @@ test("no provider: cwd line renders without a branch", () => {
   const footer = new FooterComponent(undefined);
   footer.setState({ ...initialAgentState(), cwd: "/srv/work" });
   assert.equal(stripAnsi(footer.render(80)[0]!), "/srv/work");
-});
-
-test("formatTokens compacts counts like pi", () => {
-  assert.equal(formatTokens(999), "999");
-  assert.equal(formatTokens(1_234), "1.2k");
-  assert.equal(formatTokens(86_000), "86k");
-  assert.equal(formatTokens(1_200_000), "1.2M");
 });

@@ -2,7 +2,7 @@
  * The one glyph vocabulary for entry kinds, shared by the transcript
  * components and the session tree (`format tree`, `/tree`). Every glyph is
  * exactly one terminal column: the tree renderer places it in a fixed
- * graph grid. Clauctl-independent modules (`view/dag-lines.ts`,
+ * graph grid. Clauctl-independent modules (`view/tree/dag-lines.ts`,
  * `core/tree/parent-map.ts`) must not import this — pictl renders its own
  * vocabulary through the same layer.
  */

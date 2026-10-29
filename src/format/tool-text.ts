@@ -12,12 +12,12 @@ import {
   renderingBody,
   type ToolRendering,
   toolViewFor,
+  blockLines,
 } from "../view/element-view/index.ts";
-import type { RenderToolResult } from "../view/render-types.ts";
-import { blockLines } from "../view/view-block-lines.ts";
 import { runLine } from "./run-line.ts";
 
-import { PLAIN_STYLE } from "../view/style.ts";
+import { PLAIN_STYLE } from "../view/style/index.ts";
+import type { ToolResult } from "../view/element/index.ts";
 
 /** The header line, then the body lines (none at "one-line"), or a run
  *  line at coalesced; `result` absent → the pending call. `maxChars`
@@ -26,7 +26,7 @@ export function toolTextLines(
   call: ToolCall,
   level: ShownLevel,
   maxChars: number,
-  result?: RenderToolResult,
+  result?: ToolResult,
 ): string[] {
   return toolRenderingLines(
     call.name,

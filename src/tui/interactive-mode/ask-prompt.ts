@@ -1,6 +1,6 @@
 import type { PermissionResult } from "@anthropic-ai/claude-agent-sdk";
 import type { PendingAsk } from "../../core/agent-state/index.ts";
-import { ANSI_STYLE } from "../../view/style.ts";
+import { ANSI_STYLE } from "../../view/style/index.ts";
 import { PermissionPromptComponent } from "../components/permission-prompt.ts";
 import { QuestionPromptComponent } from "../components/question-prompt.ts";
 import { permissionDialog } from "../permission-dialog.ts";

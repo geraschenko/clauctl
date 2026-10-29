@@ -1,4 +1,7 @@
-export { collapsedOutputSummary } from "./shared-renderings.ts";
+export {
+  collapsedOutputSummary,
+  resultSummaryHeader,
+} from "./shared-renderings.ts";
 export {
   type ToolHeader,
   type ToolRendering,

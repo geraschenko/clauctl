@@ -6,7 +6,7 @@ import { toContextTree } from "../core/tree/context-tree.ts";
 import { entriesByUuid, type SessionEntry } from "../core/session/file.ts";
 import type { SnapshotDocument } from "./input.ts";
 import { formatSnapshotDocument } from "./tree.ts";
-import { treeLines } from "../view/tree-lines.ts";
+import { treeLines } from "../view/tree/index.ts";
 import {
   atMostOneLineSource,
   DEFAULT_SOURCE,

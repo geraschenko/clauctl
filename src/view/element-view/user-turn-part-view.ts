@@ -1,7 +1,7 @@
 /** The block view of a user turn's parts (`UserTurnPart`). */
 
 import { oneLinePrefix } from "../../core/generated/text.ts";
-import type { UserTurnPart } from "../sdk-render.ts";
+import type { UserTurnPart } from "../element/index.ts";
 import type { ShownLevel } from "./expansion-level.ts";
 import { commandLine, outputText } from "./part-text.ts";
 import { plainTextView } from "./text-view.ts";

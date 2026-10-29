@@ -9,7 +9,6 @@ import {
   beginMessage,
   foldStreamEvent,
   renderAssistant,
-  toolResultsOfContent,
   userText,
   userTurnParts,
   userTurnPartsFromText,
@@ -203,63 +202,6 @@ test("renderAssistant maps API stop reasons onto pi-ai's StopReason", () => {
 
 const userContent = (content: string | unknown[]): MessageParam["content"] =>
   content as MessageParam["content"];
-
-test("toolResultsOfContent extracts tool_result blocks with text flattening", () => {
-  const results = toolResultsOfContent(
-    userContent([
-      {
-        type: "tool_result",
-        tool_use_id: "tu_1",
-        content: "plain output",
-      },
-      {
-        type: "tool_result",
-        tool_use_id: "tu_2",
-        is_error: true,
-        content: [
-          { type: "text", text: "line one" },
-          { type: "image", source: {} },
-          { type: "text", text: "line two" },
-        ],
-      },
-    ]),
-    undefined,
-  );
-  assert.deepEqual(results, [
-    { toolCallId: "tu_1", content: "plain output", isError: false },
-    { toolCallId: "tu_2", content: "line one\nline two", isError: true },
-  ]);
-});
-
-test("toolResultsOfContent attributes the structured result only to a sole tool_result block", () => {
-  const structured = { answers: {} };
-  const valid = { type: "tool_result", tool_use_id: "tu_1", content: "x" };
-  assert.equal(
-    toolResultsOfContent(userContent([valid]), structured)[0]?.toolUseResult,
-    structured,
-  );
-  // A malformed second block (no id) still makes the attribution ambiguous.
-  const results = toolResultsOfContent(
-    userContent([valid, { type: "tool_result", content: "y" }]),
-    structured,
-  );
-  assert.equal(results.length, 1);
-  assert.equal(results[0]?.toolUseResult, undefined);
-});
-
-test("toolResultsOfContent is empty for plain user turns", () => {
-  assert.deepEqual(
-    toolResultsOfContent(userContent("just text"), undefined),
-    [],
-  );
-  assert.deepEqual(
-    toolResultsOfContent(
-      userContent([{ type: "text", text: "hi" }]),
-      undefined,
-    ),
-    [],
-  );
-});
 
 test("userText handles string and block content", () => {
   assert.equal(userText(userContent("hello")), "hello");

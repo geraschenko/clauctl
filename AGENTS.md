@@ -3,6 +3,7 @@
 ## Verification
 
 - Before handing work over, run `npm run ready` (formats, then runs the presubmit assertions).
+- `npm run test:sdk` runs the live CLI (slow, costly, and it rewrites checked-in captures): run it after bumping the SDK or changing `tests/sdk/`; otherwise `npm run ready` suffices.
 - Format with `npm run fmt` (treefmt). Raw `prettier --write` ignores treefmt's excludes and reformats files the repo leaves alone.
 
 ## Permission policy: never `bypassPermissions`

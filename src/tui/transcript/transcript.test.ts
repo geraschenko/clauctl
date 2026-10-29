@@ -6,8 +6,11 @@ import {
 } from "../../view/presentation-policy/index.ts";
 import { stripAnsi } from "../../core/generated/text.ts";
 import { test } from "node:test";
-import { Container } from "@earendil-works/pi-tui";
-import { KeybindingsManager, setKeybindings } from "@earendil-works/pi-tui";
+import {
+  Container,
+  KeybindingsManager,
+  setKeybindings,
+} from "@earendil-works/pi-tui";
 import { CLAUCTL_KEYBINDINGS } from "../keybindings.ts";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import type {
@@ -88,13 +91,17 @@ function renderedText(container: Container): string {
     .trim();
 }
 
-function makeRenderer(): {
+function makeRenderer(presentationPolicy = DEFAULT_POLICY): {
   renderer: Transcript;
   container: Container;
 } {
   const container = new Container();
-  return { renderer: new Transcript(container, DEFAULT_POLICY), container };
+  return { renderer: new Transcript(container, presentationPolicy), container };
 }
+
+/** The default policy with thinking coalesced, for tests of fold runs and
+ *  the thinking toggle. */
+const THINKING_COALESCED = [DEFAULT_SOURCE, parseShow("thinking=coalesced")];
 
 test("assistant text renders; a resolved Read folds by default and expands", () => {
   const { renderer, container } = makeRenderer();
@@ -519,12 +526,12 @@ test("conversation_reset clears the transcript and shows a banner", () => {
   assert.match(text, /conversation reset/);
 });
 
-test("thinking is collapsed by default and setShowThinking(true) reveals it", () => {
-  const { renderer, container } = makeRenderer();
+test("coalesced thinking folds and setShowThinking(true) reveals it", () => {
+  const { renderer, container } = makeRenderer(THINKING_COALESCED);
   renderer.append(
     assistantMessage([{ type: "thinking", thinking: "secret reasoning" }]),
   );
-  // Default: both toggles collapsed, so the thinking-only message folds.
+  // Both toggles off, so the thinking-only message folds.
   assert.doesNotMatch(renderedText(container), /secret reasoning/);
   assert.match(renderedText(container), /Thought.*\(ctrl\+o to expand\)/);
   renderer.setShowThinking(true);
@@ -539,7 +546,7 @@ test("thinking is collapsed by default and setShowThinking(true) reveals it", ()
 });
 
 test("a fold run sums thinking durations and counts tools, claude-style", () => {
-  const { renderer, container } = makeRenderer();
+  const { renderer, container } = makeRenderer(THINKING_COALESCED);
   const at = (seconds: number): string =>
     new Date(1700000000000 + seconds * 1000).toISOString();
   renderer.appendEntry(
@@ -613,7 +620,7 @@ test("a fold run sums thinking durations and counts tools, claude-style", () => 
 });
 
 test("a message's late second arrival does not move the thinking baseline backwards", () => {
-  const { renderer, container } = makeRenderer();
+  const { renderer, container } = makeRenderer(THINKING_COALESCED);
   renderer.setToolsExpanded(true);
   const at = (seconds: number): string =>
     new Date(1700000000000 + seconds * 1000).toISOString();
@@ -687,7 +694,7 @@ test("blank thinking above coalesced renders nothing and leaves the run whole", 
 });
 
 test("blank thinking at coalesced shows its label before visible text", () => {
-  const { renderer, container } = makeRenderer();
+  const { renderer, container } = makeRenderer(THINKING_COALESCED);
   renderer.append(
     assistantMessage([
       { type: "thinking", thinking: "" },
@@ -778,7 +785,7 @@ test("claude layout: Edit header (claude shows Update), Added/removed summary, e
 });
 
 test("banners keep their transcript position across fold rebuilds", () => {
-  const { renderer, container } = makeRenderer();
+  const { renderer, container } = makeRenderer(THINKING_COALESCED);
   renderer.addBanner({ text: "interrupted" });
   renderer.append(
     assistantMessage([{ type: "thinking", thinking: "reasoning" }]),

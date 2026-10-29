@@ -30,9 +30,18 @@ export function excludedFromSession(message: SDKMessage): boolean {
       return false;
     case "system":
       return message.subtype !== "compact_boundary";
-    default:
+    case "result":
+    case "stream_event":
+    case "tool_progress":
+    case "auth_status":
+    case "tool_use_summary":
+    case "rate_limit_event":
+    case "prompt_suggestion":
+    case "conversation_reset":
       return true;
   }
+  // The CLI can send types beyond the SDK's declared union.
+  return true;
 }
 export function excludedFromQuery(entry: SessionEntry): boolean {
   switch (entry.type) {
@@ -49,6 +58,7 @@ export function excludedFromQuery(entry: SessionEntry): boolean {
         entry.subtype !== "compact_boundary" &&
         entry.subtype !== "local_command"
       );
+    case undefined:
     default:
       return true;
   }

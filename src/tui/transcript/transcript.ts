@@ -41,6 +41,7 @@ import { type Component, Container } from "@earendil-works/pi-tui";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { UserTextKind } from "../../core/session/entry-predicates.ts";
 import {
+  type HookAdditionalContext,
   hookAdditionalContext,
   type SessionEntry,
 } from "../../core/session/file.ts";
@@ -55,13 +56,16 @@ import {
   withoutBlock,
   type StreamingMessage,
   type UserTurnPart,
-} from "../../view/sdk-render.ts";
+  entryContent,
+  type EntryContent,
+  type RenderAssistant,
+  type ToolResult,
+} from "../../view/element/index.ts";
 import {
-  type CoalescedClause,
   type ExpansionLevel,
   outputText,
+  runSegments,
 } from "../../view/element-view/index.ts";
-import { entryContent, type EntryContent } from "../../view/entry-content.ts";
 import { bannerComponent, type Banner } from "./banner.ts";
 import { CompactSummaryComponent, compactBanner } from "./compact-summary.ts";
 import { keyHint } from "../keybindings.ts";
@@ -86,10 +90,6 @@ import {
   type TranscriptItem,
   type UserTurnItem,
 } from "./transcript-item.ts";
-import type {
-  RenderAssistant,
-  RenderToolResult,
-} from "../../view/render-types.ts";
 import {
   assistantExpansionLevels,
   transcriptLevel,
@@ -222,10 +222,13 @@ export class Transcript {
         }
         break;
       }
-      default:
-        // The remaining top-level variants (rate-limit and tool-progress
-        // bookkeeping, user-message replays, …) carry no transcript content;
-        // user-facing text arrives as one of the messages handled above.
+      // Bookkeeping that carries no transcript content; user-facing text
+      // arrives as one of the messages handled above.
+      case "tool_progress":
+      case "auth_status":
+      case "tool_use_summary":
+      case "rate_limit_event":
+      case "prompt_suggestion":
         break;
     }
   }
@@ -502,9 +505,9 @@ export class Transcript {
 
   /** Tool results onto their tool components (unknown toolCallId →
    *  dropped). */
-  private applyToolResults(results: readonly RenderToolResult[]): void {
+  private applyToolResults(results: readonly ToolResult[]): void {
     for (const result of results) {
-      this.toolComponents.get(result.toolCallId)?.updateResult(result);
+      this.toolComponents.get(result.toolUseId)?.updateResult(result);
     }
   }
 
@@ -656,13 +659,16 @@ export class Transcript {
   /** The hook's context under the tool it names (dropped when that tool
    *  is unknown); claims `uuid` (`firstRender`). */
   private attachHookContext(
-    hookContext: NonNullable<ReturnType<typeof hookAdditionalContext>>,
+    hookContext: HookAdditionalContext,
     uuid: UUID | undefined,
   ): void {
     const tool = this.toolComponents.get(hookContext.toolUseId);
     if (tool !== undefined && this.firstRender(uuid)) {
       tool.addHookContext(
-        hookContextDisplayText(hookContext.hookName, hookContext.context),
+        hookContextDisplayText(
+          hookContext.hookName,
+          hookContext.content.join("\n"),
+        ),
       );
       this.rebuild();
     }
@@ -927,25 +933,17 @@ export class Transcript {
       toolsExpanded
         ? keyHint("app.thinking.toggle", "to show")
         : keyHint("app.tools.expand", "to expand");
-    let clauses: CoalescedClause[] = [];
-    const flush = (): void => {
-      const line = coalescedLineComponent(clauses, hint);
-      if (line !== undefined) {
-        this.container.addChild(line);
-      }
-      clauses = [];
-    };
     const addPart = (part: readonly TranscriptItem[]): void => {
-      for (const item of part) {
-        const itemClauseList = itemClauses(item);
-        if (itemClauseList !== undefined) {
-          clauses.push(...itemClauseList);
-          continue;
+      for (const segment of runSegments(part, itemClauses)) {
+        switch (segment.kind) {
+          case "run":
+            this.container.addChild(coalescedLineComponent(segment.run, hint));
+            break;
+          case "item":
+            this.container.addChild(segment.item.component);
+            break;
         }
-        flush();
-        this.container.addChild(item.component);
       }
-      flush();
     };
     addPart(this.items.resolved);
     if (this.pendingBoundary !== undefined) {

@@ -94,11 +94,14 @@ function priorityRank(message: SDKUserMessage): number {
       return 0;
     case "later":
       return 2;
-    // "next" and default share a bucket: while not idle both are demotable, and
-    // at a result they merge into the same turn.
-    default:
+    // "next" and the default (undefined) share a bucket: while not idle both
+    // are demotable, and at a result they merge into the same turn.
+    case "next":
+    case undefined:
       return 1;
   }
+  // The socket casts untrusted JSON; an unknown priority shares that bucket.
+  return 1;
 }
 
 function dequeued(

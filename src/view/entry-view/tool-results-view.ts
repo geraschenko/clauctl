@@ -10,11 +10,13 @@ import {
   toolViewFor,
   UNKNOWN_TOOL_CALL,
 } from "../element-view/index.ts";
-import type { EntryContent } from "../entry-content.ts";
-import { TOOL_RESULT_ERROR_GLYPH, TOOL_RESULT_GLYPH } from "../glyphs.ts";
+import type { EntryContent, ToolResult } from "../element/index.ts";
+import {
+  TOOL_RESULT_ERROR_GLYPH,
+  TOOL_RESULT_GLYPH,
+  PLAIN_STYLE,
+} from "../style/index.ts";
 import { jsonLength } from "../payload.ts";
-import type { RenderToolResult } from "../render-types.ts";
-import { PLAIN_STYLE } from "../style.ts";
 import { elementsBody, joinedHeader } from "./element-bodies.ts";
 import type { EntryView } from "./entry-view.ts";
 import { recordBlocks } from "./message-content.ts";
@@ -34,7 +36,7 @@ export const toolResultsEntryView: EntryView<
         : content;
     }
     const results = content.results.filter(
-      (result) => levelOf(toolKind(toolCalls, result.toolCallId)) !== "hidden",
+      (result) => levelOf(toolKind(toolCalls, result.toolUseId)) !== "hidden",
     );
     if (results.length === 0) {
       return undefined;
@@ -61,9 +63,9 @@ export const toolResultsEntryView: EntryView<
     // call's body.
     ...elementsBody(
       results.map((result) => {
-        const call = toolCalls.get(result.toolCallId) ?? UNKNOWN_TOOL_CALL;
+        const call = toolCalls.get(result.toolUseId) ?? UNKNOWN_TOOL_CALL;
         return {
-          kind: toolKind(toolCalls, result.toolCallId),
+          kind: toolKind(toolCalls, result.toolUseId),
           render: (level) => {
             const rendering = toolViewFor(call.name).render(
               call.input,
@@ -94,7 +96,7 @@ export const toolResultsEntryView: EntryView<
  *  entry's `toolUseResult` is the live `tool_use_result` (pinned by
  *  tests/sdk/ask-user-question.test.ts, 4.1). */
 function toolResultSummary(
-  results: readonly RenderToolResult[],
+  results: readonly ToolResult[],
   isError: boolean,
   cwd: string | undefined,
   toolCalls: ReadonlyMap<string, ToolCall>,
@@ -104,7 +106,7 @@ function toolResultSummary(
   const first =
     (isError ? results.find((r) => r.isError) : undefined) ?? results[0];
   const call =
-    (first === undefined ? undefined : toolCalls.get(first.toolCallId)) ??
+    (first === undefined ? undefined : toolCalls.get(first.toolUseId)) ??
     UNKNOWN_TOOL_CALL;
   const header =
     renderingHeader(

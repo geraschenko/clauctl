@@ -16,7 +16,7 @@ import {
   renderingHeader,
   renderingNextLevelShowsMore,
 } from "../../view/element-view/index.ts";
-import type { UserTurnPart } from "../../view/sdk-render.ts";
+import type { UserTurnPart } from "../../view/element/index.ts";
 import { keyHint } from "../keybindings.ts";
 import { CachedLinesComponent } from "./cached-lines.ts";
 import { withExpandHint } from "./expand-hint-line.ts";

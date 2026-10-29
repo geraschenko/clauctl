@@ -5,7 +5,7 @@ import {
   Spacer,
 } from "@earendil-works/pi-tui";
 import { hintFits } from "../components/expand-hint-line.ts";
-import { formatTokens } from "../components/footer.ts";
+import { formatTokens } from "../../view/style/index.ts";
 import { keyHint } from "../keybindings.ts";
 import { getMarkdownTheme } from "../theme.ts";
 import type { ExpansionLevel } from "../../view/element-view/index.ts";

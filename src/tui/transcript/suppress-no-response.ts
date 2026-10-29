@@ -1,4 +1,4 @@
-import type { RenderAssistant } from "../../view/render-types.ts";
+import type { RenderAssistant } from "../../view/element/index.ts";
 
 /** The CLI synthesizes an assistant "No response requested." after local
  *  commands; claude never shows it (observed on the /compact capture).

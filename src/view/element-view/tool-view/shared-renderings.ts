@@ -2,7 +2,6 @@
  *  the result row, and the one-line and coalesced forms. */
 
 import { countLines } from "../../../core/generated/text.ts";
-import type { RenderToolResult } from "../../render-types.ts";
 import { renderingBody, renderingHeader } from "../view-rendering.ts";
 import type {
   ToolHeader,
@@ -10,6 +9,8 @@ import type {
   ToolRendering,
   ToolViewContext,
 } from "./tool-view.ts";
+import type { ToolResult } from "../../element/index.ts";
+import { toolResultContentText } from "../../element/index.ts";
 
 /** The collapse rule: one source line → the content; else `N lines`. */
 export function collapsedOutputSummary(content: string): string {
@@ -20,8 +21,9 @@ export function collapsedOutputSummary(content: string): string {
 /** A result row's header (a result at "one-line"): success summarized in
  *  `arg` — `ok` for no output, the line itself, else `N lines, B bytes` —
  *  and an error as `error: <first line>` in `outcome`. */
-export function resultSummaryHeader(result: RenderToolResult): ToolHeader {
-  const content = result.content.replace(/\n+$/, "");
+export function resultSummaryHeader(result: ToolResult): ToolHeader {
+  const text = toolResultContentText(result.content);
+  const content = text.replace(/\n+$/, "");
   if (result.isError) {
     const firstLine = content.trim().split("\n")[0] ?? "";
     return { outcome: firstLine === "" ? "error" : `error: ${firstLine}` };
@@ -33,7 +35,7 @@ export function resultSummaryHeader(result: RenderToolResult): ToolHeader {
   return lineCount === 1
     ? { arg: content }
     : {
-        arg: `${lineCount} lines, ${Buffer.byteLength(result.content, "utf8")} bytes`,
+        arg: `${lineCount} lines, ${Buffer.byteLength(text, "utf8")} bytes`,
       };
 }
 
@@ -44,7 +46,7 @@ export function resultSummaryHeader(result: RenderToolResult): ToolHeader {
  *  has any body text. */
 export function renderOneLine(
   callHeader: ToolHeader,
-  result: RenderToolResult | undefined,
+  result: ToolResult | undefined,
   collapsedRendering: ToolRendering,
 ): ToolRendering {
   const collapsedBody = renderingBody(collapsedRendering);
@@ -74,7 +76,7 @@ export function withHeader(
  *  `collapsedRendering`. */
 export function renderCoalesced(
   context: ToolViewContext,
-  result: RenderToolResult | undefined,
+  result: ToolResult | undefined,
   collapsedRendering: ToolRendering,
   phrases: ToolPhrases,
 ): ToolRendering {

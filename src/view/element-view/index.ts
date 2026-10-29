@@ -51,12 +51,25 @@ export {
   UNKNOWN_TOOL_CALL,
 } from "./tool-view/index.ts";
 export {
-  type AssistantElementContext,
-  assistantElements,
-} from "./assistant-elements.ts";
+  type AssistantRenderableElementContext,
+  assistantRenderableElements,
+} from "./assistant-renderable-elements.ts";
+export { type CoalescedRun, coalescedLine } from "./coalesced-line.ts";
 export {
-  type CoalescedRun,
-  coalescedLine,
   isCoalescedRun,
-} from "./coalesced-line.ts";
+  type RunSegment,
+  runSegments,
+} from "./run-segments.ts";
 export { type RenderableElement } from "./renderable-element.ts";
+export { elementLevel } from "./element-level.ts";
+export {
+  type ElementView,
+  elementView,
+  type PresentationContext,
+  type TextElement,
+} from "./element-view.ts";
+export {
+  blockLines,
+  NESTED_BLOCK_INDENT,
+  renderingLines,
+} from "./view-block-lines.ts";

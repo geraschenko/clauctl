@@ -1,2 +1,0 @@
-- replace throws with Results (neverthrow)
-- update `format` to show more tool call/result infromation (maybe show the description text for Bash calls?) and attachment information.

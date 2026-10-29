@@ -1,7 +1,7 @@
 # Stage 4a: runs in `format` from the views' clauses
 
-Status: steps 1–3 implemented, step 3 awaiting Anton's review; step 4
-next. Stage overview:
+Status: steps 1–3 implemented, reviewed and committed; step 4 specced
+in 4a-format-runs/step-4-structure.md. Stage overview:
 docs/specs/presentation-policy/stage-4-folds.md (its Decisions hold here).
 
 # SPEC
@@ -130,21 +130,21 @@ Decisions:
 - **Sinks:** the TUI's run line says `reading 1 file` while a coalesced
   call runs (today the call shows collapsed until its result). `format
   events` prints `[Reading 1 file]` at the call's record and `[Read 1
-  file]` at the result's (no runs across records). In `format messages`
+  file]` at the result's (no runs across records; superseded by step 4,
+  where events prints both at one-line). In `format messages`
   a pending slot gives its pending clause only when the run is flushed
   before the result.
 
-Step 4 (after Anton reviews step 3): the review's structure items —
-the release and placement rules as pure functions over `RunSlot[]` in
-message-run.ts, one element step shared by `pushAssistant` and
-`assistantBody`, the element helpers out of sdk-message.ts,
-`RenderableElement` carrying its call id.
+Step 4: the review's structure items, reframed around shared run
+grouping; its own spec,
+docs/specs/presentation-policy/stage-4-folds/4a-format-runs/step-4-structure.md.
 
 Output differences (on top of 1–7):
 
 8. `format events`: a coalesced call prints its pending clause in its
    record's run; its result prints as a run of one, or at collapsed on
-   error (today both print at collapsed).
+   error (today both print at collapsed). Superseded by step 4: events
+   does not coalesce; hidden and coalesced print at one-line.
 9. A result whose call printed outside its run (a pending clause, or
    events) prints at its call's policy level, rendered with its call's
    view: at coalesced a run of one.
@@ -394,6 +394,10 @@ at collapsed on error (difference 8).
 No runs across records is a compromise to revisit, not a desired
 product decision: the TUI coalesces across records (Anton, 2026-10-21).
 
+Superseded by step 4 (Anton, 2026-10-29): `format events` does not
+coalesce at all; every element prints at its policy level raised to at
+least one-line (4a-format-runs/step-4-structure.md).
+
 Speaker headers, blank-line separation, the raw-text header rule and the
 cursor line are unchanged; run lines are bracketed, so they never force a
 header.
@@ -547,6 +551,13 @@ header.
       check-reports.mjs computes `EXP_DIR` itself so it stays offline.
       Verified by importing the harness with and without the variable;
       no SDK test or probe was run.
+- [x] Step 4 specced (Anton, 2026-10-29) in
+      4a-format-runs/step-4-structure.md: the structure items reframed
+      around shared run grouping (`runSegments`, with the TUI); pure
+      placement dropped; `RenderableElement` a union with its call id;
+      `format events` stops coalescing (supersedes difference 8 and the
+      events data flow).
+- [ ] Step 4 superseded by docs/specs/presentation-policy/elements-as-data.md.
 - [ ] Deferred: user turns joining runs (a corner case, Anton
       2026-10-21). `itemClauses` treats a `userTurn` item as standing
       alone, and user-message.ts and user-command.ts would draw a

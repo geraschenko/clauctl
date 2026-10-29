@@ -10,7 +10,6 @@
 
 import type { AskUserQuestionOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import { isRecord } from "../../../core/generated/util.ts";
-import type { RenderToolResult } from "../../render-types.ts";
 import { defaultToolView } from "./default-tool-view.ts";
 import {
   renderCoalesced,
@@ -19,6 +18,8 @@ import {
 } from "./shared-renderings.ts";
 import type { AskUserQuestionInput } from "./generated.ts";
 import type { ToolHeader, ToolView } from "./tool-view.ts";
+import type { ToolResult } from "../../element/index.ts";
+import { toolResultContentText } from "../../element/index.ts";
 
 /** The CLI's answer to input that fails the tool's schema; the rejected
  *  call stays in the transcript (pinned by
@@ -31,9 +32,12 @@ const INVALID_INPUT_HEADER: ToolHeader = {
   name: "AskUserQuestion (invalid input)",
 };
 
-function isRejectedInput(result: RenderToolResult): boolean {
+function isRejectedInput(result: ToolResult): boolean {
   return (
-    result.isError && result.content.startsWith(INPUT_VALIDATION_ERROR_PREFIX)
+    result.isError &&
+    toolResultContentText(result.content).startsWith(
+      INPUT_VALIDATION_ERROR_PREFIX,
+    )
   );
 }
 
@@ -125,7 +129,7 @@ function questionLines(
 /** The one-line header: the questions, and once answered the answers. */
 function oneLineHeader(
   args: AskUserQuestionInput,
-  result: RenderToolResult | undefined,
+  result: ToolResult | undefined,
   answerOf: ((question: string) => Answer | undefined) | undefined,
 ): ToolHeader {
   const arg = args.questions.map(({ question }) => `· ${question}`).join(" ");
@@ -142,7 +146,7 @@ function oneLineHeader(
   };
 }
 
-function outcomeName(result: RenderToolResult): string {
+function outcomeName(result: ToolResult): string {
   return result.isError
     ? "AskUserQuestion, user declined"
     : "AskUserQuestion, user answered";

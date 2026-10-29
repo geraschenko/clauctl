@@ -42,10 +42,12 @@ export const DEFAULT_SOURCE: PolicySource = [
   exact({ kind: "prompt" }, "expanded"),
   exact({ kind: "injected" }, "expanded"),
   exact({ kind: "assistantText" }, "expanded"),
-  exact({ kind: "thinking" }, "coalesced"),
+  exact({ kind: "thinking" }, "expanded"),
+  exact({ kind: "interrupt" }, "one-line"),
+  exact({ kind: "control" }, "one-line"),
   { pattern: { match: "family", family: "attachment" }, level: "hidden" },
   exact({ kind: "tool", name: "Edit" }, "expanded"),
-  exact({ kind: "tool", name: "Write" }, "expanded"),
+  exact({ kind: "tool", name: "Write" }, "collapsed"),
   ...[...READ_ONLY_TOOLS].map((name) =>
     exact({ kind: "tool", name }, "coalesced"),
   ),
@@ -57,6 +59,8 @@ export const CONVERSATION_SOURCE: PolicySource = [
   exact({ kind: "assistantText" }, "expanded"),
   exact({ kind: "compactSummary" }, "collapsed"),
   exact({ kind: "compactBoundary" }, "collapsed"),
+  exact({ kind: "interrupt" }, "one-line"),
+  exact({ kind: "control" }, "one-line"),
   exact({ kind: "tool", name: "AskUserQuestion" }, "collapsed"),
 ];
 

@@ -1,7 +1,7 @@
 /**
- * Shared helpers for the attachment views. A separate module (not
- * attachment-view.ts) so views need no runtime import from the registry
- * that imports them — only the erased `import type { AttachmentView }` —
+ * Defensive reads and sizes of untrusted payloads, shared by the
+ * attachment views and the entry views. Apart from attachment-view.ts so
+ * views need no runtime import from the registry that imports them,
  * keeping module evaluation order-independent.
  */
 

@@ -15,6 +15,7 @@ import {
 } from "./shared-renderings.ts";
 import type { ToolView, ToolPhrases } from "./tool-view.ts";
 import { renderingBody, type ViewBlock } from "../view-rendering.ts";
+import { toolResultContentText } from "../../element/index.ts";
 
 interface AgentTotals {
   toolUses: number;
@@ -131,7 +132,8 @@ export const agentView: ToolView<AgentInput> = {
           (totals === undefined
             ? renderedResult?.level === "collapsed" &&
               renderedResult.nextLevelShowsMore
-            : result?.content.trim() !== ""),
+            : result === undefined ||
+              toolResultContentText(result.content).trim() !== ""),
       };
     }
     return {

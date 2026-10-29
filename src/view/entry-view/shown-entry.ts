@@ -4,7 +4,7 @@
 import type { SessionEntry } from "../../core/session/file.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import type { ElementKind, ExpansionLevel } from "../element-view/index.ts";
-import { entryContent, type EntryContent } from "../entry-content.ts";
+import { entryContent, type EntryContent } from "../element/index.ts";
 import { entryViewFor } from "./entry-view-for.ts";
 import type { EntryRendering } from "./entry-view.ts";
 

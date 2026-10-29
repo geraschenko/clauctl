@@ -5,7 +5,7 @@ import { attachmentViewFor } from "./attachment-view-for.ts";
 import { oneLinePrefix } from "../../../core/generated/text.ts";
 import { allowFeedbackContext } from "../../../core/protocol/index.ts";
 import { renderingHeader } from "../view-rendering.ts";
-import { PLAIN_STYLE } from "../../style.ts";
+import { PLAIN_STYLE } from "../../style/index.ts";
 
 const WIDTH = 80;
 

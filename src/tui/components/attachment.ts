@@ -11,8 +11,8 @@ import {
   type ShownLevel,
   type ViewRendering,
 } from "../../view/element-view/index.ts";
-import type { EntryContent } from "../../view/entry-content.ts";
-import { ANSI_STYLE } from "../../view/style.ts";
+import type { EntryContent } from "../../view/element/index.ts";
+import { ANSI_STYLE } from "../../view/style/index.ts";
 import { CachedLinesComponent } from "./cached-lines.ts";
 
 type AttachmentContent = Extract<EntryContent, { kind: "attachment" }>;

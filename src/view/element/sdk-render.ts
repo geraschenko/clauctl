@@ -13,8 +13,8 @@
  * a StreamingMessage is created at each `message_start`.
  */
 
-import { isRecord } from "../core/generated/util.ts";
 import type {
+  BetaContentBlock,
   BetaMessage,
   BetaRawMessageStreamEvent,
   BetaStopReason,
@@ -23,7 +23,6 @@ import type { MessageParam } from "@anthropic-ai/sdk/resources";
 import type {
   RenderAssistant,
   RenderBlock,
-  RenderToolResult,
   StopReason,
 } from "./render-types.ts";
 
@@ -81,28 +80,10 @@ export function foldStreamEvent(
 ): StreamingMessage {
   switch (event.type) {
     case "content_block_start": {
-      const block = event.content_block;
-      switch (block.type) {
-        case "text":
-          return withBlock(streaming, event.index, {
-            type: "text",
-            text: block.text,
-          });
-        case "thinking":
-          return withBlock(streaming, event.index, {
-            type: "thinking",
-            thinking: block.thinking,
-          });
-        case "tool_use":
-          return withBlock(streaming, event.index, {
-            type: "toolCall",
-            id: block.id,
-            name: block.name,
-            arguments: block.input,
-          });
-        default:
-          return streaming;
-      }
+      const block = renderBlockOf(event.content_block);
+      return block === undefined
+        ? streaming
+        : withBlock(streaming, event.index, block);
     }
     case "content_block_delta": {
       const existing = streaming.blocks[event.index];
@@ -129,12 +110,11 @@ export function foldStreamEvent(
     case "message_stop":
     case "content_block_stop":
       return streaming;
-    default:
-      // The runtime API can emit event types absent from the SDK's declared
-      // union; they carry no renderable content, so ignore them like the
-      // known non-content events above.
-      return streaming;
   }
+  // The runtime API can emit event types absent from the SDK's declared
+  // union; they carry no renderable content, so ignore them like the known
+  // non-content events above.
+  return streaming;
 }
 
 /**
@@ -167,6 +147,42 @@ function toStopReason(
   }
 }
 
+/** The render of a content block; undefined for block types that carry
+ *  nothing to render here, and for types the runtime API sends beyond the
+ *  SDK's declared union. */
+function renderBlockOf(block: BetaContentBlock): RenderBlock | undefined {
+  switch (block.type) {
+    case "text":
+      return { type: "text", text: block.text };
+    case "thinking":
+      return { type: "thinking", thinking: block.thinking };
+    case "tool_use":
+      return {
+        type: "toolCall",
+        id: block.id,
+        name: block.name,
+        arguments: block.input,
+      };
+    case "redacted_thinking":
+    case "server_tool_use":
+    case "web_search_tool_result":
+    case "web_fetch_tool_result":
+    case "advisor_tool_result":
+    case "code_execution_tool_result":
+    case "bash_code_execution_tool_result":
+    case "text_editor_code_execution_tool_result":
+    case "tool_search_tool_result":
+    case "mcp_tool_use":
+    case "mcp_tool_result":
+    case "container_upload":
+    case "compaction":
+    case "fallback":
+    case "mcp_tool_listing":
+      return undefined;
+  }
+  return undefined;
+}
+
 /** The authoritative render of a complete assistant API message's content
  *  (`SDKAssistantMessage.message`). */
 export function renderAssistant(
@@ -175,82 +191,12 @@ export function renderAssistant(
 ): RenderAssistant {
   const blocks: RenderBlock[] = [];
   for (const block of content) {
-    switch (block.type) {
-      case "text":
-        blocks.push({ type: "text", text: block.text });
-        break;
-      case "thinking":
-        blocks.push({ type: "thinking", thinking: block.thinking });
-        break;
-      case "tool_use":
-        blocks.push({
-          type: "toolCall",
-          id: block.id,
-          name: block.name,
-          arguments: block.input,
-        });
-        break;
-      default:
-        break;
+    const rendered = renderBlockOf(block);
+    if (rendered !== undefined) {
+      blocks.push(rendered);
     }
   }
   return { content: blocks, ...toStopReason(stopReason) };
-}
-
-function toolResultText(content: unknown): string {
-  if (typeof content === "string") {
-    return content;
-  }
-  if (!Array.isArray(content)) {
-    return "";
-  }
-  return content
-    .filter(
-      (block): block is { type: "text"; text: string } =>
-        typeof block === "object" &&
-        block !== null &&
-        (block as { type?: string }).type === "text" &&
-        typeof (block as { text?: unknown }).text === "string",
-    )
-    .map((block) => block.text)
-    .join("\n");
-}
-
-/** The tool results in a user message's content (empty for plain user
- *  turns), with the message-level structured result (`tool_use_result`; a
- *  session entry's `toolUseResult`), the wire's per-tool payload. */
-export function toolResultsOfContent(
-  content: MessageParam["content"],
-  toolUseResult: unknown,
-): RenderToolResult[] {
-  if (!Array.isArray(content)) {
-    return [];
-  }
-  const results: RenderToolResult[] = [];
-  let resultBlockCount = 0;
-  for (const block of content) {
-    if (!isRecord(block) || block.type !== "tool_result") {
-      continue;
-    }
-    resultBlockCount += 1;
-    if (typeof block.tool_use_id === "string") {
-      results.push({
-        toolCallId: block.tool_use_id,
-        content: toolResultText(block.content),
-        isError: block.is_error === true,
-      });
-    }
-  }
-  // The message-level tool_use_result is attributable to a specific result
-  // only when the message carries exactly one tool_result block.
-  if (
-    resultBlockCount === 1 &&
-    results.length === 1 &&
-    toolUseResult !== undefined
-  ) {
-    results[0]!.toolUseResult = toolUseResult;
-  }
-  return results;
 }
 
 /** The displayable text of a user turn (image/document blocks are dropped). */
@@ -273,12 +219,24 @@ export function userText(content: MessageParam["content"]): string {
  * critique round).
  */
 export type UserTurnPart =
-  | { kind: "prompt"; text: string }
-  | { kind: "slashCommand"; command: string; args: string }
-  | { kind: "commandOutput"; text: string }
-  | { kind: "bashInput"; command: string }
-  | { kind: "bashOutput"; stdout: string; stderr: string }
-  | { kind: "contextTag"; tag: string; text: string };
+  | { readonly kind: "prompt"; readonly text: string }
+  | {
+      readonly kind: "slashCommand";
+      readonly command: string;
+      readonly args: string;
+    }
+  | { readonly kind: "commandOutput"; readonly text: string }
+  | { readonly kind: "bashInput"; readonly command: string }
+  | {
+      readonly kind: "bashOutput";
+      readonly stdout: string;
+      readonly stderr: string;
+    }
+  | {
+      readonly kind: "contextTag";
+      readonly tag: string;
+      readonly text: string;
+    };
 
 /** The CLI escapes exactly `<` and `>` inside its local-command tags
  *  (empirical: raw `&` appears unescaped in captured sessions), so one

@@ -10,7 +10,7 @@ import {
   outputText,
   type ExpansionLevel,
 } from "../../view/element-view/index.ts";
-import type { UserTurnPart } from "../../view/sdk-render.ts";
+import type { UserTurnPart } from "../../view/element/index.ts";
 import { type CommandPart, UserCommandComponent } from "./user-command.ts";
 import type { UserTextKind } from "../../core/session/entry-predicates.ts";
 import { UserMessageComponent } from "./user-message.ts";

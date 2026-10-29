@@ -9,6 +9,10 @@ import type {
   ApiContentBlock,
   ApiMessage,
 } from "../core/api-messages/to-api-messages.ts";
+import {
+  toolResultContent,
+  toolResultContentText,
+} from "../view/element/index.ts";
 
 const ROLE_HEADERS = {
   user: "USER:",
@@ -18,23 +22,6 @@ const ROLE_HEADERS = {
 
 function blockText(block: ApiContentBlock): string {
   return typeof block.text === "string" ? block.text : "";
-}
-
-/** A tool result's content: its string, or its text blocks' texts joined
- *  by newlines with non-text blocks as brackets. */
-function toolResultText(content: unknown): string {
-  if (typeof content === "string") {
-    return content;
-  }
-  return Array.isArray(content)
-    ? content
-        .map((block: unknown) =>
-          typeof block === "object" && block !== null && "type" in block
-            ? formatBlock(block as ApiContentBlock)
-            : "",
-        )
-        .join("\n")
-    : "";
 }
 
 function formatBlock(block: ApiContentBlock): string {
@@ -47,7 +34,7 @@ function formatBlock(block: ApiContentBlock): string {
       return `[tool_use ${String(block.name)} ${String(block.id)} ${JSON.stringify(block.input)}]`;
     case "tool_result": {
       const header = `[tool_result ${String(block.tool_use_id)}${block.is_error === true ? " is_error" : ""}]`;
-      const text = toolResultText(block.content);
+      const text = toolResultContentText(toolResultContent(block.content));
       return text === "" ? header : `${header}\n${text}`;
     }
     default:

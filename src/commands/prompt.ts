@@ -30,10 +30,9 @@ import type {
 } from "@anthropic-ai/sdk/resources";
 import { EventFormatter } from "../format/events.ts";
 import { DEFAULT_MESSAGE_FORMAT_OPTIONS } from "../format/messages.ts";
-import type { MessageFormatOptions } from "../format/types.ts";
+import type { MessageFormatOptions, TailRecord } from "../format/types.ts";
 import { DEFAULT_SOURCE } from "../view/presentation-policy/index.ts";
 import { policyFromFlags, showFlags } from "./show-flag.ts";
-import type { TailRecord } from "../format/types.ts";
 import { entrySink } from "./entry-sink.ts";
 import {
   booleanFlag,

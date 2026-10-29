@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type {
   CoalescedClause,
+  CoalescedRun,
   ElementKind,
 } from "../../view/element-view/index.ts";
 import { stripAnsi } from "../../core/generated/text.ts";
@@ -32,11 +33,11 @@ const thought = (seconds: number | undefined, label = "thought") =>
   clause({ kind: "thinking" }, seconds, label);
 
 function lineText(
-  clauses: readonly CoalescedClause[],
+  run: CoalescedRun,
   hint: () => string | undefined = () => undefined,
-): string | undefined {
-  return coalescedLineComponent(clauses, hint)
-    ?.render(WIDTH)
+): string {
+  return coalescedLineComponent(run, hint)
+    .render(WIDTH)
     .map(stripAnsi)
     .join("\n")
     .trim();
@@ -63,19 +64,22 @@ test("undefined amounts: all undefined stays undefined; mixed sums the defined o
   assert.equal(lineText([thought(3), thought(undefined)]), "Thought:3");
 });
 
-test("no clauses: no line", () => {
-  assert.equal(
-    coalescedLineComponent([], () => undefined),
-    undefined,
-  );
-});
-
 test("the hint is read at each render", () => {
   let hint = "(ctrl+o to expand)";
   const line = coalescedLineComponent([read()], () => hint);
-  const strip = (lines: string[] | undefined): string =>
-    (lines ?? []).map(stripAnsi).join("\n");
-  assert.match(strip(line?.render(WIDTH)), /Read:1 \(ctrl\+o to expand\)/);
+  const strip = (lines: string[]): string => lines.map(stripAnsi).join("\n");
+  assert.match(strip(line.render(WIDTH)), /Read:1 \(ctrl\+o to expand\)/);
   hint = "(ctrl+t to show)";
-  assert.match(strip(line?.render(WIDTH)), /Read:1 \(ctrl\+t to show\)/);
+  assert.match(strip(line.render(WIDTH)), /Read:1 \(ctrl\+t to show\)/);
+});
+
+test("amounts with equal amountKeys count once", () => {
+  const tokens = (amount: number, amountKey: string): CoalescedClause => ({
+    ...thought(amount),
+    amountKey,
+  });
+  assert.equal(
+    lineText([tokens(100, "msg_1"), tokens(100, "msg_1"), tokens(50, "msg_2")]),
+    "Thought:150",
+  );
 });

@@ -1,0 +1,237 @@
+// SDK expectation: where an assistant message's `usage` and `stop_reason`
+// are final, which `ApiMessageFacts` (src/view/element/element.ts) carries onto
+// every element. The CLI files one content block per session entry, each
+// with the message's final usage and stop_reason (so a run counts a
+// message's thinking tokens once: `amountKey`, thinking-element-view.ts);
+// live assistant frames and the entry of an interrupted message carry
+// partial usage without `output_tokens_details` and `stop_reason: null`
+// (so null is not an abnormal stop: abnormal-stop.ts). Evidence:
+// docs/derisk/stream-classification/captures/,
+// docs/derisk/echoed-message-placement/captures/. LIVE: one haiku
+// session, ~3 calls.
+
+import assert from "node:assert/strict";
+import type { UUID } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import {
+  type SDKAssistantMessage,
+  type SDKMessage,
+  type SDKUserMessage,
+  query,
+} from "@anthropic-ai/claude-agent-sdk";
+import { isRecord } from "../../src/core/generated/util.ts";
+import {
+  readSessionEntries,
+  type SessionEntry,
+  sessionFilePath,
+} from "../../src/core/session/file.ts";
+import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
+
+const HAIKU = "claude-haiku-4-5-20251001";
+const SYNTHETIC_MODEL = "<synthetic>";
+
+function userMessage(text: string): SDKUserMessage {
+  return {
+    type: "user",
+    message: { role: "user", content: text },
+    parent_tool_use_id: null,
+  };
+}
+
+interface Capture {
+  events: SDKMessage[];
+  entries: SessionEntry[];
+  /** The id of the API message the second turn interrupted. */
+  interruptedId: string;
+}
+
+/** A Bash turn (thinking, a call, a reply: split entries), then a long
+ *  reply interrupted at its first text delta. */
+async function runSession(): Promise<Capture> {
+  assertVersions();
+  const configDir = makeConfigDir("api-message-facts");
+  const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
+  const prompts = [
+    "Run `echo probe` as a Bash tool call, then reply with the single word DONE.",
+    "Count from 1 to 400, one number per line, with no other text.",
+  ];
+  const resolveTurnEnds: (() => void)[] = [];
+  const turnEnds = prompts.map(
+    () => new Promise<void>((resolve) => resolveTurnEnds.push(resolve)),
+  );
+  async function* input(): AsyncGenerator<SDKUserMessage> {
+    for (const [index, prompt] of prompts.entries()) {
+      yield userMessage(prompt);
+      await turnEnds[index];
+    }
+  }
+  const q = query({
+    prompt: input(),
+    options: {
+      env: baseEnv(configDir),
+      cwd,
+      model: HAIKU,
+      allowedTools: ["Bash"],
+      permissionMode: "auto",
+      includePartialMessages: true,
+    },
+  });
+  const events: SDKMessage[] = [];
+  let sessionId: UUID | undefined;
+  let results = 0;
+  let streamingId: string | undefined;
+  let interruptedId: string | undefined;
+  try {
+    for await (const message of q) {
+      events.push(message);
+      if (message.type === "system" && message.subtype === "init") {
+        sessionId = message.session_id as UUID;
+      }
+      if (message.type === "stream_event" && results === 1) {
+        const event = message.event;
+        if (event.type === "message_start") {
+          streamingId = event.message.id;
+        } else if (
+          interruptedId === undefined &&
+          event.type === "content_block_delta" &&
+          event.delta.type === "text_delta"
+        ) {
+          interruptedId = streamingId;
+          await q.interrupt();
+        }
+      }
+      if (message.type === "result") {
+        resolveTurnEnds[results]?.();
+        results += 1;
+        if (results === prompts.length) break;
+      }
+    }
+  } finally {
+    q.close();
+  }
+  assert.ok(sessionId, "no system/init");
+  assert.ok(interruptedId, "the second turn streamed no text");
+  const entries = readSessionEntries(
+    sessionFilePath(configDir, cwd, sessionId),
+  );
+  rmSync(cwd, { recursive: true, force: true });
+  // Diagnostics for a failing run.
+  writeFileSync(
+    join(configDir, "query-events.jsonl"),
+    events.map((message) => JSON.stringify(message)).join("\n") + "\n",
+  );
+  return { events, entries, interruptedId };
+}
+
+const capture = runSession();
+
+interface CapturedApiMessageFacts {
+  id: string;
+  model: string;
+  stopReason: unknown;
+  usage: Record<string, unknown>;
+}
+
+function entryApiMessageFacts(
+  entry: SessionEntry,
+): CapturedApiMessageFacts | undefined {
+  const message = entry.message;
+  if (
+    entry.type !== "assistant" ||
+    !isRecord(message) ||
+    typeof message.id !== "string" ||
+    typeof message.model !== "string" ||
+    !isRecord(message.usage)
+  ) {
+    return undefined;
+  }
+  return {
+    id: message.id,
+    model: message.model,
+    stopReason: message.stop_reason,
+    usage: message.usage,
+  };
+}
+
+function hasNoOutputDetails(usage: Record<string, unknown>): boolean {
+  return (usage.output_tokens_details ?? null) === null;
+}
+
+test("split entries of one API message carry identical usage and the final stop_reason", async () => {
+  const { entries, interruptedId } = await capture;
+  const byId = new Map<string, CapturedApiMessageFacts[]>();
+  for (const apiMessageFacts of entries.flatMap(
+    (entry) => entryApiMessageFacts(entry) ?? [],
+  )) {
+    if (
+      apiMessageFacts.model === SYNTHETIC_MODEL ||
+      apiMessageFacts.id === interruptedId
+    ) {
+      continue;
+    }
+    byId.set(apiMessageFacts.id, [
+      ...(byId.get(apiMessageFacts.id) ?? []),
+      apiMessageFacts,
+    ]);
+  }
+  const splitMessageGroups = [...byId.values()].filter(
+    (group) => group.length > 1,
+  );
+  assert.ok(
+    splitMessageGroups.length > 0,
+    "no API message split across entries",
+  );
+  for (const group of byId.values()) {
+    const [first, ...rest] = group;
+    assert.ok(first);
+    assert.ok(
+      first.stopReason === "end_turn" || first.stopReason === "tool_use",
+      `${first.id}: stop_reason ${String(first.stopReason)}`,
+    );
+    assert.ok(
+      isRecord(first.usage.output_tokens_details) &&
+        typeof first.usage.output_tokens_details.thinking_tokens === "number",
+      `${first.id}: no thinking_tokens`,
+    );
+    for (const other of rest) {
+      assert.equal(other.stopReason, first.stopReason);
+      assert.deepEqual(other.usage, first.usage);
+    }
+  }
+});
+
+test("live assistant frames carry partial usage without output_tokens_details and stop_reason null", async () => {
+  const { events } = await capture;
+  const frames = events.filter(
+    (message): message is SDKAssistantMessage =>
+      message.type === "assistant" &&
+      message.parent_tool_use_id === null &&
+      message.message.model !== SYNTHETIC_MODEL,
+  );
+  assert.ok(frames.length >= 3);
+  for (const frame of frames) {
+    assert.equal(frame.message.stop_reason, null);
+    assert.ok(
+      hasNoOutputDetails(
+        frame.message.usage as unknown as Record<string, unknown>,
+      ),
+      `${frame.message.id}: output_tokens_details present`,
+    );
+  }
+});
+
+test("an interrupted message's entries carry partial usage and stop_reason null", async () => {
+  const { entries, interruptedId } = await capture;
+  const interrupted = entries.flatMap((entry) => {
+    const apiMessageFacts = entryApiMessageFacts(entry);
+    return apiMessageFacts?.id === interruptedId ? [apiMessageFacts] : [];
+  });
+  assert.ok(interrupted.length > 0, "the interrupted message has no entry");
+  for (const apiMessageFacts of interrupted) {
+    assert.equal(apiMessageFacts.stopReason, null);
+    assert.ok(hasNoOutputDetails(apiMessageFacts.usage));
+  }
+});

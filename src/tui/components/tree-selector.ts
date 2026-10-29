@@ -27,9 +27,8 @@ import {
   type TreeNodeRef,
   type TreeNodeStr,
 } from "../../core/tree/nodes.ts";
-import { dagLineText, type DagLine } from "../../view/dag-lines.ts";
+import { dagLineText, type DagLine, treeLines } from "../../view/tree/index.ts";
 import { extractTextContent } from "../../core/generated/text.ts";
-import { treeLines } from "../../view/tree-lines.ts";
 import {
   atMostOneLine,
   CONVERSATION_SOURCE,

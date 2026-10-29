@@ -10,12 +10,15 @@
  * the view's "one-line" header (src/view/entry-view/).
  */
 
-import type { RenderToolResult } from "../../render-types.ts";
-import type { Style } from "../../style.ts";
+import type { Style } from "../../style/index.ts";
 import type { ShownLevel } from "../expansion-level.ts";
 import type { ViewRendering } from "../view-rendering.ts";
+import type { ToolResult } from "../../element/index.ts";
 
 export interface ToolHeader {
+  /** The abnormal stop of the message that made the call (`[max_tokens]`,
+   *  styled): printed first, never cut. */
+  readonly stopMark?: string;
   /** This call's name where it differs from the tool name (WebSearch →
    *  "Web Search", AskUserQuestion → "AskUserQuestion, user answered"). */
   readonly name?: string;
@@ -51,7 +54,16 @@ export interface ToolView<A> {
     args: A,
     level: ShownLevel,
     context: ToolViewContext,
-    result?: RenderToolResult,
+    result?: ToolResult,
+  ): ToolRendering;
+  /** The result shown apart from its call, without repeating the call.
+   *  Default: the call's rendering with the result, keeping only its
+   *  result blocks (element-view.ts). */
+  renderResult?(
+    args: A,
+    result: ToolResult,
+    level: ShownLevel,
+    context: ToolViewContext,
   ): ToolRendering;
   /** The TUI shows nothing for the call while pending (a dialog presents
    *  it); `format` and the tree ignore this. */

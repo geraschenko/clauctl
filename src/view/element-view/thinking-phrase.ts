@@ -1,6 +1,6 @@
 /** How thinking is named in one-line and coalesced summaries. */
 
-import type { Style } from "../style.ts";
+import type { Style } from "../style/index.ts";
 
 /** Whole seconds for a "Thought for Ns" phrase, as claude 2.1.258 shows
  *  them: floored, with a 1s minimum for sub-second durations (observed in

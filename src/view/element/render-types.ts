@@ -19,17 +19,3 @@ export interface RenderAssistant {
   stopReason?: StopReason;
   errorMessage?: string;
 }
-
-export interface RenderToolResult {
-  toolCallId: string;
-  content: string;
-  isError: boolean;
-  /** The SDK's structured per-tool output (the wire's `tool_use_result`),
-   *  attached when the carrying user message has exactly one tool_result
-   *  block. The per-tool shapes are the *Output types in the SDK's
-   *  sdk-tools.d.ts (`@anthropic-ai/claude-agent-sdk/sdk-tools.js`, a
-   *  types-only subpath export); consumers cast to those types but
-   *  runtime-check the fields they read because the wire payload is
-   *  untrusted. */
-  toolUseResult?: unknown;
-}

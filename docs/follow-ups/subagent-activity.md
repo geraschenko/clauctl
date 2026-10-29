@@ -188,3 +188,17 @@ pointer. Display questions:
 - Stopping a task ends its nested tasks (case 8b).
 - `isInputNeeded` does not use the pointer: it judges each live task on
   its own (docs/specs/permission-cli.md, Definitions).
+
+## Where nested activity belongs (2026-10-29)
+
+The TUI nests a subagent's activity (its thinking, text and calls,
+streamed with `parent_tool_use_id`) under the Agent call that spawned
+it, shown when that call is expanded. The report is not nested: a
+foreground Agent's report is its `tool_result`, and a background agent's
+arrives later as a task notification turn, both at their point in time.
+Anton's concern: if a `SendMessage` resume's frames carry the original
+Agent call's id (unverified), the resumed subagent's later work clumps
+under the old call, out of time order. The alternative, placing activity
+where it arrives, interleaves two agents' calls in one column. The
+direction above (one `SessionModel` per subagent, switching to its
+transcript) may make the question moot.

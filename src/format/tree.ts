@@ -1,6 +1,6 @@
 /**
  * `format tree`: renders a session snapshot as the tree rows
- * (src/view/tree-lines.ts) plus a cursor line.
+ * (src/view/tree/tree-lines.ts) plus a cursor line.
  */
 
 import { buildTree } from "../core/tree/build-tree.ts";
@@ -16,8 +16,7 @@ import {
   type ParentMap,
   type TreeNodeStr,
 } from "../core/tree/nodes.ts";
-import { dagLineText } from "../view/dag-lines.ts";
-import { treeLines } from "../view/tree-lines.ts";
+import { dagLineText, treeLines } from "../view/tree/index.ts";
 import {
   policyLevel,
   type PresentationPolicy,

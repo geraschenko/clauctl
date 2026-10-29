@@ -1,6 +1,5 @@
-import type { RenderBlock } from "../render-types.ts";
+import type { RenderBlock, UserTurnPart } from "../element/index.ts";
 import type { UserTextKind } from "../../core/session/entry-predicates.ts";
-import type { UserTurnPart } from "../sdk-render.ts";
 
 /** What a presentation policy maps to an `ExpansionLevel`. Every element
  *  has a concrete kind (a tool always has its name); policy rules match
@@ -20,6 +19,11 @@ export type ElementKind =
   /** Text of a user turn that is not a human prompt (isMeta text, task
    *  notifications, other CLI-injected user text). */
   | { readonly kind: "injected" }
+  /** The CLI's interrupted-request marker. */
+  | { readonly kind: "interrupt" }
+  /** A session control `format messages` prints (a model or
+   *  permission-mode change, queued input). */
+  | { readonly kind: "control" }
   /** A call with what it absorbed: its result and hook context. */
   | { readonly kind: "tool"; readonly name: string }
   | { readonly kind: "attachment"; readonly type: string };

@@ -6,10 +6,10 @@ import {
 } from "@earendil-works/pi-tui";
 import {
   type CoalescedClause,
+  type CoalescedRun,
   coalescedLine,
-  isCoalescedRun,
 } from "../../view/element-view/index.ts";
-import { ANSI_STYLE } from "../../view/style.ts";
+import { ANSI_STYLE } from "../../view/style/index.ts";
 import { withExpandHint } from "../components/expand-hint-line.ts";
 import type { TranscriptItem } from "./transcript-item.ts";
 
@@ -35,17 +35,13 @@ export function itemClauses(
 /**
  * One run as a single line — "Thought for 4s, read 2 files, searched for 1
  * pattern (ctrl+o to expand)" — grey with bold numbers, first letter
- * capitalized; undefined with no clauses (a run of items that render
- * nothing).
+ * capitalized.
  */
 export function coalescedLineComponent(
-  clauses: readonly CoalescedClause[],
+  run: CoalescedRun,
   hint: () => string | undefined,
-): Component | undefined {
-  if (!isCoalescedRun(clauses)) {
-    return undefined;
-  }
-  const line = coalescedLine(clauses, ANSI_STYLE);
+): Component {
+  const line = coalescedLine(run, ANSI_STYLE);
   const text = new Text("", 1, 0);
   const container = new Container();
   container.addChild(new Spacer(1));

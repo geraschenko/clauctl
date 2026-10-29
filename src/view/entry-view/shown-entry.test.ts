@@ -154,9 +154,11 @@ test("tool results: named through the tool-name map, error glyph, content size",
       ],
     },
   });
+  // A non-text block shows as its `[<type>]` placeholder and counts in
+  // the summary's size.
   assert.deepEqual(viewOf(result(false)), [
     "⤷",
-    "[tool: abc]",
+    "[tool: 2 lines, 11 bytes]",
     3 + '{"type":"image"}'.length + 2,
   ]);
   const toolCalls = new Map([["t1", { name: "Read", input: {} }]]);
@@ -403,6 +405,7 @@ test("absorbed entries take their call's tool kind", () => {
       type: "hook_additional_context",
       toolUseID: "t2",
       hookName: "PostToolUse",
+      hookEvent: "PostToolUse",
       content: ["note"],
     },
   };

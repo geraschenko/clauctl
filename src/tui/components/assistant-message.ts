@@ -20,11 +20,10 @@ import {
   Text,
   TruncatedText,
 } from "@earendil-works/pi-tui";
-import { ANSI_STYLE } from "../../view/style.ts";
 import { keyHint } from "../keybindings.ts";
-import { ASSISTANT_GLYPH } from "../../view/glyphs.ts";
 import { getMarkdownTheme, theme } from "../theme.ts";
-import type { RenderAssistant } from "../../view/render-types.ts";
+import type { RenderAssistant } from "../../view/element/index.ts";
+import { ANSI_STYLE, ASSISTANT_GLYPH } from "../../view/style/index.ts";
 import {
   type CoalescedClause,
   markdownTextView,

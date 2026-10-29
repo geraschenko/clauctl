@@ -4,7 +4,7 @@
  * run-line.ts) shared by the messages
  * path (messages.ts) and the events path, plus `formatSdkMessage`, the
  * whole-message assembly `format events` uses. Conversions from SDK shapes
- * reuse src/view/sdk-render.ts (single source of truth with the TUI); this
+ * reuse src/view/element/sdk-render.ts (single source of truth with the TUI); this
  * file only decides what the text looks like. It generates no ANSI/color
  * (the output is consumed by LLMs); escapes inside tool output pass through.
  */
@@ -20,20 +20,17 @@ import {
   frameTextKind,
   type UserTextKind,
 } from "../core/session/entry-predicates.ts";
-import type {
-  RenderAssistant,
-  RenderToolResult,
-} from "../view/render-types.ts";
+import type { RenderAssistant, ToolResult } from "../view/element/index.ts";
 import {
   renderAssistant,
-  toolResultsOfContent,
   userTurnParts,
-} from "../view/sdk-render.ts";
+  toolResultsOfContent,
+} from "../view/element/index.ts";
 import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
 import { oneLine, truncateText } from "../core/generated/text.ts";
 import type { ToolCall } from "../core/session/track-tool-calls.ts";
 import {
-  assistantElements,
+  assistantRenderableElements,
   type CoalescedClause,
   isCoalescedRun,
   type ElementKind,
@@ -47,10 +44,10 @@ import {
   UNKNOWN_TOOL_CALL,
   userTurnPartElementKind,
   userTurnPartView,
+  renderingLines,
 } from "../view/element-view/index.ts";
-import { renderingLines } from "../view/view-block-lines.ts";
 import { policyLevel } from "../view/presentation-policy/index.ts";
-import { PLAIN_STYLE } from "../view/style.ts";
+import { PLAIN_STYLE } from "../view/style/index.ts";
 import { runLine } from "./run-line.ts";
 import { toolRenderingLines, toolTextLines } from "./tool-text.ts";
 import type { MessageFormatOptions } from "./types.ts";
@@ -89,12 +86,11 @@ export function annotation(content: string): string {
  *  call's policy level, a run of one at coalesced; undefined when its tool
  *  is hidden. */
 export function toolResultText(
-  result: RenderToolResult,
+  result: ToolResult,
   formatState: FormatState,
   options: MessageFormatOptions,
 ): string | undefined {
-  const call =
-    formatState.toolCalls.get(result.toolCallId) ?? UNKNOWN_TOOL_CALL;
+  const call = formatState.toolCalls.get(result.toolUseId) ?? UNKNOWN_TOOL_CALL;
   const level = policyLevel(options.presentationPolicy, {
     kind: "tool",
     name: call.name,
@@ -182,7 +178,16 @@ export function elementLines(
         ...renderingLines(undefined, renderingBody(thinking)),
       ];
     }
-    default: {
+    case "assistantText":
+    case "prompt":
+    case "command":
+    case "injected":
+    case "compactSummary":
+    case "compactBoundary":
+    case "interrupt":
+    case "control":
+    case "attachment":
+    case "other": {
       const text = rendering as TextRendering;
       return renderingLines(renderingHeader(text), renderingBody(text));
     }
@@ -195,9 +200,9 @@ export function elementLines(
 export function plainAssistantElements(
   rendered: RenderAssistant,
   thinkingSeconds: number | undefined,
-  resultOf: (toolCallId: string) => RenderToolResult | undefined,
+  resultOf: (toolCallId: string) => ToolResult | undefined,
 ): RenderableElement[] {
-  return assistantElements(rendered, {
+  return assistantRenderableElements(rendered, {
     cwd: undefined,
     maxChars: DEFAULT_FORMAT_WIDTH,
     style: PLAIN_STYLE,
@@ -320,7 +325,13 @@ export function formatSdkMessage(
         return undefined;
       }
       return genericAnnotation(message);
-    default:
+    case "tool_progress":
+    case "auth_status":
+    case "tool_use_summary":
+    case "prompt_suggestion":
+    case "conversation_reset":
       return genericAnnotation(message);
   }
+  // The CLI can send types beyond the SDK's declared union.
+  return genericAnnotation(message);
 }

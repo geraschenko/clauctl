@@ -97,9 +97,10 @@ test("ToolExecutionComponent caches; updateResult recomputes", () => {
   assertCachedRendering(component, 80);
   const before = component.render(80);
   component.updateResult({
-    toolCallId: "tool-1",
+    toolUseId: "tool-1",
     content: "a\nb\nc\nd",
     isError: false,
+    toolUseResult: undefined,
   });
   const after = component.render(80);
   assert.notEqual(after, before);

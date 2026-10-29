@@ -122,12 +122,24 @@ module.exports = {
         "`view`, so this boundary is its own rule.",
       from: {
         pathNot: [
-          "^src/view/tree-lines\\.ts$",
+          "^src/view/tree/",
           "^src/format/entries\\.ts$",
           "^src/view/entry-view/",
         ],
       },
       to: { path: "^src/view/entry-view/" },
+    },
+    {
+      name: "view-barrels",
+      severity: "error",
+      comment:
+        "Code outside src/view imports view only through a subdirectory's " +
+        "barrel (src/view/<dir>/index.ts), the directory's public interface.",
+      from: { pathNot: "^src/view/" },
+      to: {
+        path: "^src/view/",
+        pathNot: "^src/view/[^/]+/index\\.ts$",
+      },
     },
     {
       name: "no-orphans",

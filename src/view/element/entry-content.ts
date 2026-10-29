@@ -9,8 +9,9 @@
 
 import type { BetaMessage } from "@anthropic-ai/sdk/resources/beta/messages/messages.mjs";
 import type { MessageParam } from "@anthropic-ai/sdk/resources";
-import { isRecord } from "../core/generated/util.ts";
-import { extractTextContent } from "../core/generated/text.ts";
+import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { isRecord } from "../../core/generated/util.ts";
+import { extractTextContent } from "../../core/generated/text.ts";
 import {
   abnormalStopReason,
   hasText,
@@ -18,21 +19,22 @@ import {
   isPromptEntry,
   toolResultOnly,
   type UserTextKind,
-} from "../core/session/entry-predicates.ts";
+} from "../../core/session/entry-predicates.ts";
 import {
   messageContent,
   queuedCommandPrompt,
   type SessionEntry,
-} from "../core/session/file.ts";
-import { renderAttachmentEntry } from "../core/api-messages/render-attachment.ts";
-import type { RenderAssistant, RenderToolResult } from "./render-types.ts";
+} from "../../core/session/file.ts";
+import { renderAttachmentEntry } from "../../core/api-messages/render-attachment.ts";
+import type { RenderAssistant } from "./render-types.ts";
 import {
   renderAssistant,
-  toolResultsOfContent,
   userTurnParts,
   userTurnPartsFromText,
   type UserTurnPart,
 } from "./sdk-render.ts";
+import type { ToolResult } from "./element.ts";
+import { toolResultsOfContent } from "./tool-results-of-content.ts";
 
 export type EntryContent =
   | {
@@ -49,7 +51,7 @@ export type EntryContent =
       readonly interruptMarker: string | undefined;
       /** Tool results beside the text: an interrupt during a tool call is
        *  `[tool_result, text "[Request interrupted…]"]`. */
-      readonly results: readonly RenderToolResult[];
+      readonly results: readonly ToolResult[];
     }
   | {
       readonly kind: "assistant";
@@ -61,7 +63,7 @@ export type EntryContent =
     }
   | {
       readonly kind: "toolResults";
-      readonly results: readonly RenderToolResult[];
+      readonly results: readonly ToolResult[];
       /** Any tool_result block failed, including one without an id (which
        *  `results` cannot carry). */
       readonly anyFailed: boolean;
@@ -98,8 +100,12 @@ function isWellFormedBlock(block: unknown): boolean {
   }
 }
 
-function userContent(entry: SessionEntry): MessageParam["content"] | undefined {
-  const content = messageContent(entry);
+/** A user message's content; undefined when an entry's is malformed. */
+export function userContent(
+  userMessage: SessionEntry | SDKUserMessage,
+): MessageParam["content"] | undefined {
+  const message: unknown = userMessage.message;
+  const content = isRecord(message) ? message.content : undefined;
   return typeof content === "string" || isBlockArray(content)
     ? (content as MessageParam["content"])
     : undefined;
@@ -186,6 +192,7 @@ function bookkeepingSummary(entry: SessionEntry): string {
     }
     case "file-history-delta":
       return stringField(entry, "trackingPath");
+    case undefined:
     default:
       return "";
   }

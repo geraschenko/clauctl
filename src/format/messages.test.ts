@@ -23,6 +23,12 @@ const OPTIONS: MessageFormatOptions = {
   maxToolArgChars: 120,
 };
 
+/** The default policy with thinking coalesced, for tests of run lines. */
+const THINKING_COALESCED: PresentationPolicy = [
+  DEFAULT_SOURCE,
+  parseShow("thinking=coalesced"),
+];
+
 /** The default policy with every tool at `level` (`--show tool:*=<level>`). */
 function toolsAt(level: string): PresentationPolicy {
   return [DEFAULT_SOURCE, parseShow(`tool:*=${level}`)];
@@ -110,13 +116,16 @@ test("user message renders fully, cursor line last", () => {
 });
 
 test("runs form per element: a run line, then the message's text in its own block", () => {
-  const output = formatBody([
-    assistant([
-      { type: "thinking", thinking: "hidden reasoning" },
-      toolUse("t1", "Read", { file_path: "src/foo.ts" }),
-      { type: "text", text: "Reading the file." },
-    ]),
-  ]);
+  const output = formatBody(
+    [
+      assistant([
+        { type: "thinking", thinking: "hidden reasoning" },
+        toolUse("t1", "Read", { file_path: "src/foo.ts" }),
+        { type: "text", text: "Reading the file." },
+      ]),
+    ],
+    { presentationPolicy: THINKING_COALESCED },
+  );
   assert.equal(
     output,
     "== assistant ==\n[Thought, reading 1 file]\n\nReading the file.\n",
@@ -366,28 +375,31 @@ function timestamped(fields: SessionEntry, epochMs: number): SessionEntry {
 }
 
 test("a run line merges the views' clauses across messages, thinking time summed", () => {
-  const output = formatBody([
-    timestamped(user("go"), 1000),
-    timestamped(
-      assistant([
-        { type: "thinking", thinking: "..." },
-        toolUse("r1", "Read", { file_path: "a.ts" }),
-      ]),
-      3000,
-    ),
-    timestamped(toolResult("r1", "ok"), 3100),
-    timestamped(
-      assistant([
-        { type: "thinking", thinking: "..." },
-        toolUse("r2", "Read", { file_path: "b.ts" }),
-        toolUse("g1", "Grep", { pattern: "TODO" }),
-      ]),
-      5400,
-    ),
-    toolResult("r2", "ok"),
-    toolResult("g1", "match"),
-    user("done"),
-  ]);
+  const output = formatBody(
+    [
+      timestamped(user("go"), 1000),
+      timestamped(
+        assistant([
+          { type: "thinking", thinking: "..." },
+          toolUse("r1", "Read", { file_path: "a.ts" }),
+        ]),
+        3000,
+      ),
+      timestamped(toolResult("r1", "ok"), 3100),
+      timestamped(
+        assistant([
+          { type: "thinking", thinking: "..." },
+          toolUse("r2", "Read", { file_path: "b.ts" }),
+          toolUse("g1", "Grep", { pattern: "TODO" }),
+        ]),
+        5400,
+      ),
+      toolResult("r2", "ok"),
+      toolResult("g1", "match"),
+      user("done"),
+    ],
+    { presentationPolicy: THINKING_COALESCED },
+  );
   assert.equal(
     output,
     "== user ==\ngo\n\n" +
@@ -397,9 +409,10 @@ test("a run line merges the views' clauses across messages, thinking time summed
 });
 
 test("coalescing renders bare thought when no duration is computable", () => {
-  const output = formatBody([
-    assistant([{ type: "thinking", thinking: "..." }]),
-  ]);
+  const output = formatBody(
+    [assistant([{ type: "thinking", thinking: "..." }])],
+    { presentationPolicy: THINKING_COALESCED },
+  );
   assert.equal(output, "== assistant ==\n[Thought]\n");
 });
 
@@ -431,12 +444,15 @@ test("thinking blocks at collapsed render one per block", () => {
 });
 
 test("blank (scrubbed) thinking still gives its clause", () => {
-  const output = formatBody([
-    assistant([
-      { type: "thinking", thinking: "", signature: "sig" },
-      { type: "text", text: "Done." },
-    ]),
-  ]);
+  const output = formatBody(
+    [
+      assistant([
+        { type: "thinking", thinking: "", signature: "sig" },
+        { type: "text", text: "Done." },
+      ]),
+    ],
+    { presentationPolicy: THINKING_COALESCED },
+  );
   assert.equal(output, "== assistant ==\n[Thought]\n\nDone.\n");
 });
 
@@ -551,16 +567,19 @@ test("a result record flushes a pending call with its pending clause", () => {
 });
 
 test("a message's thinking blocks count its thinking time once", () => {
-  const output = formatBody([
-    timestamped(user("go"), 1000),
-    timestamped(
-      assistant([
-        { type: "thinking", thinking: "first" },
-        { type: "thinking", thinking: "second" },
-      ]),
-      5000,
-    ),
-  ]);
+  const output = formatBody(
+    [
+      timestamped(user("go"), 1000),
+      timestamped(
+        assistant([
+          { type: "thinking", thinking: "first" },
+          { type: "thinking", thinking: "second" },
+        ]),
+        5000,
+      ),
+    ],
+    { presentationPolicy: THINKING_COALESCED },
+  );
   assert.equal(output, "== user ==\ngo\n\n== assistant ==\n[Thought for 4s]\n");
 });
 
@@ -591,6 +610,7 @@ test("an error result splits its run: the run so far, the call and result, a new
 
 const ONE_LINE_BASH: PresentationPolicy = [
   DEFAULT_SOURCE,
+  parseShow("thinking=coalesced"),
   parseShow("tool:Bash=one-line"),
 ];
 

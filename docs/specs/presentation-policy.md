@@ -399,6 +399,7 @@ written when the stage starts.
     stays hidden). Caveat: legacy terminals send ctrl+shift+o as ctrl+o;
     it needs the kitty keyboard protocol (check pi-tui's support).
     ctrl+t toggles thinking coalesced↔expanded.
+    Option: we can have (floor, ceiling) levels for non-hidden elements, starting at (coalesced, expanded). ctrl+o raises the ceiling, and if it's already at "expanded", it raises the floor. ctrl+shift+o lowers the floor, and if it's already at "coalesced", it lowers the ceiling. If we make it so that user prompts always decline at "coalesced", then even when fully lowered we should get a compact representation of the conversation. Another option: we could have a levelShift, which starts at 0 and adjusts all expansion levels up or down, clamped to [coalesced, expanded]. Neither of these allows for a behavior Anton wants: one-line or coalesce everything that is collapsed-or-lower, leaving expanded things expanded. And another: hide nothing. These behaviors don't have to be fully implemented through these keybindings; `/show preset` is another option.
 - Open for stage 4: tree fold lines in interactive `/tree`, where rows
   are selection targets (cursor, leaf highlight, picking a relinked
   occurrence).

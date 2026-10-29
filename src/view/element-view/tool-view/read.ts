@@ -15,6 +15,7 @@ import {
   withHeader,
 } from "./shared-renderings.ts";
 import type { ToolView, ToolPhrases } from "./tool-view.ts";
+import { toolResultContentText } from "../../element/index.ts";
 
 function numberArg(args: unknown, key: string): number | undefined {
   if (typeof args !== "object" || args === null) {
@@ -87,7 +88,7 @@ export const readView: ToolView<ReadInput> = {
       text: `Read ${context.style.bold(String(count))} line${count === 1 ? "" : "s"}`,
       kind: "result" as const,
     };
-    const contents = result.content.trim();
+    const contents = toolResultContentText(result.content).trim();
     return level === "collapsed"
       ? {
           level: "collapsed",

@@ -13,7 +13,7 @@ import type {
   ExpansionLevel,
   ViewBlock,
 } from "../element-view/index.ts";
-import type { EntryContent } from "../entry-content.ts";
+import type { EntryContent } from "../element/index.ts";
 
 /** An entry's shown elements as a tree row and its body; its elements
  *  render each at its own level, so the rendering has none. */

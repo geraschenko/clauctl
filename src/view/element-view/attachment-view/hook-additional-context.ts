@@ -20,7 +20,10 @@ export const hookAdditionalContextView: AttachmentView<unknown> = {
       : wireTextRendering(
           context.type,
           oneLinePrefix(
-            hookContextDisplayText(hookContext.hookName, hookContext.context),
+            hookContextDisplayText(
+              hookContext.hookName,
+              hookContext.content.join("\n"),
+            ),
             context.maxChars,
           ),
           wireTexts,

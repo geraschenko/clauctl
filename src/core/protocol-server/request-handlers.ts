@@ -198,6 +198,41 @@ export function createRequestHandler(
     request: ProtocolRequestRecord,
     connection: ProtocolConnection,
   ): Promise<unknown> => {
+    // The Query passthrough (DECISION-4), delegated to sdk-passthrough.ts:
+    // mutations emit controlApplied and persist per DECISION-5; reads emit
+    // nothing.
+    if (isControlMutation(request)) {
+      const releaseQuery = acquireQuery();
+      const run = async (): Promise<unknown> => {
+        const data = await applyMutation(deps.getQuery(), request);
+        await controlApplied(request);
+        const persisted = await persistedOptionsAfter(
+          request,
+          deps.getPersistedOptions(),
+        );
+        if (persisted !== undefined) {
+          deps.setPersistedOptions(persisted);
+        }
+        return data;
+      };
+      // Run after the previous mutation regardless of its outcome; a failed
+      // mutation rejects its own requester without poisoning the chain.
+      const result = mutationChain.then(run, run);
+      mutationChain = result.catch(() => undefined);
+      try {
+        return await result;
+      } finally {
+        releaseQuery();
+      }
+    }
+    if (isControlRead(request)) {
+      const releaseQuery = acquireQuery();
+      try {
+        return await runRead(deps.getQuery(), request);
+      } finally {
+        releaseQuery();
+      }
+    }
     switch (request.type) {
       case "prompt": {
         const releaseQuery = acquireQuery();
@@ -377,48 +412,12 @@ export function createRequestHandler(
         return RESPONSE_SENT;
       }
     }
-    // Everything else is the Query passthrough (DECISION-4), delegated to
-    // sdk-passthrough.ts: mutations emit controlApplied and persist per
-    // DECISION-5; reads emit nothing.
-    if (isControlMutation(request)) {
-      const releaseQuery = acquireQuery();
-      const run = async (): Promise<unknown> => {
-        const data = await applyMutation(deps.getQuery(), request);
-        await controlApplied(request);
-        const persisted = await persistedOptionsAfter(
-          request,
-          deps.getPersistedOptions(),
-        );
-        if (persisted !== undefined) {
-          deps.setPersistedOptions(persisted);
-        }
-        return data;
-      };
-      // Run after the previous mutation regardless of its outcome; a failed
-      // mutation rejects its own requester without poisoning the chain.
-      const result = mutationChain.then(run, run);
-      mutationChain = result.catch(() => undefined);
-      try {
-        return await result;
-      } finally {
-        releaseQuery();
-      }
-    }
     // The socket casts untrusted JSON, so an unrecognized type (e.g. a legacy
     // request from an old CLI) reaches this point despite the exhaustive
-    // static types; reject it explicitly — runRead's switch has no default,
-    // so falling through would answer `ok: true` for a request the daemon
-    // never performed.
-    if (!isControlRead(request)) {
-      throw new Error(
-        `unknown request type: ${(request as { type: string }).type}`,
-      );
-    }
-    const releaseQuery = acquireQuery();
-    try {
-      return await runRead(deps.getQuery(), request);
-    } finally {
-      releaseQuery();
-    }
+    // static types; reject it explicitly rather than answer `ok: true` for a
+    // request the daemon never performed.
+    throw new Error(
+      `unknown request type: ${(request as { type: string }).type}`,
+    );
   };
 }

@@ -6,7 +6,7 @@
 // edit.claude.txt and session-44a0b993.claude.txt).
 
 import type { FileEditOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
-import type { Style } from "../../style.ts";
+import type { Style } from "../../style/index.ts";
 import type { EditInput } from "./generated.ts";
 import { abbreviatePath, stringArg } from "./args.ts";
 import { defaultToolView } from "./default-tool-view.ts";
@@ -15,9 +15,9 @@ import {
   renderCoalesced,
   withHeader,
 } from "./shared-renderings.ts";
-import type { RenderToolResult } from "../../render-types.ts";
 import type { ToolView, ToolPhrases } from "./tool-view.ts";
 import type { ViewBlock } from "../view-rendering.ts";
+import type { ToolResult } from "../../element/index.ts";
 
 interface PatchHunk {
   oldStart: number;
@@ -137,7 +137,7 @@ function countClause(verb: string, count: number, style: Style): string {
  *  undefined when there is nothing to show (pending, error, unreadable
  *  structured result, no change). */
 function changedHunks(
-  result: RenderToolResult | undefined,
+  result: ToolResult | undefined,
 ):
   | { hunks: PatchHunk[]; counts: { added: number; removed: number } }
   | undefined {

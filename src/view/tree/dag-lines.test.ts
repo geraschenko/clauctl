@@ -6,7 +6,7 @@ import {
   type DagLine,
   type DagRow,
 } from "./dag-lines.ts";
-import { formatSize } from "../core/generated/text.ts";
+import { formatSize } from "../../core/generated/text.ts";
 
 function row(
   id: string,

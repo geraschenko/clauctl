@@ -207,7 +207,20 @@ export function sdkMessageOf(event: AgentEvent): SDKMessage | undefined {
     case "sdkMessage":
     case "sessionAppended":
       return event.message;
-    default:
+    case "shutdown":
+    case "userMessageQueued":
+    case "userMessageDequeued":
+    case "compactSent":
+    case "interruptSent":
+    case "controlApplied":
+    case "contextChanged":
+    case "sessionEntry":
+    case "querySessionChanged":
+    case "sessionFileChanged":
+    case "scanComplete":
+    case "trackerAnomaly":
+    case "permissionRequested":
+    case "permissionResolved":
       return undefined;
   }
 }

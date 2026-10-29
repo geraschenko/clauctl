@@ -1,8 +1,8 @@
 /** The entry view of a compaction summary: one plain-text element. */
 
 import { plainTextView, renderingHeader } from "../element-view/index.ts";
-import type { EntryContent } from "../entry-content.ts";
-import { COMPACT_SUMMARY_GLYPH } from "../glyphs.ts";
+import type { EntryContent } from "../element/index.ts";
+import { COMPACT_SUMMARY_GLYPH } from "../style/index.ts";
 import { elementsBody, joinedHeader } from "./element-bodies.ts";
 import type { EntryView } from "./entry-view.ts";
 import { messageTextLength } from "./message-content.ts";

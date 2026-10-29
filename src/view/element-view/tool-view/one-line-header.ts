@@ -12,11 +12,29 @@ type Detail = (typeof CLIP_ORDER)[number];
 type Details = Partial<Record<Detail, string>>;
 
 /** At most `maxChars` display columns, brackets and separators included;
- *  absent parts and their separators are omitted. Over budget, the parts
+ *  absent parts and their separators are omitted. The stop mark comes
+ *  first and is never cut. Over budget, the parts
  *  are clipped in CLIP_ORDER, then the name (a part with under two columns
  *  left is dropped). An error result without a view-set outcome reads
  *  `→ error`. */
 export function oneLineHeader(
+  toolName: string,
+  header: ToolHeader,
+  isError: boolean,
+  maxChars: number,
+): string {
+  if (header.stopMark === undefined) {
+    return bracketedHeader(toolName, header, isError, maxChars);
+  }
+  return `${header.stopMark} ${bracketedHeader(
+    toolName,
+    header,
+    isError,
+    maxChars - visibleWidth(header.stopMark) - 1,
+  )}`;
+}
+
+function bracketedHeader(
   toolName: string,
   header: ToolHeader,
   isError: boolean,

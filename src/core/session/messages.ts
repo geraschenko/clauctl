@@ -40,10 +40,13 @@ export type ControlRecord = Readonly<{
  *  type:"control" records. */
 export type MessageRecord = SessionMessageOnWire | ControlRecord;
 
-function control(entry: SessionEntry, fields: MessageControl): ControlRecord {
+function controlRecord(
+  entry: SessionEntry,
+  messageControl: MessageControl,
+): ControlRecord {
   return {
     type: "control",
-    control: fields,
+    control: messageControl,
     ...(entry.uuid !== undefined && { uuid: entry.uuid }),
     ...(typeof entry.timestamp === "string" && {
       timestamp: entry.timestamp,
@@ -77,7 +80,7 @@ export class MessageProjector {
         if (entry.type === "assistant" && model !== undefined) {
           if (this.lastModel !== undefined && this.lastModel !== model) {
             records.push(
-              control(entry, {
+              controlRecord(entry, {
                 kind: "model_changed",
                 from: this.lastModel,
                 to: model,
@@ -100,7 +103,7 @@ export class MessageProjector {
           return [];
         }
         return [
-          control(entry, {
+          controlRecord(entry, {
             kind: "permission_mode_changed",
             from: previous,
             to: mode,
@@ -112,7 +115,10 @@ export class MessageProjector {
           return [];
         }
         return [
-          control(entry, { kind: "compaction", ...compactionMetadata(entry) }),
+          controlRecord(entry, {
+            kind: "compaction",
+            ...compactionMetadata(entry),
+          }),
         ];
       }
       case "queue-operation": {
@@ -124,8 +130,11 @@ export class MessageProjector {
         ) {
           return [];
         }
-        return [control(entry, { kind: "queued_input", text: entry.content })];
+        return [
+          controlRecord(entry, { kind: "queued_input", text: entry.content }),
+        ];
       }
+      case undefined:
       default:
         return [];
     }

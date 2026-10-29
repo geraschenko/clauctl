@@ -21,8 +21,6 @@ import type {
 } from "../core/session/messages.ts";
 import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
 import { userTextKind } from "../core/session/entry-predicates.ts";
-import type { RenderToolResult } from "../view/render-types.ts";
-import { renderAssistant, toolResultsOfContent } from "../view/sdk-render.ts";
 import {
   type CoalescedClause,
   isCoalescedRun,
@@ -47,6 +45,11 @@ import {
 } from "./sdk-message.ts";
 import { runLine } from "./run-line.ts";
 import type { MessageFormatOptions } from "./types.ts";
+import type { ToolResult } from "../view/element/index.ts";
+import {
+  renderAssistant,
+  toolResultsOfContent,
+} from "../view/element/index.ts";
 
 /** The defaults `format messages`/`format events` apply for omitted flags,
  *  and what tail renders with apart from its `--show` policy — shared so
@@ -141,9 +144,15 @@ function renderMessageBlocks(
         return [];
       }
       return [{ header: undefined, body: genericAnnotation(message) }];
-    default:
+    case "tool_progress":
+    case "auth_status":
+    case "tool_use_summary":
+    case "prompt_suggestion":
+    case "conversation_reset":
       return [{ header: undefined, body: genericAnnotation(message) }];
   }
+  // The CLI can send types beyond the SDK's declared union.
+  return [{ header: undefined, body: genericAnnotation(message) }];
 }
 
 const ASSISTANT_HEADER = "== assistant ==";
@@ -190,7 +199,7 @@ export class MessageFormatter {
   private openSlots: RunSlot[] = [];
   /** A result while its pending call renders with it (the coalesced
    *  decision); removed right after. */
-  private readonly joinedResults = new Map<string, RenderToolResult>();
+  private readonly joinedResults = new Map<string, ToolResult>();
   /** The id of the next `HeldLinesSlot` block. */
   private nextBlockId = 0;
   /** Header of the last speaker-attributed block; a matching next block
@@ -480,8 +489,8 @@ export class MessageFormatter {
 
   /** Puts a result into the open slots: joined to its pending call,
    *  after its held call, or at the end. */
-  private placeResult(result: RenderToolResult): void {
-    const { toolCallId } = result;
+  private placeResult(result: ToolResult): void {
+    const toolCallId = result.toolUseId;
     const heldSlot = (lines: readonly string[]): RunSlot => ({
       kind: "lines",
       header: ASSISTANT_HEADER,

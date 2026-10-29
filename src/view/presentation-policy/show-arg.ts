@@ -24,6 +24,8 @@ const KIND_BY_SHOW_STRING: ReadonlyMap<string, ElementKind> = new Map<
   ["compact-boundary", { kind: "compactBoundary" }],
   ["other", { kind: "other" }],
   ["injected", { kind: "injected" }],
+  ["interrupt", { kind: "interrupt" }],
+  ["control", { kind: "control" }],
 ]);
 
 /** Every kind string `--show` accepts, `<Name>`/`<type>` standing for any
