@@ -1,55 +1,39 @@
 /**
- * Plain-text rendering of individual SDK messages: the piece renderers
- * (assistant elements, tool results via tool-text.ts, run lines via
- * run-line.ts) shared by the messages
- * path (messages.ts) and the events path, plus `formatSdkMessage`, the
- * whole-message assembly `format events` uses. Conversions from SDK shapes
- * reuse src/view/element/sdk-render.ts (single source of truth with the TUI); this
- * file only decides what the text looks like. It generates no ANSI/color
- * (the output is consumed by LLMs); escapes inside tool output pass through.
+ * Plain-text rendering of individual SDK messages: `formatSdkMessage`, the
+ * whole-message assembly `format events` uses (each element at
+ * `eventsLevel`, no runs), and the pieces messages.ts shares (the tool-call
+ * registry, result and annotation lines). It generates no ANSI/color (the
+ * output is consumed by LLMs); escapes inside tool output pass through.
  */
 
 import type { UUID } from "node:crypto";
+import type { BetaMessage } from "@anthropic-ai/sdk/resources/beta/messages/messages.mjs";
 import type {
   SDKAssistantMessage,
   SDKMessage,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { CompactionMetadata } from "../core/session/file.ts";
-import {
-  frameTextKind,
-  type UserTextKind,
-} from "../core/session/entry-predicates.ts";
-import type { RenderAssistant, ToolResult } from "../view/element/index.ts";
-import {
-  renderAssistant,
-  userTurnParts,
-  toolResultsOfContent,
-} from "../view/element/index.ts";
-import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
+import { frameTextKind } from "../core/session/entry-predicates.ts";
 import { oneLine, truncateText } from "../core/generated/text.ts";
 import type { ToolCall } from "../core/session/track-tool-calls.ts";
 import {
-  assistantRenderableElements,
-  type CoalescedClause,
-  isCoalescedRun,
+  assistantElements,
+  type Element,
+  toolResultsOfContent,
+  userMessageElements,
+} from "../view/element/index.ts";
+import {
   type ElementKind,
-  type RenderableElement,
-  renderingBody,
-  renderingHeader,
-  thinkingSummary,
-  type TextRendering,
-  type ToolRendering,
-  type ViewRendering,
+  elementLevel,
+  type HeaderedLevel,
   UNKNOWN_TOOL_CALL,
-  userTurnPartElementKind,
-  userTurnPartView,
-  renderingLines,
 } from "../view/element-view/index.ts";
-import { policyLevel } from "../view/presentation-policy/index.ts";
-import { PLAIN_STYLE } from "../view/style/index.ts";
-import { runLine } from "./run-line.ts";
-import { toolRenderingLines, toolTextLines } from "./tool-text.ts";
+import {
+  type PresentationPolicy,
+  policyLevel,
+} from "../view/presentation-policy/index.ts";
+import { elementOutput } from "./element-output.ts";
 import type { MessageFormatOptions } from "./types.ts";
 
 /**
@@ -82,208 +66,97 @@ export function annotation(content: string): string {
   return `[${truncateText(oneLine(content), ANNOTATION_CHARS)}]`;
 }
 
-/** A result printed apart from its call: through its call's view at the
- *  call's policy level, a run of one at coalesced; undefined when its tool
- *  is hidden. */
-export function toolResultText(
-  result: ToolResult,
-  formatState: FormatState,
-  options: MessageFormatOptions,
-): string | undefined {
-  const call = formatState.toolCalls.get(result.toolUseId) ?? UNKNOWN_TOOL_CALL;
-  const level = policyLevel(options.presentationPolicy, {
-    kind: "tool",
-    name: call.name,
-  });
-  return level === "hidden"
-    ? undefined
-    : toolTextLines(call, level, options.maxToolArgChars, result).join("\n");
+/** The level an element prints at in `format events`: its policy level,
+ *  at least one-line, so every element shows on its own. */
+export function eventsLevel(
+  policy: PresentationPolicy,
+  kind: ElementKind,
+): HeaderedLevel {
+  const level = policyLevel(policy, kind);
+  switch (level) {
+    case "hidden":
+    case "coalesced":
+      return "one-line";
+    case "one-line":
+    case "collapsed":
+    case "expanded":
+      return level;
+  }
 }
 
+/** The element's lines in `format events`, at `eventsLevel` as the
+ *  element raises it (`elementLevel`). */
+function eventsLines(
+  element: Element,
+  options: MessageFormatOptions,
+): string[] {
+  const level = elementLevel(element, (kind) =>
+    eventsLevel(options.presentationPolicy, kind),
+  );
+  return elementOutput(element, level, options.maxToolArgChars).lines;
+}
+
+/** `== user ==` over the user's text, then each result apart from its
+ *  call; undefined when the message prints nothing. */
 function formatUser(
   message: SDKUserMessage,
   formatState: FormatState,
   options: MessageFormatOptions,
 ): string | undefined {
-  const results = toolResultsOfContent(
+  const textLines = userMessageElements(
+    message,
+    frameTextKind(message),
+  ).flatMap((element) => eventsLines(element, options));
+  const resultChunks = toolResultsOfContent(
     message.message.content,
     message.tool_use_result,
+  ).map((result) =>
+    eventsLines(
+      {
+        kind: "toolResult",
+        call: formatState.toolCalls.get(result.toolUseId) ?? UNKNOWN_TOOL_CALL,
+        cwd: undefined,
+        result,
+      },
+      options,
+    ).join("\n"),
   );
-  // Mixed content (text alongside tool_result blocks) renders both; a
-  // results-only or all-hidden message gets no user header.
-  const text = userBody(
-    message.message.content,
-    frameTextKind(message),
-    options,
-  );
-  const chunks = text === "" ? [] : [`== user ==\n${text}`];
-  for (const result of results) {
-    const resultText = toolResultText(result, formatState, options);
-    if (resultText !== undefined) {
-      chunks.push(resultText);
-    }
-  }
+  const chunks = [
+    ...(textLines.length === 0 ? [] : [`== user ==\n${textLines.join("\n")}`]),
+    ...resultChunks,
+  ];
   return chunks.length === 0 ? undefined : chunks.join("\n\n");
 }
 
-/** The user's shown text without the speaker header, through its user-turn
- *  parts ("" for a tool-result carrier or when every part is hidden).
- *  `textKind`: who wrote its text. */
-export function userBody(
-  content: SDKUserMessage["message"]["content"],
-  textKind: UserTextKind,
-  options: MessageFormatOptions,
-): string {
-  return userTurnParts(content)
-    .flatMap((part) => {
-      const level = policyLevel(
-        options.presentationPolicy,
-        userTurnPartElementKind(part, textKind),
-      );
-      if (level === "hidden") {
-        return [];
-      }
-      const rendering = userTurnPartView.render(part, level, {
-        maxChars: DEFAULT_FORMAT_WIDTH,
-      });
-      return rendering.level === "coalesced"
-        ? [runLine([rendering.coalescedClause])]
-        : renderingLines(renderingHeader(rendering), renderingBody(rendering));
-    })
-    .join("\n");
-}
-
-/** An assistant element's rendering as `format` lines, a clause as a run
- *  of one; `kind` says which view rendered it (and so its header type). */
-export function elementLines(
-  kind: ElementKind,
-  rendering: ViewRendering<unknown>,
-  maxToolArgChars: number,
-): string[] {
-  if (rendering.level === "coalesced") {
-    return [runLine([rendering.coalescedClause])];
-  }
-  switch (kind.kind) {
-    case "tool":
-      return toolRenderingLines(
-        kind.name,
-        rendering as ToolRendering,
-        maxToolArgChars,
-        false,
-      );
-    case "thinking": {
-      const thinking = rendering as TextRendering;
-      return [
-        thinkingSummary(renderingHeader(thinking)),
-        ...renderingLines(undefined, renderingBody(thinking)),
-      ];
-    }
-    case "assistantText":
-    case "prompt":
-    case "command":
-    case "injected":
-    case "compactSummary":
-    case "compactBoundary":
-    case "interrupt":
-    case "control":
-    case "attachment":
-    case "other": {
-      const text = rendering as TextRendering;
-      return renderingLines(renderingHeader(text), renderingBody(text));
-    }
-  }
-}
-
-/** The assistant elements of one message as `format` renders them: plain
- *  style, no cwd, the default width; a call renders with `resultOf`'s
- *  result (`assistantBody`, MessageFormatter). */
-export function plainAssistantElements(
-  rendered: RenderAssistant,
-  thinkingSeconds: number | undefined,
-  resultOf: (toolCallId: string) => ToolResult | undefined,
-): RenderableElement[] {
-  return assistantRenderableElements(rendered, {
-    cwd: undefined,
-    maxChars: DEFAULT_FORMAT_WIDTH,
-    style: PLAIN_STYLE,
-    ...(thinkingSeconds === undefined ? {} : { thinkingSeconds }),
-    resultOf,
-  });
-}
-
-/** The assistant lines without the speaker header, runs formed within the
- *  message only (`format events`). Registers tool calls in
- *  `formatState.toolCalls`. */
-export function assistantBody(
-  rendered: RenderAssistant,
-  formatState: FormatState,
-  options: MessageFormatOptions,
-): string {
-  registerToolCalls(rendered, formatState);
-  const lines: string[] = [];
-  let clauses: CoalescedClause[] = [];
-  for (const element of plainAssistantElements(
-    rendered,
-    undefined,
-    () => undefined,
-  )) {
-    const level = policyLevel(options.presentationPolicy, element.kind);
-    if (level === "hidden") {
-      continue;
-    }
-    const rendering = element.render(level);
-    if (rendering.level === "coalesced") {
-      clauses.push(rendering.coalescedClause);
-      continue;
-    }
-    const shown = elementLines(
-      element.kind,
-      rendering,
-      options.maxToolArgChars,
-    );
-    if (shown.length === 0) {
-      continue;
-    }
-    if (isCoalescedRun(clauses)) {
-      lines.push(runLine(clauses));
-      clauses = [];
-    }
-    lines.push(...shown);
-  }
-  if (isCoalescedRun(clauses)) {
-    lines.push(runLine(clauses));
-  }
-  if (rendered.errorMessage !== undefined) {
-    lines.push(`[error: ${rendered.errorMessage}]`);
-  }
-  return lines.join("\n");
-}
-
 export function registerToolCalls(
-  rendered: RenderAssistant,
+  message: BetaMessage,
   formatState: FormatState,
 ): void {
-  for (const block of rendered.content) {
-    if (block.type === "toolCall") {
+  for (const block of message.content) {
+    if (block.type === "tool_use") {
       formatState.toolCalls.set(block.id, {
         name: block.name,
-        input: block.arguments,
+        input: block.input,
       });
     }
   }
 }
 
+/** `== assistant ==` over each element's lines; registers the message's
+ *  calls in `formatState.toolCalls`. */
 function formatAssistant(
   message: SDKAssistantMessage,
   formatState: FormatState,
   options: MessageFormatOptions,
 ): string | undefined {
-  const body = assistantBody(
-    renderAssistant(message.message.content, message.message.stop_reason),
-    formatState,
-    options,
-  );
-  return body === "" ? undefined : `== assistant ==\n${body}`;
+  registerToolCalls(message.message, formatState);
+  const lines = assistantElements(message.message, {
+    cwd: undefined,
+    thinkingSeconds: undefined,
+  }).flatMap((element) => eventsLines(element, options));
+  return lines.length === 0
+    ? undefined
+    : `== assistant ==\n${lines.join("\n")}`;
 }
 
 export function formatResult(message: SDKMessage & { type: "result" }): string {

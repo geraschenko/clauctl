@@ -4,7 +4,7 @@
 import { variadicParsedFlag } from "../core/generated/cli.ts";
 import {
   parseShow,
-  SHOW_FLAG_HELP,
+  POLICY_SYNTAX_HELP,
   type PolicySource,
   type PresentationPolicy,
 } from "../view/presentation-policy/index.ts";
@@ -13,7 +13,11 @@ import {
  *  rules), so a later --show wins over an earlier one whatever their
  *  specificity. A malformed argument fails at parse (UsageError). */
 export const showFlags = {
-  show: variadicParsedFlag(SHOW_FLAG_HELP, parseShow, "kind=level"),
+  show: variadicParsedFlag(
+    `${POLICY_SYNTAX_HELP}. Events show hidden and coalesced elements at one-line`,
+    parseShow,
+    "kind=level",
+  ),
 };
 
 export function policyFromFlags(

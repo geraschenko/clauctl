@@ -11,11 +11,12 @@ import { isAllowFeedback } from "./hook-context.ts";
  *  the rest: their kind). Allow feedback is user input: a hook context
  *  carrying it, and a call absorbing one, rise to at least collapsed
  *  (hidden stays hidden). So does an element whose message stopped
- *  abnormally. */
-export function elementLevel(
+ *  abnormally. It only raises, so a `levelOf` with a narrower `Level`
+ *  keeps it. */
+export function elementLevel<Level extends ExpansionLevel>(
   element: Element,
-  levelOf: (kind: ElementKind) => ExpansionLevel,
-): ExpansionLevel {
+  levelOf: (kind: ElementKind) => Level,
+): Level | "collapsed" {
   const level = levelOf(elementKind(element));
   return level !== "hidden" && risesToCollapsed(element)
     ? atLeastCollapsed(level)
@@ -71,7 +72,9 @@ function risesToCollapsed(element: Element): boolean {
   }
 }
 
-function atLeastCollapsed(level: ExpansionLevel): ExpansionLevel {
+function atLeastCollapsed<Level extends ExpansionLevel>(
+  level: Level,
+): Level | "collapsed" {
   switch (level) {
     case "coalesced":
     case "one-line":

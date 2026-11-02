@@ -1,7 +1,26 @@
-import type {
-  CoalescedClause,
-  RenderableElement,
+/** `format messages`' open run: its slots, which of them print now, and
+ *  how they print. */
+
+import type { Element, ToolElement } from "../view/element/index.ts";
+import {
+  type CoalescedClause,
+  elementLevel,
+  type ExpansionLevel,
+  runSegments,
 } from "../view/element-view/index.ts";
+import { policyLevel } from "../view/presentation-policy/index.ts";
+import { elementOutput } from "./element-output.ts";
+import { runLine } from "./run-line.ts";
+import type { MessageFormatOptions } from "./types.ts";
+
+export const ASSISTANT_HEADER = "== assistant ==";
+
+/** A block of `format messages` output: a speaker header (undefined for
+ *  role-neutral blocks) and a body. */
+export interface FormatBlock {
+  readonly header: string | undefined;
+  readonly body: string;
+}
 
 export interface ClauseSlot {
   readonly kind: "clause";
@@ -10,8 +29,9 @@ export interface ClauseSlot {
 
 export interface PendingCallSlot {
   readonly kind: "pendingCall";
-  readonly toolCallId: string;
-  readonly element: RenderableElement;
+  readonly element: ToolElement;
+  /** Its message's block, where its lines print if its view declines. */
+  readonly blockId: number;
 }
 
 /** Lines that would print as their own block, held while an earlier
@@ -33,3 +53,141 @@ export interface HeldLinesSlot {
  *  call awaiting its result (the view decides once the result is in), or
  *  held lines. */
 export type RunSlot = ClauseSlot | PendingCallSlot | HeldLinesSlot;
+
+export function holdsPendingCall(slots: readonly RunSlot[]): boolean {
+  return slots.some((slot) => slot.kind === "pendingCall");
+}
+
+export interface SlotRelease {
+  readonly released: readonly RunSlot[];
+  readonly open: RunSlot[];
+}
+
+/** The slots that print now: the longest prefix ending at a lines slot,
+ *  before the first pending call and, while one is pending, before the
+ *  first lines slot awaiting its result. */
+export function releaseSlots(slots: readonly RunSlot[]): SlotRelease {
+  const hasPending = holdsPendingCall(slots);
+  const firstHeld = slots.findIndex(
+    (slot) =>
+      slot.kind === "pendingCall" ||
+      (hasPending &&
+        slot.kind === "lines" &&
+        slot.awaitedResultCallId !== undefined),
+  );
+  const free = firstHeld === -1 ? slots : slots.slice(0, firstHeld);
+  const end = free.findLastIndex((slot) => slot.kind === "lines") + 1;
+  return { released: slots.slice(0, end), open: slots.slice(end) };
+}
+
+/** The slots as blocks: a pending call gives what it renders at
+ *  coalesced now; each run prints one run line under ASSISTANT_HEADER;
+ *  consecutive lines slots with one blockId and header print as one
+ *  block. */
+export function slotBlocks(
+  slots: readonly RunSlot[],
+  maxToolArgChars: number,
+): FormatBlock[] {
+  const settled = slots.map((slot): ClauseSlot | HeldLinesSlot => {
+    if (slot.kind !== "pendingCall") {
+      return slot;
+    }
+    const output = elementOutput(slot.element, "coalesced", maxToolArgChars);
+    switch (output.kind) {
+      case "clause":
+        return { kind: "clause", clause: output.clause };
+      case "lines":
+        return {
+          kind: "lines",
+          header: ASSISTANT_HEADER,
+          body: output.lines.join("\n"),
+          blockId: slot.blockId,
+          awaitedResultCallId: undefined,
+        };
+    }
+  });
+  const groups: {
+    header: string | undefined;
+    blockId: number | "run";
+    lines: string[];
+  }[] = [];
+  const append = (
+    header: string | undefined,
+    blockId: number | "run",
+    line: string,
+  ): void => {
+    const last = groups.at(-1);
+    if (last?.blockId === blockId && last.header === header) {
+      last.lines.push(line);
+    } else {
+      groups.push({ header, blockId, lines: [line] });
+    }
+  };
+  for (const segment of runSegments(settled, (slot) =>
+    slot.kind === "clause" ? [slot.clause] : undefined,
+  )) {
+    switch (segment.kind) {
+      case "run":
+        append(ASSISTANT_HEADER, "run", runLine(segment.run));
+        break;
+      case "item":
+        if (segment.item.kind === "lines") {
+          append(segment.item.header, segment.item.blockId, segment.item.body);
+        }
+        break;
+    }
+  }
+  return groups.map(({ header, lines }) => ({
+    header,
+    body: lines.join("\n"),
+  }));
+}
+
+/** The element's level in `format messages`: its policy level, raised as
+ *  the element demands (`elementLevel`). */
+export function messagesLevel(
+  element: Element,
+  options: MessageFormatOptions,
+): ExpansionLevel {
+  return elementLevel(element, (kind) =>
+    policyLevel(options.presentationPolicy, kind),
+  );
+}
+
+/** An assistant message's elements at their policy levels: hidden or
+ *  lineless adds nothing, a coalesced call a pending slot, a clause a
+ *  clause slot, other lines a lines slot under ASSISTANT_HEADER in
+ *  `blockId` (a call's awaiting its result). */
+export function assistantSlots(
+  elements: readonly Element[],
+  blockId: number,
+  options: MessageFormatOptions,
+): RunSlot[] {
+  return elements.flatMap((element): RunSlot[] => {
+    const level = messagesLevel(element, options);
+    if (level === "hidden") {
+      return [];
+    }
+    if (level === "coalesced" && element.kind === "tool") {
+      return [{ kind: "pendingCall", element, blockId }];
+    }
+    const output = elementOutput(element, level, options.maxToolArgChars);
+    switch (output.kind) {
+      case "clause":
+        return [{ kind: "clause", clause: output.clause }];
+      case "lines":
+        return output.lines.length === 0
+          ? []
+          : [
+              {
+                kind: "lines",
+                header: ASSISTANT_HEADER,
+                body: output.lines.join("\n"),
+                blockId,
+                awaitedResultCallId:
+                  element.kind === "tool" ? element.toolCallId : undefined,
+              },
+            ];
+    }
+  });
+}

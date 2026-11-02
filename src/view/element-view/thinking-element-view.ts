@@ -5,13 +5,14 @@ import type { ThinkingElement } from "../element/index.ts";
 import type { Style } from "../style/index.ts";
 import type { ShownLevel } from "./expansion-level.ts";
 import { COLLAPSED_TEXT_LINES } from "./text-view.ts";
-import { displayThinkingSeconds } from "./thinking-phrase.ts";
 import type { TextRendering, ViewBlock } from "./view-rendering.ts";
 
 const TEXT_REDACTED = "(text redacted)";
 
 /** One-line and above: `Thought for N tokens (Ns)` over the text (the
- *  first COLLAPSED_TEXT_LINES lines at collapsed). Coalesced: a clause
+ *  first COLLAPSED_TEXT_LINES lines at collapsed); the seconds floored and
+ *  omitted at 0, since a message's later entries follow its first at
+ *  once. Coalesced: a clause
  *  whose amount is the message's thinking tokens, counted once per
  *  message (`amountKey`: each of a message's entries carries its full
  *  usage, tests/sdk/api-message-facts.test.ts). */
@@ -33,10 +34,13 @@ export function renderThinking(
       },
     };
   }
-  const seconds = element.apiMessageFacts.thinkingSeconds;
+  const wholeSeconds =
+    element.thinkingSeconds === undefined
+      ? 0
+      : Math.floor(element.thinkingSeconds);
   const header = [
     `Thought${tokens === undefined ? "" : ` for ${style.bold(String(tokens))} tokens`}`,
-    ...(seconds === undefined ? [] : [`(${displayThinkingSeconds(seconds)}s)`]),
+    ...(wholeSeconds === 0 ? [] : [`(${wholeSeconds}s)`]),
   ].join(" ");
   if (level === "one-line") {
     return { level, header, nextLevelShowsMore: true };

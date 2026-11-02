@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import {
+  DEFAULT_SOURCE,
+  parseShow,
+} from "../view/presentation-policy/index.ts";
 import { DEFAULT_MESSAGE_FORMAT_OPTIONS } from "./messages.ts";
 import { formatSdkMessage, newFormatState } from "./sdk-message.ts";
 
@@ -37,25 +41,37 @@ function readResult(isError: boolean): SDKMessage {
   } as unknown as SDKMessage;
 }
 
-test("events: a coalesced call prints its pending clause, its result a run of one", () => {
+test("events: a coalesced call prints its one-line header, its result the result row", () => {
   const formatState = newFormatState();
   const options = DEFAULT_MESSAGE_FORMAT_OPTIONS;
   assert.equal(
     formatSdkMessage(readCall, formatState, options),
-    "== assistant ==\n[Reading 1 file]",
+    "== assistant ==\n[Read: a.ts]",
   );
   assert.equal(
     formatSdkMessage(readResult(false), formatState, options),
-    "[Read 1 file]",
+    "[Read: ok]",
   );
 });
 
-test("events: a failed coalesced call's result prints at collapsed", () => {
+test("events: an error result prints at its call's level raised to one-line", () => {
   const formatState = newFormatState();
   const options = DEFAULT_MESSAGE_FORMAT_OPTIONS;
   formatSdkMessage(readCall, formatState, options);
   assert.equal(
     formatSdkMessage(readResult(true), formatState, options),
-    "[Read: a.ts → error]\n⤷ boom",
+    "[Read → error: boom]",
+  );
+});
+
+test("events: a hidden element prints at one-line", () => {
+  const formatState = newFormatState();
+  const options = {
+    ...DEFAULT_MESSAGE_FORMAT_OPTIONS,
+    presentationPolicy: [DEFAULT_SOURCE, parseShow("tool:Read=hidden")],
+  };
+  assert.equal(
+    formatSdkMessage(readCall, formatState, options),
+    "== assistant ==\n[Read: a.ts]",
   );
 });

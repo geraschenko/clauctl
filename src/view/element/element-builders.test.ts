@@ -39,11 +39,10 @@ test("assistantElements: blocks in order with the message's facts; redacted thin
     id: "msg_1",
     usage: message.usage,
     stopReason: "max_tokens",
-    thinkingSeconds: 3,
   };
   assert.deepEqual(elements, [
-    { kind: "thinking", text: "", apiMessageFacts },
-    { kind: "thinking", text: "", apiMessageFacts },
+    { kind: "thinking", text: "", thinkingSeconds: 3, apiMessageFacts },
+    { kind: "thinking", text: "", thinkingSeconds: 3, apiMessageFacts },
     { kind: "assistantText", text: "hello", apiMessageFacts },
     {
       kind: "tool",
@@ -58,12 +57,15 @@ test("assistantElements: blocks in order with the message's facts; redacted thin
 
 test("assistantElements: unknown seconds and a null stop reason stay absent and null", () => {
   const [element] = assistantElements(
-    betaMessage([{ type: "text", text: "x", citations: null }], null),
+    betaMessage(
+      [{ type: "thinking", thinking: "hmm", signature: "sig" }],
+      null,
+    ),
     { cwd: undefined, thinkingSeconds: undefined },
   );
-  assert.ok(element?.kind === "assistantText");
+  assert.ok(element?.kind === "thinking");
   assert.equal(element.apiMessageFacts.stopReason, null);
-  assert.ok(!("thinkingSeconds" in element.apiMessageFacts));
+  assert.ok(!("thinkingSeconds" in element));
 });
 
 function userEntry(content: unknown): SessionEntry {

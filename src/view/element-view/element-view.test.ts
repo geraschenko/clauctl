@@ -19,7 +19,6 @@ function apiMessageFacts(
   id: string,
   thinkingTokens: number | undefined,
   stopReason: string | null = "end_turn",
-  thinkingSeconds?: number,
 ): ApiMessageFacts {
   const usage = {
     input_tokens: 1,
@@ -27,34 +26,41 @@ function apiMessageFacts(
     output_tokens_details:
       thinkingTokens === undefined ? null : { thinking_tokens: thinkingTokens },
   } as unknown as BetaUsage;
-  return {
-    id,
-    usage,
-    stopReason,
-    ...(thinkingSeconds !== undefined && { thinkingSeconds }),
-  };
+  return { id, usage, stopReason };
 }
 
-const thinking = (text: string, message: ApiMessageFacts): ThinkingElement => ({
+const thinking = (
+  text: string,
+  message: ApiMessageFacts,
+  thinkingSeconds?: number,
+): ThinkingElement => ({
   kind: "thinking",
   text,
+  ...(thinkingSeconds !== undefined && { thinkingSeconds }),
   apiMessageFacts: message,
 });
 
-test("thinking headers give the message's tokens and seconds, each where known", () => {
-  const header = (message: ApiMessageFacts): string | undefined =>
+test("thinking headers give the message's tokens and the block's whole seconds, each where known", () => {
+  const header = (
+    message: ApiMessageFacts,
+    thinkingSeconds?: number,
+  ): string | undefined =>
     renderingHeader(
-      elementView.render(thinking("hmm", message), "one-line", CONTEXT),
+      elementView.render(
+        thinking("hmm", message, thinkingSeconds),
+        "one-line",
+        CONTEXT,
+      ),
     );
   assert.equal(
-    header(apiMessageFacts("m", 1234, "end_turn", 5.4)),
+    header(apiMessageFacts("m", 1234), 5.4),
     "Thought for 1234 tokens (5s)",
   );
-  assert.equal(
-    header(apiMessageFacts("m", undefined, "end_turn", 5)),
-    "Thought (5s)",
-  );
+  assert.equal(header(apiMessageFacts("m", undefined), 5), "Thought (5s)");
   assert.equal(header(apiMessageFacts("m", 7)), "Thought for 7 tokens");
+  // A message's later entries follow its first at once: under a second
+  // shows no duration.
+  assert.equal(header(apiMessageFacts("m", 7), 0.4), "Thought for 7 tokens");
 });
 
 test("redacted thinking shows that its text is redacted", () => {

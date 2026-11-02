@@ -103,7 +103,9 @@ Each presentation takes these in its step (format: 3, tree: 4, TUI: 5).
   only, or a `redacted_thinking` block) shows where today it is
   dropped: its header gives the token count, its body reads only
   `(text redacted)`.
-- **Thinking amounts.** Headers read `Thought for 1234 tokens (5s)`; in
+- **Thinking amounts.** Headers read `Thought for 1234 tokens (5s)`,
+  the seconds the block's own (its record's timestamp delta), omitted
+  when they floor to 0 (claude shows a sub-second duration as `1s`); in
   `format` (step 3) a thinking element prints `[thinking] Thought for
   1234 tokens (5s)` over its body. A coalesced line reads `Thought for
   1234 tokens` (tokens only), summing each API message's count once per
@@ -120,6 +122,10 @@ Each presentation takes these in its step (format: 3, tree: 4, TUI: 5).
   (step 5), as `format` and the tree do.
 - **Controls** (`format messages`: model and permission-mode changes,
   queued input) take a policy level (one-line in both presets);
+  queued input's text is cut at the header width
+  (`DEFAULT_FORMAT_WIDTH`, 100), not `ANNOTATION_CHARS` (80): it is
+  informational, the full message shows when it is dequeued (Anton,
+  2026-11-02);
   compaction reads `context compacted (a → b tokens,
   auto)` everywhere.
 - **A result apart from its call** (`format events`) prints like the
@@ -190,8 +196,6 @@ export interface ApiMessageFacts {
   /** Raw; null on live frames and on interrupted messages (written
    *  with partial usage). */
   readonly stopReason: string | null;
-  /** From the entries' timestamps, when known. */
-  readonly thinkingSeconds?: number;
 }
 
 export interface ThinkingElement {
@@ -199,6 +203,10 @@ export interface ThinkingElement {
   /** Empty when the API redacted the text: a thinking block with only a
    *  signature, or a `redacted_thinking` block. */
   readonly text: string;
+  /** The block's own duration when known: its entry's timestamp minus
+   *  the previous record's (each entry is written as its block ends), so
+   *  the figures of a message's blocks add up. */
+  readonly thinkingSeconds?: number;
   readonly apiMessageFacts: ApiMessageFacts;
 }
 
@@ -213,8 +221,9 @@ export interface AssistantTextElement {
 export interface ToolElement {
   readonly kind: "tool";
   readonly toolCallId: string;
-  /** The message that made the call; undefined when the stream never
-   *  showed the call. */
+  /** The message that made the call; undefined when the builder never saw
+   *  it (the stream never showed the call, or `format messages` prints a
+   *  result apart from its call). */
   readonly apiMessageFacts: ApiMessageFacts | undefined;
   /** UNKNOWN_TOOL_CALL when the stream never showed the call. */
   readonly call: ToolCall;
@@ -351,7 +360,8 @@ export function elementLevel(
 
 The raises apply to `levelOf`'s result: "hidden" means `levelOf` gave
 hidden. A stop reason is abnormal when it is a string other than
-`end_turn` and `tool_use` (null is not abnormal). Two consequences:
+`end_turn`, `tool_use`, `pause_turn` and `compaction` (null is not
+abnormal). Two consequences:
 
 - In `format events`, whose `levelOf` never gives hidden, an element
   whose message stopped abnormally is always at least collapsed.
@@ -455,9 +465,11 @@ Step 2 renders a `thinking` element inside `elementView`, reading its
 `apiMessageFacts` for tokens and seconds. Its one-line and collapsed headers
 read `Thought for N tokens (Ns)`. N is the message's
 `usage.output_tokens_details.thinking_tokens`, worded as the message's
-figure; `(Ns)` is `apiMessageFacts.thinkingSeconds`. Without
+figure; `(Ns)` is the element's `thinkingSeconds`, floored. Without
 `thinking_tokens` the `for N tokens` phrase is omitted; without
-`thinkingSeconds` the `(Ns)` is. Display never uses `output_tokens`.
+`thinkingSeconds`, or when it floors to 0, the `(Ns)` is (a message's
+later entries follow its first at once, so only its first block shows a
+duration). Display never uses `output_tokens`.
 When `text` is empty the body reads only `(text redacted)`; the figure
 is only in the header. Its coalesced clause's phrase gives tokens only
 (`amountKey` above). `TextRendering`'s doc allows thinking's header at
@@ -626,7 +638,9 @@ through `renderResult`.
 ## Decisions
 
 - **D1, abnormal stops.** A stop reason is abnormal when it is any raw
-  value but `end_turn` and `tool_use`. There is no notice element and no
+  value but `end_turn`, `tool_use`, `pause_turn` (a routine pause in a
+  long server-tool turn) and `compaction` (the server's compaction stop;
+  Anton, 2026-11-02). There is no notice element and no
   policy key for it: each element built from the message carries the
   reason at the start of its header, red and bold. Every
   element of the message shows it, so placement needs no lookahead and
@@ -1160,23 +1174,60 @@ capture how the claude CLI shows image and document results.
         `elementView.render`.
   - [x] `DeepReadonly` replaced by type-fest's `ReadonlyDeep` (a dev
         dependency: type-only imports are erased).
-- [ ] Step 3: `format` on elements.
-  - [ ] Task 3.1: `HeaderedLevel`, the `ViewRendering` rule;
+- [x] Before step 3 (Anton, 2026-11-02): `pause_turn` and `compaction`
+      are normal stops (abnormal-stop.ts, element-level.test.ts);
+      `thinkingSeconds` moved from `ApiMessageFacts` to `ThinkingElement`
+      (the record's own delta), its `(Ns)` omitted when it floors to 0
+      (element-view.test.ts); queued input's cut at the header width
+      accepted (Behaviour changes; pinned in task 3.4). Today's `format`
+      prints `[error: …]` only for `refusal`; `max_tokens` and
+      `model_context_window_exceeded` first show in step 3.
+- [x] Step 3: `format` on elements (2026-11-02; reviewer 2c783f5a, then Anton).
+  - [x] Task 3.1: `HeaderedLevel`, the `ViewRendering` rule;
         `elementOutput`. Unexport `isCoalescedRun` once `printSlots` and
-        `assistantBody` stop calling it.
-  - [ ] Task 3.2: message-run.ts (`releaseSlots`, `slotBlocks`,
-        `holdsPendingCall`, `assistantSlots`); `MessageFormatter` on
-        elements: joined results as data, `joinedResults` gone; controls
-        as elements. Deletes `plainAssistantElements` and `elementLines`
-        (`elementOutput` replaces it), and messages.ts's uses of
-        `assistantBody` and sdk-message.ts's `toolResultText`.
-  - [ ] Task 3.3: `format events` on elements (`eventsLevel`, results as
-        `toolResult` elements through `renderResult`, no runs); the
-        `--show` help. Deletes `assistantBody`, sdk-message.ts's
-        `toolResultText` and `formatUser`'s result loop.
-  - [ ] Task 3.4: tests: message-run, the behaviour changes, the
-        interrupt-record test, the interrupt marker at one-line;
-        `npm run ready`.
+        `assistantBody` stop calling it (moves to 3.2/3.3). Done:
+        `HeaderedLevel` in expansion-level.ts (exported from the barrel);
+        the rule was already in view-rendering.ts's doc;
+        src/format/element-output.ts over `Element` (a tool's `isError`
+        from its result), with element-output.test.ts.
+  - [x] Task 3.2: message-run.ts (`releaseSlots`, `slotBlocks`,
+        `holdsPendingCall`, `assistantSlots`, `messagesLevel`);
+        `MessageFormatter` on elements: joined results as data,
+        `joinedResults` gone; unjoined results as `tool` elements
+        (`apiMessageFacts` undefined: the registry keeps only the call);
+        user text via `userMessageElements`; controls as elements;
+        `[error: …]` gone. message-run.test.ts; the interrupt-record
+        test. Deviations: `plainAssistantElements` and `elementLines`
+        stay until 3.3, since `assistantBody` (`format events`) still
+        uses them; the control view cut `[queued: …]` with its closing
+        bracket and no `…` (`oneLinePrefix` leaves the ellipsis to the
+        sink), now cut inside the brackets with `truncateText`.
+        Thinking tests are on tokens (coalesced lines carry no seconds).
+  - [x] `format` never cut a one-line view's header (text, user part,
+        other, interrupt marker): up to maxChars + 1 characters without
+        `…`, predating step 3. `elementOutput` now cuts it with
+        `truncateText`, as the tree's `element-bodies.ts` does (Anton,
+        2026-11-02); `oneLinePrefix`'s doc comment (in pictl) says it is
+        not finished output.
+  - [x] Task 3.3: `format events` on elements: `eventsLevel` (hidden
+        and coalesced → one-line), results as `toolResult` elements (the
+        result row: `[Read: ok]`, `[Read → error: boom]`), no runs;
+        `elementLevel` is generic in its level type, since it only
+        raises, so events keep `HeaderedLevel`. The events sentence of
+        the `--show` help lives in commands/show-flag.ts (all its users
+        print events). Deleted `assistantBody`, `plainAssistantElements`,
+        `elementLines`, `userBody`, `toolResultText`; `isCoalescedRun`
+        unexported.
+  - [x] Task 3.4: tests: the stop mark (text's mark alone, a coalesced
+        call rising), `pause_turn` unmarked, redacted thinking, the
+        queued width (100), the interrupt record, events' one-line
+        hidden element; `npm run ready` green.
+  - [x] Reviewer 2c783f5a on the step 3 diff (approved): a joined call's decline
+        took a fresh blockId, splitting declined calls of one message
+        into blocks (fixed: it keeps the pending slot's; test added);
+        the `slotBlocks` decline test added; renames. The SPEC's
+        `ToolElement.apiMessageFacts` comment now names results printed
+        apart from their calls (Anton, 2026-11-02).
 - [ ] Hook-event SDK test suite (alongside; before steps 4–5 settle
       hook contexts).
   - [ ] SDK tests of every hook event (payload shape, `toolUseID`, when
@@ -1189,6 +1240,10 @@ capture how the claude CLI shows image and document results.
 - [ ] Step 5: TUI components on elements.
   - [ ] Write step 5's spec (elements-as-data/); derisk, approval.
   - [ ] Implement it: render-types.ts gone.
+  - [ ] The TUI hands `ThinkingElement.thinkingSeconds` the per-record
+        figure (today it computes its own: transcript.ts
+        `setThinkingSeconds`); `displayThinkingSeconds`' 1s minimum goes
+        with its last reader, so a duration flooring to 0 shows nowhere.
   - [ ] Remove `TextViewContext.thinkingSeconds` and the seconds phrase
         (`thinkingPhrase`) with their last reader,
         `hiddenThinkingLabel`; `CoalescedClause`'s doc names thinking's

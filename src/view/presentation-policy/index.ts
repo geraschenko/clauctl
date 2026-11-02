@@ -14,4 +14,4 @@ export {
   PRESETS,
   READ_ONLY_TOOLS,
 } from "./presets.ts";
-export { parseShow, SHOW_FLAG_HELP } from "./show-arg.ts";
+export { parseShow, POLICY_SYNTAX_HELP } from "./show-arg.ts";

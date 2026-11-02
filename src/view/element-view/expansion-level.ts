@@ -15,3 +15,6 @@ export type ExpansionLevel = (typeof EXPANSION_LEVELS)[number];
 /** Every block view's level: a host skips a hidden element instead of
  *  rendering it. */
 export type ShownLevel = Exclude<ExpansionLevel, "hidden">;
+
+/** The levels that render a header: every shown level above coalesced. */
+export type HeaderedLevel = Exclude<ShownLevel, "coalesced">;

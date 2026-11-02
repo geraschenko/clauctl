@@ -5,7 +5,7 @@ export type RunSegment<Item> =
   | { readonly kind: "run"; readonly run: CoalescedRun }
   | { readonly kind: "item"; readonly item: Item };
 
-export function isCoalescedRun(
+function isCoalescedRun(
   clauses: readonly CoalescedClause[],
 ): clauses is CoalescedRun {
   return clauses.length > 0;

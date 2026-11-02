@@ -1,10 +1,10 @@
 /**
  * Incremental renderer for canonical message records (`format messages` and
- * the default tail/prompt streams). Individual pieces (tool-call lines,
- * result summaries) render via the shared sdk-message.ts; this file owns the
- * stream driver: speaker headers, blank-line separation, runs of
- * coalesced elements, control-record rendering, and the
- * trailing cursor line. Lenient — unknown message types degrade to the
+ * the default tail/prompt streams). Elements print through elementOutput
+ * and the open run through message-run.ts; this file owns the stream
+ * driver: which elements each record gives, speaker headers, blank-line
+ * separation, joining results to pending calls, and the trailing cursor
+ * line. Lenient — unknown message types degrade to the
  * generic annotation rather than being rejected. The events path
  * (`format events`, `--type events`) deliberately does not share this
  * driver; it renders event-per-record through EventFormatter.
@@ -21,34 +21,37 @@ import type {
 } from "../core/session/messages.ts";
 import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
 import { userTextKind } from "../core/session/entry-predicates.ts";
+import { elementOutput } from "./element-output.ts";
 import {
-  type CoalescedClause,
-  isCoalescedRun,
-} from "../view/element-view/index.ts";
-import type { HeldLinesSlot, PendingCallSlot, RunSlot } from "./message-run.ts";
+  ASSISTANT_HEADER,
+  assistantSlots,
+  type FormatBlock,
+  type HeldLinesSlot,
+  holdsPendingCall,
+  messagesLevel,
+  releaseSlots,
+  type RunSlot,
+  slotBlocks,
+} from "./message-run.ts";
+import { DEFAULT_POLICY } from "../view/presentation-policy/index.ts";
+import { UNKNOWN_TOOL_CALL } from "../view/element-view/index.ts";
+import { runLine } from "./run-line.ts";
 import {
-  DEFAULT_POLICY,
-  policyLevel,
-} from "../view/presentation-policy/index.ts";
-import {
-  annotation,
-  assistantBody,
-  elementLines,
-  plainAssistantElements,
   registerToolCalls,
-  userBody,
   formatResult,
   genericAnnotation,
   newFormatState,
-  toolResultText,
   type FormatState,
 } from "./sdk-message.ts";
-import { runLine } from "./run-line.ts";
 import type { MessageFormatOptions } from "./types.ts";
-import type { ToolResult } from "../view/element/index.ts";
 import {
-  renderAssistant,
+  assistantElements,
+  type CompactBoundaryElement,
+  type ControlElement,
+  type Element,
+  type ToolResult,
   toolResultsOfContent,
+  userMessageElements,
 } from "../view/element/index.ts";
 
 /** The defaults `format messages`/`format events` apply for omitted flags,
@@ -60,79 +63,111 @@ export const DEFAULT_MESSAGE_FORMAT_OPTIONS: MessageFormatOptions = {
   maxToolArgChars: DEFAULT_FORMAT_WIDTH,
 };
 
-function renderControl(control: MessageControl): string {
-  switch (control.kind) {
-    case "model_changed":
-      return `[model: ${control.from} -> ${control.to}]`;
-    case "permission_mode_changed":
-      return `[permission-mode: ${control.from} -> ${control.to}]`;
-    case "compaction": {
-      const parts = [
-        ...(control.trigger === undefined ? [] : [control.trigger]),
-        ...(control.preTokens === undefined
-          ? []
-          : [`${control.preTokens} preTokens`]),
-      ];
-      return parts.length === 0
-        ? "[compaction]"
-        : `[compaction: ${parts.join(", ")}]`;
-    }
-    case "queued_input":
-      return annotation(`queued: ${control.text}`);
+/** The element's lines at its `format messages` level, a clause as a run
+ *  of one; none when hidden. */
+function shownLines(element: Element, options: MessageFormatOptions): string[] {
+  const level = messagesLevel(element, options);
+  if (level === "hidden") {
+    return [];
+  }
+  const output = elementOutput(element, level, options.maxToolArgChars);
+  switch (output.kind) {
+    case "clause":
+      return [runLine([output.clause])];
+    case "lines":
+      return output.lines;
   }
 }
 
-/** A speaker header plus body; header-less blocks (controls, results
- *  one-liner, cursor) are role-neutral and never affect header
- *  suppression. */
-interface RenderedBlock {
-  readonly header: string | undefined;
-  readonly body: string;
+function controlElement(
+  control: MessageControl,
+): CompactBoundaryElement | ControlElement {
+  switch (control.kind) {
+    case "compaction":
+      return {
+        kind: "compactBoundary",
+        trigger: control.trigger,
+        preTokens: control.preTokens,
+        postTokens: undefined,
+      };
+    case "model_changed":
+    case "permission_mode_changed":
+    case "queued_input":
+      return { kind: "control", control };
+  }
 }
 
-/** The messages-path blocks of one SDK message. Tool results are user-role
- *  in the protocol but assistant-side activity conceptually: they count as
- *  `== assistant ==`, so a result directly after a real user message
- *  reasserts the assistant header. */
-function renderMessageBlocks(
-  message: SDKMessage,
+/** A control's role-neutral block; none when hidden. */
+function controlBlocks(
+  control: MessageControl,
+  options: MessageFormatOptions,
+): FormatBlock[] {
+  const lines = shownLines(controlElement(control), options);
+  return lines.length === 0
+    ? []
+    : [{ header: undefined, body: lines.join("\n") }];
+}
+
+/** The user's shown text as one `== user ==` block; none for a
+ *  tool-result carrier or when every part is hidden. */
+function userTextBlocks(
+  message: SDKUserMessage,
+  options: MessageFormatOptions,
+): FormatBlock[] {
+  // Message records are stored entries (entryToSessionMessage).
+  const lines = userMessageElements(message, userTextKind(message)).flatMap(
+    (element) => shownLines(element, options),
+  );
+  return lines.length === 0
+    ? []
+    : [{ header: "== user ==", body: lines.join("\n") }];
+}
+
+/** A result printed apart from its call: the call's `tool` element with
+ *  the result, at its level. */
+function unjoinedResultLines(
+  result: ToolResult,
   formatState: FormatState,
   options: MessageFormatOptions,
-): RenderedBlock[] {
+): string[] {
+  return shownLines(
+    {
+      kind: "tool",
+      toolCallId: result.toolUseId,
+      apiMessageFacts: undefined,
+      call: formatState.toolCalls.get(result.toolUseId) ?? UNKNOWN_TOOL_CALL,
+      cwd: undefined,
+      result,
+      hookContexts: [],
+    },
+    options,
+  );
+}
+
+/** The messages-path blocks of one non-assistant SDK message. Tool results
+ *  are user-role in the protocol but assistant-side activity
+ *  conceptually: they count as `== assistant ==`, so a result directly
+ *  after a real user message reasserts the assistant header. */
+function renderMessageBlocks(
+  message: Exclude<SDKMessage, SDKAssistantMessage>,
+  formatState: FormatState,
+  options: MessageFormatOptions,
+): FormatBlock[] {
   switch (message.type) {
     case "user": {
       if ("isReplay" in message && message.isReplay) {
         return [];
       }
-      const results = toolResultsOfContent(
+      const resultBlocks = toolResultsOfContent(
         message.message.content,
         message.tool_use_result,
-      );
-      // Message records are stored entries (entryToSessionMessage).
-      const text = userBody(
-        message.message.content,
-        userTextKind(message),
-        options,
-      );
-      const blocks: RenderedBlock[] = [];
-      if (text !== "") {
-        blocks.push({ header: "== user ==", body: text });
-      }
-      for (const result of results) {
-        const body = toolResultText(result, formatState, options);
-        if (body !== undefined) {
-          blocks.push({ header: ASSISTANT_HEADER, body });
-        }
-      }
-      return blocks;
-    }
-    case "assistant": {
-      const body = assistantBody(
-        renderAssistant(message.message.content, message.message.stop_reason),
-        formatState,
-        options,
-      );
-      return body === "" ? [] : [{ header: ASSISTANT_HEADER, body }];
+      ).flatMap((result): FormatBlock[] => {
+        const lines = unjoinedResultLines(result, formatState, options);
+        return lines.length === 0
+          ? []
+          : [{ header: ASSISTANT_HEADER, body: lines.join("\n") }];
+      });
+      return [...userTextBlocks(message, options), ...resultBlocks];
     }
     case "result":
       return [{ header: undefined, body: formatResult(message) }];
@@ -154,8 +189,6 @@ function renderMessageBlocks(
   // The CLI can send types beyond the SDK's declared union.
   return [{ header: undefined, body: genericAnnotation(message) }];
 }
-
-const ASSISTANT_HEADER = "== assistant ==";
 
 /** Bracketed lines (`[...]`) are self-delimiting; any other non-blank line
  *  is raw text whose boundary with a following same-speaker block would be
@@ -197,9 +230,6 @@ export class MessageFormatter {
   /** The open run in print order: its clauses, its coalesced calls
    *  awaiting results, and the lines held behind them. */
   private openSlots: RunSlot[] = [];
-  /** A result while its pending call renders with it (the coalesced
-   *  decision); removed right after. */
-  private readonly joinedResults = new Map<string, ToolResult>();
   /** The id of the next `HeldLinesSlot` block. */
   private nextBlockId = 0;
   /** Header of the last speaker-attributed block; a matching next block
@@ -232,11 +262,11 @@ export class MessageFormatter {
       return absorbed;
     }
     this.trackTimestamp(record);
-    const blocks =
+    const blocks: FormatBlock[] =
       record.type === "control"
-        ? [{ header: undefined, body: renderControl(record.control) }]
+        ? controlBlocks(record.control, this.options)
         : renderMessageBlocks(
-            record as SDKMessage,
+            record as Exclude<SDKMessage, SDKAssistantMessage>,
             this.formatState,
             this.options,
           );
@@ -244,7 +274,7 @@ export class MessageFormatter {
     // any other record flushes it.
     if (
       (record.type === "control" || blocks.length === 0) &&
-      this.openSlots.some((slot) => slot.kind === "pendingCall")
+      holdsPendingCall(this.openSlots)
     ) {
       for (const block of blocks) {
         this.openSlots.push({
@@ -305,84 +335,17 @@ export class MessageFormatter {
     return output;
   }
 
-  /** Prints the slots nothing holds back: the longest prefix ending at
-   *  held lines before the first pending call (and, while one is pending,
-   *  the first held call awaiting its result). Later clauses stay open. */
+  /** Prints the slots nothing holds back (`releaseSlots`); later slots
+   *  stay open. */
   private release(): string {
-    const hasPending = this.openSlots.some(
-      (slot) => slot.kind === "pendingCall",
-    );
-    const firstHeld = this.openSlots.findIndex(
-      (slot) =>
-        slot.kind === "pendingCall" ||
-        (hasPending &&
-          slot.kind === "lines" &&
-          slot.awaitedResultCallId !== undefined),
-    );
-    const free =
-      firstHeld === -1 ? this.openSlots : this.openSlots.slice(0, firstHeld);
-    const end = free.findLastIndex((slot) => slot.kind === "lines") + 1;
-    const output = this.printSlots(this.openSlots.slice(0, end));
-    this.openSlots = this.openSlots.slice(end);
-    return output;
+    const { released, open } = releaseSlots(this.openSlots);
+    this.openSlots = open;
+    return this.printSlots(released);
   }
 
-  /** Clause and pending slots (their pending clauses) print as run lines;
-   *  held lines sharing a block id print as one block. */
   private printSlots(slots: readonly RunSlot[]): string {
-    const groups: {
-      header: string | undefined;
-      blockId: number | "run";
-      lines: string[];
-    }[] = [];
-    let clauses: CoalescedClause[] = [];
-    const append = (
-      header: string | undefined,
-      blockId: number | "run",
-      lines: readonly string[],
-    ): void => {
-      const last = groups.at(-1);
-      if (last?.blockId === blockId && last.header === header) {
-        last.lines.push(...lines);
-      } else {
-        groups.push({ header, blockId, lines: [...lines] });
-      }
-    };
-    const endClauses = (): void => {
-      if (isCoalescedRun(clauses)) {
-        append(ASSISTANT_HEADER, "run", [runLine(clauses)]);
-        clauses = [];
-      }
-    };
-    for (const slot of slots) {
-      if (slot.kind === "clause") {
-        clauses.push(slot.clause);
-        continue;
-      }
-      if (slot.kind === "pendingCall") {
-        const rendering = slot.element.render("coalesced");
-        if (rendering.level === "coalesced") {
-          clauses.push(rendering.coalescedClause);
-          continue;
-        }
-        endClauses();
-        append(
-          ASSISTANT_HEADER,
-          "run",
-          elementLines(
-            slot.element.kind,
-            rendering,
-            this.options.maxToolArgChars,
-          ),
-        );
-        continue;
-      }
-      endClauses();
-      append(slot.header, slot.blockId, [slot.body]);
-    }
-    endClauses();
-    return groups
-      .map(({ header, lines }) => this.block(header, lines.join("\n")))
+    return slotBlocks(slots, this.options.maxToolArgChars)
+      .map(({ header, body }) => this.block(header, body))
       .join("");
   }
 
@@ -395,69 +358,14 @@ export class MessageFormatter {
         ? (timestampMs - this.previousTimestampMs) / 1000
         : undefined;
     this.trackTimestamp(record);
-    const rendered = renderAssistant(
-      record.message.content,
-      record.message.stop_reason,
+    registerToolCalls(record.message, this.formatState);
+    this.openSlots.push(
+      ...assistantSlots(
+        assistantElements(record.message, { cwd: undefined, thinkingSeconds }),
+        this.nextBlockId++,
+        this.options,
+      ),
     );
-    registerToolCalls(rendered, this.formatState);
-    let blockId = this.nextBlockId++;
-    const hold = (
-      lines: readonly string[],
-      awaitedResultCallId?: string,
-    ): void => {
-      this.openSlots.push({
-        kind: "lines",
-        header: ASSISTANT_HEADER,
-        body: lines.join("\n"),
-        blockId,
-        awaitedResultCallId,
-      });
-    };
-    const pushRunSlot = (slot: RunSlot): void => {
-      this.openSlots.push(slot);
-      blockId = this.nextBlockId++;
-    };
-    const elements = plainAssistantElements(
-      rendered,
-      thinkingSeconds,
-      (toolCallId) => this.joinedResults.get(toolCallId),
-    );
-    elements.forEach((element, index) => {
-      const contentBlock = rendered.content[index]!;
-      const level = policyLevel(this.options.presentationPolicy, element.kind);
-      if (level === "hidden") {
-        return;
-      }
-      if (level === "coalesced" && contentBlock.type === "toolCall") {
-        pushRunSlot({
-          kind: "pendingCall",
-          toolCallId: contentBlock.id,
-          element,
-        });
-        return;
-      }
-      const rendering = element.render(level);
-      if (rendering.level === "coalesced") {
-        pushRunSlot({ kind: "clause", clause: rendering.coalescedClause });
-        return;
-      }
-      const shown = elementLines(
-        element.kind,
-        rendering,
-        this.options.maxToolArgChars,
-      );
-      if (shown.length === 0) {
-        return;
-      }
-      if (contentBlock.type === "toolCall") {
-        hold(shown, contentBlock.id);
-      } else {
-        hold(shown);
-      }
-    });
-    if (rendered.errorMessage !== undefined) {
-      hold([`[error: ${rendered.errorMessage}]`]);
-    }
     return this.release();
   }
 
@@ -467,9 +375,8 @@ export class MessageFormatter {
     const message = record as SDKUserMessage;
     if (
       ("isReplay" in message && message.isReplay) ||
-      !this.openSlots.some((slot) => slot.kind === "pendingCall") ||
-      userBody(message.message.content, userTextKind(message), this.options) !==
-        ""
+      !holdsPendingCall(this.openSlots) ||
+      userTextBlocks(message, this.options).length !== 0
     ) {
       return undefined;
     }
@@ -491,45 +398,37 @@ export class MessageFormatter {
    *  after its held call, or at the end. */
   private placeResult(result: ToolResult): void {
     const toolCallId = result.toolUseId;
-    const heldSlot = (lines: readonly string[]): RunSlot => ({
+    const heldSlot = (
+      lines: readonly string[],
+      blockId: number,
+    ): HeldLinesSlot => ({
       kind: "lines",
       header: ASSISTANT_HEADER,
       body: lines.join("\n"),
-      blockId: this.nextBlockId++,
+      blockId,
       awaitedResultCallId: undefined,
     });
     const resultSlots = (): RunSlot[] => {
-      const text = toolResultText(result, this.formatState, this.options);
-      return text === undefined ? [] : [heldSlot([text])];
+      const lines = unjoinedResultLines(result, this.formatState, this.options);
+      return lines.length === 0 ? [] : [heldSlot(lines, this.nextBlockId++)];
     };
     const pendingIndex = this.openSlots.findIndex(
-      (slot) => slot.kind === "pendingCall" && slot.toolCallId === toolCallId,
+      (slot) =>
+        slot.kind === "pendingCall" && slot.element.toolCallId === toolCallId,
     );
-    if (pendingIndex !== -1) {
-      const { element } = this.openSlots[pendingIndex] as PendingCallSlot;
-      this.joinedResults.set(toolCallId, result);
-      const rendering = element.render("coalesced");
-      this.joinedResults.delete(toolCallId);
-      if (rendering.level === "coalesced") {
-        this.openSlots[pendingIndex] = {
-          kind: "clause",
-          clause: rendering.coalescedClause,
-        };
-        return;
-      }
-      // The view declined (an error): the call without its result, at the
-      // level the view chose with the result, then the result.
-      const callLines = elementLines(
-        element.kind,
-        element.render(rendering.level),
+    const pendingSlot = this.openSlots[pendingIndex];
+    if (pendingSlot?.kind === "pendingCall") {
+      // Joined as data: a clause, or on a decline the call with its result
+      // once, at the declined level, in its message's block.
+      const output = elementOutput(
+        { ...pendingSlot.element, result },
+        "coalesced",
         this.options.maxToolArgChars,
       );
-      this.openSlots.splice(
-        pendingIndex,
-        1,
-        heldSlot(callLines),
-        ...resultSlots(),
-      );
+      this.openSlots[pendingIndex] =
+        output.kind === "clause"
+          ? { kind: "clause", clause: output.clause }
+          : heldSlot(output.lines, pendingSlot.blockId);
       return;
     }
     const heldIndex = this.openSlots.findIndex(
@@ -540,11 +439,11 @@ export class MessageFormatter {
       this.openSlots.push(...resultSlots());
       return;
     }
-    const held = this.openSlots[heldIndex] as HeldLinesSlot;
+    const heldLinesSlot = this.openSlots[heldIndex] as HeldLinesSlot;
     this.openSlots.splice(
       heldIndex,
       1,
-      { ...held, awaitedResultCallId: undefined },
+      { ...heldLinesSlot, awaitedResultCallId: undefined },
       ...resultSlots(),
     );
   }

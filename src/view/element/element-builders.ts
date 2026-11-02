@@ -22,6 +22,8 @@ import { userTurnParts } from "./sdk-render.ts";
 export interface AssistantMessageFacts {
   /** The agent's cwd (calls' paths abbreviate against it). */
   readonly cwd: string | undefined;
+  /** The input's own duration (an entry's: its timestamp minus the
+   *  previous record's), given to its thinking blocks. */
   readonly thinkingSeconds: number | undefined;
 }
 
@@ -37,17 +39,27 @@ export function assistantElements(
     id: message.id,
     usage: message.usage,
     stopReason: message.stop_reason,
-    ...(facts.thinkingSeconds === undefined
-      ? {}
-      : { thinkingSeconds: facts.thinkingSeconds }),
   };
+  const thinkingSeconds =
+    facts.thinkingSeconds === undefined
+      ? {}
+      : { thinkingSeconds: facts.thinkingSeconds };
   return message.content.flatMap(
     (block): (ThinkingElement | AssistantTextElement | ToolElement)[] => {
       switch (block.type) {
         case "thinking":
-          return [{ kind: "thinking", text: block.thinking, apiMessageFacts }];
+          return [
+            {
+              kind: "thinking",
+              text: block.thinking,
+              ...thinkingSeconds,
+              apiMessageFacts,
+            },
+          ];
         case "redacted_thinking":
-          return [{ kind: "thinking", text: "", apiMessageFacts }];
+          return [
+            { kind: "thinking", text: "", ...thinkingSeconds, apiMessageFacts },
+          ];
         case "text":
           return [{ kind: "assistantText", text: block.text, apiMessageFacts }];
         case "tool_use":

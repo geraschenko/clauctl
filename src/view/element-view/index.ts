@@ -19,6 +19,7 @@ export {
   EXPANSION_LEVELS,
   type ExpansionLevel,
   type ShownLevel,
+  type HeaderedLevel,
 } from "./expansion-level.ts";
 export {
   blockElementKind,
@@ -55,11 +56,7 @@ export {
   assistantRenderableElements,
 } from "./assistant-renderable-elements.ts";
 export { type CoalescedRun, coalescedLine } from "./coalesced-line.ts";
-export {
-  isCoalescedRun,
-  type RunSegment,
-  runSegments,
-} from "./run-segments.ts";
+export { type RunSegment, runSegments } from "./run-segments.ts";
 export { type RenderableElement } from "./renderable-element.ts";
 export { elementLevel } from "./element-level.ts";
 export {

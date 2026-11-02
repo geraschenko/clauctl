@@ -50,10 +50,35 @@ function user(content: unknown): SessionEntry {
   return entry({ type: "user", message: { role: "user", content } });
 }
 
-function assistant(content: unknown[], model = "claude-fable-5"): SessionEntry {
+let messageCount = 0;
+
+/** An assistant entry; `message.id` names its API message (an API
+ *  message's entries share it), fresh by default. */
+function assistant(
+  content: unknown[],
+  model = "claude-fable-5",
+  message: {
+    id?: string;
+    thinkingTokens?: number;
+    stopReason?: string;
+  } = {},
+): SessionEntry {
   return entry({
     type: "assistant",
-    message: { role: "assistant", model, content, stop_reason: null },
+    message: {
+      id: message.id ?? `msg_${++messageCount}`,
+      role: "assistant",
+      model,
+      content,
+      stop_reason: message.stopReason ?? null,
+      usage: {
+        input_tokens: 1,
+        output_tokens: 1,
+        ...(message.thinkingTokens !== undefined && {
+          output_tokens_details: { thinking_tokens: message.thinkingTokens },
+        }),
+      },
+    },
   });
 }
 
@@ -292,7 +317,7 @@ test("permission-mode entries render change controls only", () => {
   assert.equal(output, "[permission-mode: auto -> plan]\n");
 });
 
-test("compact_boundary renders a compaction control", () => {
+test("compact_boundary renders as the context compacted", () => {
   const boundary = entry({
     type: "system",
     subtype: "compact_boundary",
@@ -300,11 +325,11 @@ test("compact_boundary renders a compaction control", () => {
   });
   assert.equal(
     format([boundary]),
-    `[compaction: manual, 12345 preTokens]\n\n[cursor: ${boundary.uuid}]\n`,
+    `context compacted (12k tokens, manual)\n\n[cursor: ${boundary.uuid}]\n`,
   );
   assert.equal(
     formatBody([entry({ type: "system", subtype: "compact_boundary" })]),
-    "[compaction]\n",
+    "context compacted\n",
   );
 });
 
@@ -314,6 +339,7 @@ test("queued input renders as a truncated one-line annotation", () => {
     { type: "queue-operation", operation: "enqueue", content: long },
   ] as SessionEntry[]);
   assert.match(output, /^\[queued: start x+…\]\n$/u);
+  assert.equal(output.trimEnd().length, 100);
 });
 
 test("empty stream renders nothing, uuid-less stream gets no cursor", () => {
@@ -350,6 +376,63 @@ test("mixed text and tool_result content renders both", () => {
   );
 });
 
+test("an interrupt record with a result flushes the run: its marker prints, its result apart", () => {
+  const output = formatBody([
+    assistant([toolUse("r1", "Read", { file_path: "a.ts" })]),
+    user([
+      { type: "tool_result", tool_use_id: "r1", content: "partial" },
+      { type: "text", text: "[Request interrupted by user for tool use]" },
+    ]),
+  ]);
+  assert.equal(
+    output,
+    "== assistant ==\n[Reading 1 file]\n\n" +
+      "== user ==\n[Request interrupted by user for tool use]\n\n" +
+      "== assistant ==\n[Read 1 file]\n",
+  );
+});
+
+test("an abnormal stop marks each element's header; a coalesced call rises to collapsed", () => {
+  const output = formatBody([
+    assistant(
+      [
+        { type: "text", text: "partial" },
+        toolUse("r1", "Read", { file_path: "a.ts" }),
+      ],
+      undefined,
+      { stopReason: "max_tokens" },
+    ),
+  ]);
+  assert.equal(
+    output,
+    "== assistant ==\n[max_tokens]\npartial\n[max_tokens] [Read: a.ts]\n",
+  );
+});
+
+test("pause_turn is a normal stop: no mark", () => {
+  const output = formatBody([
+    assistant([{ type: "text", text: "searching" }], undefined, {
+      stopReason: "pause_turn",
+    }),
+  ]);
+  assert.equal(output, "== assistant ==\nsearching\n");
+});
+
+test("redacted thinking prints its token count over the redaction", () => {
+  const output = formatBody(
+    [
+      assistant([{ type: "redacted_thinking", data: "x" }], undefined, {
+        thinkingTokens: 12,
+      }),
+    ],
+    { presentationPolicy: [DEFAULT_SOURCE, parseShow("thinking=collapsed")] },
+  );
+  assert.equal(
+    output,
+    "== assistant ==\n[thinking] Thought for 12 tokens\n(text redacted)\n",
+  );
+});
+
 test("the SDKMessage long tail gets a generic type/subtype one-liner", () => {
   const formatState = newFormatState();
   const noSubtype = { type: "rare_variant" } as unknown as SDKMessage;
@@ -374,25 +457,27 @@ function timestamped(fields: SessionEntry, epochMs: number): SessionEntry {
   return { ...fields, timestamp: new Date(epochMs).toISOString() };
 }
 
-test("a run line merges the views' clauses across messages, thinking time summed", () => {
+test("a run line merges the views' clauses across messages, thinking tokens summed", () => {
   const output = formatBody(
     [
-      timestamped(user("go"), 1000),
-      timestamped(
-        assistant([
+      user("go"),
+      assistant(
+        [
           { type: "thinking", thinking: "..." },
           toolUse("r1", "Read", { file_path: "a.ts" }),
-        ]),
-        3000,
+        ],
+        undefined,
+        { thinkingTokens: 100 },
       ),
-      timestamped(toolResult("r1", "ok"), 3100),
-      timestamped(
-        assistant([
+      toolResult("r1", "ok"),
+      assistant(
+        [
           { type: "thinking", thinking: "..." },
           toolUse("r2", "Read", { file_path: "b.ts" }),
           toolUse("g1", "Grep", { pattern: "TODO" }),
-        ]),
-        5400,
+        ],
+        undefined,
+        { thinkingTokens: 300 },
       ),
       toolResult("r2", "ok"),
       toolResult("g1", "match"),
@@ -403,12 +488,12 @@ test("a run line merges the views' clauses across messages, thinking time summed
   assert.equal(
     output,
     "== user ==\ngo\n\n" +
-      "== assistant ==\n[Thought for 4s, read 2 files, used Grep 1 time]\n\n" +
+      "== assistant ==\n[Thought for 400 tokens, read 2 files, used Grep 1 time]\n\n" +
       "== user ==\ndone\n",
   );
 });
 
-test("coalescing renders bare thought when no duration is computable", () => {
+test("coalescing renders bare thought without a thinking token count", () => {
   const output = formatBody(
     [assistant([{ type: "thinking", thinking: "..." }])],
     { presentationPolicy: THINKING_COALESCED },
@@ -416,30 +501,40 @@ test("coalescing renders bare thought when no duration is computable", () => {
   assert.equal(output, "== assistant ==\n[Thought]\n");
 });
 
-test("a coalesced call with an error result prints alone at collapsed, then its result", () => {
+test("a coalesced call with an error result prints once, with its result", () => {
   const output = formatBody([
     assistant([toolUse("r1", "Read", { file_path: "a.ts" })]),
     toolResult("r1", "boom", true),
   ]);
-  assert.equal(
-    output,
-    "== assistant ==\n[Read: a.ts]\n\n[Read: a.ts → error]\n⤷ boom\n",
-  );
+  assert.equal(output, "== assistant ==\n[Read: a.ts → error]\n⤷ boom\n");
 });
 
-test("thinking blocks at collapsed render one per block", () => {
+test("thinking blocks at collapsed render one per block, each with its record's seconds", () => {
   const output = formatBody(
     [
-      assistant([
-        { type: "thinking", thinking: "first" },
-        { type: "thinking", thinking: "second" },
-      ]),
+      timestamped(user("go"), 1000),
+      timestamped(
+        assistant([{ type: "thinking", thinking: "first" }], undefined, {
+          id: "msg_split",
+          thinkingTokens: 12,
+        }),
+        5000,
+      ),
+      timestamped(
+        assistant([{ type: "thinking", thinking: "second" }], undefined, {
+          id: "msg_split",
+          thinkingTokens: 12,
+        }),
+        5400,
+      ),
     ],
     { presentationPolicy: [DEFAULT_SOURCE, parseShow("thinking=collapsed")] },
   );
   assert.equal(
     output,
-    "== assistant ==\n[thinking]\nfirst\n[thinking]\nsecond\n",
+    "== user ==\ngo\n\n" +
+      "== assistant ==\n[thinking] Thought for 12 tokens (4s)\nfirst\n\n" +
+      "== assistant ==\n[thinking] Thought for 12 tokens\nsecond\n",
   );
 });
 
@@ -566,21 +661,52 @@ test("a result record flushes a pending call with its pending clause", () => {
   assert.match(output, /^== assistant ==\n\[Reading 1 file\]\n\n\[result: /u);
 });
 
-test("a message's thinking blocks count its thinking time once", () => {
+test("an API message's thinking tokens count once across its entries", () => {
   const output = formatBody(
     [
-      timestamped(user("go"), 1000),
-      timestamped(
-        assistant([
-          { type: "thinking", thinking: "first" },
-          { type: "thinking", thinking: "second" },
-        ]),
-        5000,
-      ),
+      user("go"),
+      assistant([{ type: "thinking", thinking: "first" }], undefined, {
+        id: "msg_split",
+        thinkingTokens: 100,
+      }),
+      assistant([{ type: "thinking", thinking: "second" }], undefined, {
+        id: "msg_split",
+        thinkingTokens: 100,
+      }),
     ],
     { presentationPolicy: THINKING_COALESCED },
   );
-  assert.equal(output, "== user ==\ngo\n\n== assistant ==\n[Thought for 4s]\n");
+  assert.equal(
+    output,
+    "== user ==\ngo\n\n== assistant ==\n[Thought for 100 tokens]\n",
+  );
+});
+
+test("declined calls of one message print in its block", () => {
+  const output = formatBody([
+    assistant([
+      toolUse("r1", "Read", { file_path: "a.ts" }),
+      toolUse("r2", "Read", { file_path: "b.ts" }),
+    ]),
+    user([
+      {
+        type: "tool_result",
+        tool_use_id: "r1",
+        content: "boom",
+        is_error: true,
+      },
+      {
+        type: "tool_result",
+        tool_use_id: "r2",
+        content: "bang",
+        is_error: true,
+      },
+    ]),
+  ]);
+  assert.equal(
+    output,
+    "== assistant ==\n[Read: a.ts → error]\n⤷ boom\n[Read: b.ts → error]\n⤷ bang\n",
+  );
 });
 
 test("an error result splits its run: the run so far, the call and result, a new run", () => {
@@ -603,7 +729,7 @@ test("an error result splits its run: the run so far, the call and result, a new
   ]);
   assert.equal(
     output,
-    "== assistant ==\n[Read 1 file]\n\n[Read: b.ts]\n\n" +
+    "== assistant ==\n[Read 1 file]\n\n" +
       "[Read: b.ts → error]\n⤷ boom\n\n== assistant ==\n[Read 1 file]\n",
   );
 });
@@ -640,7 +766,7 @@ test("lines after a pending coalesced call are held; a held call's result follow
     output,
     "== user ==\ngo\n\n" +
       "== assistant ==\n" +
-      "[Thought for 1s, read 1 file]\n\n" +
+      "[Thought, read 1 file]\n\n" +
       "[Bash: ls]\n\n" +
       "[Bash: 2 lines, 7 bytes]\n\n" +
       "[Read 1 file]\n\n" +

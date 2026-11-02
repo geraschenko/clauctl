@@ -143,7 +143,7 @@ test("another hook's context does not raise", () => {
   );
 });
 
-test("an abnormal stop raises; end_turn, tool_use and null do not", () => {
+test("an abnormal stop raises; end_turn, tool_use, pause_turn, compaction and null do not", () => {
   const text = (stopReason: string | null): Element => ({
     kind: "assistantText",
     text: "hi",
@@ -156,7 +156,13 @@ test("an abnormal stop raises; end_turn, tool_use and null do not", () => {
     elementLevel(read({ apiMessageFacts: message("max_tokens") }), coalesced),
     "collapsed",
   );
-  for (const normal of ["end_turn", "tool_use", null]) {
+  for (const normal of [
+    "end_turn",
+    "tool_use",
+    "pause_turn",
+    "compaction",
+    null,
+  ]) {
     assert.equal(elementLevel(text(normal), coalesced), "coalesced");
   }
   assert.equal(

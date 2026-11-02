@@ -59,8 +59,6 @@ export interface ApiMessageFacts {
   /** Raw; null on live frames and on interrupted messages (written
    *  with partial usage). */
   readonly stopReason: string | null;
-  /** From the entries' timestamps, when known. */
-  readonly thinkingSeconds?: number;
 }
 
 export interface ThinkingElement {
@@ -68,6 +66,10 @@ export interface ThinkingElement {
   /** Empty when the API redacted the text: a thinking block with only a
    *  signature, or a `redacted_thinking` block. */
   readonly text: string;
+  /** The block's own duration when known: its entry's timestamp minus the
+   *  previous record's (each entry is written as its block ends), so the
+   *  figures of a message's blocks add up. */
+  readonly thinkingSeconds?: number;
   readonly apiMessageFacts: ApiMessageFacts;
 }
 
@@ -82,8 +84,9 @@ export interface AssistantTextElement {
 export interface ToolElement {
   readonly kind: "tool";
   readonly toolCallId: string;
-  /** The message that made the call; undefined when the stream never
-   *  showed the call. */
+  /** The message that made the call; undefined when the builder never saw
+   *  it (the stream never showed the call, or `format messages` prints a
+   *  result apart from its call). */
   readonly apiMessageFacts: ApiMessageFacts | undefined;
   /** UNKNOWN_TOOL_CALL when the stream never showed the call. */
   readonly call: ToolCall;

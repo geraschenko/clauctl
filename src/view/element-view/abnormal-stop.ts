@@ -5,21 +5,28 @@ import type { ApiMessageFacts } from "../element/index.ts";
 import type { Style } from "../style/index.ts";
 import type { TextRendering } from "./view-rendering.ts";
 
-/** The message's stop reason when it is abnormal: any raw reason but
- *  `end_turn` and `tool_use`; undefined for those, for null (live frames,
- *  interrupted messages: tests/sdk/api-message-facts.test.ts) and without
- *  a message. */
+/** The message's stop reason when it is abnormal: any raw reason but the
+ *  normal ones (`pause_turn` is a routine pause in a long server-tool
+ *  turn, `compaction` the server's compaction stop); undefined for those,
+ *  for null (live frames, interrupted messages:
+ *  tests/sdk/api-message-facts.test.ts) and without a message. */
 export function abnormalStopReason(
   apiMessageFacts: ApiMessageFacts | undefined,
 ): string | undefined {
   const stopReason = apiMessageFacts?.stopReason;
   return stopReason === undefined ||
     stopReason === null ||
-    stopReason === "end_turn" ||
-    stopReason === "tool_use"
+    NORMAL_STOP_REASONS.has(stopReason)
     ? undefined
     : stopReason;
 }
+
+const NORMAL_STOP_REASONS: ReadonlySet<string> = new Set([
+  "end_turn",
+  "tool_use",
+  "pause_turn",
+  "compaction",
+]);
 
 interface StopMark {
   readonly text: string;

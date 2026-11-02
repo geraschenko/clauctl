@@ -39,8 +39,9 @@ const SHOW_KIND_STRINGS: readonly string[] = [
   "attachment:*",
 ];
 
-/** The `--show` flag's help: its syntax, presets, kinds and levels. */
-export const SHOW_FLAG_HELP = `Presentation level: <kind>=<level>, or a preset (${[...PRESETS.keys()].join(", ")}); repeatable, later wins. Kinds: ${SHOW_KIND_STRINGS.join(", ")}. Levels: ${EXPANSION_LEVELS.join(", ")}`;
+/** The `--show` syntax: rules, presets, kinds and levels; a command's
+ *  flag help adds what its output does with the levels. */
+export const POLICY_SYNTAX_HELP = `Presentation level: <kind>=<level>, or a preset (${[...PRESETS.keys()].join(", ")}); repeatable, later wins. Kinds: ${SHOW_KIND_STRINGS.join(", ")}. Levels: ${EXPANSION_LEVELS.join(", ")}`;
 
 function parsePattern(text: string): KindPattern {
   if (text === "*") {
