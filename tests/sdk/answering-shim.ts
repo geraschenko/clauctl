@@ -69,12 +69,26 @@ function singleBlockStream(
     .join("");
 }
 
-/** A one-word assistant reply with stop_reason end_turn. */
-function syntheticStream(model: string): string {
+/** An end_turn reply with one text block, for a non-streaming request. */
+function textMessage(model: string, text: string): object {
+  return {
+    id: SYNTHETIC_MESSAGE_ID,
+    type: "message",
+    role: "assistant",
+    model,
+    content: [{ type: "text", text }],
+    stop_reason: "end_turn",
+    stop_sequence: null,
+    usage: { input_tokens: 1, output_tokens: 1 },
+  };
+}
+
+/** An end_turn reply with one text block, streamed. */
+function textStream(model: string, text: string): string {
   return singleBlockStream(
     model,
     { type: "text", text: "" },
-    { type: "text_delta", text: "ok" },
+    { type: "text_delta", text },
     "end_turn",
   );
 }
@@ -94,9 +108,28 @@ export function toolUseStream(
   );
 }
 
-/** Overrides the synthetic reply to one /v1/messages request: the SSE body
- *  to send, or undefined for the synthetic end_turn reply. */
-export type ShimReply = (body: unknown) => string | undefined;
+/** An API error response: HTTP `status` with the API's error body. */
+export interface ApiErrorReply {
+  status: number;
+  /** The API's `error.type`, such as `invalid_request_error`. */
+  errorType: string;
+  message: string;
+}
+
+/** An end_turn reply with one text block, streamed or whole as the
+ *  request asks. */
+export interface TextReply {
+  text: string;
+}
+
+const SYNTHETIC_REPLY: TextReply = { text: "ok" };
+
+/** Overrides the synthetic reply to one /v1/messages request: an SSE body
+ *  (for a streaming request), a text reply, an API error, or undefined
+ *  for the synthetic one-word reply. */
+export type ShimReply = (
+  body: unknown,
+) => string | TextReply | ApiErrorReply | undefined;
 
 function recordedHeaders(
   headers: http.IncomingHttpHeaders,
@@ -115,8 +148,8 @@ function recordedHeaders(
   );
 }
 
-/** Listens on 127.0.0.1; answers /v1/messages with `reply`'s stream or the
- *  synthetic one, everything else with an empty 200. */
+/** Listens on 127.0.0.1; answers /v1/messages with `reply`'s answer or
+ *  the synthetic one, everything else with an empty 200. */
 export function startAnsweringShim(
   reply: ShimReply = () => undefined,
 ): Promise<AnsweringShim> {
@@ -136,13 +169,40 @@ export function startAnsweringShim(
       }
       const path = req.url ?? "";
       requests.push({ path, headers: recordedHeaders(req.headers), body });
-      if (path.startsWith("/v1/messages") && !path.includes("count_tokens")) {
-        const model = (body as { model?: string } | null)?.model ?? "unknown";
-        res.writeHead(200, {
-          "content-type": "text/event-stream",
-          "cache-control": "no-cache",
-        });
-        res.end(reply(body) ?? syntheticStream(model));
+      const isMessages =
+        path.startsWith("/v1/messages") && !path.includes("count_tokens");
+      const { model = "unknown", stream } = (body ?? {}) as {
+        model?: string;
+        stream?: boolean;
+      };
+      if (isMessages) {
+        const replied = reply(body) ?? SYNTHETIC_REPLY;
+        if (typeof replied === "string") {
+          res.writeHead(200, {
+            "content-type": "text/event-stream",
+            "cache-control": "no-cache",
+          });
+          res.end(replied);
+        } else if ("text" in replied && stream === true) {
+          res.writeHead(200, {
+            "content-type": "text/event-stream",
+            "cache-control": "no-cache",
+          });
+          res.end(textStream(model, replied.text));
+        } else if ("text" in replied) {
+          // Non-streaming requests: setModel's model validation, the
+          // auto-mode classifier.
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify(textMessage(model, replied.text)));
+        } else {
+          res.writeHead(replied.status, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              type: "error",
+              error: { type: replied.errorType, message: replied.message },
+            }),
+          );
+        }
       } else {
         res.writeHead(200, { "content-type": "application/json" });
         res.end("{}");

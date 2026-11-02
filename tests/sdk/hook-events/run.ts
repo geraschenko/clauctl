@@ -1,0 +1,485 @@
+// One hook-events session: hook.ts registered as a command hook (flag
+// settings) on all of the SDK's HOOK_EVENTS, the answering shim answering
+// every request, and what the session left behind returned as a HookRun.
+
+import type { UUID } from "node:crypto";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  watch,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  type CanUseTool,
+  HOOK_EVENTS,
+  type HookEvent,
+  type HookInput,
+  type Options,
+  type Query,
+  query,
+  type SDKMessage,
+  type SDKUserMessage,
+} from "@anthropic-ai/claude-agent-sdk";
+import {
+  readSessionEntries,
+  type SessionEntry,
+  sessionFilePath,
+} from "../../../src/core/session/file.ts";
+import {
+  type ApiErrorReply,
+  type CapturedRequest,
+  type ShimReply,
+  startAnsweringShim,
+} from "../answering-shim.ts";
+import { baseEnv, makeConfigDir } from "../harness.ts";
+
+const HOOK_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "hook.ts");
+export const ELICIT_SERVER = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "elicit-server.mjs",
+);
+/** A model with mid-conversation system messages: hook text reaches it as
+ *  system blocks. */
+export const GATED_MODEL = "claude-fable-5-1";
+export const HAIKU = "claude-haiku-4-5-20251001";
+/** A subagent's conversation starts with this; scriptedReply leaves it
+ *  to the shim's "ok". */
+export const SUBTASK_PROMPT = "SUBTASK: say ok";
+/** A step whose turn never ends (a blocked prompt may start none) ends the
+ *  run's input. */
+const STEP_TIMEOUT_MS = 30_000;
+const SESSION_TIMEOUT_MS = 240_000;
+const HOOK_WAIT_MS = 15_000;
+
+/** An API error the CLI does not retry: HTTP 400. */
+export const API_ERROR: ApiErrorReply = {
+  status: 400,
+  errorType: "invalid_request_error",
+  message: "probe error",
+};
+
+/** hook.ts's output modes: the kinds of hook output. */
+export type HookMode =
+  "additional-context" | "stdout" | "system-message" | "exit2" | "exit1";
+
+/** What a scenario's callbacks can see of the running session. */
+export interface RunContext {
+  cwd: string;
+  /** Resolves once hook.ts has logged `event`. */
+  waitForHook(event: HookEvent): Promise<void>;
+}
+
+export interface PromptContext extends RunContext {
+  session: Query;
+}
+
+export interface ScenarioPrompt {
+  text: string;
+  /** Runs before the prompt is sent (a settings rewrite, setModel, …). */
+  before?: (context: PromptContext) => Promise<void>;
+}
+
+export interface HookScenario {
+  /** Names the scratch config dir. */
+  name: string;
+  mode: HookMode;
+  /** The only events hook.ts answers in `mode`; absent: every event. */
+  answeredEvents?: readonly HookEvent[];
+  setup?: (cwd: string) => void;
+  prompts: readonly ScenarioPrompt[];
+  reply?: ShimReply;
+  /** Extra query options; `env` is merged into the base env. */
+  options?: Options;
+  /** Absent: allow everything. `undefined`: no callback. A factory, so
+   *  the Notification trigger can hold a permission prompt until its
+   *  hook fires. */
+  canUseTool?: ((context: RunContext) => CanUseTool) | undefined;
+}
+
+/** How a prompt's `before` went: PreModelSwitch's exit 2 makes
+ *  `setModel` reject. */
+export type BeforeOutcome =
+  { kind: "done" } | { kind: "rejected"; error: string };
+
+/** How a prompt's turn ended: its result, or none within the step
+ *  timeout, which ends the run's input. */
+export type PromptEnd = "result" | "timeout";
+
+export interface PromptOutcome {
+  /** Undefined for a prompt without `before`. */
+  before: BeforeOutcome | undefined;
+  end: PromptEnd;
+}
+
+/** The run's scratch paths, which projections normalize. */
+export interface RunPaths {
+  cwd: string;
+  configDir: string;
+  hookLog: string;
+  /** hook.ts's command line, which `/compact`'s output names. */
+  hookCommand: string;
+}
+
+export interface SubagentTranscript {
+  agentId: string;
+  entries: readonly SessionEntry[];
+}
+
+export interface HookRun {
+  sessionId: string | undefined;
+  paths: RunPaths;
+  /** Every hook call, in order, as hook.ts logged it. */
+  hookCalls: readonly HookCall[];
+  /** The main session file. */
+  entries: readonly SessionEntry[];
+  /** In the order the subagents started. */
+  subagentTranscripts: readonly SubagentTranscript[];
+  frames: readonly SDKMessage[];
+  /** /v1/messages requests (count_tokens excluded). */
+  requests: readonly CapturedRequest[];
+  /** One per prompt sent, in order; a timeout is the last. */
+  promptOutcomes: readonly PromptOutcome[];
+  /** What the query's iteration threw, if anything, prefixed with the
+   *  session timeout when the run closed the session. */
+  sessionError: string | undefined;
+}
+
+/** A line of hook.ts's log. */
+export interface HookCall {
+  key: string;
+  /** Whether this is the key's first call (the one hook.ts answers). */
+  first: boolean;
+  input: HookInput;
+}
+
+/** One content block of a scripted assistant message. */
+interface ScriptedBlock {
+  start: object;
+  delta: object;
+}
+
+/** SSE events of an assistant message with `blocks`. */
+export function messageStream(
+  model: string,
+  blocks: readonly ScriptedBlock[],
+  stopReason: "end_turn" | "tool_use",
+): string {
+  const events: [string, object][] = [
+    [
+      "message_start",
+      {
+        message: {
+          id: `msg_probe_${Math.random().toString(36).slice(2)}`,
+          type: "message",
+          role: "assistant",
+          model,
+          content: [],
+          stop_reason: null,
+          stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 1 },
+        },
+      },
+    ],
+    ...blocks.flatMap(({ start, delta }, index): [string, object][] => [
+      ["content_block_start", { index, content_block: start }],
+      ["content_block_delta", { index, delta }],
+      ["content_block_stop", { index }],
+    ]),
+    [
+      "message_delta",
+      {
+        delta: { stop_reason: stopReason, stop_sequence: null },
+        usage: { output_tokens: 1 },
+      },
+    ],
+    ["message_stop", {}],
+  ];
+  return events
+    .map(
+      ([type, data]) =>
+        `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`,
+    )
+    .join("");
+}
+
+export function toolUse(
+  id: string,
+  name: string,
+  input: unknown,
+): ScriptedBlock {
+  return {
+    start: { type: "tool_use", id, name, input: {} },
+    delta: { type: "input_json_delta", partial_json: JSON.stringify(input) },
+  };
+}
+
+/** A scripted tool call: `[id, name, input]`. */
+export type ScriptedCall = readonly [id: string, name: string, input: unknown];
+
+/** One step of the main agent's script: the reply to the request whose
+ *  messages since the last assistant turn contain `after` (a prompt's text,
+ *  or a tool use id's result). */
+export interface ScriptStep {
+  after: string;
+  /** Parallel tool calls; empty: the shim's "ok"; "error": API_ERROR. */
+  calls: readonly ScriptedCall[] | "error";
+}
+
+interface RequestBody {
+  stream?: boolean;
+  model?: string;
+  messages?: readonly { role: string }[];
+}
+
+/** The main agent's script. Unmatched requests, a subagent's and the CLI's
+ *  own non-streaming ones (setModel, the classifier) get the shim's
+ *  default. */
+export function scriptedReply(steps: readonly ScriptStep[]): ShimReply {
+  return (body) => {
+    const request = body as RequestBody;
+    if (request.stream !== true) return undefined;
+    const messages = request.messages ?? [];
+    if (JSON.stringify(messages[0]).includes(SUBTASK_PROMPT)) return undefined;
+    const lastAssistant = messages.findLastIndex((m) => m.role === "assistant");
+    const tail = JSON.stringify(messages.slice(lastAssistant + 1));
+    const step = steps.findLast(({ after }) =>
+      tail.includes(after.startsWith("toolu_") ? `"${after}"` : after),
+    );
+    if (step === undefined) return undefined;
+    if (step.calls === "error") return API_ERROR;
+    if (step.calls.length === 0) return undefined;
+    return messageStream(
+      request.model ?? "unknown",
+      step.calls.map(([id, name, input]) => toolUse(id, name, input)),
+      "tool_use",
+    );
+  };
+}
+
+const allowEverything: CanUseTool = async (_name, toolInput) => ({
+  behavior: "allow",
+  updatedInput: toolInput,
+});
+
+/** The log's complete lines: a hook may be mid-append while it is read. */
+function readHookCalls(hookLog: string): HookCall[] {
+  if (!existsSync(hookLog)) return [];
+  return readFileSync(hookLog, "utf8")
+    .split("\n")
+    .slice(0, -1)
+    .map((line) => JSON.parse(line) as HookCall);
+}
+
+/** Resolves once `hookLog` holds a call of `event`, within HOOK_WAIT_MS;
+ *  rejects on a timeout, a watch error or an unreadable log. */
+function waitForHookCall(hookLog: string, event: HookEvent): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    function finish(error: unknown): void {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      watcher.close();
+      if (error === undefined) resolve();
+      else reject(error);
+    }
+    function check(): void {
+      try {
+        const logged = readHookCalls(hookLog).some(
+          (call) => call.input.hook_event_name === event,
+        );
+        if (logged) finish(undefined);
+      } catch (caught) {
+        finish(caught);
+      }
+    }
+    // The log's directory, since the log may not exist yet.
+    const watcher = watch(dirname(hookLog), check);
+    watcher.on("error", finish);
+    const timer = setTimeout(
+      () =>
+        finish(new Error(`${event} did not fire within ${HOOK_WAIT_MS} ms`)),
+      HOOK_WAIT_MS,
+    );
+    check();
+  });
+}
+
+function readSubagentTranscripts(sessionFile: string): SubagentTranscript[] {
+  const dir = join(sessionFile.replace(/\.jsonl$/, ""), "subagents");
+  if (!existsSync(dir)) return [];
+  const startedAt = (transcript: SubagentTranscript): string =>
+    String(transcript.entries[0]?.["timestamp"] ?? "");
+  return readdirSync(dir)
+    .flatMap((file) => {
+      const agentId = /^agent-(.+)\.jsonl$/.exec(file)?.[1];
+      return agentId === undefined
+        ? []
+        : [{ agentId, entries: readSessionEntries(join(dir, file)) }];
+    })
+    .sort((a, b) => startedAt(a).localeCompare(startedAt(b)));
+}
+
+function userMessage(text: string): SDKUserMessage {
+  return {
+    type: "user",
+    message: { role: "user", content: text },
+    parent_tool_use_id: null,
+  };
+}
+
+export async function runHookScenario(
+  scenario: HookScenario,
+): Promise<HookRun> {
+  const cwd = mkdtempSync(join(tmpdir(), "clauctl-hook-events-"));
+  scenario.setup?.(cwd);
+  const configDir = makeConfigDir(
+    `hook-events-${scenario.name}`,
+    undefined,
+    "never-expiring",
+  );
+  const hookLog = join(configDir, "hook-log.jsonl");
+  const hookCommand = [
+    "node",
+    HOOK_SCRIPT,
+    scenario.mode,
+    hookLog,
+    ...(scenario.answeredEvents === undefined
+      ? []
+      : [scenario.answeredEvents.join(",")]),
+  ]
+    .map((arg) => `'${arg.replaceAll("'", `'\\''`)}'`)
+    .join(" ");
+  const paths: RunPaths = { cwd, configDir, hookLog, hookCommand };
+  const hooks = Object.fromEntries(
+    HOOK_EVENTS.map((event) => [
+      event,
+      [
+        {
+          matcher: "*",
+          hooks: [{ type: "command" as const, command: hookCommand }],
+        },
+      ],
+    ]),
+  );
+  const shim = await startAnsweringShim(scenario.reply);
+  const runContext: RunContext = {
+    cwd,
+    waitForHook: (event) => waitForHookCall(hookLog, event),
+  };
+
+  // Settles the prompt waiting for its result: with its result, on the
+  // step timeout, or with undefined once the session has ended.
+  let settleWait: (end: PromptEnd | undefined) => void = () => {};
+  let sessionEnded = false;
+  const nextResult = (): Promise<PromptEnd | undefined> =>
+    new Promise((resolve) => {
+      if (sessionEnded) return resolve(undefined);
+      const timer = setTimeout(() => resolve("timeout"), STEP_TIMEOUT_MS);
+      settleWait = (end) => {
+        clearTimeout(timer);
+        resolve(end);
+      };
+    });
+  const promptOutcomes: PromptOutcome[] = [];
+  let startSession: (session: Query) => void = () => {};
+  const sessionStarted = new Promise<Query>((resolve) => {
+    startSession = resolve;
+  });
+  async function* input(): AsyncGenerator<SDKUserMessage> {
+    for (const prompt of scenario.prompts) {
+      if (sessionEnded) return;
+      let before: BeforeOutcome | undefined;
+      if (prompt.before !== undefined) {
+        try {
+          const session = await sessionStarted;
+          await prompt.before({ ...runContext, session });
+          before = { kind: "done" };
+        } catch (caught) {
+          before = { kind: "rejected", error: String(caught) };
+        }
+      }
+      if (sessionEnded) return;
+      const ended = nextResult();
+      yield userMessage(prompt.text);
+      const end = await ended;
+      if (end === undefined) return;
+      promptOutcomes.push({ before, end });
+      if (end === "timeout") return;
+    }
+  }
+  const { env: extraEnv = {}, ...extraOptions } = scenario.options ?? {};
+  const canUseTool =
+    "canUseTool" in scenario
+      ? scenario.canUseTool?.(runContext)
+      : allowEverything;
+  const activeSession = query({
+    prompt: input(),
+    options: {
+      cwd,
+      env: baseEnv(configDir, {
+        ANTHROPIC_BASE_URL: `http://127.0.0.1:${shim.port}`,
+        ...(extraEnv as Record<string, string>),
+      }),
+      model: GATED_MODEL,
+      includeHookEvents: true,
+      settings: { hooks },
+      ...(canUseTool === undefined ? {} : { canUseTool }),
+      ...extraOptions,
+    },
+  });
+  startSession(activeSession);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    activeSession.close();
+  }, SESSION_TIMEOUT_MS);
+  const frames: SDKMessage[] = [];
+  let sessionId: string | undefined;
+  let sessionError: string | undefined;
+  try {
+    for await (const message of activeSession) {
+      frames.push(message);
+      if (message.type === "system" && message.subtype === "init") {
+        sessionId ??= message.session_id;
+      }
+      if (message.type === "result") settleWait("result");
+    }
+  } catch (caught) {
+    sessionError = String(caught);
+  } finally {
+    clearTimeout(timer);
+    sessionEnded = true;
+    settleWait(undefined);
+    shim.close();
+  }
+  if (timedOut) {
+    sessionError = `session closed after ${SESSION_TIMEOUT_MS} ms${sessionError === undefined ? "" : `: ${sessionError}`}`;
+  }
+  const sessionFile =
+    sessionId === undefined
+      ? undefined
+      : sessionFilePath(configDir, cwd, sessionId as UUID);
+  return {
+    sessionId,
+    paths,
+    hookCalls: readHookCalls(hookLog),
+    entries:
+      sessionFile !== undefined && existsSync(sessionFile)
+        ? readSessionEntries(sessionFile)
+        : [],
+    subagentTranscripts:
+      sessionFile === undefined ? [] : readSubagentTranscripts(sessionFile),
+    frames,
+    requests: shim.requests.filter(
+      (r) =>
+        r.path.startsWith("/v1/messages") && !r.path.includes("count_tokens"),
+    ),
+    promptOutcomes: [...promptOutcomes],
+    sessionError,
+  };
+}

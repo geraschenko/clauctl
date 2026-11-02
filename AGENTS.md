@@ -12,6 +12,7 @@ No spawned claude or clauctl instance (derisk probes, `tests/sdk/`, the `scripts
 
 - results not needed → `permissionMode: "dontAsk"` (auto-denies anything not pre-approved);
 - results needed → `permissionMode: "auto"` (classifier approves or denies; no interactive prompt).
+- the permission prompt itself is under test (`tests/sdk/hook-events/`: PermissionRequest, Notification) → leave the mode unset and answer through `canUseTool`.
 
 ## Code Quality
 

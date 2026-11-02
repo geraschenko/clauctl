@@ -733,9 +733,11 @@ results (step 3).
 ## Open
 
 - **The hook context policy key.** It projects from `hookAdditionalContext.hookEvent`
-  and `hookAdditionalContext.hookName`; its shape waits on the hook-event SDK tests
-  (payload shape, `toolUseID`, when each event fires). Until then the
-  provisional key above holds. Steps 1–3 do not wait; steps 4–5 do.
+  and `hookAdditionalContext.hookName`; its shape is phase B of
+  docs/specs/hook-events.md, designed against that spec's phase A SDK
+  suite, which pins every hook output (not only
+  `hook_additional_context`). Until then the provisional key above
+  holds. Steps 1–3 do not wait; steps 4–5 do.
 - **A TUI tool's level with other hooks' contexts.** How a `tool`
   element's level combines with its non-feedback hook contexts' own
   level (step 5; waits on the key).
@@ -771,8 +773,9 @@ results (step 3).
    `TextViewContext.thinkingSeconds` and the seconds phrase with
    `hiddenThinkingLabel`.
 
-Alongside the steps, before steps 4–5 settle hook contexts: the
-hook-event SDK test suite, then the hook context policy key.
+Alongside the steps, before steps 4–5 settle hook contexts:
+docs/specs/hook-events.md (phase A, the hook-event SDK suite; phase B,
+the hook output policy keys).
 
 # IMPLEMENTATION IDEAS
 
@@ -1029,7 +1032,7 @@ capture how the claude CLI shows image and document results.
         feedback is never cut.
   - [x] 2026-10-30: Anton approved the SPEC for steps 1–3; steps 4
         and 5 get their own detailed specs.
-- [x] 2026-10-30: follow-ups written: docs/follow-ups/hook-event-sdk-tests.md
+- [x] 2026-10-30: follow-ups written: docs/specs/hook-events.md (was docs/follow-ups/hook-event-sdk-tests.md)
       and docs/follow-ups/image-document-results.md.
 - [x] Step 1: `runSegments` (2026-10-30).
   - [x] Task 1.1: run-segments.ts (`RunSegment`, `runSegments`,
@@ -1228,11 +1231,13 @@ capture how the claude CLI shows image and document results.
         the `slotBlocks` decline test added; renames. The SPEC's
         `ToolElement.apiMessageFacts` comment now names results printed
         apart from their calls (Anton, 2026-11-02).
-- [ ] Hook-event SDK test suite (alongside; before steps 4–5 settle
-      hook contexts).
-  - [ ] SDK tests of every hook event (payload shape, `toolUseID`, when
-        each fires).
-  - [ ] The hook context policy key, with Anton; update this SPEC.
+- [ ] Hook events (alongside; before steps 4–5 settle hook contexts):
+      docs/specs/hook-events.md.
+  - [x] Phase A, SDK tests of every hook event (payload shape,
+        `toolUseID`, when each fires):
+        docs/specs/hook-events/sdk-suite.md (approved 2026-11-04).
+  - [ ] Phase B, the hook context policy key, with Anton (its spec is
+        written when it starts); update this SPEC.
 - [ ] Step 4: tree entry views on elements.
   - [ ] Write step 4's spec (elements-as-data/); derisk, approval.
   - [ ] Implement it: `RenderableElement` and
