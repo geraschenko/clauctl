@@ -13,6 +13,7 @@ import {
   parseShow,
 } from "../view/presentation-policy/index.ts";
 import type { ToolCall } from "../core/session/track-tool-calls.ts";
+import { PLAIN_STYLE } from "../view/style/index.ts";
 
 /** Deterministic uuids whose first 8 chars are readable: uuid(1) renders as
  *  "00000001". */
@@ -865,6 +866,7 @@ test("treeLines omitUuid drops the uuid column and the ~ marker", () => {
   const labels = (omitUuids: boolean): string[] =>
     treeLines(fullTree, byUuid, null, toolCalls, {
       levelOf: () => "one-line",
+      style: PLAIN_STYLE,
       width: 100,
       omitUuids,
       sizes: false,
@@ -893,6 +895,7 @@ test("treeLines rejects a row preceding its parent", () => {
     () =>
       treeLines(outOfOrder, entriesByUuid(entries), null, new Map(), {
         levelOf: () => "one-line",
+        style: PLAIN_STYLE,
         width: 100,
         omitUuids: false,
         sizes: false,

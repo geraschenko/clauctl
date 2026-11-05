@@ -92,7 +92,9 @@ first. Its sections:
   - `assistant text <text>`, `assistant tool_use <id> <name>`;
   - `tool_result <id> ok|error <text>`;
   - `compact_boundary`;
-  - `<attachment type> <hookName> <hookEvent> <toolUseID> <payload>`;
+  - `<attachment type> <hookName> <hookEvent> <toolUseID> <payload>`,
+    followed by an `ANOMALY` marker when the entry breaks the call
+    split (see "Which outputs name a call" below);
 - `subagentTranscripts`: the same, per subagent;
 - `requests`: per API request (main agent, subagent and the CLI's own),
   the tagged lines it carries beyond any earlier request of any of them,
@@ -114,6 +116,19 @@ Run-specific values are normalized: `<cwd>`, `<config>`, `<hook-log>`,
 holding a newline, or empty, is JSON-quoted. Every uuid becomes the same
 `<uuid>`, so which entries share a synthetic id isn't pinned; tool use
 ids (`toolu_…`, chosen by the scripted replies) are.
+
+### Which outputs name a call
+
+A PreToolUse, PostToolUse or PostToolUseFailure hook entry's `toolUseID`
+is the id of a `tool_use` in the same transcript; every other event's
+names no `tool_use`. clauctl relies on this
+split: `CALL_HOOK_EVENTS` (src/core/session/hook-output.ts) lists those
+three events, and a hook output whose call is hidden is hidden. The
+transcript projection keeps the split by marking any hook entry that
+breaks it with `ANOMALY: names no call` (a call event's entry naming no
+earlier `tool_use`) or `ANOMALY: names a call`,
+so an SDK bump that changes the split shows up as a `+` line in the
+generated diffs.
 
 ## References and diffs
 

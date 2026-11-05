@@ -12,6 +12,7 @@ import type {
   ElementKind,
   ExpansionLevel,
   ViewBlock,
+  PresentationContext,
 } from "../element-view/index.ts";
 import type { EntryContent } from "../element/index.ts";
 
@@ -38,7 +39,7 @@ export interface EntryView<C extends EntryContent> {
   shown(
     content: C,
     toolCalls: ReadonlyMap<string, ToolCall>,
-    levelOf: (kind: ElementKind) => ExpansionLevel,
+    levelOf: (elementKind: ElementKind) => ExpansionLevel,
   ): C | undefined;
   /** `shown`'s elements at their levels: the header joins their one-line
    *  headers; the body holds their blocks (elementsBody). Body lines are cut
@@ -50,7 +51,7 @@ export interface EntryView<C extends EntryContent> {
     entry: SessionEntry,
     shown: C,
     toolCalls: ReadonlyMap<string, ToolCall>,
-    levelOf: (kind: ElementKind) => ExpansionLevel,
-    maxChars: number,
+    levelOf: (elementKind: ElementKind) => ExpansionLevel,
+    presentationContext: PresentationContext,
   ): EntryRendering;
 }

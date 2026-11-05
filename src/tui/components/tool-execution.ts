@@ -37,6 +37,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { truncateToVisualLines } from "@earendil-works/pi-coding-agent";
 import { oneLinePrefix } from "../../core/generated/text.ts";
+import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import {
   ANSI_STYLE,
   PLAIN_STYLE,
@@ -134,20 +135,18 @@ export function wrapHeaderArg(
 
 export class ToolExecutionComponent extends CachedLinesComponent {
   private readonly subagentContainer = new Container();
-  readonly toolName: string;
-  private readonly args: unknown;
+  readonly call: ToolCall;
   private readonly cwd: string | undefined;
   private readonly view: ToolView<unknown>;
   private expansionLevel: ExpansionLevel = "collapsed";
   private result?: ToolResult;
   private readonly hookContexts: string[] = [];
 
-  constructor(toolName: string, args: unknown, cwd: string | undefined) {
+  constructor(call: ToolCall, cwd: string | undefined) {
     super();
-    this.toolName = toolName;
-    this.args = args;
+    this.call = call;
     this.cwd = cwd;
-    this.view = toolViewFor(toolName);
+    this.view = toolViewFor(call.name);
   }
 
   updateResult(result: ToolResult): void {
@@ -208,7 +207,7 @@ export class ToolExecutionComponent extends CachedLinesComponent {
   }
 
   private viewContext(): ToolViewContext {
-    return { cwd: this.cwd, style: ANSI_STYLE, toolName: this.toolName };
+    return { cwd: this.cwd, style: ANSI_STYLE, toolName: this.call.name };
   }
 
   /** The call's clause in a coalesced run: `[]` when hidden; undefined
@@ -226,7 +225,7 @@ export class ToolExecutionComponent extends CachedLinesComponent {
       return undefined;
     }
     const rendering = this.view.render(
-      this.args,
+      this.call.input,
       level,
       this.viewContext(),
       this.result,
@@ -245,7 +244,7 @@ export class ToolExecutionComponent extends CachedLinesComponent {
       return [];
     }
     const rendering = this.view.render(
-      this.args,
+      this.call.input,
       level,
       this.viewContext(),
       this.result,
@@ -320,7 +319,7 @@ export class ToolExecutionComponent extends CachedLinesComponent {
 
   /** `didCut`: header text was lost to the width or the line limit. */
   private headerLines(header: ToolHeader, width: number): BlockLines {
-    const name = header.name ?? this.toolName;
+    const name = header.name ?? this.call.name;
     if (header.description !== undefined) {
       const wrapped = this.wrappedHeaderLines(name, header.description, width);
       if (header.arg === undefined) {
@@ -351,7 +350,7 @@ export class ToolExecutionComponent extends CachedLinesComponent {
     // payload is untrusted: a non-absolute target or control bytes in the
     // displayed arg (which would land inside the link text) fall back to
     // plain rendering.
-    const linkPath = this.view.headerLink?.(this.args);
+    const linkPath = this.view.headerLink?.(this.call.input);
     // eslint-disable-next-line no-control-regex
     const argHasControlChars = /[\u0000-\u001f\u007f-\u009f]/u.test(arg);
     if (

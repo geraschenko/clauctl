@@ -25,7 +25,7 @@ const readCall: ToolElement = {
   apiMessageFacts,
   call: { name: "Read", input: { file_path: "/a.ts" } },
   cwd: undefined,
-  hookContexts: [],
+  hookOutputs: [],
 };
 
 test("elementOutput: a coalesced rendering gives its clause", () => {

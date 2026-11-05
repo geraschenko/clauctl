@@ -143,6 +143,11 @@ Each presentation takes these in its step (format: 3, tree: 4, TUI: 5).
 
 ## Type design
 
+docs/specs/hook-events/policy-keys.md (Type design: Removed, Renamed)
+replaces this section's hook types: `HookAdditionalContext` and its
+element became `HookOutput` and `HookOutputElement`, and `hookContexts`
+became `hookOutputs`.
+
 ### Elements (src/view/element.ts, new)
 
 ```ts
@@ -344,22 +349,22 @@ export interface OtherElement {
 
 ```ts
 /** The element's level: `levelOf` of its policy key (a call or result:
- *  its call's `tool(name)`; a hook context: its own key, provisionally
- *  its call's `tool(name)`, see Open; a user-turn part: its `textKind`
+ *  its call's `tool(name)`; a hook output: `hook(event, output)`, or
+ *  `allowFeedback` for allow feedback; a user-turn part: its `textKind`
  *  or `command`; the rest: their kind, `interrupt` and `control`
- *  included).
- *  Allow feedback (`allowFeedbackOf`) is user input: a hook context
- *  carrying it, and a call absorbing one, rise to at least collapsed
- *  (hidden stays hidden). So does an element whose message stopped
+ *  included), except that a hook output of a hidden call is hidden with
+ *  it. A call absorbing allow feedback rises to at least collapsed
+ *  (hidden stays hidden), as does an element whose message stopped
  *  abnormally (`apiMessageFacts.stopReason`). */
-export function elementLevel(
+export function elementLevel<Level extends ExpansionLevel>(
   element: Element,
-  levelOf: (kind: ElementKind) => ExpansionLevel,
-): ExpansionLevel;
+  levelOf: (elementKind: ElementKind) => Level,
+): Level | "collapsed";
 ```
 
 The raises apply to `levelOf`'s result: "hidden" means `levelOf` gave
-hidden. A stop reason is abnormal when it is a string other than
+hidden. A hook output never rises: allow feedback takes its own key,
+expanded by default (docs/specs/hook-events/policy-keys.md). A stop reason is abnormal when it is a string other than
 `end_turn`, `tool_use`, `pause_turn` and `compaction` (null is not
 abnormal). Two consequences:
 
@@ -732,17 +737,18 @@ results (step 3).
 
 ## Open
 
-- **The hook context policy key.** It projects from `hookAdditionalContext.hookEvent`
-  and `hookAdditionalContext.hookName`; its shape is phase B of
-  docs/specs/hook-events.md, designed against that spec's phase A SDK
-  suite, which pins every hook output (not only
-  `hook_additional_context`). Until then the provisional key above
-  holds. Steps 1–3 do not wait; steps 4–5 do.
-- **A TUI tool's level with other hooks' contexts.** How a `tool`
-  element's level combines with its non-feedback hook contexts' own
-  level (step 5; waits on the key).
+- **The hook output policy key.** Settled by
+  docs/specs/hook-events/policy-keys.md: `hook:<event|*>:<output|*>` and
+  `allow-feedback`, every `hook_*` attachment a `HookOutputElement`.
+  Steps 4–5 build on it.
+- **A TUI tool's level with other hooks' outputs.** How a `tool`
+  element's level combines with its non-feedback hook outputs' own
+  levels (step 5). Until then the TUI draws contexts under their tool
+  at the tool's level, and shows every other hook output as its own
+  item.
 - **A context with no call in the TUI.** Where the TUI shows a hook
-  context whose `toolUseId` names no call (step 5; waits on the key).
+  context whose `toolUseId` names no call (step 5); until then it is
+  dropped.
 - **`ToolCall`'s shape.** Step 2 gives `ToolCall` the scrutiny
   `ToolResult` got.
 
@@ -1082,7 +1088,7 @@ capture how the claude CLI shows image and document results.
           `interrupt`, `control`; one-line in both presets.
   - [x] Task 2.4: `elementLevel` (element-level.ts), with
         `abnormalStopReason` (abnormal-stop.ts) and `isAllowFeedback`,
-        `hookContextText` (hook-context.ts) shared with the view;
+        `hookContextText` (hook-output-block.ts) shared with the view;
         element-level.test.ts.
   - [x] Task 2.5: `"hookContext"` block kind, `amountKey` in
         `coalescedLine` (test in coalesced-line.test.ts),
@@ -1100,7 +1106,7 @@ capture how the claude CLI shows image and document results.
         dispatch; the stop mark on thinking and assistant text);
         thinking-element-view.ts (`renderThinking`: token and seconds
         header at one-line and above, `(text redacted)`, the token clause
-        with `amountKey`); hook-context.ts `hookContextBlock`;
+        with `amountKey`); hook-output-block.ts `hookContextBlock`;
         `ToolView.renderResult?`. Tests: element-view.test.ts (thinking
         headers, redacted text, the token sum per message, the stop mark
         on text, hook context blocks and the allow-feedback decline, the
@@ -1231,13 +1237,15 @@ capture how the claude CLI shows image and document results.
         the `slotBlocks` decline test added; renames. The SPEC's
         `ToolElement.apiMessageFacts` comment now names results printed
         apart from their calls (Anton, 2026-11-02).
-- [ ] Hook events (alongside; before steps 4–5 settle hook contexts):
-      docs/specs/hook-events.md.
+- [x] Hook events (alongside; before steps 4–5 settle hook contexts):
+      docs/specs/hook-events.md. Done 2026-11-05.
   - [x] Phase A, SDK tests of every hook event (payload shape,
         `toolUseID`, when each fires):
         docs/specs/hook-events/sdk-suite.md (approved 2026-11-04).
-  - [ ] Phase B, the hook context policy key, with Anton (its spec is
-        written when it starts); update this SPEC.
+  - [x] Phase B, hook output elements and policy keys:
+        docs/specs/hook-events/policy-keys.md (committed 2026-11-05).
+        This SPEC's Type design points to it rather than being rewritten
+        (Anton): its hook-context wording is superseded there.
 - [ ] Step 4: tree entry views on elements.
   - [ ] Write step 4's spec (elements-as-data/); derisk, approval.
   - [ ] Implement it: `RenderableElement` and

@@ -13,7 +13,7 @@ export const otherEntryView: EntryView<
   size: () => 0,
   shown: (content, _toolCalls, levelOf) =>
     levelOf({ kind: "other" }) === "hidden" ? undefined : content,
-  render: (_entry, { summary }, _toolCalls, _levelOf, maxChars) => ({
+  render: (_entry, { summary }, _toolCalls, _levelOf, { maxChars }) => ({
     header: joinedHeader([oneLinePrefix(summary, maxChars)], maxChars),
     body: [],
     nextLevelShowsMore: false,

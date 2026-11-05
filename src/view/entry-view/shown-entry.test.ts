@@ -4,6 +4,8 @@ import type { SessionEntry } from "../../core/session/file.ts";
 import { entryRendering, shownEntry } from "./shown-entry.ts";
 import type { ElementKind, ExpansionLevel } from "../element-view/index.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
+import { DEFAULT_POLICY, policyLevel } from "../presentation-policy/index.ts";
+import { PLAIN_STYLE } from "../style/index.ts";
 
 const WIDTH = 80;
 const NO_TOOLS: ReadonlyMap<string, ToolCall> = new Map();
@@ -27,7 +29,10 @@ function rowOf(
     ? undefined
     : {
         glyph: shown.glyph,
-        header: entryRendering(shown, toolCalls, levelOf, maxChars).header,
+        header: entryRendering(shown, toolCalls, levelOf, {
+          style: PLAIN_STYLE,
+          maxChars,
+        }).header,
         size: shown.size,
       };
 }
@@ -336,12 +341,35 @@ test("assistant blocks missing the fields the conversions read classify as other
   }
 });
 
-/** Hides the named kinds (`tool:<Name>` for tools), shows the rest. */
-function hiding(...hidden: string[]): (kind: ElementKind) => ExpansionLevel {
-  return (kind) =>
-    hidden.includes(kind.kind === "tool" ? `tool:${kind.name}` : kind.kind)
-      ? "hidden"
-      : "one-line";
+/** Hides the kinds named `tool:<name>`, `hook:<event>:<output>` or by
+ *  their discriminant. */
+function hiding(
+  ...hidden: string[]
+): (elementKind: ElementKind) => ExpansionLevel {
+  return (elementKind) =>
+    hidden.includes(kindName(elementKind)) ? "hidden" : "one-line";
+}
+
+function kindName(elementKind: ElementKind): string {
+  switch (elementKind.kind) {
+    case "tool":
+      return `tool:${elementKind.name}`;
+    case "hook":
+      return `hook:${elementKind.event}:${elementKind.output}`;
+    case "prompt":
+    case "command":
+    case "assistantText":
+    case "thinking":
+    case "compactSummary":
+    case "compactBoundary":
+    case "other":
+    case "injected":
+    case "interrupt":
+    case "control":
+    case "attachment":
+    case "allowFeedback":
+      return elementKind.kind;
+  }
 }
 
 function summaryOf(
@@ -373,7 +401,7 @@ test("an abnormal stop shows its row with every element hidden", () => {
   assert.equal(summaryOf(entry, hiding("assistantText")), "(refusal)");
 });
 
-test("absorbed entries take their call's tool kind", () => {
+test("a call.s results and hook outputs follow its tool kind; a hook output also its own key", () => {
   const toolCalls = new Map([
     ["t1", { name: "Read", input: {} }],
     ["t2", { name: "Bash", input: {} }],
@@ -415,6 +443,43 @@ test("absorbed entries take their call's tool kind", () => {
   );
   assert.notEqual(
     summaryOf(hookContext, hiding("attachment"), toolCalls),
+    undefined,
+  );
+  assert.equal(
+    summaryOf(hookContext, hiding("hook:PostToolUse:context"), toolCalls),
+    undefined,
+  );
+  assert.notEqual(
+    summaryOf(hookContext, hiding("hook:PostToolUse:error"), toolCalls),
+    undefined,
+  );
+});
+
+test("by default, a hook message shows and a hook context is hidden", () => {
+  const byDefault = (elementKind: ElementKind): ExpansionLevel =>
+    policyLevel(DEFAULT_POLICY, elementKind);
+  const hookEntry = (attachment: Record<string, unknown>): SessionEntry =>
+    ({
+      type: "attachment",
+      attachment: {
+        hookName: "Stop",
+        hookEvent: "Stop",
+        toolUseID: "stop-1",
+        ...attachment,
+      },
+    }) as unknown as SessionEntry;
+  assert.equal(
+    summaryOf(
+      hookEntry({ type: "hook_system_message", content: "remember tests" }),
+      byDefault,
+    ),
+    "Stop: remember tests",
+  );
+  assert.equal(
+    summaryOf(
+      hookEntry({ type: "hook_additional_context", content: ["note"] }),
+      byDefault,
+    ),
     undefined,
   );
 });

@@ -41,6 +41,7 @@ import type { TreeSettings } from "../../core/settings.ts";
 import { keyHints } from "../keybindings.ts";
 import { theme } from "../theme.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
+import { PLAIN_STYLE } from "../../view/style/index.ts";
 
 const MAX_VISIBLE_LINES = 15;
 
@@ -194,6 +195,7 @@ class TreeLines {
         {
           levelOf: (kind) =>
             atMostOneLine(policyLevel(TREE_PRESENTATION_POLICY, kind)),
+          style: PLAIN_STYLE,
           width,
           omitUuids: true,
           sizes: this.treeSettings.showSizes,

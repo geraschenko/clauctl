@@ -96,6 +96,29 @@ function hasToolUse(message: SDKMessage): boolean {
   );
 }
 
+/** Every top-level tool call's input, in stream order. */
+function toolUseInputs(events: readonly SDKMessage[]): unknown[] {
+  return events.flatMap((message) =>
+    message.type === "assistant" && message.parent_tool_use_id === null
+      ? message.message.content.flatMap((block) =>
+          block.type === "tool_use" ? [block.input] : [],
+        )
+      : [],
+  );
+}
+
+/** The `task_*` system frames' subtypes, in stream order: background
+ *  work the session ran. */
+function taskFrameSubtypes(events: readonly SDKMessage[]): string[] {
+  return events.flatMap((message) =>
+    message.type === "system" && message.subtype.startsWith("task_")
+      ? [message.subtype]
+      : [],
+  );
+}
+
+const QUERY_EVENTS_FILE = "query-events.jsonl";
+
 interface Capture {
   entries: SessionEntry[];
   /** The query stream in order. */
@@ -155,7 +178,7 @@ async function runSession(): Promise<Capture> {
   const entries = readSessionEntries(filePath);
   rmSync(cwd, { recursive: true, force: true });
   writeFileSync(
-    join(configDir, "query-events.jsonl"),
+    join(configDir, QUERY_EVENTS_FILE),
     events.map((message) => JSON.stringify(message)).join("\n") + "\n",
   );
   copyFileSync(filePath, join(configDir, "session.jsonl"));
@@ -233,7 +256,14 @@ test("the CLI files the steer's attachment after the last tool_result of the par
 test("the turn's result lists the prompt, then the folded-in steer", async () => {
   const { events, turn, steer } = await capture;
   const results = events.filter((message) => message.type === "result");
-  assert.equal(results.length, 1);
+  assert.equal(
+    results.length,
+    1,
+    `results: ${JSON.stringify(results.map(({ subtype, user_message_uuids }) => ({ subtype, user_message_uuids })))}; ` +
+      `tool calls: ${JSON.stringify(toolUseInputs(events))}; ` +
+      `task frames: ${JSON.stringify(taskFrameSubtypes(events))} ` +
+      `(frames in ${QUERY_EVENTS_FILE}; turn ${turn}, steer ${steer})`,
+  );
   assert.deepEqual(results[0]!.user_message_uuids, [turn, steer]);
 });
 

@@ -32,13 +32,16 @@ import {
   shownEntry,
   type ShownEntry,
 } from "../entry-view/index.ts";
+import type { Style } from "../style/index.ts";
 import { renderDagLines, type DagLine, type DagRow } from "./dag-lines.ts";
 
 /** `treeLines` options. `levelOf`: each element kind's level (`format
  *  tree` passes the presentation policy's lookup, `/tree` its lookup
  *  through atMostOneLine). */
 export interface TreeLineOptions {
-  levelOf: (kind: ElementKind) => ExpansionLevel;
+  levelOf: (elementKind: ElementKind) => ExpansionLevel;
+  /** The rows' styling; the sink decides whether its lines carry ANSI. */
+  style: Style;
   width: number;
   omitUuids: boolean;
   sizes: boolean;
@@ -55,15 +58,14 @@ function rowMessage(
   label: (header: string) => string,
   shown: ShownEntry,
   toolCalls: ReadonlyMap<string, ToolCall>,
-  levelOf: (kind: ElementKind) => ExpansionLevel,
+  levelOf: (elementKind: ElementKind) => ExpansionLevel,
+  style: Style,
   textWidth: number,
 ): string[] {
-  const rendering = entryRendering(
-    shown,
-    toolCalls,
-    levelOf,
-    Math.max(0, textWidth - NESTED_BLOCK_INDENT),
-  );
+  const rendering = entryRendering(shown, toolCalls, levelOf, {
+    style,
+    maxChars: Math.max(0, textWidth - NESTED_BLOCK_INDENT),
+  });
   const body = renderingLines(undefined, rendering.body)
     .flatMap((line) => line.split("\n"))
     .flatMap((line) =>
@@ -132,7 +134,7 @@ export function treeLines(
       glyph: shown.glyph,
       size: options.sizes ? shown.size : undefined,
       message: (textWidth) =>
-        rowMessage(label, shown, toolCalls, levelOf, textWidth),
+        rowMessage(label, shown, toolCalls, levelOf, options.style, textWidth),
     });
   }
   return renderDagLines(

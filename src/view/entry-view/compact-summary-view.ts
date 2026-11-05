@@ -14,7 +14,7 @@ export const compactSummaryEntryView: EntryView<
   size: messageTextLength,
   shown: (content, _toolCalls, levelOf) =>
     levelOf({ kind: "compactSummary" }) === "hidden" ? undefined : content,
-  render: (_entry, { text }, _toolCalls, levelOf, maxChars) => ({
+  render: (_entry, { text }, _toolCalls, levelOf, { maxChars }) => ({
     header: joinedHeader(
       [
         renderingHeader(plainTextView.render(text, "one-line", { maxChars })) ??

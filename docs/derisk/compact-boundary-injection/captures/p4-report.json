@@ -5,8 +5,8 @@
   "q7": {
     "probeUsage": {
       "input": 10,
-      "cacheCreate": 3073,
-      "cacheRead": 20819
+      "cacheCreate": 0,
+      "cacheRead": 23892
     },
     "compactSubtype": "success",
     "compactReqScope": {
@@ -18,28 +18,28 @@
     },
     "newBoundaryMetadata": {
       "trigger": "manual",
-      "preTokens": 23936,
-      "durationMs": 18495,
+      "preTokens": 23947,
+      "durationMs": 24118,
       "preservedSegment": {
-        "headUuid": "4c988eae-e9ca-4df7-bc67-498619d167cc",
-        "anchorUuid": "d22a90cd-1624-4b49-aee2-c9d0b2b638a3",
-        "tailUuid": "f5577ac8-d2aa-4a53-8202-26ae495022aa"
+        "headUuid": "64e534c4-25e4-42e6-97cb-f6ecaa81b71a",
+        "anchorUuid": "ad2e078e-1170-4acc-8e1f-3bc1c7ee4f80",
+        "tailUuid": "da0ba507-87f5-450b-a414-dc302f076c23"
       },
       "preservedMessages": {
-        "anchorUuid": "d22a90cd-1624-4b49-aee2-c9d0b2b638a3",
+        "anchorUuid": "ad2e078e-1170-4acc-8e1f-3bc1c7ee4f80",
         "uuids": [
-          "4c988eae-e9ca-4df7-bc67-498619d167cc",
-          "dab611c4-6d93-499d-93df-54eea86f0611",
-          "f5577ac8-d2aa-4a53-8202-26ae495022aa"
+          "64e534c4-25e4-42e6-97cb-f6ecaa81b71a",
+          "8cd2c121-d6de-456d-9152-2aa2c20dd2ed",
+          "da0ba507-87f5-450b-a414-dc302f076c23"
         ],
         "allUuids": [
-          "4c988eae-e9ca-4df7-bc67-498619d167cc",
-          "dab611c4-6d93-499d-93df-54eea86f0611",
-          "f5577ac8-d2aa-4a53-8202-26ae495022aa"
+          "64e534c4-25e4-42e6-97cb-f6ecaa81b71a",
+          "8cd2c121-d6de-456d-9152-2aa2c20dd2ed",
+          "da0ba507-87f5-450b-a414-dc302f076c23"
         ]
       },
-      "postTokens": 1884,
-      "cumulativeDroppedTokens": 61052
+      "postTokens": 1841,
+      "cumulativeDroppedTokens": 61106
     },
     "postProbe": {
       "nMessages": 3,

@@ -6,7 +6,7 @@ export {
   type CompactSummaryElement,
   type ControlElement,
   type Element,
-  type HookAdditionalContextElement,
+  type HookOutputElement,
   type InterruptMarkerElement,
   type OtherElement,
   type ThinkingElement,
@@ -18,9 +18,14 @@ export {
 export {
   type AssistantMessageFacts,
   assistantElements,
+  attachmentElement,
   userMessageElements,
 } from "./element-builders.ts";
-export { type EntryContent, entryContent } from "./entry-content.ts";
+export {
+  type AttachmentContent,
+  type EntryContent,
+  entryContent,
+} from "./entry-content.ts";
 export {
   type RenderAssistant,
   type RenderBlock,

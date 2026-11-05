@@ -11,13 +11,13 @@ import {
   thinkingSummary,
   thinkingView,
   toolViewFor,
+  type PresentationContext,
 } from "../element-view/index.ts";
 import type { EntryContent } from "../element/index.ts";
 import {
   ASSISTANT_GLYPH,
   OTHER_ENTRY_GLYPH,
   TOOL_CALL_GLYPH,
-  PLAIN_STYLE,
 } from "../style/index.ts";
 import { recordCharCount } from "../payload.ts";
 import { elementsBody, joinedHeader } from "./element-bodies.ts";
@@ -50,13 +50,16 @@ export const assistantEntryView: EntryView<AssistantContent> = {
       ? undefined
       : { ...content, message: { ...content.message, content: blocks } };
   },
-  render: (entry, shown, _toolCalls, levelOf, maxChars) => ({
-    header: joinedHeader(headerParts(entry, shown, maxChars), maxChars),
+  render: (entry, shown, _toolCalls, levelOf, { style, maxChars }) => ({
+    header: joinedHeader(
+      headerParts(entry, shown, { style, maxChars }),
+      maxChars,
+    ),
     ...elementsBody(
       assistantRenderableElements(shown.message, {
         cwd: entryCwd(entry),
         maxChars,
-        style: PLAIN_STYLE,
+        style,
         resultOf: () => undefined,
       }),
       levelOf,
@@ -70,7 +73,7 @@ export const assistantEntryView: EntryView<AssistantContent> = {
 function headerParts(
   entry: SessionEntry,
   { message, abnormalStopReason }: AssistantContent,
-  maxChars: number,
+  { style, maxChars }: PresentationContext,
 ): string[] {
   const parts: string[] = [];
   const texts: string[] = [];
@@ -87,7 +90,7 @@ function headerParts(
       const header = renderingHeader(
         toolViewFor(block.name).render(block.arguments, "one-line", {
           cwd: entryCwd(entry),
-          style: PLAIN_STYLE,
+          style,
           toolName: block.name,
         }),
       );

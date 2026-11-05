@@ -286,7 +286,7 @@ export const REFERENCES: References = {
         "UserPromptSubmit",
       ],
       transcript: [
-        'hook_success SessionStart:startup SessionStart <uuid> {"content":"","stdout":"{\\"hookSpecificOutput\\":{\\"hookEventName\\":\\"SessionStart\\",\\"watchPaths\\":[\\"<cwd>/watched.txt\\"]}}","stderr":"","exitCode":0}',
+        'hook_success SessionStart:startup SessionStart <uuid> {"content":"","stdout":"{\\"hookSpecificOutput\\":{\\"hookEventName\\":\\"SessionStart\\",\\"watchPaths\\":[\\"<cwd>/watched.txt\\"]}}","stderr":"","exitCode":0,"command":"<hook-command>","durationMs":"<ms>"}',
         "user start the probe",
         "assistant text ok",
         "user file changed",

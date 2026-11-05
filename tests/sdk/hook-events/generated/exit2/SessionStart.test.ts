@@ -18,7 +18,7 @@ test("exit 2", async () => {
   assert.deepEqual(suiteCase.observe(run, REFERENCES), {
     transcript: [
       "@@ -1,1 +1,2 @@",
-      '+ hook_non_blocking_error SessionStart:startup SessionStart <uuid> {"stderr":"[<hook-command>]: ERR2-SessionStart\\n","stdout":"","exitCode":2}',
+      '+ hook_non_blocking_error SessionStart:startup SessionStart <uuid> {"stderr":"[<hook-command>]: ERR2-SessionStart\\n","stdout":"","exitCode":2,"command":"<hook-command>"}',
       "  user start the probe",
     ],
     frames: [

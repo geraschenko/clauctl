@@ -58,7 +58,7 @@ export {
 export { type CoalescedRun, coalescedLine } from "./coalesced-line.ts";
 export { type RunSegment, runSegments } from "./run-segments.ts";
 export { type RenderableElement } from "./renderable-element.ts";
-export { elementLevel } from "./element-level.ts";
+export { elementKind, elementLevel } from "./element-level.ts";
 export {
   type ElementView,
   elementView,

@@ -6,7 +6,7 @@ import type { ToolElement, ToolResultElement } from "../element/index.ts";
 import type { Style } from "../style/index.ts";
 import { stopMarkOf } from "./abnormal-stop.ts";
 import type { ShownLevel } from "./expansion-level.ts";
-import { hookContextBlock, isAllowFeedback } from "./hook-context.ts";
+import { hookOutputBlock, isAllowFeedback } from "./hook-output-block.ts";
 import {
   type ToolRendering,
   resultSummaryHeader,
@@ -22,7 +22,7 @@ function toolViewContextOf(
   return { cwd: element.cwd, style, toolName: element.call.name };
 }
 
-/** The call's view with its result, then its hooks' contexts; with allow
+/** The call's view with its result, then its hook outputs; with allow
  *  feedback it declines coalesced for collapsed (the user's words show). */
 export function renderTool(
   element: ToolElement,
@@ -30,7 +30,7 @@ export function renderTool(
   style: Style,
 ): ToolRendering {
   const shownLevel =
-    level === "coalesced" && element.hookContexts.some(isAllowFeedback)
+    level === "coalesced" && element.hookOutputs.some(isAllowFeedback)
       ? "collapsed"
       : level;
   const rendering = toolViewFor(element.call.name).render(
@@ -57,7 +57,9 @@ export function renderTool(
             : { ...rendering.header, stopMark },
         body: [
           ...rendering.body,
-          ...element.hookContexts.map(hookContextBlock),
+          ...element.hookOutputs.map((hookOutput) =>
+            hookOutputBlock(hookOutput, style),
+          ),
         ],
       };
   }

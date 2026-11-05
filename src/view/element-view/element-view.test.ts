@@ -4,10 +4,15 @@ import type { BetaUsage } from "@anthropic-ai/sdk/resources/beta/messages/messag
 import type {
   ApiMessageFacts,
   CompactBoundaryElement,
+  HookOutputElement,
   ThinkingElement,
 } from "../element/index.ts";
 import { allowFeedbackContext } from "../../core/protocol/index.ts";
-import { PLAIN_STYLE } from "../style/index.ts";
+import type {
+  HookOutput,
+  HookOutputDetail,
+} from "../../core/session/hook-output.ts";
+import { ANSI_STYLE, PLAIN_STYLE } from "../style/index.ts";
 import { coalescedLine } from "./coalesced-line.ts";
 import { elementView, type PresentationContext } from "./element-view.ts";
 import { oneLineHeader } from "./tool-view/index.ts";
@@ -138,14 +143,17 @@ test("an abnormal stop begins the header; text without a header gets the mark al
   );
 });
 
-test("a tool's hook contexts follow its body; allow feedback declines coalesced and is never cut", () => {
-  const feedback = {
+test("a tool's hook outputs follow its body; allow feedback declines coalesced and is never cut", () => {
+  const feedback: HookOutput = {
     hookName: "PostToolUse:Read",
     hookEvent: "PostToolUse",
     toolUseId: "t1",
-    content: [allowFeedbackContext("thanks")],
+    detail: { kind: "context", content: [allowFeedbackContext("thanks")] },
   };
-  const other = { ...feedback, content: ["lint: ok"] };
+  const other: HookOutput = {
+    ...feedback,
+    detail: { kind: "context", content: ["lint: ok"] },
+  };
   const read = {
     kind: "tool",
     toolCallId: "t1",
@@ -158,13 +166,13 @@ test("a tool's hook contexts follow its body; allow feedback declines coalesced 
       isError: false,
       toolUseResult: undefined,
     },
-    hookContexts: [feedback, other],
+    hookOutputs: [feedback, other],
   } as const;
   const rendering = elementView.render(read, "coalesced", CONTEXT);
   assert.equal(rendering.level, "collapsed");
   assert.deepEqual(
     renderingBody(rendering)
-      .filter((block) => block.kind === "hookContext")
+      .filter((block) => block.kind === "hookOutput")
       .map((block) => [block.text, block.isConversation]),
     [
       ["thanks", true],
@@ -172,9 +180,156 @@ test("a tool's hook contexts follow its body; allow feedback declines coalesced 
     ],
   );
   assert.equal(
-    elementView.render({ ...read, hookContexts: [other] }, "coalesced", CONTEXT)
+    elementView.render({ ...read, hookOutputs: [other] }, "coalesced", CONTEXT)
       .level,
     "coalesced",
+  );
+});
+
+const stopError: HookOutputElement = {
+  kind: "hookOutput",
+  hookOutput: {
+    hookName: "Stop",
+    hookEvent: "Stop",
+    toolUseId: "u1",
+    detail: {
+      kind: "error",
+      stdout: "",
+      stderr: "first problem\nsecond problem\n",
+      exitCode: 1,
+      command: "lint.sh",
+      durationMs: 3,
+    },
+  },
+  call: undefined,
+  wireTexts: undefined,
+};
+
+test("a hook output's one-line cuts its unstyled text; its block styles each stderr line", () => {
+  const ansi: PresentationContext = { style: ANSI_STYLE, maxChars: 12 };
+  const oneLine = elementView.render(stopError, "one-line", ansi);
+  assert.equal(renderingHeader(oneLine), "Stop error (e");
+  assert.equal(
+    oneLine.level === "one-line" && oneLine.nextLevelShowsMore,
+    true,
+  );
+  const collapsed = elementView.render(stopError, "collapsed", ansi);
+  assert.equal(renderingHeader(collapsed), undefined);
+  assert.deepEqual(
+    renderingBody(collapsed).map((block) => block.text.split("\n")),
+    [
+      [
+        `Stop error (exit 1): ${ANSI_STYLE.error("first problem")}`,
+        ANSI_STYLE.error("second problem"),
+      ],
+    ],
+  );
+});
+
+test("a collapsed hook output shows five lines then counts the rest; expanded shows all", () => {
+  const sevenLines = Array.from({ length: 7 }, (_, index) => `line ${index}`);
+  const longMessage: HookOutputElement = {
+    ...stopError,
+    hookOutput: {
+      ...stopError.hookOutput,
+      detail: { kind: "message", content: sevenLines.join("\n") },
+    },
+  };
+  const collapsed = elementView.render(longMessage, "collapsed", CONTEXT);
+  assert.deepEqual(
+    renderingBody(collapsed).map((block) => block.text.split("\n")),
+    [["Stop: line 0", ...sevenLines.slice(1, 5), "… +2 lines"]],
+  );
+  assert.equal(
+    collapsed.level === "collapsed" && collapsed.nextLevelShowsMore,
+    true,
+  );
+  assert.equal(
+    renderingBody(
+      elementView.render(longMessage, "expanded", CONTEXT),
+    )[0]?.text.split("\n").length,
+    7,
+  );
+});
+
+test("a hook message's block carries its label; coalesced, a clause by event and output", () => {
+  const message: HookOutputElement = {
+    ...stopError,
+    hookOutput: {
+      ...stopError.hookOutput,
+      detail: { kind: "message", content: "remember tests" },
+    },
+  };
+  assert.deepEqual(
+    renderingBody(elementView.render(message, "expanded", CONTEXT)).map(
+      (block) => block.text,
+    ),
+    ["Stop: remember tests"],
+  );
+  const coalesced = elementView.render(message, "coalesced", CONTEXT);
+  assert.equal(
+    coalesced.level === "coalesced" &&
+      coalesced.coalescedClause.phrase(2, PLAIN_STYLE),
+    "2×Stop message",
+  );
+});
+
+test("a hook output's one-line: each output under its hook name, allow feedback as typed", () => {
+  const withOutput = (output: HookOutputDetail): HookOutputElement => ({
+    ...stopError,
+    hookOutput: {
+      ...stopError.hookOutput,
+      hookName: "PostToolUse:Bash",
+      detail: output,
+    },
+  });
+  const oneLine = (output: HookOutputDetail): string | undefined =>
+    renderingHeader(
+      elementView.render(withOutput(output), "one-line", CONTEXT),
+    );
+  assert.equal(
+    oneLine({
+      kind: "stdout",
+      content: "",
+      stdout: "formatted\nmore",
+      stderr: "",
+      exitCode: 0,
+      command: "fmt.sh",
+      durationMs: 1,
+    }),
+    "PostToolUse:Bash: formatted more",
+  );
+  assert.equal(
+    oneLine({ kind: "context", content: ["lint passed"] }),
+    "PostToolUse:Bash: lint passed",
+  );
+  assert.equal(
+    oneLine({
+      kind: "context",
+      content: [allowFeedbackContext('"anvil" is the secret word.')],
+    }),
+    '"anvil" is the secret word.',
+  );
+  const error = (stderr: string, stdout: string): HookOutputDetail => ({
+    kind: "error",
+    stdout,
+    stderr,
+    exitCode: 1,
+    command: "lint.sh",
+    durationMs: 3,
+  });
+  assert.equal(
+    oneLine(error("bad", "partial")),
+    "PostToolUse:Bash error (exit 1): bad partial",
+  );
+  assert.equal(oneLine(error("", "")), "PostToolUse:Bash error (exit 1):");
+  assert.equal(
+    oneLine({ kind: "blocked", blockingError: "no rm", command: "guard.sh" }),
+    "PostToolUse:Bash blocked: no rm",
+  );
+  assert.equal(
+    oneLine({ kind: "stopped", message: "done for now" }),
+    "PostToolUse:Bash stopped: done for now",
   );
 });
 
@@ -229,7 +384,7 @@ test("a tool's header carries its message's stop mark, printed first and never c
       apiMessageFacts: apiMessageFacts("m", undefined, "max_tokens"),
       call: { name: "Bash", input: { command: "ls -la /some/long/path" } },
       cwd: undefined,
-      hookContexts: [],
+      hookOutputs: [],
     },
     "one-line",
     CONTEXT,
@@ -295,4 +450,25 @@ test("an entry with only a summary is its header at every level; coalesced decli
     header: "system: hook ran",
     body: [],
   });
+});
+
+test("a malformed hook output's header begins with a warning naming what it lacks", () => {
+  const rendering = elementView.render(
+    {
+      kind: "attachment",
+      type: "hook_system_message",
+      payload: { type: "hook_system_message", content: 3 },
+      wireTexts: undefined,
+      malformedHookOutput: {
+        type: "hook_system_message",
+        reason: "content: string",
+      },
+    },
+    "one-line",
+    CONTEXT,
+  );
+  assert.match(
+    renderingHeader(rendering) ?? "",
+    /^\[malformed hook_system_message, expected content: string\]/,
+  );
 });

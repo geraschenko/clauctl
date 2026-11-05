@@ -3,7 +3,11 @@
 
 import type { SessionEntry } from "../../core/session/file.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
-import type { ElementKind, ExpansionLevel } from "../element-view/index.ts";
+import type {
+  ElementKind,
+  ExpansionLevel,
+  PresentationContext,
+} from "../element-view/index.ts";
 import { entryContent, type EntryContent } from "../element/index.ts";
 import { entryViewFor } from "./entry-view-for.ts";
 import type { EntryRendering } from "./entry-view.ts";
@@ -25,7 +29,7 @@ export interface ShownEntry {
 export function shownEntry(
   entry: SessionEntry,
   toolCalls: ReadonlyMap<string, ToolCall>,
-  levelOf: (kind: ElementKind) => ExpansionLevel,
+  levelOf: (elementKind: ElementKind) => ExpansionLevel,
 ): ShownEntry | undefined {
   const content = entryContent(entry);
   const view = entryViewFor(content);
@@ -45,8 +49,14 @@ export function shownEntry(
 export function entryRendering(
   { entry, shown }: ShownEntry,
   toolCalls: ReadonlyMap<string, ToolCall>,
-  levelOf: (kind: ElementKind) => ExpansionLevel,
-  maxChars: number,
+  levelOf: (elementKind: ElementKind) => ExpansionLevel,
+  presentationContext: PresentationContext,
 ): EntryRendering {
-  return entryViewFor(shown).render(entry, shown, toolCalls, levelOf, maxChars);
+  return entryViewFor(shown).render(
+    entry,
+    shown,
+    toolCalls,
+    levelOf,
+    presentationContext,
+  );
 }

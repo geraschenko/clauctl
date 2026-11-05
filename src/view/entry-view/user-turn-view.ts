@@ -38,7 +38,7 @@ export const userTurnEntryView: EntryView<
     );
     return parts.length === 0 ? undefined : { ...content, parts };
   },
-  render: (_entry, { parts, textKind }, _toolCalls, levelOf, maxChars) => ({
+  render: (_entry, { parts, textKind }, _toolCalls, levelOf, { maxChars }) => ({
     header: joinedHeader(
       parts.map(
         // A command part's header is its raw command line; collapse it.

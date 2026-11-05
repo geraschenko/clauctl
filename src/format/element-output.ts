@@ -97,7 +97,7 @@ function renderOutput(
     case "userTurnPart":
     case "interruptMarker":
     case "attachment":
-    case "hookAdditionalContext":
+    case "hookOutput":
     case "compactSummary":
     case "compactBoundary":
     case "control":

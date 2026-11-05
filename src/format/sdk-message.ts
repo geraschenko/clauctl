@@ -70,9 +70,9 @@ export function annotation(content: string): string {
  *  at least one-line, so every element shows on its own. */
 export function eventsLevel(
   policy: PresentationPolicy,
-  kind: ElementKind,
+  elementKind: ElementKind,
 ): HeaderedLevel {
-  const level = policyLevel(policy, kind);
+  const level = policyLevel(policy, elementKind);
   switch (level) {
     case "hidden":
     case "coalesced":

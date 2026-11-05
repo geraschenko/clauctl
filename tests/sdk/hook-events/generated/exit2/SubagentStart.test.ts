@@ -19,7 +19,7 @@ test("exit 2", async () => {
     subagentTranscripts: [
       "@@ -2,2 +2,3 @@",
       "  [0] user SUBTASK: say ok",
-      '+ [0] hook_non_blocking_error SubagentStart:general-purpose SubagentStart <uuid> {"stderr":"[<hook-command>]: ERR2-SubagentStart\\n","stdout":"","exitCode":2}',
+      '+ [0] hook_non_blocking_error SubagentStart:general-purpose SubagentStart <uuid> {"stderr":"[<hook-command>]: ERR2-SubagentStart\\n","stdout":"","exitCode":2,"command":"<hook-command>"}',
       "  [0] assistant text ok",
     ],
     frames: [

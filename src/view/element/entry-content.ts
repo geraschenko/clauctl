@@ -100,6 +100,8 @@ function isWellFormedBlock(block: unknown): boolean {
   }
 }
 
+export type AttachmentContent = Extract<EntryContent, { kind: "attachment" }>;
+
 /** A user message's content; undefined when an entry's is malformed. */
 export function userContent(
   userMessage: SessionEntry | SDKUserMessage,

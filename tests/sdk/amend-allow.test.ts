@@ -31,11 +31,11 @@ import {
   permissionRequestOf,
 } from "../../src/core/protocol-server/index.ts";
 import {
-  hookAdditionalContext,
   readSessionEntries,
   type SessionEntry,
   sessionFilePath,
 } from "../../src/core/session/file.ts";
+import { hookOutputOf } from "../../src/core/session/hook-output.ts";
 import { startAnsweringShim, toolUseStream } from "./answering-shim.ts";
 import { assertVersions, baseEnv, makeConfigDir, REPO_DIR } from "./harness.ts";
 
@@ -361,13 +361,17 @@ test("main agent, tool succeeds: PostToolUse context follows the tool_result, st
   assert.deepEqual(run.hookCalls, [`PostToolUse ${MAIN_TOOL_USE_ID}`]);
   assert.equal(run.requests.length, 2, "no request beyond the tool's result");
   assertFeedbackFollowsResult(run.requests[1], MAIN_TOOL_USE_ID);
-  const recorded = run.entries.flatMap((entry) => {
-    const hookContext = hookAdditionalContext(entry.attachment);
-    return hookContext === undefined ? [] : [hookContext];
+  const recordedContexts = run.entries.flatMap((entry) => {
+    const recordedOutput = hookOutputOf(entry.attachment)._unsafeUnwrap();
+    return recordedOutput?.detail.kind === "context" ? [recordedOutput] : [];
   });
-  assert.equal(recorded.length, 1);
-  assert.equal(recorded[0]?.toolUseId, MAIN_TOOL_USE_ID);
-  assert.ok(recorded[0]?.content.join("\n").includes(FEEDBACK));
+  assert.equal(recordedContexts.length, 1);
+  const [recordedContext] = recordedContexts;
+  assert.equal(recordedContext?.toolUseId, MAIN_TOOL_USE_ID);
+  assert.ok(
+    recordedContext?.detail.kind === "context" &&
+      recordedContext.detail.content.join("\n").includes(FEEDBACK),
+  );
   assert.equal(run.hookEventFrames, 0);
 });
 

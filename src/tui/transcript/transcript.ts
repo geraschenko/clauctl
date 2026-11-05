@@ -40,18 +40,17 @@ import type { UUID } from "node:crypto";
 import { type Component, Container } from "@earendil-works/pi-tui";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { UserTextKind } from "../../core/session/entry-predicates.ts";
-import {
-  type HookAdditionalContext,
-  hookAdditionalContext,
-  type SessionEntry,
-} from "../../core/session/file.ts";
+import type { SessionEntry } from "../../core/session/file.ts";
+import type { HookOutput } from "../../core/session/hook-output.ts";
 import { hookContextDisplayText } from "../../core/protocol/index.ts";
 import { AssistantMessageComponent } from "../components/assistant-message.ts";
 import { PendingBoundaryComponent } from "../components/pending-boundary.ts";
 import { ToolExecutionComponent } from "../components/tool-execution.ts";
 import { isOutputPart, UserTurnComponent } from "../components/user-turn.ts";
 import {
+  attachmentElement,
   beginMessage,
+  type Element,
   foldStreamEvent,
   withoutBlock,
   type StreamingMessage,
@@ -62,6 +61,7 @@ import {
   type ToolResult,
 } from "../../view/element/index.ts";
 import {
+  elementLevel,
   type ExpansionLevel,
   outputText,
   runSegments,
@@ -345,8 +345,7 @@ export class Transcript {
     stream: StreamingComponent | undefined,
   ): void {
     const tool = new ToolExecutionComponent(
-      block.name,
-      block.arguments,
+      { name: block.name, input: block.arguments },
       this.cwd,
     );
     tool.setExpansionLevel(this.toolLevel(tool));
@@ -581,9 +580,9 @@ export class Transcript {
 
   /**
    * Render one session entry as `append` renders its query message, from
-   * its `entryContent`: a `hook_additional_context` attachment renders
-   * under the tool it names (docs/specs/permission-amend-allow.md,
-   * Transcript display), other attachments not at all; a steered prompt's
+   * its `entryContent`: a hook context renders under the tool it names
+   * (docs/specs/permission-amend-allow.md, Transcript display), any other
+   * attachment or hook output as its own item at its level; a steered prompt's
    * `queued_command` attachment is keyed by the prompt's own uuid.
    * Session-entry metadata (cwd) is read from the entry here. File-side:
    * the items land in the resolved part, so the caller delivers an entry
@@ -611,9 +610,19 @@ export class Transcript {
         }
         return;
       case "attachment": {
-        const hookContext = hookAdditionalContext(content.payload);
-        if (hookContext !== undefined) {
-          this.attachHookContext(hookContext, entry.uuid);
+        const element = attachmentElement(
+          content,
+          (id) => this.toolComponents.get(id)?.call,
+        );
+        if (
+          element.kind === "hookOutput" &&
+          element.hookOutput.detail.kind === "context"
+        ) {
+          this.attachHookContext(
+            element.hookOutput,
+            element.hookOutput.detail.content,
+            entry.uuid,
+          );
           return;
         }
         if (!this.firstRender(entry.uuid)) {
@@ -624,12 +633,8 @@ export class Transcript {
             kind: "attachment",
             uuid: entry.uuid,
             component: new AttachmentComponent(
-              content,
-              transcriptLevel(
-                { kind: "attachment", type: content.type },
-                this.presentationPolicy,
-                this.transcriptToggles,
-              ),
+              element,
+              this.attachmentLevel(element),
             ),
           },
           part,
@@ -659,16 +664,14 @@ export class Transcript {
   /** The hook's context under the tool it names (dropped when that tool
    *  is unknown); claims `uuid` (`firstRender`). */
   private attachHookContext(
-    hookContext: HookAdditionalContext,
+    hookOutput: HookOutput,
+    content: readonly string[],
     uuid: UUID | undefined,
   ): void {
-    const tool = this.toolComponents.get(hookContext.toolUseId);
+    const tool = this.toolComponents.get(hookOutput.toolUseId);
     if (tool !== undefined && this.firstRender(uuid)) {
       tool.addHookContext(
-        hookContextDisplayText(
-          hookContext.hookName,
-          hookContext.content.join("\n"),
-        ),
+        hookContextDisplayText(hookOutput.hookName, content.join("\n")),
       );
       this.rebuild();
     }
@@ -826,9 +829,19 @@ export class Transcript {
 
   private toolLevel(tool: ToolExecutionComponent): ExpansionLevel {
     return transcriptLevel(
-      { kind: "tool", name: tool.toolName },
+      { kind: "tool", name: tool.call.name },
       this.presentationPolicy,
       this.transcriptToggles,
+    );
+  }
+
+  private attachmentLevel(element: Element): ExpansionLevel {
+    return elementLevel(element, (elementKind) =>
+      transcriptLevel(
+        elementKind,
+        this.presentationPolicy,
+        this.transcriptToggles,
+      ),
     );
   }
 
@@ -842,11 +855,7 @@ export class Transcript {
     for (const item of [...this.items.resolved, ...this.items.pending]) {
       if (item.kind === "attachment") {
         item.component.setExpansionLevel(
-          transcriptLevel(
-            { kind: "attachment", type: item.component.attachmentType },
-            this.presentationPolicy,
-            this.transcriptToggles,
-          ),
+          this.attachmentLevel(item.component.element),
         );
       }
     }

@@ -19,7 +19,7 @@ test("exit 2", async () => {
     transcript: [
       "@@ -15,2 +15,3 @@",
       "  user after the switch",
-      '+ hook_non_blocking_error PostModelSwitch:claude-haiku-4-5 PostModelSwitch <uuid> {"stderr":"[<hook-command>]: ERR2-PostModelSwitch\\n","stdout":"","exitCode":2}',
+      '+ hook_non_blocking_error PostModelSwitch:claude-haiku-4-5 PostModelSwitch <uuid> {"stderr":"[<hook-command>]: ERR2-PostModelSwitch\\n","stdout":"","exitCode":2,"command":"<hook-command>"}',
       "  assistant text ok",
     ],
     frames: [

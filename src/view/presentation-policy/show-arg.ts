@@ -1,20 +1,25 @@
 /** `--show` arguments: kind strings and levels as the user types them
  *  (docs/specs/presentation-policy/stage-3-policy.md, Definitions). */
 
+import { HOOK_EVENTS } from "@anthropic-ai/claude-agent-sdk";
 import { UsageError } from "../../core/generated/util.ts";
 import {
+  CALL_HOOK_EVENTS,
+  HOOK_OUTPUT_KINDS,
+  type HookOutputKind,
+} from "../../core/session/hook-output.ts";
+import {
   EXPANSION_LEVELS,
-  type ElementKind,
   type ExpansionLevel,
 } from "../element-view/index.ts";
-import type { KindPattern, PolicySource } from "./policy.ts";
+import type { KindPattern, PlainElementKind, PolicySource } from "./policy.ts";
 import { PRESETS } from "./presets.ts";
 
-/** The exact kind a `--show` kind string names, for every kind outside the
- *  `tool:` and `attachment:` families. */
-const KIND_BY_SHOW_STRING: ReadonlyMap<string, ElementKind> = new Map<
+/** The kind a `--show` kind string names, for every kind outside the
+ *  `tool:`, `attachment:` and `hook:` families. */
+const KIND_BY_SHOW_STRING: ReadonlyMap<string, PlainElementKind> = new Map<
   string,
-  ElementKind
+  PlainElementKind
 >([
   ["prompt", { kind: "prompt" }],
   ["command", { kind: "command" }],
@@ -26,6 +31,7 @@ const KIND_BY_SHOW_STRING: ReadonlyMap<string, ElementKind> = new Map<
   ["injected", { kind: "injected" }],
   ["interrupt", { kind: "interrupt" }],
   ["control", { kind: "control" }],
+  ["allow-feedback", { kind: "allowFeedback" }],
 ]);
 
 /** Every kind string `--show` accepts, `<Name>`/`<type>` standing for any
@@ -37,19 +43,25 @@ const SHOW_KIND_STRINGS: readonly string[] = [
   "tool:*",
   "attachment:<type>",
   "attachment:*",
+  "hook:<Event|*>:<output|*>",
 ];
 
 /** The `--show` syntax: rules, presets, kinds and levels; a command's
- *  flag help adds what its output does with the levels. */
-export const POLICY_SYNTAX_HELP = `Presentation level: <kind>=<level>, or a preset (${[...PRESETS.keys()].join(", ")}); repeatable, later wins. Kinds: ${SHOW_KIND_STRINGS.join(", ")}. Levels: ${EXPANSION_LEVELS.join(", ")}`;
+ *  flag help adds what its output does with the levels. Lists are
+ *  formatted in a fixed locale (en-GB), not the user's, so the help text is
+ *  the same everywhere. */
+export const POLICY_SYNTAX_HELP = `Presentation level: <kind>=<level>, or a preset (${[...PRESETS.keys()].join(", ")}); repeatable, later wins. Kinds: ${SHOW_KIND_STRINGS.join(", ")}. Hook outputs: ${HOOK_OUTPUT_KINDS.join(", ")}. ${new Intl.ListFormat("en-GB").format(CALL_HOOK_EVENTS)} output belongs to its call: hidden when the call is hidden. Levels: ${EXPANSION_LEVELS.join(", ")}`;
 
 function parsePattern(text: string): KindPattern {
   if (text === "*") {
     return { match: "any" };
   }
-  const kind = KIND_BY_SHOW_STRING.get(text);
-  if (kind !== undefined) {
-    return { match: "exact", kind };
+  const elementKind = KIND_BY_SHOW_STRING.get(text);
+  if (elementKind !== undefined) {
+    return { match: "plain", elementKind };
+  }
+  if (text.startsWith("hook:")) {
+    return hookPattern(text);
   }
   const colon = text.indexOf(":");
   const family = text.slice(0, colon);
@@ -59,20 +71,38 @@ function parsePattern(text: string): KindPattern {
     name !== "" &&
     (family === "tool" || family === "attachment")
   ) {
-    if (name === "*") {
-      return { match: "family", family };
-    }
-    return {
-      match: "exact",
-      kind:
-        family === "tool"
-          ? { kind: "tool", name }
-          : { kind: "attachment", type: name },
-    };
+    const patternName = name === "*" ? undefined : name;
+    return family === "tool"
+      ? { match: "tool", name: patternName }
+      : { match: "attachment", type: patternName };
   }
   throw new UsageError(
     `--show: unknown kind "${text}" (expected one of ${SHOW_KIND_STRINGS.join(", ")})`,
   );
+}
+
+/** `hook:<Event|*>:<output|*>`; a UsageError naming the accepted values
+ *  otherwise (an unknown event is a typo, not a rule that never
+ *  matches). */
+function hookPattern(text: string): KindPattern {
+  const [, event, output, ...rest] = text.split(":");
+  const isEventOrAny = (value: string | undefined): value is string =>
+    value === "*" || (HOOK_EVENTS as readonly string[]).includes(value ?? "");
+  const isOutputOrAny = (
+    value: string | undefined,
+  ): value is HookOutputKind | "*" =>
+    value === "*" ||
+    (HOOK_OUTPUT_KINDS as readonly string[]).includes(value ?? "");
+  if (rest.length > 0 || !isEventOrAny(event) || !isOutputOrAny(output)) {
+    throw new UsageError(
+      `--show: unknown hook kind "${text}" (expected hook:<Event|*>:<output|*>; events: ${HOOK_EVENTS.join(", ")}; outputs: ${HOOK_OUTPUT_KINDS.join(", ")})`,
+    );
+  }
+  return {
+    match: "hook",
+    event: event === "*" ? undefined : event,
+    output: output === "*" ? undefined : output,
+  };
 }
 
 /** `<kind>=<level>` → one rule; a bare word → a preset. UsageError otherwise. */

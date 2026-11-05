@@ -3,7 +3,8 @@
 // literals. Every line is normalized: the hook command and the run's
 // scratch paths become `<hook-command>`, `<cwd>`, `<config>`,
 // `<hook-log>` and `<project-key>`, a uuid becomes `<uuid>`, a subagent
-// id `<agent-id>`, a subagent's `duration_ms` `<ms>`, and text
+// id `<agent-id>`, a subagent's `duration_ms` and a hook entry's
+// `durationMs` `<ms>`, and text
 // holding a newline (or empty) is JSON-quoted.
 
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -11,6 +12,7 @@ import {
   projectKey,
   type SessionEntry,
 } from "../../../src/core/session/file.ts";
+import { CALL_HOOK_EVENTS } from "../../../src/core/session/hook-output.ts";
 import type { CapturedRequest } from "../answering-shim.ts";
 import { diffArrays } from "diff";
 import type { HookRun, PromptOutcome, RunPaths } from "./run.ts";
@@ -64,16 +66,41 @@ function textOf(content: unknown): string {
     .join("\n");
 }
 
+/** Fields the line shows outside its payload. */
 const OMITTED_ATTACHMENT_FIELDS = new Set([
   "type",
   "hookName",
   "hookEvent",
   "toolUseID",
-  "command",
-  "durationMs",
 ]);
 
-function entryLines(entry: SessionEntry, paths: RunPaths): string[] {
+/** A payload field's value with run-dependent numbers normalized; a
+ *  `durationMs` that isn't a number stays as is, so its shape shows. */
+function payloadValue(key: string, value: unknown): unknown {
+  return key === "durationMs" && typeof value === "number" ? "<ms>" : value;
+}
+
+/** ` ANOMALY: …` when the hook entry breaks CALL_HOOK_EVENTS' split: its
+ *  event's outputs always name an earlier call, every other event's never
+ *  name a call. */
+function callAnomaly(
+  hookEvent: unknown,
+  toolUseId: unknown,
+  earlierToolUseIds: ReadonlySet<unknown>,
+): string {
+  const callHookEvents: ReadonlySet<unknown> = CALL_HOOK_EVENTS;
+  const isCallEvent = callHookEvents.has(hookEvent);
+  const namesCall = earlierToolUseIds.has(toolUseId);
+  if (isCallEvent && !namesCall) return " ANOMALY: names no call";
+  if (!isCallEvent && namesCall) return " ANOMALY: names a call";
+  return "";
+}
+
+function entryLines(
+  entry: SessionEntry,
+  earlierToolUseIds: ReadonlySet<string>,
+  paths: RunPaths,
+): string[] {
   const message = entry["message"] as { content?: unknown } | undefined;
   switch (entry.type) {
     case "user":
@@ -107,9 +134,9 @@ function entryLines(entry: SessionEntry, paths: RunPaths): string[] {
       const type = String(attachment["type"]);
       if (!type.startsWith("hook_")) return [];
       const payload = Object.fromEntries(
-        Object.entries(attachment).filter(
-          ([key]) => !OMITTED_ATTACHMENT_FIELDS.has(key),
-        ),
+        Object.entries(attachment)
+          .filter(([key]) => !OMITTED_ATTACHMENT_FIELDS.has(key))
+          .map(([key, value]) => [key, payloadValue(key, value)]),
       );
       return [
         [
@@ -120,7 +147,12 @@ function entryLines(entry: SessionEntry, paths: RunPaths): string[] {
           JSON.stringify(payload),
         ]
           .map((part) => normalize(String(part), paths))
-          .join(" "),
+          .join(" ") +
+          callAnomaly(
+            attachment["hookEvent"],
+            attachment["toolUseID"],
+            earlierToolUseIds,
+          ),
       ];
     }
     case undefined:
@@ -129,12 +161,31 @@ function entryLines(entry: SessionEntry, paths: RunPaths): string[] {
   }
 }
 
-/** A session file's messages and hook_* attachments, in order. */
+/** The ids of the entry's tool_use blocks. */
+function entryToolUseIds(entry: SessionEntry): string[] {
+  const message = entry["message"] as { content?: unknown } | undefined;
+  return entry.type === "assistant"
+    ? blocksOf(message?.content).flatMap((block) =>
+        block.type === "tool_use" && block.id !== undefined ? [block.id] : [],
+      )
+    : [];
+}
+
+/** A session file's messages and hook_* attachments, in order; a hook
+ *  entry is marked ANOMALY when it breaks CALL_HOOK_EVENTS' split, its
+ *  call looked up among the tool_use blocks before it. */
 export function transcriptTimeline(
   entries: readonly SessionEntry[],
   paths: RunPaths,
 ): string[] {
-  return entries.flatMap((entry) => entryLines(entry, paths));
+  const earlierToolUseIds = new Set<string>();
+  return entries.flatMap((entry) => {
+    const lines = entryLines(entry, earlierToolUseIds, paths);
+    for (const id of entryToolUseIds(entry)) {
+      earlierToolUseIds.add(id);
+    }
+    return lines;
+  });
 }
 
 /** Where hook text sits in a request. */

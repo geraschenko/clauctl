@@ -1,41 +1,40 @@
-// An attachment entry at its transcript level, through its attachment view.
-// Attachments render hidden until the policy's per-type audit
-// (TODO(presentation policy stage 3)); the visible layout is provisional:
-// grey, indented 2, after one blank line.
+// A standalone attachment or hook output at its transcript level, through
+// its element view. The visible layout is provisional: grey, indented 2,
+// after one blank line.
 
-import type { CoalescedClause } from "../../view/element-view/index.ts";
 import {
-  attachmentViewFor,
-  renderingBody,
+  type CoalescedClause,
+  elementView,
   type ExpansionLevel,
+  renderingBody,
   type ShownLevel,
-  type ViewRendering,
+  type TextRendering,
 } from "../../view/element-view/index.ts";
-import type { EntryContent } from "../../view/element/index.ts";
+import type {
+  AttachmentElement,
+  HookOutputElement,
+} from "../../view/element/index.ts";
 import { ANSI_STYLE } from "../../view/style/index.ts";
 import { CachedLinesComponent } from "./cached-lines.ts";
 
-type AttachmentContent = Extract<EntryContent, { kind: "attachment" }>;
-
 export class AttachmentComponent extends CachedLinesComponent {
-  private readonly content: AttachmentContent;
+  readonly element: AttachmentElement | HookOutputElement;
   private expansionLevel: ExpansionLevel;
 
-  constructor(content: AttachmentContent, level: ExpansionLevel) {
+  constructor(
+    element: AttachmentElement | HookOutputElement,
+    level: ExpansionLevel,
+  ) {
     super();
-    this.content = content;
+    this.element = element;
     this.expansionLevel = level;
-  }
-
-  get attachmentType(): string {
-    return this.content.type;
   }
 
   setExpansionLevel(level: ExpansionLevel): void {
     this.expansionLevel = level;
   }
 
-  /** The attachment's clause in a coalesced run: `[]` when hidden;
+  /** The element's clause in a coalesced run: `[]` when hidden;
    *  undefined when it stands alone (its view gave no clause). */
   coalescedClauses(): readonly CoalescedClause[] | undefined {
     const level = this.expansionLevel;
@@ -48,14 +47,10 @@ export class AttachmentComponent extends CachedLinesComponent {
       : undefined;
   }
 
-  private viewRendering(
-    level: ShownLevel,
-    maxChars: number,
-  ): ViewRendering<string> {
-    const { type, payload, wireTexts } = this.content;
-    return attachmentViewFor(type).render(payload, wireTexts, level, {
+  private viewRendering(level: ShownLevel, maxChars: number): TextRendering {
+    return elementView.render(this.element, level, {
+      style: ANSI_STYLE,
       maxChars,
-      type,
     });
   }
 
@@ -74,7 +69,7 @@ export class AttachmentComponent extends CachedLinesComponent {
       return [];
     }
     const texts = [
-      rendering.header,
+      ...(rendering.header === undefined ? [] : [rendering.header]),
       ...renderingBody(rendering).map((block) => block.text),
     ];
     return [

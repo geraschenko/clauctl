@@ -7,15 +7,22 @@ import {
   type UserTextKind,
 } from "../../core/session/entry-predicates.ts";
 import type { SessionEntry } from "../../core/session/file.ts";
+import {
+  hookOutputOf,
+  type MalformedHookOutput,
+} from "../../core/session/hook-output.ts";
+import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import type {
   ApiMessageFacts,
   AssistantTextElement,
+  AttachmentElement,
+  HookOutputElement,
   InterruptMarkerElement,
   ThinkingElement,
   ToolElement,
   UserTurnPartElement,
 } from "./element.ts";
-import { userContent } from "./entry-content.ts";
+import { type AttachmentContent, userContent } from "./entry-content.ts";
 import { userTurnParts } from "./sdk-render.ts";
 
 /** What an assistant message's elements know beyond the message. */
@@ -70,7 +77,7 @@ export function assistantElements(
               apiMessageFacts,
               call: { name: block.name, input: block.input },
               cwd: facts.cwd,
-              hookContexts: [],
+              hookOutputs: [],
             },
           ];
         case "server_tool_use":
@@ -95,6 +102,35 @@ export function assistantElements(
       void undeclaredBlock;
       return [];
     },
+  );
+}
+
+/** The attachment's element: a hook output with its call, else the
+ *  attachment itself (with why, when it is a malformed hook output). */
+export function attachmentElement(
+  content: AttachmentContent,
+  callOf: (toolCallId: string) => ToolCall | undefined,
+): HookOutputElement | AttachmentElement {
+  const attachment = (
+    malformedHookOutput: MalformedHookOutput | undefined,
+  ): AttachmentElement => ({
+    kind: "attachment",
+    type: content.type,
+    payload: content.payload,
+    wireTexts: content.wireTexts,
+    malformedHookOutput,
+  });
+  return hookOutputOf(content.payload).match(
+    (hookOutput): HookOutputElement | AttachmentElement =>
+      hookOutput === undefined
+        ? attachment(undefined)
+        : {
+            kind: "hookOutput",
+            hookOutput,
+            call: callOf(hookOutput.toolUseId),
+            wireTexts: content.wireTexts,
+          },
+    attachment,
   );
 }
 

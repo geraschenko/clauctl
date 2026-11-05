@@ -2,6 +2,7 @@
  *  on the element's kind to that kind's view (a tool's by its call's
  *  name). */
 
+import type { MalformedHookOutput } from "../../core/session/hook-output.ts";
 import type {
   Element,
   ToolElement,
@@ -13,7 +14,7 @@ import { attachmentViewFor } from "./attachment-view/index.ts";
 import { renderCompactBoundary } from "./compact-boundary-element-view.ts";
 import { renderControl } from "./control-element-view.ts";
 import type { ShownLevel } from "./expansion-level.ts";
-import { renderHookContext } from "./hook-context-element-view.ts";
+import { renderHookOutput } from "./hook-output-element-view.ts";
 import { renderInterruptMarker } from "./interrupt-marker-element-view.ts";
 import { renderOther } from "./other-element-view.ts";
 import { markdownTextView, plainTextView } from "./text-view.ts";
@@ -101,14 +102,23 @@ function render(
     case "userTurnPart":
       return userTurnPartView.render(element.part, level, presentationContext);
     case "attachment":
-      return attachmentViewFor(element.type).render(
-        element.payload,
-        element.wireTexts,
-        level,
-        { maxChars: presentationContext.maxChars, type: element.type },
+      return withMalformedMark(
+        attachmentViewFor(element.type).render(
+          element.payload,
+          element.wireTexts,
+          level,
+          { maxChars: presentationContext.maxChars, type: element.type },
+        ),
+        element.malformedHookOutput,
+        presentationContext.style,
       );
-    case "hookAdditionalContext":
-      return renderHookContext(element, level, presentationContext.maxChars);
+    case "hookOutput":
+      return renderHookOutput(
+        element,
+        level,
+        presentationContext.style,
+        presentationContext.maxChars,
+      );
     case "compactSummary":
       return plainTextView.render(element.text, level, presentationContext);
     case "interruptMarker":
@@ -131,3 +141,25 @@ function render(
 }
 
 export const elementView: ElementView = { render };
+
+/** A malformed hook output's header begins with a warning naming what its
+ *  payload lacks: the SDK drifted from the shape the suite pins. */
+function withMalformedMark(
+  rendering: TextRendering,
+  malformedHookOutput: MalformedHookOutput | undefined,
+  style: Style,
+): TextRendering {
+  if (malformedHookOutput === undefined || rendering.level === "coalesced") {
+    return rendering;
+  }
+  const mark = style.warning(
+    `[malformed ${malformedHookOutput.type}, expected ${malformedHookOutput.reason}]`,
+  );
+  return {
+    ...rendering,
+    header:
+      rendering.header === undefined || rendering.header === ""
+        ? mark
+        : `${mark} ${rendering.header}`,
+  };
+}

@@ -13,7 +13,7 @@
   views.
 - **Entry view** (`entry-view/`): renders one session entry's shown
   elements, each at its own level, by composing element views:
-  `render(entry, shown, toolCalls, levelOf, maxChars)`. Only the tree
+  `render(entry, shown, toolCalls, levelOf, presentationContext)`. Only the tree
   (`tree/tree-lines.ts`) and `format entries` use entry views; the TUI
   transcript and `format messages` have no session entry and render
   element views directly. The `entry-view-importers` rule in

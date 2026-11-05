@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { UsageError } from "../../core/generated/util.ts";
 import type { ElementKind } from "../element-view/index.ts";
+import type { HookOutputKind } from "../../core/session/hook-output.ts";
 import {
   atMostOneLineSource,
+  DEFAULT_POLICY,
   DEFAULT_SOURCE,
   parseShow,
   type PolicySource,
+  type PresentationPolicy,
   policyLevel,
 } from "./index.ts";
 
@@ -69,32 +72,35 @@ test("atMostOneLineSource rounds collapsed and expanded only", () => {
 });
 
 test("parseShow: every kind string", () => {
-  for (const [text, kind] of [
-    ["prompt", { kind: "prompt" }],
-    ["command", { kind: "command" }],
-    ["assistant-text", { kind: "assistantText" }],
-    ["thinking", { kind: "thinking" }],
-    ["compact-summary", { kind: "compactSummary" }],
-    ["compact-boundary", { kind: "compactBoundary" }],
-    ["other", { kind: "other" }],
-    ["injected", { kind: "injected" }],
-    ["interrupt", { kind: "interrupt" }],
-    ["control", { kind: "control" }],
-    ["tool:mcp__x__y", { kind: "tool", name: "mcp__x__y" }],
-    ["attachment:new_type", { kind: "attachment", type: "new_type" }],
+  for (const [text, pattern] of [
+    ["prompt", { match: "plain", elementKind: { kind: "prompt" } }],
+    ["command", { match: "plain", elementKind: { kind: "command" } }],
+    [
+      "assistant-text",
+      { match: "plain", elementKind: { kind: "assistantText" } },
+    ],
+    ["thinking", { match: "plain", elementKind: { kind: "thinking" } }],
+    [
+      "compact-summary",
+      { match: "plain", elementKind: { kind: "compactSummary" } },
+    ],
+    [
+      "compact-boundary",
+      { match: "plain", elementKind: { kind: "compactBoundary" } },
+    ],
+    ["other", { match: "plain", elementKind: { kind: "other" } }],
+    ["injected", { match: "plain", elementKind: { kind: "injected" } }],
+    ["interrupt", { match: "plain", elementKind: { kind: "interrupt" } }],
+    ["control", { match: "plain", elementKind: { kind: "control" } }],
+    ["tool:mcp__x__y", { match: "tool", name: "mcp__x__y" }],
+    ["tool:*", { match: "tool", name: undefined }],
+    ["attachment:new_type", { match: "attachment", type: "new_type" }],
+    ["attachment:*", { match: "attachment", type: undefined }],
   ] as const) {
     assert.deepEqual(parseShow(`${text}=one-line`), [
-      { pattern: { match: "exact", kind }, level: "one-line" },
+      { pattern, level: "one-line" },
     ]);
   }
-  assert.deepEqual(parseShow("tool:*=hidden")[0]!.pattern, {
-    match: "family",
-    family: "tool",
-  });
-  assert.deepEqual(parseShow("attachment:*=hidden")[0]!.pattern, {
-    match: "family",
-    family: "attachment",
-  });
 });
 
 test("parseShow: presets by name; unknown kinds, levels and presets are usage errors", () => {
@@ -109,4 +115,95 @@ test("parseShow: presets by name; unknown kinds, levels and presets are usage er
   ]) {
     assert.throws(() => parseShow(bad), UsageError, bad);
   }
+});
+
+test("parseShow: hook kinds; an unknown event or output is a usage error", () => {
+  for (const [text, pattern] of [
+    [
+      "hook:PostToolUse:context",
+      { match: "hook", event: "PostToolUse", output: "context" },
+    ],
+    ["hook:*:error", { match: "hook", event: undefined, output: "error" }],
+    ["hook:Stop:*", { match: "hook", event: "Stop", output: undefined }],
+    ["hook:*:*", { match: "hook", event: undefined, output: undefined }],
+    [
+      "allow-feedback",
+      { match: "plain", elementKind: { kind: "allowFeedback" } },
+    ],
+  ] as const) {
+    assert.deepEqual(parseShow(`${text}=hidden`)[0]!.pattern, pattern);
+  }
+  for (const bad of [
+    "hook:PostTooluse:context",
+    "hook:Stop:stderr",
+    "hook:Stop",
+    "hook:Stop:error:x",
+  ]) {
+    assert.throws(() => parseShow(`${bad}=hidden`), UsageError, bad);
+  }
+});
+
+test("hook specificity: more fixed parameters win; equals, the last rule", () => {
+  const postError = {
+    kind: "hook",
+    event: "PostToolUse",
+    output: "error",
+  } as const;
+  const rules = (...texts: string[]): PresentationPolicy => [
+    texts.flatMap((text) => parseShow(text)),
+  ];
+  assert.equal(
+    policyLevel(
+      rules(
+        "*=collapsed",
+        "hook:PostToolUse:error=expanded",
+        "hook:*:error=hidden",
+      ),
+      postError,
+    ),
+    "expanded",
+  );
+  assert.equal(
+    policyLevel(
+      rules(
+        "*=collapsed",
+        "hook:*:error=hidden",
+        "hook:PostToolUse:*=one-line",
+      ),
+      postError,
+    ),
+    "one-line",
+  );
+  assert.equal(
+    policyLevel(
+      rules(
+        "*=collapsed",
+        "hook:PostToolUse:*=one-line",
+        "hook:*:error=hidden",
+      ),
+      postError,
+    ),
+    "hidden",
+  );
+  assert.equal(
+    policyLevel(rules("*=collapsed", "attachment:*=hidden"), postError),
+    "collapsed",
+  );
+});
+
+test("default levels: messages and errors collapsed, contexts and stdout hidden, allow feedback expanded; conversation hides them all", () => {
+  const level = (policy: PresentationPolicy, output: HookOutputKind) =>
+    policyLevel(policy, { kind: "hook", event: "PostToolUse", output });
+  for (const output of ["message", "error", "blocked", "stopped"] as const) {
+    assert.equal(level(DEFAULT_POLICY, output), "collapsed");
+  }
+  assert.equal(level(DEFAULT_POLICY, "context"), "hidden");
+  assert.equal(level(DEFAULT_POLICY, "stdout"), "hidden");
+  assert.equal(
+    policyLevel(DEFAULT_POLICY, { kind: "allowFeedback" }),
+    "expanded",
+  );
+  const conversation: PresentationPolicy = [parseShow("conversation")];
+  assert.equal(level(conversation, "message"), "hidden");
+  assert.equal(policyLevel(conversation, { kind: "allowFeedback" }), "hidden");
 });

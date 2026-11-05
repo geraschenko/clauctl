@@ -19,7 +19,7 @@ function readCall(toolCallId: string, filePath: string): ToolElement {
     apiMessageFacts: undefined,
     call: { name: "Read", input: { file_path: filePath } },
     cwd: undefined,
-    hookContexts: [],
+    hookOutputs: [],
   };
 }
 

@@ -12,7 +12,7 @@ export const compactBoundaryEntryView: EntryView<
   size: () => 0,
   shown: (content, _toolCalls, levelOf) =>
     levelOf({ kind: "compactBoundary" }) === "hidden" ? undefined : content,
-  render: (_entry, { preTokens }, _toolCalls, _levelOf, maxChars) => ({
+  render: (_entry, { preTokens }, _toolCalls, _levelOf, { maxChars }) => ({
     header: joinedHeader(
       [
         typeof preTokens === "number"

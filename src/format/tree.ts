@@ -17,6 +17,7 @@ import {
   type TreeNodeStr,
 } from "../core/tree/nodes.ts";
 import { dagLineText, treeLines } from "../view/tree/index.ts";
+import { PLAIN_STYLE } from "../view/style/index.ts";
 import {
   policyLevel,
   type PresentationPolicy,
@@ -71,6 +72,7 @@ export function formatSnapshotDocument(
   }
   const lines = treeLines(parentMap, byUuid, currentLeafId, toolCalls, {
     levelOf: (kind) => policyLevel(options.presentationPolicy, kind),
+    style: PLAIN_STYLE,
     width: options.width,
     omitUuids: options.omitUuids,
     sizes: options.sizes,

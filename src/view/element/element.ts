@@ -9,7 +9,10 @@ import type {
 } from "@anthropic-ai/sdk/resources/beta/messages/messages.mjs";
 import type { ReadonlyDeep } from "type-fest";
 import type { UserTextKind } from "../../core/session/entry-predicates.ts";
-import type { HookAdditionalContext } from "../../core/session/file.ts";
+import type {
+  HookOutput,
+  MalformedHookOutput,
+} from "../../core/session/hook-output.ts";
 import type { MessageControl } from "../../core/session/messages.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import type { UserTurnPart } from "./sdk-render.ts";
@@ -43,7 +46,7 @@ export type Element =
   | UserTurnPartElement
   | InterruptMarkerElement
   | AttachmentElement
-  | HookAdditionalContextElement
+  | HookOutputElement
   | CompactSummaryElement
   | CompactBoundaryElement
   | ControlElement
@@ -93,7 +96,8 @@ export interface ToolElement {
   /** The agent's cwd at the call (paths abbreviate against it). */
   readonly cwd: string | undefined;
   readonly result?: ToolResult;
-  readonly hookContexts: readonly HookAdditionalContext[];
+  /** Every hook output naming this call, in input order. */
+  readonly hookOutputs: readonly HookOutput[];
 }
 
 /** A result shown apart from its call (the tree, `format events`). */
@@ -124,16 +128,22 @@ export interface AttachmentElement {
   readonly type: string;
   readonly payload: unknown;
   readonly wireTexts: readonly string[] | undefined;
+  /** Why a `hook_*` attachment of an observed type isn't a hook output;
+   *  undefined for any other attachment. */
+  readonly malformedHookOutput: MalformedHookOutput | undefined;
 }
 
-/** A well-formed `hook_additional_context` (a malformed one is an
- *  `AttachmentElement`). */
-export interface HookAdditionalContextElement {
-  readonly kind: "hookAdditionalContext";
-  readonly hookAdditionalContext: HookAdditionalContext;
-  /** The call `context.toolUseId` names; undefined when it names none
-   *  the stream showed (a non-tool event's context). */
+/** A well-formed `hook_*` attachment (hookOutput); a malformed one is an
+ *  `AttachmentElement`. */
+export interface HookOutputElement {
+  readonly kind: "hookOutput";
+  readonly hookOutput: HookOutput;
+  /** The call `hookOutput.toolUseId` names; undefined when it names none
+   *  the input showed (a non-tool event's ids never name a call). */
   readonly call: ToolCall | undefined;
+  /** What the agent was sent; undefined when the CLI sends nothing (a
+   *  tool event's stdout). */
+  readonly wireTexts: readonly string[] | undefined;
 }
 
 export interface CompactSummaryElement {

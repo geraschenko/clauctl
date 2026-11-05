@@ -2,6 +2,7 @@ export {
   atMostOneLine,
   atMostOneLineSource,
   type KindPattern,
+  type PlainElementKind,
   type PolicyRule,
   type PolicySource,
   policyLevel,

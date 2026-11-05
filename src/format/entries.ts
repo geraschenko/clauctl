@@ -13,6 +13,7 @@ import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
 import { type ExpansionLevel } from "../view/element-view/index.ts";
 import { entryRendering, shownEntry } from "../view/entry-view/index.ts";
 import type { ToolCall } from "../core/session/track-tool-calls.ts";
+import { PLAIN_STYLE } from "../view/style/index.ts";
 
 export type EntryFormatOptions = Readonly<{
   /** Prefix each line with the entry timestamp. */
@@ -78,12 +79,10 @@ export function formatEntryLine(
   const size = shown.size;
   const sizeColumn = size === 0 ? "" : ` ${formatSize(size)}`;
   const bodyWidth = options.width - sizeColumn.length;
-  const summary = entryRendering(
-    shown,
-    toolCalls,
-    EVERY_ELEMENT_LEVEL,
-    Math.max(bodyWidth - head.length, MIN_SUMMARY_CHARS),
-  ).header;
+  const summary = entryRendering(shown, toolCalls, EVERY_ELEMENT_LEVEL, {
+    style: PLAIN_STYLE,
+    maxChars: Math.max(bodyWidth - head.length, MIN_SUMMARY_CHARS),
+  }).header;
   const body = `${head}${summary}`.trimEnd();
   const line =
     sizeColumn === ""

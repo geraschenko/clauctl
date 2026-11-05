@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { defaultAttachmentView } from "./attachment-view.ts";
 import { attachmentViewFor } from "./attachment-view-for.ts";
 import { oneLinePrefix } from "../../../core/generated/text.ts";
-import { allowFeedbackContext } from "../../../core/protocol/index.ts";
 import { renderingHeader } from "../view-rendering.ts";
 import { PLAIN_STYLE } from "../../style/index.ts";
 
@@ -31,6 +30,8 @@ test("oneLinePrefix: collapses whitespace and stops at maxChars + 1", () => {
   assert.equal(oneLinePrefix("ab   cd", 3), "ab c");
   assert.equal(oneLinePrefix("", 5), "");
   assert.equal(oneLinePrefix("   ", 5), "");
+  // The bound is by code points and never leaves a split surrogate pair.
+  assert.equal(oneLinePrefix("😀".repeat(20), 2), "😀😀😀");
 });
 
 test("oneLinePrefix: a trailing run is dropped when the input is exhausted, kept when it is the overflow character", () => {
@@ -62,44 +63,6 @@ test("file-like attachments show the display path", () => {
     "a.ts",
   );
   assert.equal(summaryOf("directory", { path: "/x" }), "/x");
-});
-
-test("hook_success: event, exit code and first output line", () => {
-  assert.equal(
-    summaryOf("hook_success", {
-      hookEvent: "PostToolUse",
-      exitCode: 0,
-      stdout: "formatted\nmore",
-      stderr: "!",
-    }),
-    "PostToolUse exit 0: formatted",
-  );
-  assert.equal(
-    summaryOf("hook_success", { hookEvent: "Stop", exitCode: 2, content: "c" }),
-    "Stop exit 2: c",
-  );
-  assert.equal(
-    summaryOf("hook_success", { hookEvent: "Stop", exitCode: 0, stdout: "" }),
-    "Stop exit 0",
-  );
-  // The whole composed line is bounded, prefix included.
-  assert.equal(
-    summaryOf(
-      "hook_success",
-      { hookEvent: "Stop", exitCode: 0, stdout: "x".repeat(100) },
-      10,
-    ).length,
-    11,
-  );
-  // The bound is by code points and never leaves a split surrogate pair.
-  assert.equal(
-    summaryOf(
-      "hook_success",
-      { hookEvent: "S", exitCode: 0, stdout: "😀".repeat(20) },
-      12,
-    ),
-    "S exit 0: 😀😀😀",
-  );
 });
 
 test("date_change, deferred_tools_delta, skill_listing", () => {
@@ -151,27 +114,6 @@ test("token_usage and instructions compress the wire text", () => {
     ".claude/CLAUDE.md, x/CLAUDE.md, memory/MEMORY.md",
   );
   assert.equal(summaryOf("instructions", {}), "");
-});
-
-test("hook_additional_context: allow feedback as typed; another hook's context under its hook name", () => {
-  const payload = (content: string[]): unknown => ({
-    type: "hook_additional_context",
-    content,
-    hookName: "PostToolUse:Bash",
-    toolUseID: "toolu_1",
-    hookEvent: "PostToolUse",
-  });
-  assert.equal(
-    summaryOf(
-      "hook_additional_context",
-      payload([allowFeedbackContext('"anvil" is the secret word.')]),
-    ),
-    '"anvil" is the secret word.',
-  );
-  assert.equal(
-    summaryOf("hook_additional_context", payload(["lint passed"])),
-    "PostToolUse:Bash: lint passed",
-  );
 });
 
 test("coalesced, an attachment gives a clause naming its type, with a count above one", () => {

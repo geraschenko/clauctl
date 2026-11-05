@@ -1,7 +1,7 @@
 # Spec: hook events — pin every hook output, then choose its policy keys
 
-> Status: **overview; phase specs go under docs/specs/hook-events/ as each
-> phase starts.** Phase A: docs/specs/hook-events/sdk-suite.md. Derisked
+> Status: **done (both phases committed 2026-11-05).** Phase A: docs/specs/hook-events/sdk-suite.md. Phase B:
+> docs/specs/hook-events/policy-keys.md. Derisked
 > with Anton 2026-11-02 (task 9f746fa4, from the presentation policy's
 > docs/specs/presentation-policy/elements-as-data.md). Findings and
 > probes: docs/derisk/hook-events/FINDINGS.md.
@@ -84,12 +84,15 @@ Carried over from elements-as-data (Anton, 2026-10-30):
 - A well-formed context is a `HookAdditionalContextElement`
   `{ context, call: ToolCall | undefined }`; a malformed one stays an
   `AttachmentElement`.
-- Only allow feedback is user input: it rises to at least collapsed and
-  is never cut (`isConversation`). Every other hook's output takes its
-  own key's level and can be hidden or one-lined.
-- The policy key projects from `hookEvent` and `hookName`. Until phase B
-  the provisional key is `attachment:hook_additional_context`, and a
-  context linked to a call takes its call's `tool(name)` level.
+- Allow feedback is user input: it takes its own key (`allow-feedback`,
+  expanded by default), never rises, and is never cut (`isConversation`).
+  Every other hook's output takes its own key's level and can be hidden or
+  one-lined.
+- The policy key is `hook:<event|*>:<output|*>` (phase B,
+  docs/specs/hook-events/policy-keys.md): the event is `hookEvent`, the
+  output one of `context`, `stdout`, `message`, `error`, `blocked`,
+  `stopped`; allow feedback is its own `allow-feedback` key. A hook
+  output whose call is hidden is hidden.
 - This work comes before elements-as-data's steps 4–5 (tree, TUI) settle
   hook contexts.
 
@@ -150,5 +153,6 @@ Carried over from elements-as-data (Anton, 2026-10-30):
 - [x] Phase A: docs/specs/hook-events/sdk-suite.md. Implemented,
       reviewed (reviewers 856ac8cf, 85f89123), approved by Anton
       2026-11-04.
-- [ ] Phase B: spec to be written when it starts
-- [ ] Critical review (spec skill's review.md)
+- [x] Phase B: docs/specs/hook-events/policy-keys.md (spec approved,
+      implemented, critically reviewed, reviewed by Anton and committed
+      2026-11-05).

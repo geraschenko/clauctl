@@ -138,7 +138,7 @@ function unjoinedResultLines(
       call: formatState.toolCalls.get(result.toolUseId) ?? UNKNOWN_TOOL_CALL,
       cwd: undefined,
       result,
-      hookContexts: [],
+      hookOutputs: [],
     },
     options,
   );

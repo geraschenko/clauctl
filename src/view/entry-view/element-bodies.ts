@@ -14,7 +14,7 @@ import type { EntryRendering } from "./entry-view.ts";
  *  and conversation lines stay whole), bodies joined. */
 export function elementsBody(
   elements: readonly RenderableElement[],
-  levelOf: (kind: ElementKind) => ExpansionLevel,
+  levelOf: (elementKind: ElementKind) => ExpansionLevel,
   maxChars: number,
 ): Pick<EntryRendering, "body" | "nextLevelShowsMore"> {
   const body: ViewBlock[] = [];

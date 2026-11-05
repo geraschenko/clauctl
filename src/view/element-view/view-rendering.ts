@@ -10,9 +10,8 @@ export interface ViewBlock {
    *  "plain": unstyled, every line hanging (Edit's diff);
    *  "markdown": assistant text (the TUI renders it, format prints it);
    *  "thinking": thinking text (TUI: dim italic markdown);
-   *  "hookContext": a hook's added context (TUI: grey, never an error
-   *  result). */
-  readonly kind: "result" | "plain" | "markdown" | "thinking" | "hookContext";
+   *  "hookOutput": a hook's output (TUI: grey, never an error result). */
+  readonly kind: "result" | "plain" | "markdown" | "thinking" | "hookOutput";
   /** A user's or assistant's words (allow feedback included): sinks never
    *  cut its lines, at any level (the view still chooses what to
    *  include). */

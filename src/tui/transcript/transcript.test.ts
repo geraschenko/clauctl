@@ -515,6 +515,40 @@ test("appendEntry renders a hook_additional_context attachment once, under the t
   assert.doesNotMatch(text, /The user approved|PostToolUse/);
   assert.equal(text.split("zebra feedback").length, 2, "rendered once");
   assert.ok(text.indexOf("Read") < text.indexOf("zebra feedback"));
+  // A context draws under its tool although the default hides
+  // `hook:*:context`: the policy does not reach the TUI's contexts.
+  renderer.appendEntry(
+    sessionEntry({
+      type: "attachment",
+      uuid: "h2",
+      attachment: {
+        type: "hook_additional_context",
+        content: ["lint passed"],
+        hookName: "PostToolUse:Read",
+        hookEvent: "PostToolUse",
+        toolUseID: "tool-1",
+      },
+    }),
+  );
+  assert.match(renderedText(container), /PostToolUse:Read: lint passed/);
+});
+
+test("appendEntry shows a hook system message collapsed, as its own item", () => {
+  const { renderer, container } = makeRenderer();
+  renderer.appendEntry(
+    sessionEntry({
+      type: "attachment",
+      uuid: "h1",
+      attachment: {
+        type: "hook_system_message",
+        content: "remember the tests",
+        hookName: "Stop",
+        hookEvent: "Stop",
+        toolUseID: "stop-1",
+      },
+    }),
+  );
+  assert.match(renderedText(container), /^\s*Stop: remember the tests$/m);
 });
 
 test("conversation_reset clears the transcript and shows a banner", () => {

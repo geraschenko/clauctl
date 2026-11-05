@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BetaMessage } from "@anthropic-ai/sdk/resources/beta/messages/messages.mjs";
 import type { SessionEntry } from "../../core/session/file.ts";
-import { assistantElements, userMessageElements } from "./element-builders.ts";
+import {
+  assistantElements,
+  attachmentElement,
+  userMessageElements,
+} from "./element-builders.ts";
 
 function betaMessage(
   content: readonly unknown[],
@@ -50,7 +54,7 @@ test("assistantElements: blocks in order with the message's facts; redacted thin
       apiMessageFacts,
       call: { name: "Read", input: { a: 1 } },
       cwd: "/repo",
-      hookContexts: [],
+      hookOutputs: [],
     },
   ]);
 });
@@ -101,4 +105,47 @@ test("userMessageElements: malformed content and tool-result carriers build noth
     ),
     [],
   );
+});
+
+test("attachmentElement: a hook output with the call it names; any other attachment as itself, a malformed one with why", () => {
+  const call = { name: "Bash", input: { command: "ls" } };
+  const callOf = (toolCallId: string) =>
+    toolCallId === "t1" ? call : undefined;
+  const hookAttachment = {
+    kind: "attachment",
+    type: "hook_system_message",
+    payload: {
+      type: "hook_system_message",
+      hookName: "PostToolUse:Bash",
+      hookEvent: "PostToolUse",
+      toolUseID: "t1",
+      content: "listed",
+    },
+    wireTexts: undefined,
+  } as const;
+  assert.deepEqual(attachmentElement(hookAttachment, callOf), {
+    kind: "hookOutput",
+    hookOutput: {
+      hookName: "PostToolUse:Bash",
+      hookEvent: "PostToolUse",
+      toolUseId: "t1",
+      detail: { kind: "message", content: "listed" },
+    },
+    call,
+    wireTexts: undefined,
+  });
+  const malformed = {
+    ...hookAttachment,
+    payload: { ...hookAttachment.payload, content: 3 },
+  };
+  assert.deepEqual(attachmentElement(malformed, callOf), {
+    kind: "attachment",
+    type: "hook_system_message",
+    payload: malformed.payload,
+    wireTexts: undefined,
+    malformedHookOutput: {
+      type: "hook_system_message",
+      reason: "content: string",
+    },
+  });
 });

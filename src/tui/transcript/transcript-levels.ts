@@ -26,12 +26,12 @@ export interface TranscriptToggles {
  *  commands; ctrl+t expands thinking and lifts coalesced tools to
  *  collapsed, as today's fold. */
 export function transcriptLevel(
-  kind: ElementKind,
+  elementKind: ElementKind,
   presentationPolicy: PresentationPolicy,
   toggles: TranscriptToggles,
 ): ExpansionLevel {
-  const level = policyLevel(presentationPolicy, kind);
-  switch (kind.kind) {
+  const level = policyLevel(presentationPolicy, elementKind);
+  switch (elementKind.kind) {
     case "tool":
       if (level === "hidden") {
         return level;
@@ -55,6 +55,8 @@ export function transcriptLevel(
     case "interrupt":
     case "control":
     case "attachment":
+    case "hook":
+    case "allowFeedback":
     case "other":
       return level;
   }

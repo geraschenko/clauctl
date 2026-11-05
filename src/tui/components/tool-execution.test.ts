@@ -49,8 +49,10 @@ function plainLines(
 
 test("Bash header: description on the header line, command beneath it", () => {
   const component = new ToolExecutionComponent(
-    "Bash",
-    { description: "List files", command: "ls\n-la /tmp" },
+    {
+      name: "Bash",
+      input: { description: "List files", command: "ls\n-la /tmp" },
+    },
     undefined,
   );
   assert.deepEqual(plainLines(component, 80), [
@@ -67,32 +69,36 @@ test("Bash header: description on the header line, command beneath it", () => {
 
 test("Bash header without a description is the command, wrapped as before", () => {
   const component = new ToolExecutionComponent(
-    "Bash",
-    { command: "ls -la" },
+    { name: "Bash", input: { command: "ls -la" } },
     undefined,
   );
   assert.deepEqual(plainLines(component, 80), ["▸ Bash(ls -la)"]);
   assert.deepEqual(
-    plainLines(new ToolExecutionComponent("Bash", "nope", undefined), 80),
+    plainLines(
+      new ToolExecutionComponent({ name: "Bash", input: "nope" }, undefined),
+      80,
+    ),
     ["▸ Bash"],
   );
 });
 
 test("AskUserQuestion renders nothing until it resolves, then its outcome header", () => {
   const component = new ToolExecutionComponent(
-    "AskUserQuestion",
     {
-      questions: [
-        {
-          question: "Cats or dogs?",
-          header: "Pet",
-          multiSelect: false,
-          options: [
-            { label: "Cats", description: "" },
-            { label: "Dogs", description: "" },
-          ],
-        },
-      ],
+      name: "AskUserQuestion",
+      input: {
+        questions: [
+          {
+            question: "Cats or dogs?",
+            header: "Pet",
+            multiSelect: false,
+            options: [
+              { label: "Cats", description: "" },
+              { label: "Dogs", description: "" },
+            ],
+          },
+        ],
+      },
     },
     undefined,
   );
@@ -112,8 +118,7 @@ test("AskUserQuestion renders nothing until it resolves, then its outcome header
 
 test("a header cut to the width earns the expand hint", () => {
   const component = new ToolExecutionComponent(
-    "Bash",
-    { description: "Long", command: "x".repeat(100) },
+    { name: "Bash", input: { description: "Long", command: "x".repeat(100) } },
     undefined,
   );
   const lines = plainLines(component, 60);
@@ -124,8 +129,7 @@ test("a header cut to the width earns the expand hint", () => {
 test("an expanded header wraps in full instead of cutting", () => {
   const path = `/${"segment".repeat(30)}.ts`;
   const plain = new ToolExecutionComponent(
-    "Read",
-    { file_path: path },
+    { name: "Read", input: { file_path: path } },
     undefined,
   );
   assert.equal(plainLines(plain, 60).length, 2);
@@ -139,7 +143,10 @@ test("an expanded header wraps in full instead of cutting", () => {
 });
 
 test("collapsed result: one source line shown, more counted, errors with ✗", () => {
-  const component = new ToolExecutionComponent("Grep", {}, undefined);
+  const component = new ToolExecutionComponent(
+    { name: "Grep", input: {} },
+    undefined,
+  );
   component.updateResult({
     toolUseId: "t",
     content: "src/a.ts\n",
@@ -186,7 +193,10 @@ test("collapsed result: one source line shown, more counted, errors with ✗", (
 });
 
 test("only a collapsed error result is error-styled", () => {
-  const component = new ToolExecutionComponent("Grep", {}, undefined);
+  const component = new ToolExecutionComponent(
+    { name: "Grep", input: {} },
+    undefined,
+  );
   component.updateResult({
     toolUseId: "t",
     content: "boom",
@@ -206,7 +216,10 @@ test("only a collapsed error result is error-styled", () => {
 });
 
 test("the expand hint follows the current app.tools.expand binding", () => {
-  const component = new ToolExecutionComponent("Grep", {}, undefined);
+  const component = new ToolExecutionComponent(
+    { name: "Grep", input: {} },
+    undefined,
+  );
   component.updateResult({
     toolUseId: "t",
     content: "a\nb",
@@ -234,8 +247,7 @@ test("the expand hint follows the current app.tools.expand binding", () => {
 
 test("header path is an OSC 8 file link when hyperlinks are supported", () => {
   const component = new ToolExecutionComponent(
-    "Read",
-    { file_path: "/repo/src/a.ts" },
+    { name: "Read", input: { file_path: "/repo/src/a.ts" } },
     "/repo",
   );
   const line = withHyperlinks(true, () => headerLine(component, 80));
@@ -247,8 +259,7 @@ test("header path is an OSC 8 file link when hyperlinks are supported", () => {
 
 test("header path stays plain without hyperlink capability", () => {
   const component = new ToolExecutionComponent(
-    "Read",
-    { file_path: "/repo/src/a.ts" },
+    { name: "Read", input: { file_path: "/repo/src/a.ts" } },
     "/repo",
   );
   const line = withHyperlinks(false, () => headerLine(component, 80));
@@ -259,8 +270,7 @@ test("header path stays plain without hyperlink capability", () => {
 test("header path stays plain when the arg wraps or truncates", () => {
   const longPath = `/repo/${"deeply/".repeat(20)}file.ts`;
   const component = new ToolExecutionComponent(
-    "Read",
-    { file_path: longPath },
+    { name: "Read", input: { file_path: longPath } },
     "/repo",
   );
   const lines = withHyperlinks(true, () => component.render(40));
@@ -270,24 +280,21 @@ test("header path stays plain when the arg wraps or truncates", () => {
 test("header path stays plain for control-byte or relative paths", () => {
   const escPath = "/repo/evil\u001b]8;;x\u001b\\.ts";
   const escComponent = new ToolExecutionComponent(
-    "Read",
-    { file_path: escPath },
+    { name: "Read", input: { file_path: escPath } },
     undefined,
   );
   const escLines = withHyperlinks(true, () => escComponent.render(200));
   assert.ok(!escLines.join("\n").includes("\u001b]8;;file:"));
 
   const c1Component = new ToolExecutionComponent(
-    "Read",
-    { file_path: "/repo/evil\u009b31mred.ts" },
+    { name: "Read", input: { file_path: "/repo/evil\u009b31mred.ts" } },
     undefined,
   );
   const c1Lines = withHyperlinks(true, () => c1Component.render(200));
   assert.ok(!c1Lines.join("\n").includes("\u001b]8;;file:"));
 
   const relComponent = new ToolExecutionComponent(
-    "Read",
-    { file_path: "notes.txt" },
+    { name: "Read", input: { file_path: "notes.txt" } },
     "/repo",
   );
   const relLines = withHyperlinks(true, () => relComponent.render(80));
@@ -335,8 +342,7 @@ test("an expanded wide-char header fits the width on every line", () => {
   // "日本語": Japanese for "Japanese language".
   const path = `/${"日本語".repeat(20)}.ts`;
   const component = new ToolExecutionComponent(
-    "Read",
-    { file_path: path },
+    { name: "Read", input: { file_path: path } },
     undefined,
   );
   for (const expanded of [false, true]) {

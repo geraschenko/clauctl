@@ -9,13 +9,10 @@ import {
   oneLineHeader,
   toolViewFor,
   UNKNOWN_TOOL_CALL,
+  type PresentationContext,
 } from "../element-view/index.ts";
 import type { EntryContent, ToolResult } from "../element/index.ts";
-import {
-  TOOL_RESULT_ERROR_GLYPH,
-  TOOL_RESULT_GLYPH,
-  PLAIN_STYLE,
-} from "../style/index.ts";
+import { TOOL_RESULT_ERROR_GLYPH, TOOL_RESULT_GLYPH } from "../style/index.ts";
 import { jsonLength } from "../payload.ts";
 import { elementsBody, joinedHeader } from "./element-bodies.ts";
 import type { EntryView } from "./entry-view.ts";
@@ -46,16 +43,19 @@ export const toolResultsEntryView: EntryView<
       ? content
       : { ...content, results, anyFailed: results.some((r) => r.isError) };
   },
-  render: (entry, { results, anyFailed }, toolCalls, levelOf, maxChars) => ({
+  render: (
+    entry,
+    { results, anyFailed },
+    toolCalls,
+    levelOf,
+    { style, maxChars },
+  ) => ({
     header: joinedHeader(
       [
-        toolResultSummary(
-          results,
-          anyFailed,
-          entryCwd(entry),
-          toolCalls,
+        toolResultSummary(results, anyFailed, entryCwd(entry), toolCalls, {
+          style,
           maxChars,
-        ),
+        }),
       ],
       maxChars,
     ),
@@ -70,7 +70,7 @@ export const toolResultsEntryView: EntryView<
             const rendering = toolViewFor(call.name).render(
               call.input,
               level,
-              { cwd: entryCwd(entry), style: PLAIN_STYLE, toolName: call.name },
+              { cwd: entryCwd(entry), style, toolName: call.name },
               result,
             );
             return rendering.level === "collapsed" ||
@@ -100,7 +100,7 @@ function toolResultSummary(
   isError: boolean,
   cwd: string | undefined,
   toolCalls: ReadonlyMap<string, ToolCall>,
-  maxChars: number,
+  { style, maxChars }: PresentationContext,
 ): string {
   // A failed entry shows its failure, wherever the failing block is.
   const first =
@@ -113,7 +113,7 @@ function toolResultSummary(
       toolViewFor(call.name).render(
         call.input,
         "one-line",
-        { cwd, style: PLAIN_STYLE, toolName: call.name },
+        { cwd, style, toolName: call.name },
         first,
       ),
     ) ?? {};

@@ -122,6 +122,16 @@ fired.
     MessageDisplay and PreModelSwitch.
 - **`hook_additional_context` fields:** `hookName`, `hookEvent`,
   `toolUseID`, `content: string[]`.
+- **Which entries name the hook's `command` and `durationMs`** (pinned
+  by the suite's transcript lines since 2026-11-05):
+  - `hook_success`: both.
+  - `hook_non_blocking_error`: `command` always; `durationMs` on exit 1
+    only (exit 2 on SessionStart, SubagentStart and PostModelSwitch has
+    none).
+  - `hook_blocking_error`: `command`, inside the nested `blockingError`
+    object; no `durationMs`.
+  - `hook_additional_context`, `hook_system_message`,
+    `hook_stopped_continuation`: neither.
 - **A subagent's own hooks are filed in its transcript, not the main
   file.** That covers SubagentStart and SubagentStop. PreToolUse and
   PostToolUse of the Agent call itself are filed in the main file.
