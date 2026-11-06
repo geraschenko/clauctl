@@ -225,7 +225,7 @@ export type UserTurnPart =
       readonly command: string;
       readonly args: string;
     }
-  | { readonly kind: "commandOutput"; readonly text: string }
+  | { readonly kind: "slashCommandOutput"; readonly text: string }
   | { readonly kind: "bashInput"; readonly command: string }
   | {
       readonly kind: "bashOutput";
@@ -312,7 +312,7 @@ export function userTurnPartsFromText(text: string): UserTurnPart[] {
     if (stdout !== undefined) {
       flushPlain();
       parts.push({
-        kind: "commandOutput",
+        kind: "slashCommandOutput",
         text: unescapeTagContent(stdout.inner),
       });
       rest = stdout.rest.replace(/^\s+/, "");

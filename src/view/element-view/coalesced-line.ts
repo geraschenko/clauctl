@@ -1,6 +1,6 @@
 import type { Style } from "../style/index.ts";
 import { sameElementKind } from "./element-kind.ts";
-import type { CoalescedClause } from "./view-rendering.ts";
+import type { CoalescedClause } from "./element-rendering.ts";
 
 /** A run's clauses: a run has at least one. */
 export type CoalescedRun = readonly [CoalescedClause, ...CoalescedClause[]];

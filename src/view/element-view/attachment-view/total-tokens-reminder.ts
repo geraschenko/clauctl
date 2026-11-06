@@ -9,8 +9,8 @@ interface TotalTokensReminderPayload {
   text?: string;
 }
 
-/** Slack the tag-strip needs beyond maxChars so stripping the wrapping tags
- *  still leaves a full maxChars + 1 of text to summarize. */
+/** Slack the tag-strip needs beyond width so stripping the wrapping tags
+ *  still leaves a full width + 1 of text to summarize. */
 const TAGS_LENGTH = "<total_tokens></total_tokens>".length;
 
 export const totalTokensReminderView: AttachmentView<TotalTokensReminderPayload> =
@@ -18,19 +18,17 @@ export const totalTokensReminderView: AttachmentView<TotalTokensReminderPayload>
     render: (payload, wireTexts, level, context) =>
       wireTextRendering(
         context.type,
-        summary(payload, context.maxChars),
+        summary(payload, context.width),
         wireTexts,
         level,
+        context,
       ),
   };
 
-function summary(
-  payload: TotalTokensReminderPayload,
-  maxChars: number,
-): string {
+function summary(payload: TotalTokensReminderPayload, width: number): string {
   const text = sourcePrefix(
     stringField(payload, "text") ?? "",
-    maxChars + TAGS_LENGTH,
+    width + TAGS_LENGTH,
   );
-  return oneLinePrefix(text.replace(/<\/?total_tokens>/gu, ""), maxChars);
+  return oneLinePrefix(text.replace(/<\/?total_tokens>/gu, ""), width);
 }

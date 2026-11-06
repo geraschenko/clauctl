@@ -12,7 +12,13 @@ interface SkillListingPayload {
 
 export const skillListingView: AttachmentView<SkillListingPayload> = {
   render: (payload, wireTexts, level, context) =>
-    wireTextRendering(context.type, summary(payload), wireTexts, level),
+    wireTextRendering(
+      context.type,
+      summary(payload),
+      wireTexts,
+      level,
+      context,
+    ),
 };
 
 function summary(payload: SkillListingPayload): string {

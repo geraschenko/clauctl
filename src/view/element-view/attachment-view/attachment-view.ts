@@ -12,23 +12,26 @@
 import { oneLinePrefix } from "../../../core/generated/text.ts";
 import { stringField } from "../../payload.ts";
 import type { ShownLevel } from "../expansion-level.ts";
-import type { TextViewContext, ViewRendering } from "../view-rendering.ts";
+import type {
+  PresentationContext,
+  ElementRendering,
+} from "../element-rendering.ts";
 import { wireTextRendering } from "./wire-text-rendering.ts";
 
-export interface AttachmentViewContext extends TextViewContext {
+export interface AttachmentViewContext extends PresentationContext {
   /** The attachment's type: the header's `<type>: ` prefix. */
   readonly type: string;
 }
 
-/** Header: `<type>: <summary>`, the summary at most maxChars + 1 chars
- *  (see oneLinePrefix). Body from the wire texts (wireTextRendering). */
+/** Header: `<type>: <summary>`, the summary scanned to at most the width
+ *  + 1 chars (see oneLinePrefix). Body from the wire texts (wireTextRendering). */
 export interface AttachmentView<P> {
   render(
     payload: P,
     wireTexts: readonly string[] | undefined,
     level: ShownLevel,
     context: AttachmentViewContext,
-  ): ViewRendering<string>;
+  ): ElementRendering;
 }
 
 /** Summary: the first string among `text`, `content`, else the payload
@@ -42,9 +45,10 @@ export const defaultAttachmentView: AttachmentView<unknown> = {
           stringField(payload, "content") ??
           JSON.stringify(payload) ??
           "",
-        context.maxChars,
+        context.width,
       ),
       wireTexts,
       level,
+      context,
     ),
 };

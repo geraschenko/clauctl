@@ -17,7 +17,7 @@ import {
   withHeader,
 } from "./shared-renderings.ts";
 import type { AskUserQuestionInput } from "./generated.ts";
-import type { ToolHeader, ToolView } from "./tool-view.ts";
+import type { ToolHeader, ToolLayoutView } from "./tool-view.ts";
 import type { ToolResult } from "../../element/index.ts";
 import { toolResultContentText } from "../../element/index.ts";
 
@@ -152,7 +152,7 @@ function outcomeName(result: ToolResult): string {
     : "AskUserQuestion, user answered";
 }
 
-export const askUserQuestionView: ToolView<AskUserQuestionInput> = {
+export const askUserQuestionView: ToolLayoutView<AskUserQuestionInput> = {
   hiddenWhilePending: true,
   render(args, level, context, result) {
     if (level === "coalesced") {
@@ -168,12 +168,14 @@ export const askUserQuestionView: ToolView<AskUserQuestionInput> = {
       (result !== undefined && isRejectedInput(result))
     ) {
       const rendering = defaultToolView.render(args, level, context, result);
-      // A result row keeps the generic result summary (`→ error: …`).
+      // A settled one-line call keeps the generic outcome (`→ error: …`).
+      const outcome =
+        rendering.level === "one-line" ? rendering.header.outcome : undefined;
       return withHeader(
         rendering,
-        rendering.level === "one-line" && result !== undefined
-          ? { ...rendering.header, ...INVALID_INPUT_HEADER }
-          : INVALID_INPUT_HEADER,
+        outcome === undefined
+          ? INVALID_INPUT_HEADER
+          : { ...INVALID_INPUT_HEADER, outcome },
       );
     }
     const answerOf =
@@ -201,8 +203,13 @@ export const askUserQuestionView: ToolView<AskUserQuestionInput> = {
         questionLines(question, level, answerOf(question.question)),
       )
       .join("\n");
+    // The questions are the call's until answers join them as the result.
     const body = [
-      { text, kind: "result" as const, isConversation: true as const },
+      {
+        text,
+        part: result === undefined ? ("call" as const) : ("result" as const),
+        isConversation: true as const,
+      },
     ];
     return level === "expanded"
       ? { level, header, body }

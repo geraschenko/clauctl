@@ -10,7 +10,7 @@ import {
   renderOneLine,
   usedToolPhrases,
 } from "./shared-renderings.ts";
-import type { ToolHeader, ToolView } from "./tool-view.ts";
+import type { ToolHeader, ToolLayoutView } from "./tool-view.ts";
 import { toolResultContentText } from "../../element/index.ts";
 
 function genericCallHeader(args: unknown): ToolHeader {
@@ -21,7 +21,7 @@ function genericCallHeader(args: unknown): ToolHeader {
     : { arg: identifyingArgs(args) };
 }
 
-export const defaultToolView: ToolView<unknown> = {
+export const defaultToolView: ToolLayoutView<unknown> = {
   render(args, level, context, result) {
     const header = genericCallHeader(args);
     if (level === "coalesced") {
@@ -48,13 +48,17 @@ export const defaultToolView: ToolView<unknown> = {
         ? undefined
         : toolResultContentText(result.content).trim();
     if (level === "expanded") {
-      const text = [argsJson, content]
-        .filter((part) => part !== undefined && part !== "")
-        .join("\n\n");
       return {
         level: "expanded",
         header,
-        body: text === "" ? [] : [{ text, kind: "result" }],
+        body: [
+          ...(argsJson === undefined
+            ? []
+            : [{ text: argsJson, part: "call" as const }]),
+          ...(content === undefined || content === ""
+            ? []
+            : [{ text: content, part: "result" as const }]),
+        ],
       };
     }
     const contentLineCount = countLines(content ?? "");
@@ -67,7 +71,7 @@ export const defaultToolView: ToolView<unknown> = {
     return {
       level: "collapsed",
       header,
-      body: text === undefined ? [] : [{ text, kind: "result" }],
+      body: text === undefined ? [] : [{ text, part: "result" }],
       nextLevelShowsMore: argsJson !== undefined || contentLineCount > 1,
     };
   },

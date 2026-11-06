@@ -12,6 +12,7 @@
  */
 
 import type { UUID } from "node:crypto";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import type { SessionEntry } from "../../core/session/file.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import {
@@ -19,13 +20,10 @@ import {
   type ParentMap,
   type TreeNodeStr,
 } from "../../core/tree/nodes.ts";
-import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { displayUuid } from "../../core/uuid.ts";
 import {
   type ElementKind,
   type ExpansionLevel,
-  NESTED_BLOCK_INDENT,
-  renderingLines,
 } from "../element-view/index.ts";
 import {
   entryRendering,
@@ -50,28 +48,30 @@ export interface TreeLineOptions {
 /** The current leaf shows at one-line even when its elements are hidden. */
 const LEAF_LEVEL_OF = (): ExpansionLevel => "one-line";
 
-/** The row's message at a `textWidth`-wide column: the label (uuid prefix,
- *  then the rendering's header), then the body, whose lines the entry view
- *  already cut unless they are expanded or conversation text; those wrap
- *  at the column. */
+/** The row's message at a `textWidth`-wide column: `labelPrefix` (the
+ *  uuid prefix) and the rendering's first line, then its other lines
+ *  verbatim; `(no content)` for an empty rendering. The rendering gets the
+ *  width the prefix leaves. */
 function rowMessage(
-  label: (header: string) => string,
+  labelPrefix: string,
   shown: ShownEntry,
   toolCalls: ReadonlyMap<string, ToolCall>,
   levelOf: (elementKind: ElementKind) => ExpansionLevel,
   style: Style,
   textWidth: number,
 ): string[] {
-  const rendering = entryRendering(shown, toolCalls, levelOf, {
-    style,
-    maxChars: Math.max(0, textWidth - NESTED_BLOCK_INDENT),
-  });
-  const body = renderingLines(undefined, rendering.body)
-    .flatMap((line) => line.split("\n"))
-    .flatMap((line) =>
-      textWidth > 0 && line !== "" ? wrapTextWithAnsi(line, textWidth) : [line],
-    );
-  return [label(rendering.header), ...body];
+  const [first = "(no content)", ...rest] = entryRendering(
+    shown,
+    toolCalls,
+    levelOf,
+    {
+      style,
+      width: textWidth - visibleWidth(labelPrefix),
+      markdownTheme: undefined,
+      hyperlinks: false,
+    },
+  ).lines;
+  return [`${labelPrefix}${first}`, ...rest];
 }
 
 /** The one rendering shared by `format tree` and `/tree`: the rows of
@@ -81,7 +81,7 @@ function rowMessage(
  *  relation (currentLeafId always has a row; no chain when it is null or
  *  unknown to the tree).
  *  Labels: the 8-char uuid prefix (`~`-prefixed on relinked ids) unless
- *  `omitUuids`, then the entry rendering's header, its body below; with
+ *  `omitUuids`, then the entry rendering's first line, its other lines below; with
  *  `sizes`, the entry's size.
  *  Because a row always follows its parent (throws otherwise — a
  *  buildTree/toDisplayTree invariant), one forward pass resolves every
@@ -124,17 +124,23 @@ export function treeLines(
       continue;
     }
     visible.add(id);
-    const label = (header: string): string =>
-      options.omitUuids
-        ? header
-        : `${ref.viaBoundary === undefined ? "" : "~"}${displayUuid(ref.uuid)} ${header}`;
+    const labelPrefix = options.omitUuids
+      ? ""
+      : `${ref.viaBoundary === undefined ? "" : "~"}${displayUuid(ref.uuid)} `;
     rows.push({
       id,
       parentId: visibleAncestor,
       glyph: shown.glyph,
       size: options.sizes ? shown.size : undefined,
       message: (textWidth) =>
-        rowMessage(label, shown, toolCalls, levelOf, options.style, textWidth),
+        rowMessage(
+          labelPrefix,
+          shown,
+          toolCalls,
+          levelOf,
+          options.style,
+          textWidth,
+        ),
     });
   }
   return renderDagLines(

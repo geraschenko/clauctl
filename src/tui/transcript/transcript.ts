@@ -32,7 +32,8 @@
  * children are rebuilt from it on every change (once per `batch`), because
  * runs of coalesced items fold into single lines ("Thought for 4s, read 2
  * files (ctrl+o to expand)") that form and disband as the toggles change the
- * items' levels (`coalesced-line.ts`). Thinking durations: `TimeTracker`.
+ * items' levels; the runs themselves are grouped at render time, at the
+ * render width (`coalesced-runs.ts`). Thinking durations: `TimeTracker`.
  */
 
 import type { PresentationPolicy } from "../../view/presentation-policy/index.ts";
@@ -42,7 +43,6 @@ import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { UserTextKind } from "../../core/session/entry-predicates.ts";
 import type { SessionEntry } from "../../core/session/file.ts";
 import type { HookOutput } from "../../core/session/hook-output.ts";
-import { hookContextDisplayText } from "../../core/protocol/index.ts";
 import { AssistantMessageComponent } from "../components/assistant-message.ts";
 import { PendingBoundaryComponent } from "../components/pending-boundary.ts";
 import { ToolExecutionComponent } from "../components/tool-execution.ts";
@@ -64,13 +64,12 @@ import {
   elementLevel,
   type ExpansionLevel,
   outputText,
-  runSegments,
 } from "../../view/element-view/index.ts";
 import { bannerComponent, type Banner } from "./banner.ts";
 import { CompactSummaryComponent, compactBanner } from "./compact-summary.ts";
 import { keyHint } from "../keybindings.ts";
 import { AttachmentComponent } from "../components/attachment.ts";
-import { coalescedLineComponent, itemClauses } from "./coalesced-line.ts";
+import { coalescedRunsComponent, itemClauses } from "./coalesced-runs.ts";
 import { suppressNoResponse } from "./suppress-no-response.ts";
 import { hasThinking } from "./thinking.ts";
 import { systemBanner } from "./system-banner.ts";
@@ -345,6 +344,7 @@ export class Transcript {
     stream: StreamingComponent | undefined,
   ): void {
     const tool = new ToolExecutionComponent(
+      block.id,
       { name: block.name, input: block.arguments },
       this.cwd,
     );
@@ -441,7 +441,7 @@ export class Transcript {
       // passes through the ⤷ block), attached to the preceding command.
       if (this.firstRender(message.uuid)) {
         this.addUserTurn(
-          [{ kind: "commandOutput", text: message.content }],
+          [{ kind: "slashCommandOutput", text: message.content }],
           "injected",
           message.uuid,
           part,
@@ -618,11 +618,7 @@ export class Transcript {
           element.kind === "hookOutput" &&
           element.hookOutput.detail.kind === "context"
         ) {
-          this.attachHookContext(
-            element.hookOutput,
-            element.hookOutput.detail.content,
-            entry.uuid,
-          );
+          this.attachHookContext(element.hookOutput, entry.uuid);
           return;
         }
         if (!this.firstRender(entry.uuid)) {
@@ -665,14 +661,11 @@ export class Transcript {
    *  is unknown); claims `uuid` (`firstRender`). */
   private attachHookContext(
     hookOutput: HookOutput,
-    content: readonly string[],
     uuid: UUID | undefined,
   ): void {
     const tool = this.toolComponents.get(hookOutput.toolUseId);
     if (tool !== undefined && this.firstRender(uuid)) {
-      tool.addHookContext(
-        hookContextDisplayText(hookOutput.hookName, content.join("\n")),
-      );
+      tool.addHookOutput(hookOutput);
       this.rebuild();
     }
   }
@@ -926,10 +919,10 @@ export class Transcript {
       : this.toolComponents.get(parentToolUseId);
   }
 
-  /** Rebuild the container's children from the item list, replacing each
-   *  run of items with clauses by its coalesced line. The pending boundary
-   *  ends a run: it is drawn even with nothing pending ("all resolved" is
-   *  itself information). */
+  /** Rebuild the container's children from the item list: each part as
+   *  one component that groups its runs at the render width
+   *  (`coalescedRunsComponent`). The pending boundary ends a run: it is drawn
+   *  even with nothing pending ("all resolved" is itself information). */
   private rebuild(): void {
     if (this.rebuildDeferred) {
       return;
@@ -943,16 +936,10 @@ export class Transcript {
         ? keyHint("app.thinking.toggle", "to show")
         : keyHint("app.tools.expand", "to expand");
     const addPart = (part: readonly TranscriptItem[]): void => {
-      for (const segment of runSegments(part, itemClauses)) {
-        switch (segment.kind) {
-          case "run":
-            this.container.addChild(coalescedLineComponent(segment.run, hint));
-            break;
-          case "item":
-            this.container.addChild(segment.item.component);
-            break;
-        }
+      if (part.length === 0) {
+        return;
       }
+      this.container.addChild(coalescedRunsComponent(part, itemClauses, hint));
     };
     addPart(this.items.resolved);
     if (this.pendingBoundary !== undefined) {

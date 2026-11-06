@@ -18,8 +18,7 @@ import {
   renderCoalesced,
   withHeader,
 } from "./shared-renderings.ts";
-import type { ToolView, ToolPhrases } from "./tool-view.ts";
-import type { ViewBlock } from "../view-rendering.ts";
+import type { ToolBlock, ToolLayoutView, ToolPhrases } from "./tool-view.ts";
 
 /** The SDK's FileWriteOutput filePath/content, validated; undefined on any
  *  unexpected shape — the cast is Partial and the wire payload is
@@ -38,7 +37,7 @@ function writtenFile(
   return { filePath, lines: content.replace(/\n$/, "").split("\n") };
 }
 
-export const writeView: ToolView<WriteInput> = {
+export const writeView: ToolLayoutView<WriteInput> = {
   render(args, level, context, result) {
     if (level === "coalesced") {
       return renderCoalesced(
@@ -64,7 +63,7 @@ export const writeView: ToolView<WriteInput> = {
       return {
         level,
         header,
-        body: [{ text: "Error writing file", kind: "result" }],
+        body: [{ text: "Error writing file", part: "result" }],
         nextLevelShowsMore: true,
       };
     }
@@ -91,7 +90,7 @@ export const writeView: ToolView<WriteInput> = {
     const summary = `Wrote ${context.style.bold(String(count))} line${count === 1 ? "" : "s"} to ${path}`;
     // Number field sized like claude's Edit numbering.
     const numberWidth = 1 + String(count).length;
-    const outcome: ViewBlock = { text: summary, kind: "result" };
+    const outcome: ToolBlock = { text: summary, part: "result" };
     if (level === "collapsed") {
       return { level, header, body: [outcome], nextLevelShowsMore: true };
     }
@@ -101,10 +100,10 @@ export const writeView: ToolView<WriteInput> = {
     return {
       level,
       header,
-      body: [outcome, { text: preview.join("\n"), kind: "plain" }],
+      body: [outcome, { text: preview.join("\n"), part: "resultHang" }],
     };
   },
-  headerLink(args) {
+  link(args) {
     return stringArg(args, "file_path");
   },
 };

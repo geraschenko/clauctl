@@ -14,9 +14,9 @@ import {
   renderOneLine,
   renderCoalesced,
   withHeader,
+  withOutcome,
 } from "./shared-renderings.ts";
-import type { ToolView, ToolPhrases } from "./tool-view.ts";
-import type { ViewBlock } from "../view-rendering.ts";
+import type { ToolBlock, ToolLayoutView, ToolPhrases } from "./tool-view.ts";
 import type { ToolResult } from "../../element/index.ts";
 
 interface PatchHunk {
@@ -154,7 +154,7 @@ function changedHunks(
     : { hunks, counts };
 }
 
-export const editView: ToolView<EditInput> = {
+export const editView: ToolLayoutView<EditInput> = {
   render(args, level, context, result) {
     if (level === "coalesced") {
       return renderCoalesced(
@@ -176,9 +176,10 @@ export const editView: ToolView<EditInput> = {
       );
       return changed === undefined
         ? rendering
-        : withHeader(rendering, {
-            arg: `+${changed.counts.added} -${changed.counts.removed}`,
-          });
+        : withOutcome(
+            rendering,
+            `+${changed.counts.added} -${changed.counts.removed}`,
+          );
     }
     if (changed === undefined) {
       return withHeader(
@@ -200,7 +201,7 @@ export const editView: ToolView<EditInput> = {
         ),
       );
     }
-    const outcome: ViewBlock = { text: parts.join(", "), kind: "result" };
+    const outcome: ToolBlock = { text: parts.join(", "), part: "result" };
     // The diff is expanded only: collapsed is the outcome.
     const header = { ...arg, outcome: `+${added} -${removed}` };
     return level === "expanded"
@@ -211,13 +212,13 @@ export const editView: ToolView<EditInput> = {
             outcome,
             {
               text: formatStructuredPatch(changed.hunks, context.style),
-              kind: "plain",
+              part: "resultHang",
             },
           ],
         }
       : { level, header, body: [outcome], nextLevelShowsMore: true };
   },
-  headerLink(args) {
+  link(args) {
     return stringArg(args, "file_path");
   },
 };

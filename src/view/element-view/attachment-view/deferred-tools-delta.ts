@@ -12,7 +12,13 @@ interface DeferredToolsDeltaPayload {
 export const deferredToolsDeltaView: AttachmentView<DeferredToolsDeltaPayload> =
   {
     render: (payload, wireTexts, level, context) =>
-      wireTextRendering(context.type, summary(payload), wireTexts, level),
+      wireTextRendering(
+        context.type,
+        summary(payload),
+        wireTexts,
+        level,
+        context,
+      ),
   };
 
 function summary(payload: DeferredToolsDeltaPayload): string {

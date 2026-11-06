@@ -42,7 +42,10 @@ export function transcriptLevel(
       return level === "coalesced" && toggles.showThinking
         ? "collapsed"
         : level;
-    case "command":
+    case "slashCommand":
+    case "slashCommandOutput":
+    case "bashInput":
+    case "bashOutput":
       return toggles.toolsExpanded && level !== "hidden" ? "expanded" : level;
     case "thinking":
       return toggles.showThinking ? "expanded" : level;
@@ -91,7 +94,26 @@ export function userTurnExpansionLevels(
       presentationPolicy,
       toggles,
     ),
-    command: transcriptLevel({ kind: "command" }, presentationPolicy, toggles),
+    slashCommand: transcriptLevel(
+      { kind: "slashCommand" },
+      presentationPolicy,
+      toggles,
+    ),
+    slashCommandOutput: transcriptLevel(
+      { kind: "slashCommandOutput" },
+      presentationPolicy,
+      toggles,
+    ),
+    bashInput: transcriptLevel(
+      { kind: "bashInput" },
+      presentationPolicy,
+      toggles,
+    ),
+    bashOutput: transcriptLevel(
+      { kind: "bashOutput" },
+      presentationPolicy,
+      toggles,
+    ),
   };
 }
 

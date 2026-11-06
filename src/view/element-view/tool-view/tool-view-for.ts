@@ -8,11 +8,14 @@ import { defaultToolView } from "./default-tool-view.ts";
 import { editView } from "./edit.ts";
 import type { ToolInputMap, ToolName } from "./generated.ts";
 import { readView } from "./read.ts";
-import type { ToolView } from "./tool-view.ts";
+import type { ToolLayoutView, ToolView } from "./tool-view.ts";
+import { toolViewOfLayout } from "./tool-view-of-layout.ts";
 import { webSearchView } from "./websearch.ts";
 import { writeView } from "./write.ts";
 
-export const toolViews: { [K in ToolName]?: ToolView<ToolInputMap[K]> } = {
+const toolLayoutViews: {
+  [K in ToolName]?: ToolLayoutView<ToolInputMap[K]>;
+} = {
   Agent: agentView,
   AskUserQuestion: askUserQuestionView,
   Bash: bashView,
@@ -28,10 +31,12 @@ export const toolViews: { [K in ToolName]?: ToolView<ToolInputMap[K]> } = {
  *  lookup is by own property (a tool named `constructor` is unknown, not
  *  a function). */
 export function toolViewFor(name: string): ToolView<unknown> {
-  const view = Object.hasOwn(toolViews, name)
-    ? (toolViews as Record<string, ToolView<unknown> | undefined>)[name]
+  const view = Object.hasOwn(toolLayoutViews, name)
+    ? (toolLayoutViews as Record<string, ToolLayoutView<unknown> | undefined>)[
+        name
+      ]
     : undefined;
-  return view ?? defaultToolView;
+  return toolViewOfLayout(view ?? defaultToolView);
 }
 
 /** The call a result renders through when its call is unknown (a stream

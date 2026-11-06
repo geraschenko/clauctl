@@ -20,7 +20,7 @@ import {
 
 const OPTIONS: MessageFormatOptions = {
   presentationPolicy: DEFAULT_POLICY,
-  maxToolArgChars: 120,
+  width: 120,
 };
 
 /** The default policy with thinking coalesced, for tests of run lines. */
@@ -164,24 +164,41 @@ test("user text renders through its user-turn views", () => {
         "<local-command-stdout>Set model to opus</local-command-stdout>",
     ),
   ]);
-  assert.equal(output, "== user ==\n/model opus\n⤷ Set model to opus\n");
+  assert.equal(output, "== user ==\n/model opus\n⤷  Set model to opus\n");
+});
+
+test("a command's empty output shows (no output)", () => {
+  const output = formatBody([
+    user("<bash-input>true</bash-input>"),
+    user("<bash-stdout></bash-stdout><bash-stderr></bash-stderr>"),
+  ]);
+  assert.equal(output, "== user ==\n! true\n\n⤷  (no output)\n");
 });
 
 test("tool call without preferred keys shows truncated JSON", () => {
   const output = formatBody(
     [assistant([toolUse("t1", "Custom", { alpha: "x".repeat(200) })])],
-    { maxToolArgChars: 20 },
+    { width: 20 },
   );
-  assert.equal(output, `== assistant ==\n[Custom: {"alpha":…]\n`);
+  assert.equal(
+    output,
+    `== assistant ==\nCustom({"alpha":"xxx\n    xxxxxxxxxxxxxx…)\n`,
+  );
 });
 
-test("an expanded tool header is not clipped to maxToolArgChars", () => {
+test("an expanded tool header wraps at the width", () => {
   const path = `src/${"x".repeat(40)}.ts`;
   const output = formatBody(
     [assistant([toolUse("t1", "Read", { file_path: path })])],
-    { maxToolArgChars: 20, presentationPolicy: toolsAt("expanded") },
+    { width: 20, presentationPolicy: toolsAt("expanded") },
   );
-  assert.equal(output, `== assistant ==\n[Read: ${path}]\n`);
+  assert.equal(
+    output,
+    "== assistant ==\nRead(src/xxxxxxxxxxx\n" +
+      "    xxxxxxxxxxxxxxxx\n" +
+      "    xxxxxxxxxxxxx.ts\n" +
+      "    )\n",
+  );
 });
 
 test("tool results are named by the preceding tool_use id", () => {
@@ -192,11 +209,11 @@ test("tool results are named by the preceding tool_use id", () => {
     ],
     { presentationPolicy: toolsAt("collapsed") },
   );
-  assert.match(output, /^\[Edit: a\.ts\]\n⤷ 2 lines$/mu);
+  assert.match(output, /^Edit\(a\.ts\)\n⤷ {2}2 lines$/mu);
 });
 
 test("tool result with no known call falls back to 'tool'", () => {
-  assert.match(format([toolResult("mystery", "x")]), /^\[tool\]\n⤷ x$/mu);
+  assert.match(format([toolResult("mystery", "x")]), /^tool\n⤷ {2}x$/mu);
 });
 
 test("a one-line call prints its own view line, its result a row of its own", () => {
@@ -209,7 +226,7 @@ test("a one-line call prints its own view line, its result a row of its own", ()
   );
   assert.equal(
     output,
-    "== assistant ==\n[Edit: a.ts]\n\n[Edit: 2 lines, 11 bytes]\n",
+    "== assistant ==\nEdit(a.ts)\n\nEdit(a.ts) → 2 lines, 11 bytes\n",
   );
 });
 
@@ -226,7 +243,7 @@ test("a one-line tool outside a run shows the call and a result row, no bodies",
   );
   assert.equal(
     output,
-    "== assistant ==\nEditing\n[Edit: a.ts]\n\n== assistant ==\n[Edit: 2 lines, 11 bytes]\n",
+    "== assistant ==\nEditing\nEdit(a.ts)\n\nEdit(a.ts) → 2 lines, 11 bytes\n",
   );
 });
 
@@ -235,7 +252,7 @@ test("tool:*=expanded shows the whole result text", () => {
     [assistant([toolUse("t1", "Read", {})]), toolResult("t1", "a\nb\nc")],
     { presentationPolicy: toolsAt("expanded") },
   );
-  assert.match(output, /^\[Read\]\n⤷ a\n {2}b\n {2}c$/mu);
+  assert.match(output, /^Read\n⤷ {2}a\n {3}b\n {3}c$/mu);
 });
 
 test("tool:*=expanded shows a pending call's args below its header", () => {
@@ -245,7 +262,7 @@ test("tool:*=expanded shows a pending call's args below its header", () => {
   );
   assert.equal(
     output,
-    '== assistant ==\n[Grep: pattern: x]\n⤷ {\n    "pattern": "x",\n    "glob": "*.ts"\n  }\n',
+    '== assistant ==\nGrep(pattern: x)\n   {\n     "pattern": "x",\n     "glob": "*.ts"\n   }\n',
   );
 });
 
@@ -268,9 +285,11 @@ test("collapsed, AskUserQuestion's answers and notes are never cut", () => {
         },
       },
     ],
-    { maxToolArgChars: 20 },
+    { width: 20 },
   );
-  assert.match(output, new RegExp(`^ {2,}${notes}$`, "mu"));
+  // Wrapped at the width, never cut.
+  assert.match(output.replace(/\n +/gu, ""), new RegExp(notes, "u"));
+  assert.doesNotMatch(output, /n…/u);
 });
 
 test("a collapsed error result shows its first line", () => {
@@ -281,7 +300,7 @@ test("a collapsed error result shows its first line", () => {
     ],
     { presentationPolicy: toolsAt("collapsed") },
   );
-  assert.match(output, /^\[Grep: pattern: x → error\]\n⤷ e1$/mu);
+  assert.match(output, /^Grep\(pattern: x\)\n✗ {2}e1$/mu);
   assert.doesNotMatch(output, /e2/u);
 });
 
@@ -307,14 +326,14 @@ test("model change renders as a control, but not for the first assistant message
   ]);
   const changes = output.match(/\[model:[^\]]*\]/gu);
   assert.deepEqual(changes, ["[model: claude-fable-5 -> claude-opus-4-8]"]);
-  assert.match(output, /\[model: [^\]]*\]\n\n== assistant ==\nthree/u);
+  assert.match(output, /\ntwo\n\n\[model: [^\]]*\]\n\nthree/u);
 });
 
 test("permission-mode entries render change controls only", () => {
   const mode = (permissionMode: string) =>
     ({ type: "permission-mode", permissionMode }) as SessionEntry;
   const output = format([mode("auto"), mode("auto"), mode("plan")]);
-  assert.equal(output, "[permission-mode: auto -> plan]\n");
+  assert.equal(output, "== assistant ==\n[permission-mode: auto -> plan]\n");
 });
 
 test("compact_boundary renders as the context compacted", () => {
@@ -325,21 +344,24 @@ test("compact_boundary renders as the context compacted", () => {
   });
   assert.equal(
     format([boundary]),
-    `context compacted (12k tokens, manual)\n\n[cursor: ${boundary.uuid}]\n`,
+    `== assistant ==\ncontext compacted (12k tokens, manual)\n\n[cursor: ${boundary.uuid}]\n`,
   );
   assert.equal(
     formatBody([entry({ type: "system", subtype: "compact_boundary" })]),
-    "context compacted\n",
+    "== assistant ==\ncontext compacted\n",
   );
 });
 
-test("queued input renders as a truncated one-line annotation", () => {
+test("queued input renders as a one-line annotation cut to the width", () => {
   const long = `start ${"x".repeat(100)}`;
-  const output = format([
-    { type: "queue-operation", operation: "enqueue", content: long },
-  ] as SessionEntry[]);
-  assert.match(output, /^\[queued: start x+…\]\n$/u);
-  assert.equal(output.trimEnd().length, 100);
+  const output = format(
+    [
+      { type: "queue-operation", operation: "enqueue", content: long },
+    ] as SessionEntry[],
+    { width: 100 },
+  );
+  assert.match(output, /^== user ==\n\[queued: start x+…\]\n$/u);
+  assert.equal(output.trimEnd().split("\n")[1]!.length, 100);
 });
 
 test("empty stream renders nothing, uuid-less stream gets no cursor", () => {
@@ -372,7 +394,7 @@ test("mixed text and tool_result content renders both", () => {
   ]);
   assert.equal(
     output,
-    "== user ==\ninterrupted by user\n\n== assistant ==\n[tool]\n⤷ partial\n",
+    "== user ==\ninterrupted by user\n\n== assistant ==\ntool\n⤷  partial\n",
   );
 });
 
@@ -387,8 +409,8 @@ test("an interrupt record with a result flushes the run: its marker prints, its 
   assert.equal(
     output,
     "== assistant ==\n[Reading 1 file]\n\n" +
-      "== user ==\n[Request interrupted by user for tool use]\n\n" +
-      "== assistant ==\n[Read 1 file]\n",
+      "[Request interrupted by user for tool use]\n\n" +
+      "[Read 1 file]\n",
   );
 });
 
@@ -405,7 +427,7 @@ test("an abnormal stop marks each element's header; a coalesced call rises to co
   ]);
   assert.equal(
     output,
-    "== assistant ==\n[max_tokens]\npartial\n[max_tokens] [Read: a.ts]\n",
+    "== assistant ==\n[max_tokens]\npartial\n[max_tokens] Read(a.ts)\n",
   );
 });
 
@@ -429,7 +451,7 @@ test("redacted thinking prints its token count over the redaction", () => {
   );
   assert.equal(
     output,
-    "== assistant ==\n[thinking] Thought for 12 tokens\n(text redacted)\n",
+    "== assistant ==\nThought for 12 tokens (text redacted)\n",
   );
 });
 
@@ -506,7 +528,7 @@ test("a coalesced call with an error result prints once, with its result", () =>
     assistant([toolUse("r1", "Read", { file_path: "a.ts" })]),
     toolResult("r1", "boom", true),
   ]);
-  assert.equal(output, "== assistant ==\n[Read: a.ts → error]\n⤷ boom\n");
+  assert.equal(output, "== assistant ==\nRead(a.ts)\n✗  boom\n");
 });
 
 test("thinking blocks at collapsed render one per block, each with its record's seconds", () => {
@@ -533,8 +555,8 @@ test("thinking blocks at collapsed render one per block, each with its record's 
   assert.equal(
     output,
     "== user ==\ngo\n\n" +
-      "== assistant ==\n[thinking] Thought for 12 tokens (4s)\nfirst\n\n" +
-      "== assistant ==\n[thinking] Thought for 12 tokens\nsecond\n",
+      "== assistant ==\nThought for 12 tokens (4s)\nfirst\n\n" +
+      "Thought for 12 tokens\nsecond\n",
   );
 });
 
@@ -566,7 +588,7 @@ test("pending and settled clauses of one kind stay apart in a flushed run", () =
   );
 });
 
-test("a header-less record is held while a coalesced call is pending", () => {
+test("a control is held while a coalesced call is pending", () => {
   const output = formatBody([
     assistant([toolUse("r1", "Read", { file_path: "a.ts" })]),
     entry({
@@ -578,7 +600,7 @@ test("a header-less record is held while a coalesced call is pending", () => {
   ]);
   assert.equal(
     output,
-    "== assistant ==\n[Read 1 file]\n\n[queued: Also update the tests]\n",
+    "== assistant ==\n[Read 1 file]\n\n== user ==\n[queued: Also update the tests]\n",
   );
 });
 
@@ -705,7 +727,7 @@ test("declined calls of one message print in its block", () => {
   ]);
   assert.equal(
     output,
-    "== assistant ==\n[Read: a.ts → error]\n⤷ boom\n[Read: b.ts → error]\n⤷ bang\n",
+    "== assistant ==\nRead(a.ts)\n✗  boom\nRead(b.ts)\n✗  bang\n",
   );
 });
 
@@ -730,7 +752,7 @@ test("an error result splits its run: the run so far, the call and result, a new
   assert.equal(
     output,
     "== assistant ==\n[Read 1 file]\n\n" +
-      "[Read: b.ts → error]\n⤷ boom\n\n== assistant ==\n[Read 1 file]\n",
+      "Read(b.ts)\n✗  boom\n\n[Read 1 file]\n",
   );
 });
 
@@ -765,13 +787,10 @@ test("lines after a pending coalesced call are held; a held call's result follow
   assert.equal(
     output,
     "== user ==\ngo\n\n" +
-      "== assistant ==\n" +
-      "[Thought, read 1 file]\n\n" +
-      "[Bash: ls]\n\n" +
-      "[Bash: 2 lines, 7 bytes]\n\n" +
+      "== assistant ==\n[Thought, read 1 file]\n\n" +
+      "Bash(ls)\n\nBash(ls) → 2 lines, 7 bytes\n\n" +
       "[Read 1 file]\n\n" +
-      "[Bash: wc -l a.ts]\n\n" +
-      "[Bash: 3 a.ts]\n\n" +
+      "Bash(wc -l a.ts)\n\nBash(wc -l a.ts) → 3 a.ts\n\n" +
       "== user ==\ndone\n",
   );
 });
@@ -781,7 +800,7 @@ test("a call line whose result never arrives renders without a summary", () => {
     [assistant([toolUse("b1", "Bash", { command: "true" })])],
     { presentationPolicy: ONE_LINE_BASH },
   );
-  assert.equal(output, "== assistant ==\n[Bash: true]\n");
+  assert.equal(output, "== assistant ==\nBash(true)\n");
 });
 
 test("by default Bash is collapsed, outside runs", () => {
@@ -793,7 +812,7 @@ test("by default Bash is collapsed, outside runs", () => {
   ]);
   assert.equal(
     output,
-    "== assistant ==\n[Read 1 file]\n\n[Bash: ls]\n\n[Bash: ls]\n⤷ 2 lines\n",
+    "== assistant ==\n[Read 1 file]\n\nBash(ls)\n\nBash(ls)\n⤷  2 lines\n",
   );
 });
 
@@ -817,7 +836,7 @@ test("hidden elements print nothing and stay out of runs", () => {
       ],
     },
   );
-  assert.equal(output, "== assistant ==\n[Bash: ls]\n\n[Bash: one]\n");
+  assert.equal(output, "== assistant ==\nBash(ls)\n\nBash(ls) → one\n");
 });
 
 test("tool:*=expanded disables coalescing", () => {
@@ -828,10 +847,10 @@ test("tool:*=expanded disables coalescing", () => {
     ],
     { presentationPolicy: toolsAt("expanded") },
   );
-  assert.equal(output, "== assistant ==\n[Read: a.ts]\n\n[Read: a.ts]\n⤷ ok\n");
+  assert.equal(output, "== assistant ==\nRead(a.ts)\n\nRead(a.ts)\n⤷  ok\n");
 });
 
-test("repeated assistant headers are suppressed until raw text intervenes", () => {
+test("a header prints only when the speaker changes", () => {
   const output = formatBody([
     assistant([toolUse("e1", "Edit", { file_path: "a.ts" })]),
     toolResult("e1", "done"),
@@ -840,17 +859,16 @@ test("repeated assistant headers are suppressed until raw text intervenes", () =
   ]);
   assert.equal(
     output,
-    "== assistant ==\n[Edit: a.ts]\n\n" +
-      "[Edit: a.ts]\n⤷ done\n\n" +
-      // A ⤷ result block is not bracketed, so it counts as raw text.
-      "== assistant ==\nAll set\n\n" +
-      "== assistant ==\nMore\n",
+    "== assistant ==\nEdit(a.ts)\n\n" +
+      "Edit(a.ts)\n⤷  done\n\n" +
+      "All set\n\n" +
+      "More\n",
   );
 });
 
 test("a tool result directly after a user message gets an assistant header", () => {
   const output = formatBody([user("go"), toolResult("t9", "hi")]);
-  assert.equal(output, "== user ==\ngo\n\n== assistant ==\n[tool]\n⤷ hi\n");
+  assert.equal(output, "== user ==\ngo\n\n== assistant ==\ntool\n⤷  hi\n");
 });
 
 test("a run is held back and flushed with the breaker's chunk", () => {
@@ -933,7 +951,7 @@ test("user text the human did not type is injected, hideable apart from prompts"
   ];
   assert.equal(
     formatBody(entries),
-    "== user ==\ntyped\n\n== user ==\nnotified\n",
+    "== user ==\ntyped\n\n== assistant ==\nnotified\n",
   );
   assert.equal(
     formatBody(entries, {

@@ -73,7 +73,8 @@ shows only Bash.
 Kinds:
 
 - one per element kind (`ElementKind`,
-  src/view/element-view/element-kind.ts): prompt, command, assistant text,
+  src/view/element-view/element-kind.ts): prompt, slash command, slash
+  command output, bash input, bash output, assistant text,
   thinking, compact summary; their string forms are settled in stage 3;
 - `tool:<Name>` for every tool in `toolViews`
   (tool-view/tool-view-for.ts) and every read-only tool (coalesced by

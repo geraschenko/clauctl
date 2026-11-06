@@ -6,7 +6,7 @@ import type { UserTurnPart } from "../element/index.ts";
  *  is none (empty bash stdout and stderr). */
 export function outputText(part: UserTurnPart): string | undefined {
   switch (part.kind) {
-    case "commandOutput":
+    case "slashCommandOutput":
       return part.text;
     case "bashOutput": {
       const parts = [part.stdout, part.stderr].filter(
@@ -30,7 +30,7 @@ export function commandLine(part: UserTurnPart): string | undefined {
     case "bashInput":
       return `! ${part.command}`;
     case "prompt":
-    case "commandOutput":
+    case "slashCommandOutput":
     case "bashOutput":
     case "contextTag":
       return undefined;

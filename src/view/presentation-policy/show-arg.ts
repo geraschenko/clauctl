@@ -22,7 +22,10 @@ const KIND_BY_SHOW_STRING: ReadonlyMap<string, PlainElementKind> = new Map<
   PlainElementKind
 >([
   ["prompt", { kind: "prompt" }],
-  ["command", { kind: "command" }],
+  ["slash-command", { kind: "slashCommand" }],
+  ["slash-command-output", { kind: "slashCommandOutput" }],
+  ["bash-input", { kind: "bashInput" }],
+  ["bash-output", { kind: "bashOutput" }],
   ["assistant-text", { kind: "assistantText" }],
   ["thinking", { kind: "thinking" }],
   ["compact-summary", { kind: "compactSummary" }],

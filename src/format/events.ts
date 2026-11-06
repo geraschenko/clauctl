@@ -26,7 +26,7 @@ import {
 import { compactionMetadata } from "../core/session/file.ts";
 import { DEFAULT_MESSAGE_FORMAT_OPTIONS } from "./messages.ts";
 import { userText } from "../view/element/index.ts";
-import { toolTextLines } from "./tool-text.ts";
+import { elementOutput } from "./element-output.ts";
 import {
   annotation,
   formatSdkMessage,
@@ -44,13 +44,21 @@ function askText(
   taskId: string | undefined,
   options: MessageFormatOptions,
 ): string {
-  const [header, ...body] = toolTextLines(
-    { name: request.toolName, input: request.input },
+  const [header, ...body] = elementOutput(
+    {
+      kind: "tool",
+      toolCallId: request.toolUseId,
+      apiMessageFacts: undefined,
+      call: { name: request.toolName, input: request.input },
+      // The request carries no cwd, so paths are only `~`-abbreviated.
+      cwd: undefined,
+      hookOutputs: [],
+    },
     // Entries are formatted one-entry-per-line, so always use the collapsed
     // version.
     "collapsed",
-    options.maxToolArgChars,
-  );
+    options.width,
+  ).lines;
   const suffix = taskId === undefined ? "" : ` (task ${taskId})`;
   return [`[${label} ${request.toolUseId}: ${header}${suffix}]`, ...body].join(
     "\n",

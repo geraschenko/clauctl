@@ -13,10 +13,17 @@ import {
   stringArg,
   type ToolInputMap,
   type ToolName,
-  type ToolViewContext,
   toolViewFor,
-  renderingHeader,
 } from "../view/element-view/index.ts";
+import type { Style } from "../view/style/index.ts";
+
+/** What a permission view renders with: the request's tool, its cwd
+ *  (paths abbreviate against it) and the style. */
+export interface PermissionViewContext {
+  readonly cwd: string | undefined;
+  readonly style: Style;
+  readonly toolName: string;
+}
 
 /** A body line the component widens to a full-width `╌` rule. */
 export const DASHED_RULE = "╌";
@@ -34,7 +41,7 @@ export interface PermissionRendering {
 }
 
 export interface PermissionView<A> {
-  render(args: A, context: ToolViewContext): PermissionRendering;
+  render(args: A, context: PermissionViewContext): PermissionRendering;
 }
 
 /** ExitPlanMode is not among the generated tool inputs. */
@@ -154,10 +161,8 @@ function genericPermissionView(
   displayName: string | undefined,
 ): PermissionView<Record<string, unknown>> {
   return {
-    render(args, context) {
-      const arg = renderingHeader(
-        toolViewFor(toolName).render(args, "one-line", context),
-      )?.arg;
+    render(args, { cwd }) {
+      const arg = toolViewFor(toolName).callArg(args, cwd);
       return {
         title: displayName ?? toolName,
         question: PROCEED,

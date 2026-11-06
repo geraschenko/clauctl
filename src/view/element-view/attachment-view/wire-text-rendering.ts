@@ -1,20 +1,30 @@
 /** The rendering every attachment view returns, given its summary. */
 
+import {
+  blockTextLines,
+  clipToWidth,
+  withExpandHint,
+} from "../../style/index.ts";
 import type { ShownLevel } from "../expansion-level.ts";
 import { collapsedOutputSummary } from "../tool-view/index.ts";
-import type { ViewBlock, ViewRendering } from "../view-rendering.ts";
+import type {
+  PresentationContext,
+  ElementRendering,
+} from "../element-rendering.ts";
 
-/** header: `<type>: <summary>` (`<type>` when the summary is empty), at
- *  every level. Body: collapsed, one ⤷ line (collapsedOutputSummary of the
- *  joined wire texts); expanded, the wire texts as a "result" block; empty
- *  when the CLI renders the attachment to nothing (`wireTexts` undefined).
- *  Coalesced: a clause naming the type (`2×token_usage` for two). */
+/** Grey lines. First, `<type>: <summary>` (`<type>` when the summary is
+ *  empty) cut to the width, at every level. Under it, collapsed: one line
+ *  (collapsedOutputSummary of the joined wire texts); expanded: the wire
+ *  texts, wrapped; nothing when the CLI renders the attachment to nothing
+ *  (`wireTexts` undefined). Coalesced: a clause naming the type
+ *  (`2×token_usage` for two). */
 export function wireTextRendering(
   type: string,
   summary: string,
   wireTexts: readonly string[] | undefined,
   level: ShownLevel,
-): ViewRendering<string> {
+  context: PresentationContext,
+): ElementRendering {
   if (level === "coalesced") {
     return {
       level,
@@ -27,29 +37,31 @@ export function wireTextRendering(
       },
     };
   }
-  const header = summary === "" ? type : `${type}: ${summary}`;
+  const { style } = context;
+  const width = Math.max(1, context.width);
+  const header = clipToWidth(
+    summary === "" ? type : `${type}: ${summary}`,
+    width,
+  );
   const wireText = wireTexts?.join("\n") ?? "";
+  const hint = (lines: readonly string[]): string[] =>
+    withExpandHint(lines, context.expandHint, width, true);
   if (level === "one-line") {
-    return { level: "one-line", header, nextLevelShowsMore: wireText !== "" };
+    const line = style.grey(header);
+    return {
+      level,
+      lines: [wireText === "" ? line : (hint([line])[0] ?? line)],
+    };
   }
-  const body: ViewBlock[] =
-    wireText === ""
-      ? []
-      : [
-          {
-            text:
-              level === "collapsed"
-                ? collapsedOutputSummary(wireText)
-                : wireText,
-            kind: "result",
-          },
-        ];
-  return level === "expanded"
-    ? { level, header, body }
-    : {
-        level,
-        header,
-        body,
-        nextLevelShowsMore: body[0] !== undefined && body[0].text !== wireText,
-      };
+  if (wireText === "") {
+    return { level, lines: [style.grey(header)] };
+  }
+  const shown =
+    level === "collapsed" ? collapsedOutputSummary(wireText) : wireText;
+  const lines = [
+    header,
+    ...blockTextLines(shown, width, level === "expanded" ? "wrap" : "truncate")
+      .lines,
+  ].map((line) => style.grey(line));
+  return { level, lines: shown === wireText ? lines : hint(lines) };
 }

@@ -12,3 +12,19 @@ export {
   USER_GLYPH,
 } from "./glyphs.ts";
 export { ANSI_STYLE, PLAIN_STYLE, type Style } from "./style.ts";
+export { hintFits, withExpandHint } from "./expand-hint.ts";
+export {
+  MARKDOWN_THEME,
+  type MarkdownOptions,
+  markdownLines,
+  THINKING_TEXT_STYLE,
+} from "./markdown.ts";
+export { type BlockLines, blockTextLines } from "./block-text-lines.ts";
+export { wrapHeaderArg } from "./wrap-header-arg.ts";
+export { clipToWidth, oneLineClip } from "./clip-to-width.ts";
+export {
+  behindResultGutter,
+  RESULT_GUTTER_WIDTH,
+  RESULT_HANG,
+  resultGlyph,
+} from "./result-gutter.ts";

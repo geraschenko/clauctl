@@ -2,16 +2,9 @@
 
 import { messageContent, type SessionEntry } from "../../core/session/file.ts";
 import {
-  renderingHeader,
   assistantRenderableElements,
   blockElementKind,
   type ElementKind,
-  markdownTextView,
-  oneLineHeader,
-  thinkingSummary,
-  thinkingView,
-  toolViewFor,
-  type PresentationContext,
 } from "../element-view/index.ts";
 import type { EntryContent } from "../element/index.ts";
 import {
@@ -20,7 +13,7 @@ import {
   TOOL_CALL_GLYPH,
 } from "../style/index.ts";
 import { recordCharCount } from "../payload.ts";
-import { elementsBody, joinedHeader } from "./element-bodies.ts";
+import { elementsLines } from "./elements-lines.ts";
 import type { EntryView } from "./entry-view.ts";
 import { recordBlocks } from "./message-content.ts";
 import { entryCwd } from "./tool-element.ts";
@@ -50,66 +43,23 @@ export const assistantEntryView: EntryView<AssistantContent> = {
       ? undefined
       : { ...content, message: { ...content.message, content: blocks } };
   },
-  render: (entry, shown, _toolCalls, levelOf, { style, maxChars }) => ({
-    header: joinedHeader(
-      headerParts(entry, shown, { style, maxChars }),
-      maxChars,
-    ),
-    ...elementsBody(
+  render(entry, shown, _toolCalls, levelOf, presentationContext) {
+    const lines = elementsLines(
       assistantRenderableElements(shown.message, {
         cwd: entryCwd(entry),
-        maxChars,
-        style,
+        presentationContext,
         resultOf: () => undefined,
       }),
       levelOf,
-      maxChars,
-    ),
-  }),
+    );
+    return {
+      lines:
+        lines.length === 0 && shown.abnormalStopReason !== undefined
+          ? [`(${shown.abnormalStopReason})`]
+          : lines,
+    };
+  },
 };
-
-/** Thinking and tool calls one part each in order, then the joined text
- *  (or the abnormal stop); "(no content)" when nothing remains. */
-function headerParts(
-  entry: SessionEntry,
-  { message, abnormalStopReason }: AssistantContent,
-  { style, maxChars }: PresentationContext,
-): string[] {
-  const parts: string[] = [];
-  const texts: string[] = [];
-  for (const block of message.content) {
-    if (block.type === "thinking") {
-      parts.push(
-        thinkingSummary(
-          renderingHeader(
-            thinkingView.render(block.thinking, "one-line", { maxChars }),
-          ),
-        ),
-      );
-    } else if (block.type === "toolCall") {
-      const header = renderingHeader(
-        toolViewFor(block.name).render(block.arguments, "one-line", {
-          cwd: entryCwd(entry),
-          style,
-          toolName: block.name,
-        }),
-      );
-      parts.push(oneLineHeader(block.name, header ?? {}, false, maxChars));
-    } else {
-      texts.push(block.text);
-    }
-  }
-  const text =
-    renderingHeader(
-      markdownTextView.render(texts.join("\n"), "one-line", { maxChars }),
-    ) ?? "";
-  if (text !== "") {
-    parts.push(text);
-  } else if (abnormalStopReason !== undefined) {
-    parts.push(`(${abnormalStopReason})`);
-  }
-  return parts.length === 0 ? ["(no content)"] : parts;
-}
 
 function assistantSize(entry: SessionEntry): number {
   const content = messageContent(entry);

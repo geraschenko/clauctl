@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stripAnsi } from "../../core/generated/text.ts";
-import { withExpandHint } from "./expand-hint-line.ts";
+import { withExpandHint } from "./expand-hint.ts";
 
 const HINT = "(ctrl+o)";
 

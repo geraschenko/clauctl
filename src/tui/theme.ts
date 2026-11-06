@@ -1,11 +1,11 @@
 /**
  * Minimal fixed theme for the ported components. Exposes the same call-site
- * API as pi's theme controller (`theme.fg/bg/bold/italic`, `getMarkdownTheme`)
+ * API as pi's theme controller (`theme.fg/bg/bold/italic`)
  * so ported code keeps its pi shape verbatim, but with a hardcoded dark
  * palette (pi's dark.json values) instead of pi's 1300-line theme system.
  */
 
-import type { EditorTheme, MarkdownTheme } from "@earendil-works/pi-tui";
+import type { EditorTheme } from "@earendil-works/pi-tui";
 
 const FG_COLORS = {
   accent: "#8abeb7",
@@ -17,16 +17,6 @@ const FG_COLORS = {
   toolTitle: "#d4d4d4",
   toolOutput: "#808080",
   pendingText: "#808080",
-  mdHeading: "#f0c674",
-  mdLink: "#81a2be",
-  mdLinkUrl: "#666666",
-  mdCode: "#8abeb7",
-  mdCodeBlock: "#b5bd68",
-  mdCodeBlockBorder: "#808080",
-  mdQuote: "#808080",
-  mdQuoteBorder: "#808080",
-  mdHr: "#808080",
-  mdListBullet: "#8abeb7",
   searchMatchText: "#d4d4d4",
 } as const;
 
@@ -75,28 +65,6 @@ export const theme = {
     return `\x1b[9m${text}\x1b[29m`;
   },
 };
-
-export function getMarkdownTheme(): MarkdownTheme {
-  return {
-    heading: (text: string) => theme.fg("mdHeading", text),
-    link: (text: string) => theme.fg("mdLink", text),
-    linkUrl: (text: string) => theme.fg("mdLinkUrl", text),
-    code: (text: string) => theme.fg("mdCode", text),
-    codeBlock: (text: string) => theme.fg("mdCodeBlock", text),
-    codeBlockBorder: (text: string) => theme.fg("mdCodeBlockBorder", text),
-    quote: (text: string) => theme.fg("mdQuote", text),
-    quoteBorder: (text: string) => theme.fg("mdQuoteBorder", text),
-    hr: (text: string) => theme.fg("mdHr", text),
-    listBullet: (text: string) => theme.fg("mdListBullet", text),
-    // claude indents code-block content at the block indent, not deeper
-    // (parity spec; the kept fences are a recorded divergence).
-    codeBlockIndent: "",
-    bold: (text: string) => theme.bold(text),
-    italic: (text: string) => theme.italic(text),
-    underline: (text: string) => theme.underline(text),
-    strikethrough: (text: string) => theme.strikethrough(text),
-  };
-}
 
 export function getEditorTheme(): EditorTheme {
   return {

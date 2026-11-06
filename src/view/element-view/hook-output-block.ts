@@ -1,4 +1,4 @@
-/** A hook output's text and body block, shared by its own view and its
+/** A hook output's text and lines, shared by its own view and its
  *  tool's. */
 
 import {
@@ -6,8 +6,7 @@ import {
   hookContextDisplayText,
 } from "../../core/protocol/index.ts";
 import type { HookOutput } from "../../core/session/hook-output.ts";
-import type { Style } from "../style/index.ts";
-import type { ViewBlock } from "./view-rendering.ts";
+import { blockTextLines, type Style } from "../style/index.ts";
 
 /** The output carries the user's typed allow feedback (clauctl's own
  *  hook): user input, shown at least collapsed and never cut. */
@@ -101,14 +100,17 @@ export function hookOutputText(hookOutput: HookOutput, style: Style): string {
     .join("\n");
 }
 
-/** A hook output as a body block (hookOutputText); allow feedback is
- *  conversation, as the user typed it (never cut). */
-export function hookOutputBlock(
+/** A hook output's lines in `width` columns (hookOutputText), wrapped:
+ *  allow feedback is the user's words, never cut. */
+export function hookOutputLines(
   hookOutput: HookOutput,
   style: Style,
-): ViewBlock {
-  const text = hookOutputText(hookOutput, style);
-  return isAllowFeedback(hookOutput)
-    ? { text, kind: "hookOutput", isConversation: true }
-    : { text, kind: "hookOutput" };
+  width: number,
+): readonly string[] {
+  const { lines } = blockTextLines(
+    hookOutputText(hookOutput, style),
+    Math.max(1, width),
+    "wrap",
+  );
+  return lines.length === 0 ? [""] : lines;
 }

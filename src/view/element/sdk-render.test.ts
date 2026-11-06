@@ -252,7 +252,7 @@ test("userTurnParts: local-command stdout and caveat", () => {
     userTurnPartsFromText(
       "<local-command-stdout>Login successful</local-command-stdout>",
     ),
-    [{ kind: "commandOutput", text: "Login successful" }],
+    [{ kind: "slashCommandOutput", text: "Login successful" }],
   );
   assert.deepEqual(
     userTurnPartsFromText(

@@ -11,12 +11,11 @@ import {
 import { stripAnsi } from "../../core/generated/text.ts";
 import { CLAUCTL_KEYBINDINGS } from "../keybindings.ts";
 import {
-  ERROR_RESULT_BLOCK_STYLE,
-  RESULT_BLOCK_STYLE,
-  resultBlockLines,
-  ToolExecutionComponent,
-  wrapHeaderArg,
-} from "./tool-execution.ts";
+  ANSI_STYLE,
+  TOOL_RESULT_ERROR_GLYPH,
+  TOOL_RESULT_GLYPH,
+} from "../../view/style/index.ts";
+import { ToolExecutionComponent } from "./tool-execution.ts";
 
 // The TUI hints read clauctl's keybindings (runInteractive installs them).
 setKeybindings(new KeybindingsManager(CLAUCTL_KEYBINDINGS, {}));
@@ -49,6 +48,7 @@ function plainLines(
 
 test("Bash header: description on the header line, command beneath it", () => {
   const component = new ToolExecutionComponent(
+    "toolu_t",
     {
       name: "Bash",
       input: { description: "List files", command: "ls\n-la /tmp" },
@@ -69,13 +69,18 @@ test("Bash header: description on the header line, command beneath it", () => {
 
 test("Bash header without a description is the command, wrapped as before", () => {
   const component = new ToolExecutionComponent(
+    "toolu_t",
     { name: "Bash", input: { command: "ls -la" } },
     undefined,
   );
   assert.deepEqual(plainLines(component, 80), ["▸ Bash(ls -la)"]);
   assert.deepEqual(
     plainLines(
-      new ToolExecutionComponent({ name: "Bash", input: "nope" }, undefined),
+      new ToolExecutionComponent(
+        "toolu_t",
+        { name: "Bash", input: "nope" },
+        undefined,
+      ),
       80,
     ),
     ["▸ Bash"],
@@ -84,6 +89,7 @@ test("Bash header without a description is the command, wrapped as before", () =
 
 test("AskUserQuestion renders nothing until it resolves, then its outcome header", () => {
   const component = new ToolExecutionComponent(
+    "toolu_t",
     {
       name: "AskUserQuestion",
       input: {
@@ -104,7 +110,7 @@ test("AskUserQuestion renders nothing until it resolves, then its outcome header
   );
   assert.deepEqual(component.render(80), []);
   component.updateResult({
-    toolUseId: "t",
+    toolUseId: "toolu_t",
     content: "declined",
     isError: true,
     toolUseResult: undefined,
@@ -118,6 +124,7 @@ test("AskUserQuestion renders nothing until it resolves, then its outcome header
 
 test("a header cut to the width earns the expand hint", () => {
   const component = new ToolExecutionComponent(
+    "toolu_t",
     { name: "Bash", input: { description: "Long", command: "x".repeat(100) } },
     undefined,
   );
@@ -129,6 +136,7 @@ test("a header cut to the width earns the expand hint", () => {
 test("an expanded header wraps in full instead of cutting", () => {
   const path = `/${"segment".repeat(30)}.ts`;
   const plain = new ToolExecutionComponent(
+    "toolu_t",
     { name: "Read", input: { file_path: path } },
     undefined,
   );
@@ -144,18 +152,19 @@ test("an expanded header wraps in full instead of cutting", () => {
 
 test("collapsed result: one source line shown, more counted, errors with ✗", () => {
   const component = new ToolExecutionComponent(
+    "toolu_t",
     { name: "Grep", input: {} },
     undefined,
   );
   component.updateResult({
-    toolUseId: "t",
+    toolUseId: "toolu_t",
     content: "src/a.ts\n",
     isError: false,
     toolUseResult: undefined,
   });
   assert.deepEqual(plainLines(component, 80), ["▸ Grep", "  ⤷  src/a.ts"]);
   component.updateResult({
-    toolUseId: "t",
+    toolUseId: "toolu_t",
     content: "a\nb\nc",
     isError: false,
     toolUseResult: undefined,
@@ -165,7 +174,7 @@ test("collapsed result: one source line shown, more counted, errors with ✗", (
     "  ⤷  3 lines (ctrl+o to expand)",
   ]);
   component.updateResult({
-    toolUseId: "t",
+    toolUseId: "toolu_t",
     content: "grep: src: No such file",
     isError: true,
     toolUseResult: undefined,
@@ -175,7 +184,7 @@ test("collapsed result: one source line shown, more counted, errors with ✗", (
     "  ✗  grep: src: No such file",
   ]);
   component.updateResult({
-    toolUseId: "t",
+    toolUseId: "toolu_t",
     content: "grep: bad pattern\nusage: grep …",
     isError: true,
     toolUseResult: undefined,
@@ -194,34 +203,35 @@ test("collapsed result: one source line shown, more counted, errors with ✗", (
 
 test("only a collapsed error result is error-styled", () => {
   const component = new ToolExecutionComponent(
+    "toolu_t",
     { name: "Grep", input: {} },
     undefined,
   );
   component.updateResult({
-    toolUseId: "t",
+    toolUseId: "toolu_t",
     content: "boom",
     isError: true,
     toolUseResult: undefined,
   });
-  const collapsed = resultBlockLines(
-    "boom",
-    80,
-    ERROR_RESULT_BLOCK_STYLE,
-    "truncate",
-  ).lines;
-  assert.deepEqual(component.render(80).slice(-collapsed.length), collapsed);
+  assert.equal(
+    component.render(80).at(-1),
+    `  ${ANSI_STYLE.error(`${TOOL_RESULT_ERROR_GLYPH}  `)}${ANSI_STYLE.error("boom")}`,
+  );
   component.setExpansionLevel("expanded");
-  const expanded = resultBlockLines("boom", 80, RESULT_BLOCK_STYLE).lines;
-  assert.deepEqual(component.render(80).slice(-expanded.length), expanded);
+  assert.equal(
+    component.render(80).at(-1),
+    `  ${ANSI_STYLE.grey(`${TOOL_RESULT_GLYPH}  `)}boom`,
+  );
 });
 
 test("the expand hint follows the current app.tools.expand binding", () => {
   const component = new ToolExecutionComponent(
+    "toolu_t",
     { name: "Grep", input: {} },
     undefined,
   );
   component.updateResult({
-    toolUseId: "t",
+    toolUseId: "toolu_t",
     content: "a\nb",
     isError: false,
     toolUseResult: undefined,
@@ -247,6 +257,7 @@ test("the expand hint follows the current app.tools.expand binding", () => {
 
 test("header path is an OSC 8 file link when hyperlinks are supported", () => {
   const component = new ToolExecutionComponent(
+    "toolu_t",
     { name: "Read", input: { file_path: "/repo/src/a.ts" } },
     "/repo",
   );
@@ -259,6 +270,7 @@ test("header path is an OSC 8 file link when hyperlinks are supported", () => {
 
 test("header path stays plain without hyperlink capability", () => {
   const component = new ToolExecutionComponent(
+    "toolu_t",
     { name: "Read", input: { file_path: "/repo/src/a.ts" } },
     "/repo",
   );
@@ -270,6 +282,7 @@ test("header path stays plain without hyperlink capability", () => {
 test("header path stays plain when the arg wraps or truncates", () => {
   const longPath = `/repo/${"deeply/".repeat(20)}file.ts`;
   const component = new ToolExecutionComponent(
+    "toolu_t",
     { name: "Read", input: { file_path: longPath } },
     "/repo",
   );
@@ -280,6 +293,7 @@ test("header path stays plain when the arg wraps or truncates", () => {
 test("header path stays plain for control-byte or relative paths", () => {
   const escPath = "/repo/evil\u001b]8;;x\u001b\\.ts";
   const escComponent = new ToolExecutionComponent(
+    "toolu_t",
     { name: "Read", input: { file_path: escPath } },
     undefined,
   );
@@ -287,6 +301,7 @@ test("header path stays plain for control-byte or relative paths", () => {
   assert.ok(!escLines.join("\n").includes("\u001b]8;;file:"));
 
   const c1Component = new ToolExecutionComponent(
+    "toolu_t",
     { name: "Read", input: { file_path: "/repo/evil\u009b31mred.ts" } },
     undefined,
   );
@@ -294,6 +309,7 @@ test("header path stays plain for control-byte or relative paths", () => {
   assert.ok(!c1Lines.join("\n").includes("\u001b]8;;file:"));
 
   const relComponent = new ToolExecutionComponent(
+    "toolu_t",
     { name: "Read", input: { file_path: "notes.txt" } },
     "/repo",
   );
@@ -301,47 +317,11 @@ test("header path stays plain for control-byte or relative paths", () => {
   assert.ok(!relLines.join("\n").includes("\u001b]8;"));
 });
 
-test("wrapHeaderArg: word wrap, embedded newlines, truncation flag", () => {
-  assert.deepEqual(wrapHeaderArg("ls -la)", 80, 74, 2), {
-    lines: ["ls -la)"],
-    truncated: false,
-  });
-  // Wraps at whitespace onto the continuation capacity.
-  assert.deepEqual(wrapHeaderArg("echo one two)", 8, 74, 2), {
-    lines: ["echo one", "two)"],
-    truncated: false,
-  });
-  // Embedded newlines break lines; content beyond maxLines reports truncated.
-  assert.deepEqual(wrapHeaderArg("a\nb\nc)", 80, 74, 2), {
-    lines: ["a", "b"],
-    truncated: true,
-  });
-  // A word longer than the line hard-breaks.
-  assert.deepEqual(wrapHeaderArg("abcdefgh)", 4, 4, 3), {
-    lines: ["abcd", "efgh", ")"],
-    truncated: false,
-  });
-});
-
-test("wrapHeaderArg: measures display columns, breaks only between graphemes", () => {
-  // Wide chars take two columns each. "日本語です": Japanese, "it is
-  // Japanese".
-  assert.deepEqual(wrapHeaderArg("日本語です", 4, 4, 5), {
-    lines: ["日本", "語で", "す"],
-    truncated: false,
-  });
-  // A grapheme wider than the line still advances, whole. "👍🏽": thumbs-up
-  // emoji plus a skin-tone modifier, two code points in one grapheme.
-  assert.deepEqual(wrapHeaderArg("👍🏽x", 1, 1, 5), {
-    lines: ["👍🏽", "x"],
-    truncated: false,
-  });
-});
-
 test("an expanded wide-char header fits the width on every line", () => {
   // "日本語": Japanese for "Japanese language".
   const path = `/${"日本語".repeat(20)}.ts`;
   const component = new ToolExecutionComponent(
+    "toolu_t",
     { name: "Read", input: { file_path: path } },
     undefined,
   );
@@ -356,24 +336,4 @@ test("an expanded wide-char header fits the width on every line", () => {
       );
     }
   }
-});
-
-test("resultBlockLines: a wrapped line's continuations keep its leading whitespace", () => {
-  const style = {
-    glyph: "⤷",
-    glyphColor: (text: string) => text,
-    textColor: (text: string) => text,
-  };
-  // Width 21 leaves 16 columns after the 5-column result indent.
-  const lines = resultBlockLines(
-    "· Q\n → A\n   one two three four",
-    21,
-    style,
-  ).lines.map((line) => line.trimEnd());
-  assert.deepEqual(lines, [
-    "  ⤷  · Q",
-    "      → A",
-    "        one two three",
-    "        four",
-  ]);
 });

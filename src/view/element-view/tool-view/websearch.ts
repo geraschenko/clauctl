@@ -14,9 +14,9 @@ import {
   renderOneLine,
   renderCoalesced,
   usedToolPhrases,
+  layoutBody,
 } from "./shared-renderings.ts";
-import type { ToolView } from "./tool-view.ts";
-import { renderingBody, type ViewBlock } from "../view-rendering.ts";
+import { type ToolLayoutView, type ToolBlock } from "./tool-view.ts";
 import { toolResultContentText } from "../../element/index.ts";
 
 /** The structured result's `results` as text blocks: each link list one
@@ -27,16 +27,16 @@ import { toolResultContentText } from "../../element/index.ts";
  *  docs/specs/presentation-policy/stage-1.5-level-aware-views.md). */
 function resultBlocks(
   structured: Partial<WebSearchOutput> | null | undefined,
-): ViewBlock[] | undefined {
+): ToolBlock[] | undefined {
   const results: unknown = structured?.results;
   if (!Array.isArray(results)) {
     return undefined;
   }
-  return results.flatMap((element: unknown): ViewBlock[] => {
+  return results.flatMap((element: unknown): ToolBlock[] => {
     if (typeof element === "string") {
       return element.trim() === ""
         ? []
-        : [{ text: element.trim(), kind: "result" }];
+        : [{ text: element.trim(), part: "result" }];
     }
     if (!isRecord(element) || !Array.isArray(element.content)) {
       return [];
@@ -53,11 +53,11 @@ function resultBlocks(
     });
     return lines.length === 0
       ? []
-      : [{ text: lines.join("\n"), kind: "result" }];
+      : [{ text: lines.join("\n"), part: "result" }];
   });
 }
 
-export const webSearchView: ToolView<WebSearchInput> = {
+export const webSearchView: ToolLayoutView<WebSearchInput> = {
   render(args, level, context, result) {
     if (level === "coalesced") {
       return renderCoalesced(
@@ -85,13 +85,13 @@ export const webSearchView: ToolView<WebSearchInput> = {
         : (result.toolUseResult as Partial<WebSearchOutput> | null | undefined);
     const duration = structured?.durationSeconds;
     const count = structured?.searchCount;
-    const summary: ViewBlock[] =
+    const summary: ToolBlock[] =
       typeof duration !== "number" || typeof count !== "number"
         ? []
         : [
             {
               text: `Did ${count} search${count === 1 ? "" : "es"} in ${Math.round(duration)}s`,
-              kind: "result",
+              part: "result",
             },
           ];
     const genericRendering =
@@ -99,7 +99,7 @@ export const webSearchView: ToolView<WebSearchInput> = {
         ? undefined
         : defaultToolView.render(undefined, level, context, result);
     const genericBody =
-      genericRendering === undefined ? [] : renderingBody(genericRendering);
+      genericRendering === undefined ? [] : layoutBody(genericRendering);
     const linkAndCommentaryBlocks = resultBlocks(structured);
     if (level === "collapsed") {
       return summary.length === 0

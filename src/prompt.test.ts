@@ -495,7 +495,7 @@ test("stopped on an ask at the seed: the prompt is not submitted and exits 4 lis
         assert.equal(result.proc.exitCode, 4, type);
         assert.match(
           result.stderr,
-          /stopped on a permission ask:\n\[pending permission toolu_ask: \[Bash/,
+          /stopped on a permission ask:\n\[pending permission toolu_ask: Bash\(/,
         );
       }
       assert.equal(submitted, false);
@@ -593,7 +593,7 @@ test("an ask before our prompt is dequeued exits 5: the prompt stays queued", as
         assert.equal(result.proc.exitCode, 5, type);
         assert.match(
           result.stderr,
-          /prompt queued; stopped on a permission ask:\n\[pending permission toolu_ask: \[Bash/,
+          /prompt queued; stopped on a permission ask:\n\[pending permission toolu_ask: Bash\(/,
         );
       }
     },

@@ -19,11 +19,3 @@ export function thinkingPhrase(
     ? "Thought"
     : `Thought for ${style.bold(`${displayThinkingSeconds(seconds)}s`)}`;
 }
-
-/** A thinking rendering's header as a labelled summary part:
- *  "[thinking] hmm", or "[thinking]" when there is no header text. */
-export function thinkingSummary(header: string | undefined): string {
-  return header === undefined || header === ""
-    ? "[thinking]"
-    : `[thinking] ${header}`;
-}

@@ -11,7 +11,6 @@ import {
   Container,
   getKeybindings,
   Input,
-  Markdown,
   type Focusable,
   type Keybinding,
   truncateToWidth,
@@ -28,7 +27,8 @@ import {
   usesPreviewLayout,
 } from "../question-dialog.ts";
 import { keyHints, keyLabel } from "../keybindings.ts";
-import { getMarkdownTheme, theme } from "../theme.ts";
+import { theme } from "../theme.ts";
+import { MARKDOWN_THEME, markdownLines } from "../../view/style/index.ts";
 
 type Question = AskUserQuestionInput["questions"][number];
 
@@ -575,9 +575,9 @@ export class QuestionPromptComponent extends Container implements Focusable {
       previews = question.options.map(({ preview }) =>
         preview === undefined
           ? noPreviewBody()
-          : new Markdown(preview, 0, 0, getMarkdownTheme())
-              .render(Math.max(1, maxWidth))
-              .map((line) => line.trimEnd()),
+          : markdownLines(preview, maxWidth, MARKDOWN_THEME).map((line) =>
+              line.trimEnd(),
+            ),
       );
       this.previewCache.set(key, previews);
     }

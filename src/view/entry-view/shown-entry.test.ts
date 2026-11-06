@@ -13,7 +13,7 @@ const EVERY_ELEMENT_LEVEL = (): ExpansionLevel => "one-line";
 
 interface Row {
   readonly glyph: string;
-  readonly header: string;
+  readonly line: string;
   readonly size: number;
 }
 
@@ -22,17 +22,21 @@ function rowOf(
   entry: SessionEntry,
   toolCalls: ReadonlyMap<string, ToolCall>,
   levelOf: (kind: ElementKind) => ExpansionLevel,
-  maxChars: number,
+  width: number,
 ): Row | undefined {
   const shown = shownEntry(entry, toolCalls, levelOf);
   return shown === undefined
     ? undefined
     : {
         glyph: shown.glyph,
-        header: entryRendering(shown, toolCalls, levelOf, {
-          style: PLAIN_STYLE,
-          maxChars,
-        }).header,
+        // The row's line as the tree shows it (tree-lines.ts).
+        line:
+          entryRendering(shown, toolCalls, levelOf, {
+            style: PLAIN_STYLE,
+            width,
+            markdownTheme: undefined,
+            hyperlinks: false,
+          }).lines[0] ?? "(no content)",
         size: shown.size,
       };
 }
@@ -41,9 +45,9 @@ function rowOf(
 function shownRow(
   entry: SessionEntry,
   toolCalls: ReadonlyMap<string, ToolCall>,
-  maxChars: number,
+  width: number,
 ): Row {
-  const row = rowOf(entry, toolCalls, EVERY_ELEMENT_LEVEL, maxChars);
+  const row = rowOf(entry, toolCalls, EVERY_ELEMENT_LEVEL, width);
   assert.ok(row !== undefined);
   return row;
 }
@@ -54,7 +58,7 @@ function viewOf(
   toolCalls: ReadonlyMap<string, ToolCall> = NO_TOOLS,
 ): [string, string, number] {
   const row = shownRow(entry, toolCalls, WIDTH);
-  return [row.glyph, row.header, row.size];
+  return [row.glyph, row.line, row.size];
 }
 
 function userEntry(
@@ -163,25 +167,19 @@ test("tool results: named through the tool-name map, error glyph, content size",
   // the summary's size.
   assert.deepEqual(viewOf(result(false)), [
     "⤷",
-    "[tool: 2 lines, 11 bytes]",
+    "tool → 2 lines, 11 bytes",
     3 + '{"type":"image"}'.length + 2,
   ]);
   const toolCalls = new Map([["t1", { name: "Read", input: {} }]]);
   assert.deepEqual(viewOf(result(true), toolCalls).slice(0, 2), [
     "✗",
-    "[Read → error: abc]",
+    "Read → error: abc",
   ]);
-  // A failure in a later or malformed (id-less) block marks the entry too.
-  // The row shows the failing block (t2's call is unknown here).
-  for (const [failed, summary] of [
-    [
-      { type: "tool_result", tool_use_id: "t2", content: "x", is_error: true },
-      "[tool → error: x]",
-    ],
-    [
-      { type: "tool_result", content: "x", is_error: true },
-      "[Read: ok → error]",
-    ],
+  // A failure in a later or malformed (id-less) block marks the entry too;
+  // the row shows the first result's line.
+  for (const failed of [
+    { type: "tool_result", tool_use_id: "t2", content: "x", is_error: true },
+    { type: "tool_result", content: "x", is_error: true },
   ] as const) {
     const entry: SessionEntry = {
       type: "user",
@@ -193,7 +191,7 @@ test("tool results: named through the tool-name map, error glyph, content size",
         ],
       },
     };
-    assert.deepEqual(viewOf(entry, toolCalls).slice(0, 2), ["✗", summary]);
+    assert.deepEqual(viewOf(entry, toolCalls).slice(0, 2), ["✗", "Read → ok"]);
   }
 });
 
@@ -215,7 +213,7 @@ test("tool results: the call's view resolves the header from the entry's structu
   };
   assert.deepEqual(viewOf(entry, toolCalls).slice(0, 2), [
     "⤷",
-    "[AskUserQuestion, user answered: · Cats or dogs? → Dogs]",
+    "AskUserQuestion, user answered(· Cats or dogs?) → Dogs",
   ]);
 });
 
@@ -243,16 +241,13 @@ test("assistant: thinking, tool headers, text, stop reason, sizes", () => {
         { stop_reason: "tool_use" },
       ),
     ),
-    [
-      "▸",
-      "[thinking] hmm hm [Bash: List — ls -la] Looking.",
-      8 + (4 + 6 + 1) + 8,
-    ],
+    // The first element's line is the row.
+    ["▸", "hmm hm", 8 + (4 + 6 + 1) + 8],
   );
   // All-thinking: the CLI drops the message from the wire.
   assert.deepEqual(
     viewOf(assistantEntry([{ type: "thinking", thinking: "" }])),
-    ["·", "[thinking]", 0],
+    ["·", "", 0],
   );
   assert.deepEqual(
     viewOf(assistantEntry([{ type: "redacted_thinking", data: "x" }])),
@@ -265,7 +260,7 @@ test("assistant: thinking, tool headers, text, stop reason, sizes", () => {
         { type: "text", text: "" },
       ]),
     ),
-    ["●", "[thinking] hm", 2],
+    ["●", "hm", 2],
   );
   assert.deepEqual(viewOf(assistantEntry([], { stop_reason: "refusal" })), [
     "●",
@@ -299,13 +294,13 @@ test("assistant: thinking, tool headers, text, stop reason, sizes", () => {
       ]),
       cwd: "/repo",
     }).slice(0, 2),
-    ["▸", '[Read: a.ts] [Web Search: "q"] [Grep: not a record]'],
+    ["▸", "Read(a.ts)"],
   );
 });
 
-test("headers are cut to maxChars", () => {
+test("headers are cut to width", () => {
   assert.equal(
-    shownRow(userEntry("x".repeat(1000)), NO_TOOLS, 10).header.length,
+    shownRow(userEntry("x".repeat(1000)), NO_TOOLS, 10).line.length,
     10,
   );
 });
@@ -337,7 +332,7 @@ test("assistant blocks missing the fields the conversions read classify as other
     { type: "tool_use", id: "t1" },
   ]) {
     const row = shownRow(assistantEntry([block]), NO_TOOLS, WIDTH);
-    assert.equal(typeof row.header, "string");
+    assert.equal(typeof row.line, "string");
   }
 });
 
@@ -357,7 +352,10 @@ function kindName(elementKind: ElementKind): string {
     case "hook":
       return `hook:${elementKind.event}:${elementKind.output}`;
     case "prompt":
-    case "command":
+    case "slashCommand":
+    case "slashCommandOutput":
+    case "bashInput":
+    case "bashOutput":
     case "assistantText":
     case "thinking":
     case "compactSummary":
@@ -377,7 +375,7 @@ function summaryOf(
   levelOf: (kind: ElementKind) => ExpansionLevel,
   toolCalls: ReadonlyMap<string, ToolCall> = NO_TOOLS,
 ): string | undefined {
-  return rowOf(entry, toolCalls, levelOf, WIDTH)?.header;
+  return rowOf(entry, toolCalls, levelOf, WIDTH)?.line;
 }
 
 test("hidden elements drop out of the summary; the glyph keeps the whole entry", () => {
@@ -387,7 +385,7 @@ test("hidden elements drop out of the summary; the glyph keeps the whole entry",
     { type: "text", text: "done" },
   ]);
   const row = rowOf(entry, NO_TOOLS, hiding("thinking", "tool:Read"), WIDTH);
-  assert.deepEqual([row?.glyph, row?.header], ["▸", "done"]);
+  assert.deepEqual([row?.glyph, row?.line], ["▸", "done"]);
   assert.equal(
     summaryOf(entry, hiding("thinking", "tool:Read", "assistantText")),
     undefined,
@@ -422,7 +420,7 @@ test("a call.s results and hook outputs follow its tool kind; a hook output also
     },
   };
   // The hidden Read's failure neither shows nor marks the summary.
-  assert.equal(summaryOf(results, hiding("tool:Read"), toolCalls), "[Bash: b]");
+  assert.equal(summaryOf(results, hiding("tool:Read"), toolCalls), "Bash → b");
   assert.equal(
     summaryOf(results, hiding("tool:Read", "tool:Bash"), toolCalls),
     undefined,
@@ -507,5 +505,5 @@ test("a multi-line command's row header is one line", () => {
       content: "<bash-input>echo a\n  echo   b</bash-input>",
     },
   };
-  assert.equal(shownRow(entry, NO_TOOLS, WIDTH).header, "! echo a echo b");
+  assert.equal(shownRow(entry, NO_TOOLS, WIDTH).line, "! echo a echo b");
 });

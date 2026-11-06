@@ -13,7 +13,6 @@ import {
   Container,
   getKeybindings,
   Input,
-  Markdown,
   type Focusable,
   type Keybinding,
   wrapTextWithAnsi,
@@ -25,7 +24,8 @@ import {
 } from "../permission-dialog.ts";
 import { keyHints } from "../keybindings.ts";
 import { DASHED_RULE } from "../permission-views.ts";
-import { getMarkdownTheme, theme } from "../theme.ts";
+import { theme } from "../theme.ts";
+import { MARKDOWN_THEME, markdownLines } from "../../view/style/index.ts";
 
 const BODY_INDENT = "   ";
 
@@ -159,9 +159,11 @@ export class PermissionPromptComponent extends Container implements Focusable {
       "",
       ...dialog.body.flatMap((line) =>
         typeof line !== "string"
-          ? new Markdown(line.markdown, 0, 0, getMarkdownTheme())
-              .render(width - BODY_INDENT.length)
-              .map((rendered) => `${BODY_INDENT}${rendered}`)
+          ? markdownLines(
+              line.markdown,
+              width - BODY_INDENT.length,
+              MARKDOWN_THEME,
+            ).map((rendered) => `${BODY_INDENT}${rendered}`)
           : line === DASHED_RULE
             ? [theme.fg("dim", DASHED_RULE.repeat(width))]
             : wrapIndented(line, width, BODY_INDENT, BODY_INDENT),

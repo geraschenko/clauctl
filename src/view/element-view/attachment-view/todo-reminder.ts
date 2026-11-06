@@ -12,7 +12,13 @@ interface TodoReminderPayload {
 
 export const todoReminderView: AttachmentView<TodoReminderPayload> = {
   render: (payload, wireTexts, level, context) =>
-    wireTextRendering(context.type, summary(payload), wireTexts, level),
+    wireTextRendering(
+      context.type,
+      summary(payload),
+      wireTexts,
+      level,
+      context,
+    ),
 };
 
 function summary(payload: TodoReminderPayload): string {

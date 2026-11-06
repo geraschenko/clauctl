@@ -14,7 +14,7 @@ import {
   renderCoalesced,
   withHeader,
 } from "./shared-renderings.ts";
-import type { ToolView, ToolPhrases } from "./tool-view.ts";
+import type { ToolLayoutView, ToolPhrases } from "./tool-view.ts";
 import { toolResultContentText } from "../../element/index.ts";
 
 function numberArg(args: unknown, key: string): number | undefined {
@@ -50,7 +50,7 @@ function readLineCount(structured: unknown): number | undefined {
   return typeof numLines === "number" ? numLines : undefined;
 }
 
-export const readView: ToolView<ReadInput> = {
+export const readView: ToolLayoutView<ReadInput> = {
   render(args, level, context, result) {
     if (level === "coalesced") {
       return renderCoalesced(
@@ -86,7 +86,7 @@ export const readView: ToolView<ReadInput> = {
     }
     const summary = {
       text: `Read ${context.style.bold(String(count))} line${count === 1 ? "" : "s"}`,
-      kind: "result" as const,
+      part: "result" as const,
     };
     const contents = toolResultContentText(result.content).trim();
     return level === "collapsed"
@@ -102,10 +102,10 @@ export const readView: ToolView<ReadInput> = {
           body:
             contents === ""
               ? [summary]
-              : [summary, { text: contents, kind: "result" }],
+              : [summary, { text: contents, part: "result" }],
         };
   },
-  headerLink(args) {
+  link(args) {
     return stringArg(args, "file_path");
   },
 };

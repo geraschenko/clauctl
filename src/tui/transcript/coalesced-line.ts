@@ -5,32 +5,10 @@ import {
   Text,
 } from "@earendil-works/pi-tui";
 import {
-  type CoalescedClause,
   type CoalescedRun,
   coalescedLine,
 } from "../../view/element-view/index.ts";
-import { ANSI_STYLE } from "../../view/style/index.ts";
-import { withExpandHint } from "../components/expand-hint-line.ts";
-import type { TranscriptItem } from "./transcript-item.ts";
-
-/** The item's clauses in a coalesced run; undefined when it stands alone
- *  (user turns, plain items, a streaming assistant). */
-export function itemClauses(
-  item: TranscriptItem,
-): readonly CoalescedClause[] | undefined {
-  switch (item.kind) {
-    case "plain":
-    case "userTurn":
-      return undefined;
-    case "assistant":
-      return item.rendered === undefined
-        ? undefined
-        : item.component.coalescedClauses();
-    case "tool":
-    case "attachment":
-      return item.component.coalescedClauses();
-  }
-}
+import { ANSI_STYLE, withExpandHint } from "../../view/style/index.ts";
 
 /**
  * One run as a single line — "Thought for 4s, read 2 files, searched for 1

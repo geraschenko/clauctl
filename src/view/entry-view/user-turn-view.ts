@@ -1,15 +1,14 @@
 /** The entry view of a user turn: one element per part. */
 
-import { oneLinePrefix } from "../../core/generated/text.ts";
 import { queuedCommandPrompt } from "../../core/session/file.ts";
 import {
-  renderingHeader,
+  placedUserTurnPart,
   userTurnPartElementKind,
   userTurnPartView,
 } from "../element-view/index.ts";
 import type { EntryContent } from "../element/index.ts";
 import { USER_BUT_NON_HUMAN_GLYPH, USER_GLYPH } from "../style/index.ts";
-import { elementsBody, joinedHeader } from "./element-bodies.ts";
+import { elementsLines } from "./elements-lines.ts";
 import type { EntryView } from "./entry-view.ts";
 import { messageTextLength } from "./message-content.ts";
 
@@ -38,27 +37,24 @@ export const userTurnEntryView: EntryView<
     );
     return parts.length === 0 ? undefined : { ...content, parts };
   },
-  render: (_entry, { parts, textKind }, _toolCalls, levelOf, { maxChars }) => ({
-    header: joinedHeader(
-      parts.map(
-        // A command part's header is its raw command line; collapse it.
-        (part) =>
-          oneLinePrefix(
-            renderingHeader(
-              userTurnPartView.render(part, "one-line", { maxChars }),
-            ) ?? "",
-            maxChars,
-          ),
-      ),
-      maxChars,
-    ),
-    ...elementsBody(
+  render: (
+    _entry,
+    { parts, textKind },
+    _toolCalls,
+    levelOf,
+    presentationContext,
+  ) => ({
+    lines: elementsLines(
       parts.map((part) => ({
         kind: userTurnPartElementKind(part, textKind),
-        render: (level) => userTurnPartView.render(part, level, { maxChars }),
+        // A one-line part (coalesced declines to it) is the row, behind
+        // the tree's glyph.
+        render: (level) =>
+          level === "coalesced" || level === "one-line"
+            ? userTurnPartView.render(part, level, presentationContext)
+            : placedUserTurnPart(part, level, presentationContext),
       })),
       levelOf,
-      maxChars,
     ),
   }),
 };

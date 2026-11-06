@@ -5,12 +5,10 @@ import {
   elementKind,
   elementLevel,
   elementView,
-  renderingHeader,
-  type ShownLevel,
 } from "../element-view/index.ts";
 import { type AttachmentContent, attachmentElement } from "../element/index.ts";
 import { ATTACHMENT_GLYPH, OTHER_ENTRY_GLYPH } from "../style/index.ts";
-import { elementsBody, joinedHeader } from "./element-bodies.ts";
+import { elementsLines } from "./elements-lines.ts";
 import type { EntryView } from "./entry-view.ts";
 
 export const attachmentEntryView: EntryView<AttachmentContent> = {
@@ -30,19 +28,18 @@ export const attachmentEntryView: EntryView<AttachmentContent> = {
     ) === "hidden"
       ? undefined
       : content,
-  render(_entry, shown, toolCalls, levelOf, { style, maxChars }) {
+  render(_entry, shown, toolCalls, levelOf, presentationContext) {
     const element = attachmentElement(shown, (id) => toolCalls.get(id));
-    const render = (level: ShownLevel) =>
-      elementView.render(element, level, { style, maxChars });
     return {
-      header: joinedHeader(
-        [renderingHeader(render("one-line")) ?? ""],
-        maxChars,
-      ),
-      ...elementsBody(
-        [{ kind: elementKind(element), render }],
+      lines: elementsLines(
+        [
+          {
+            kind: elementKind(element),
+            render: (level) =>
+              elementView.render(element, level, presentationContext),
+          },
+        ],
         () => elementLevel(element, levelOf),
-        maxChars,
       ),
     };
   },

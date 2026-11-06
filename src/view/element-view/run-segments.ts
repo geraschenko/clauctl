@@ -1,5 +1,5 @@
 import type { CoalescedRun } from "./coalesced-line.ts";
-import type { CoalescedClause } from "./view-rendering.ts";
+import type { CoalescedClause } from "./element-rendering.ts";
 
 export type RunSegment<Item> =
   | { readonly kind: "run"; readonly run: CoalescedRun }

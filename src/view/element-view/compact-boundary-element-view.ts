@@ -1,26 +1,21 @@
-import { oneLinePrefix } from "../../core/generated/text.ts";
 import type { CompactBoundaryElement } from "../element/index.ts";
-import { formatTokens } from "../style/index.ts";
+import { formatTokens, oneLineClip } from "../style/index.ts";
 import type { ShownLevel } from "./expansion-level.ts";
-import type { TextRendering } from "./view-rendering.ts";
+import {
+  type PresentationContext,
+  singleLineRendering,
+  type ElementRendering,
+} from "./element-rendering.ts";
 
 /** `context compacted (a → b tokens, auto)`, each part where known, as
- *  the header at every level; coalesced declines to one-line. */
+ *  one line at every level; coalesced declines to one-line. */
 export function renderCompactBoundary(
   element: CompactBoundaryElement,
   level: ShownLevel,
-  maxChars: number,
-): TextRendering {
-  const header = oneLinePrefix(compactBoundaryText(element), maxChars);
-  switch (level) {
-    case "coalesced":
-    case "one-line":
-      return { level: "one-line", header, nextLevelShowsMore: false };
-    case "collapsed":
-      return { level, header, body: [], nextLevelShowsMore: false };
-    case "expanded":
-      return { level, header, body: [] };
-  }
+  context: PresentationContext,
+): ElementRendering {
+  const line = oneLineClip(compactBoundaryText(element), context.width);
+  return singleLineRendering(line, level);
 }
 
 function compactBoundaryText({

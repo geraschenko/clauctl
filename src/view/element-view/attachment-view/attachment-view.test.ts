@@ -3,20 +3,26 @@ import { test } from "node:test";
 import { defaultAttachmentView } from "./attachment-view.ts";
 import { attachmentViewFor } from "./attachment-view-for.ts";
 import { oneLinePrefix } from "../../../core/generated/text.ts";
-import { renderingHeader } from "../view-rendering.ts";
+import type { PresentationContext } from "../element-rendering.ts";
 import { PLAIN_STYLE } from "../../style/index.ts";
 
-const WIDTH = 80;
+const CONTEXT: PresentationContext = {
+  style: PLAIN_STYLE,
+  width: 80,
+  markdownTheme: undefined,
+  hyperlinks: false,
+};
 
-/** The one-line header after its `<type>: ` prefix. */
-function summaryOf(type: string, payload: unknown, maxChars = WIDTH): string {
-  const header = renderingHeader(
-    attachmentViewFor(type).render(payload, undefined, "one-line", {
-      maxChars,
-      type,
-    }),
+/** The one-line line after its `<type>: ` prefix. */
+function summaryOf(type: string, payload: unknown): string {
+  const rendering = attachmentViewFor(type).render(
+    payload,
+    undefined,
+    "one-line",
+    { ...CONTEXT, type },
   );
-  assert.ok(header !== undefined);
+  assert.ok(rendering.level === "one-line", rendering.level);
+  const [header] = rendering.lines;
   if (header === type) {
     return "";
   }
@@ -121,7 +127,7 @@ test("coalesced, an attachment gives a clause naming its type, with a count abov
     { used: 1 },
     ["Token usage: 1"],
     "coalesced",
-    { maxChars: WIDTH, type: "token_usage" },
+    { ...CONTEXT, type: "token_usage" },
   );
   assert.ok(rendering.level === "coalesced");
   const { coalescedClause } = rendering;

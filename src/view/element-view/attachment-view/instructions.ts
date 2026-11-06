@@ -16,17 +16,18 @@ export const instructionsView: AttachmentView<InstructionsPayload> = {
   render: (payload, wireTexts, level, context) =>
     wireTextRendering(
       context.type,
-      summary(payload, context.maxChars),
+      summary(payload, context.width),
       wireTexts,
       level,
+      context,
     ),
 };
 
-function summary(payload: InstructionsPayload, maxChars: number): string {
+function summary(payload: InstructionsPayload, width: number): string {
   const files = isRecord(payload) ? payload.files : undefined;
   const names = (Array.isArray(files) ? files : []).flatMap((file) => {
     const path = stringField(file, "path");
     return path === undefined ? [] : [path.split("/").slice(-2).join("/")];
   });
-  return oneLinePrefix(names.join(", "), maxChars);
+  return oneLinePrefix(names.join(", "), width);
 }

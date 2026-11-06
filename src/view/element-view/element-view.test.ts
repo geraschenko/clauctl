@@ -14,11 +14,26 @@ import type {
 } from "../../core/session/hook-output.ts";
 import { ANSI_STYLE, PLAIN_STYLE } from "../style/index.ts";
 import { coalescedLine } from "./coalesced-line.ts";
-import { elementView, type PresentationContext } from "./element-view.ts";
-import { oneLineHeader } from "./tool-view/index.ts";
-import { renderingBody, renderingHeader } from "./view-rendering.ts";
+import { elementView } from "./element-view.ts";
+import type {
+  PresentationContext,
+  ElementRendering,
+} from "./element-rendering.ts";
 
-const CONTEXT: PresentationContext = { style: PLAIN_STYLE, maxChars: 80 };
+const CONTEXT: PresentationContext = {
+  style: PLAIN_STYLE,
+  width: 80,
+  markdownTheme: undefined,
+  hyperlinks: false,
+};
+/** The context with an expand hint: it shows where the next level shows
+ *  more. */
+const HINTED: PresentationContext = { ...CONTEXT, expandHint: "[more]" };
+
+/** A rendering's lines; none at coalesced. */
+function linesOf(rendering: ElementRendering): readonly string[] {
+  return rendering.level === "coalesced" ? [] : rendering.lines;
+}
 
 function apiMessageFacts(
   id: string,
@@ -45,40 +60,67 @@ const thinking = (
   apiMessageFacts: message,
 });
 
-test("thinking headers give the message's tokens and the block's whole seconds, each where known", () => {
-  const header = (
+test("thinking's summary line gives the message's tokens and the block's whole seconds, each where known", () => {
+  const summary = (
     message: ApiMessageFacts,
     thinkingSeconds?: number,
   ): string | undefined =>
-    renderingHeader(
+    linesOf(
       elementView.render(
         thinking("hmm", message, thinkingSeconds),
-        "one-line",
+        "collapsed",
         CONTEXT,
       ),
-    );
+    )[0];
   assert.equal(
-    header(apiMessageFacts("m", 1234), 5.4),
+    summary(apiMessageFacts("m", 1234), 5.4),
     "Thought for 1234 tokens (5s)",
   );
-  assert.equal(header(apiMessageFacts("m", undefined), 5), "Thought (5s)");
-  assert.equal(header(apiMessageFacts("m", 7)), "Thought for 7 tokens");
+  assert.equal(summary(apiMessageFacts("m", undefined), 5), "Thought (5s)");
+  assert.equal(summary(apiMessageFacts("m", 7)), "Thought for 7 tokens");
   // A message's later entries follow its first at once: under a second
   // shows no duration.
-  assert.equal(header(apiMessageFacts("m", 7), 0.4), "Thought for 7 tokens");
+  assert.equal(summary(apiMessageFacts("m", 7), 0.4), "Thought for 7 tokens");
 });
 
-test("redacted thinking shows that its text is redacted", () => {
-  const rendering = elementView.render(
-    thinking("", apiMessageFacts("m", 10)),
-    "collapsed",
-    CONTEXT,
+test("one-line thinking is its summary in parentheses, then its text on one line", () => {
+  const oneLine = (
+    text: string,
+    message: ApiMessageFacts,
+    thinkingSeconds?: number,
+  ): string | undefined =>
+    linesOf(
+      elementView.render(thinking(text, message, thinkingSeconds), "one-line", {
+        ...CONTEXT,
+        width: 30,
+      }),
+    )[0];
+  assert.equal(
+    oneLine("hmm\nlet me see", apiMessageFacts("m", 12), 5),
+    "(Thought for 12 tokens) hmm l…",
   );
-  assert.equal(renderingHeader(rendering), "Thought for 10 tokens");
-  assert.deepEqual(
-    renderingBody(rendering).map((block) => block.text),
-    ["(text redacted)"],
+  assert.equal(
+    oneLine("hmm", apiMessageFacts("m", undefined), 5),
+    "(Thought for 5s) hmm",
   );
+  assert.equal(
+    oneLine("hmm", apiMessageFacts("m", undefined)),
+    "(Thought) hmm",
+  );
+});
+
+test("redacted thinking shows that its text is redacted, on one line at every level but coalesced", () => {
+  for (const level of ["one-line", "collapsed", "expanded"] as const) {
+    const rendering = elementView.render(
+      thinking("", apiMessageFacts("m", 10)),
+      level,
+      CONTEXT,
+    );
+    assert.equal(rendering.level, level);
+    assert.deepEqual(linesOf(rendering), [
+      "Thought for 10 tokens (text redacted)",
+    ]);
+  }
 });
 
 test("a run sums each message's thinking tokens once", () => {
@@ -107,48 +149,87 @@ test("a run sums each message's thinking tokens once", () => {
   );
 });
 
-test("an abnormal stop begins the header; text without a header gets the mark alone", () => {
+test("an abnormal stop begins the first line; text without a summary line gets the mark alone", () => {
   const text = {
     kind: "assistantText",
     text: "partial answer",
     apiMessageFacts: apiMessageFacts("m", undefined, "max_tokens"),
   } as const;
-  assert.equal(
-    renderingHeader(elementView.render(text, "collapsed", CONTEXT)),
+  assert.deepEqual(linesOf(elementView.render(text, "collapsed", CONTEXT)), [
     "[max_tokens]",
-  );
-  assert.equal(
-    renderingHeader(elementView.render(text, "one-line", CONTEXT)),
+    "partial answer",
+  ]);
+  assert.deepEqual(linesOf(elementView.render(text, "one-line", CONTEXT)), [
     "[max_tokens] partial answer",
+  ]);
+  // Above one-line the mark has its own line: the text keeps the width.
+  assert.deepEqual(
+    linesOf(elementView.render(text, "collapsed", { ...CONTEXT, width: 14 })),
+    ["[max_tokens]", "partial answer"],
   );
   assert.equal(
-    renderingHeader(
+    linesOf(
       elementView.render(
         thinking("x", apiMessageFacts("m", 3, "refusal")),
         "collapsed",
         CONTEXT,
       ),
-    ),
+    )[0],
     "[refusal] Thought for 3 tokens",
   );
-  assert.equal(
-    renderingHeader(
+  assert.deepEqual(
+    linesOf(
       elementView.render(
         { ...text, apiMessageFacts: apiMessageFacts("m", undefined) },
         "collapsed",
         CONTEXT,
       ),
     ),
-    undefined,
+    ["partial answer"],
   );
 });
 
-test("a tool's hook outputs follow its body; allow feedback declines coalesced and is never cut", () => {
+test("a result takes one ⤷: its later paragraphs hang beneath the first", () => {
+  const read = {
+    kind: "tool",
+    toolCallId: "t1",
+    apiMessageFacts: undefined,
+    call: { name: "Read", input: { file_path: "/a.ts" } },
+    cwd: undefined,
+    result: {
+      toolUseId: "t1",
+      content: "1\tone\n2\ttwo",
+      isError: false,
+      toolUseResult: {
+        type: "text",
+        file: {
+          filePath: "/a.ts",
+          content: "one\ntwo",
+          numLines: 2,
+          startLine: 1,
+          totalLines: 2,
+        },
+      },
+    },
+    hookOutputs: [],
+  } as const;
+  assert.deepEqual(linesOf(elementView.render(read, "expanded", CONTEXT)), [
+    "Read(/a.ts)",
+    "⤷  Read 2 lines",
+    "   1   one",
+    "   2   two",
+  ]);
+});
+
+test("a tool's hook outputs follow its result; allow feedback declines coalesced and one-line and is never cut", () => {
   const feedback: HookOutput = {
     hookName: "PostToolUse:Read",
     hookEvent: "PostToolUse",
     toolUseId: "t1",
-    detail: { kind: "context", content: [allowFeedbackContext("thanks")] },
+    detail: {
+      kind: "context",
+      content: [allowFeedbackContext("thanks for all the help with this one")],
+    },
   };
   const other: HookOutput = {
     ...feedback,
@@ -168,21 +249,34 @@ test("a tool's hook outputs follow its body; allow feedback declines coalesced a
     },
     hookOutputs: [feedback, other],
   } as const;
-  const rendering = elementView.render(read, "coalesced", CONTEXT);
-  assert.equal(rendering.level, "collapsed");
   assert.deepEqual(
-    renderingBody(rendering)
-      .filter((block) => block.kind === "hookOutput")
-      .map((block) => [block.text, block.isConversation]),
-    [
-      ["thanks", true],
-      ["PostToolUse:Read: lint: ok", undefined],
-    ],
+    elementView.render(read, "coalesced", { ...CONTEXT, width: 20 }),
+    {
+      level: "collapsed",
+      lines: [
+        "Read(/a.ts)",
+        "⤷  x",
+        "⤷  thanks for all",
+        "   the help with",
+        "   this one",
+        "⤷  PostToolUse:Read:",
+        "   lint: ok",
+      ],
+    },
+  );
+  assert.deepEqual(
+    elementView.render(read, "one-line", { ...CONTEXT, width: 20 }),
+    elementView.render(read, "collapsed", { ...CONTEXT, width: 20 }),
   );
   assert.equal(
     elementView.render({ ...read, hookOutputs: [other] }, "coalesced", CONTEXT)
       .level,
     "coalesced",
+  );
+  assert.equal(
+    elementView.render({ ...read, hookOutputs: [other] }, "one-line", CONTEXT)
+      .level,
+    "one-line",
   );
 });
 
@@ -205,25 +299,27 @@ const stopError: HookOutputElement = {
   wireTexts: undefined,
 };
 
-test("a hook output's one-line cuts its unstyled text; its block styles each stderr line", () => {
-  const ansi: PresentationContext = { style: ANSI_STYLE, maxChars: 12 };
-  const oneLine = elementView.render(stopError, "one-line", ansi);
-  assert.equal(renderingHeader(oneLine), "Stop error (e");
-  assert.equal(
-    oneLine.level === "one-line" && oneLine.nextLevelShowsMore,
-    true,
-  );
-  const collapsed = elementView.render(stopError, "collapsed", ansi);
-  assert.equal(renderingHeader(collapsed), undefined);
+test("a hook output's one-line cuts its unstyled text; its lines style each stderr line", () => {
   assert.deepEqual(
-    renderingBody(collapsed).map((block) => block.text.split("\n")),
-    [
-      [
-        `Stop error (exit 1): ${ANSI_STYLE.error("first problem")}`,
-        ANSI_STYLE.error("second problem"),
-      ],
-    ],
+    linesOf(
+      elementView.render(stopError, "one-line", { ...CONTEXT, width: 12 }),
+    ),
+    ["Stop error …"],
   );
+  const ansi: PresentationContext = { ...HINTED, style: ANSI_STYLE };
+  // Cut: the next level shows more.
+  assert.match(
+    linesOf(
+      elementView.render(stopError, "one-line", { ...ansi, width: 12 }),
+    )[0] ?? "",
+    /\[more\]$/,
+  );
+  assert.deepEqual(linesOf(elementView.render(stopError, "collapsed", ansi)), [
+    ANSI_STYLE.grey(
+      `Stop error (exit 1): ${ANSI_STYLE.error("first problem")}`,
+    ),
+    ANSI_STYLE.grey(ANSI_STYLE.error("second problem")),
+  ]);
 });
 
 test("a collapsed hook output shows five lines then counts the rest; expanded shows all", () => {
@@ -235,24 +331,17 @@ test("a collapsed hook output shows five lines then counts the rest; expanded sh
       detail: { kind: "message", content: sevenLines.join("\n") },
     },
   };
-  const collapsed = elementView.render(longMessage, "collapsed", CONTEXT);
   assert.deepEqual(
-    renderingBody(collapsed).map((block) => block.text.split("\n")),
-    [["Stop: line 0", ...sevenLines.slice(1, 5), "… +2 lines"]],
+    linesOf(elementView.render(longMessage, "collapsed", HINTED)),
+    ["Stop: line 0", ...sevenLines.slice(1, 5), "… +2 lines [more]"],
   );
   assert.equal(
-    collapsed.level === "collapsed" && collapsed.nextLevelShowsMore,
-    true,
-  );
-  assert.equal(
-    renderingBody(
-      elementView.render(longMessage, "expanded", CONTEXT),
-    )[0]?.text.split("\n").length,
+    linesOf(elementView.render(longMessage, "expanded", CONTEXT)).length,
     7,
   );
 });
 
-test("a hook message's block carries its label; coalesced, a clause by event and output", () => {
+test("a hook message's line carries its label; coalesced, a clause by event and output", () => {
   const message: HookOutputElement = {
     ...stopError,
     hookOutput: {
@@ -260,12 +349,9 @@ test("a hook message's block carries its label; coalesced, a clause by event and
       detail: { kind: "message", content: "remember tests" },
     },
   };
-  assert.deepEqual(
-    renderingBody(elementView.render(message, "expanded", CONTEXT)).map(
-      (block) => block.text,
-    ),
-    ["Stop: remember tests"],
-  );
+  assert.deepEqual(linesOf(elementView.render(message, "expanded", CONTEXT)), [
+    "Stop: remember tests",
+  ]);
   const coalesced = elementView.render(message, "coalesced", CONTEXT);
   assert.equal(
     coalesced.level === "coalesced" &&
@@ -284,9 +370,7 @@ test("a hook output's one-line: each output under its hook name, allow feedback 
     },
   });
   const oneLine = (output: HookOutputDetail): string | undefined =>
-    renderingHeader(
-      elementView.render(withOutput(output), "one-line", CONTEXT),
-    );
+    linesOf(elementView.render(withOutput(output), "one-line", CONTEXT))[0];
   assert.equal(
     oneLine({
       kind: "stdout",
@@ -333,50 +417,47 @@ test("a hook output's one-line: each output under its hook name, allow feedback 
   );
 });
 
-test("a result apart from its call: a result summary header over its result blocks", () => {
-  const rendering = elementView.render(
-    {
-      kind: "toolResult",
-      call: { name: "Bash", input: { command: "ls" } },
-      cwd: undefined,
-      result: {
-        toolUseId: "t1",
-        content: "a\nb",
-        isError: false,
-        toolUseResult: undefined,
-      },
+test("a result apart from its call: its paragraphs, without the call", () => {
+  const result = {
+    kind: "toolResult",
+    call: { name: "Bash", input: { command: "ls" } },
+    cwd: undefined,
+    result: {
+      toolUseId: "t1",
+      content: "a\nb",
+      isError: false,
+      toolUseResult: undefined,
     },
-    "collapsed",
-    CONTEXT,
-  );
-  assert.deepEqual(renderingHeader(rendering), { arg: "2 lines, 3 bytes" });
-  const body = renderingBody(rendering);
-  assert.ok(body.length > 0);
-  assert.ok(body.every((block) => block.kind === "result"));
+  } as const;
+  assert.deepEqual(elementView.render(result, "collapsed", CONTEXT), {
+    level: "collapsed",
+    lines: ["2 lines"],
+  });
+  assert.deepEqual(elementView.render(result, "expanded", CONTEXT), {
+    level: "expanded",
+    lines: ["a", "b"],
+  });
 });
 
-test("a standalone error result declining coalesced shows the result row, not the call", () => {
-  const rendering = elementView.render(
-    {
-      kind: "toolResult",
-      call: { name: "Bash", input: { command: "false", description: "fail" } },
-      cwd: undefined,
-      result: {
-        toolUseId: "t1",
-        content: "boom",
-        isError: true,
-        toolUseResult: undefined,
-      },
+test("a standalone error result declining coalesced shows the result, not the call", () => {
+  const result = {
+    kind: "toolResult",
+    call: { name: "Bash", input: { command: "false", description: "fail" } },
+    cwd: undefined,
+    result: {
+      toolUseId: "t1",
+      content: "boom",
+      isError: true,
+      toolUseResult: undefined,
     },
-    "coalesced",
-    CONTEXT,
+  } as const;
+  assert.deepEqual(
+    elementView.render(result, "coalesced", CONTEXT),
+    elementView.render(result, "collapsed", CONTEXT),
   );
-  assert.equal(rendering.level, "collapsed");
-  assert.deepEqual(renderingHeader(rendering), { outcome: "error: boom" });
-  assert.ok(renderingBody(rendering).every((block) => block.kind === "result"));
 });
 
-test("a tool's header carries its message's stop mark, printed first and never cut", () => {
+test("a tool's call line carries its message's stop mark, printed first and never cut", () => {
   const rendering = elementView.render(
     {
       kind: "tool",
@@ -387,17 +468,13 @@ test("a tool's header carries its message's stop mark, printed first and never c
       hookOutputs: [],
     },
     "one-line",
-    CONTEXT,
+    { ...CONTEXT, width: 24 },
   );
-  const header = renderingHeader(rendering);
-  assert.equal(header?.stopMark, "[max_tokens]");
-  const line = oneLineHeader("Bash", header ?? {}, false, 24);
-  assert.ok(line.startsWith("[max_tokens] [Bash"), line);
-  assert.ok(line.length <= 24, line);
+  assert.deepEqual(linesOf(rendering), ["[max_tokens] Bash(ls -…)"]);
 });
 
 test("compaction: tokens and trigger where known", () => {
-  const header = (
+  const line = (
     trigger: string | undefined,
     preTokens: unknown,
     postTokens: unknown,
@@ -408,23 +485,23 @@ test("compaction: tokens and trigger where known", () => {
       preTokens,
       postTokens,
     };
-    return renderingHeader(elementView.render(boundary, "collapsed", CONTEXT));
+    return linesOf(elementView.render(boundary, "collapsed", CONTEXT))[0];
   };
   assert.equal(
-    header("auto", 123_456, 9_876),
+    line("auto", 123_456, 9_876),
     "context compacted (123k → 9.9k tokens, auto)",
   );
   assert.equal(
-    header(undefined, 1_500, undefined),
+    line(undefined, 1_500, undefined),
     "context compacted (1.5k tokens)",
   );
-  assert.equal(header("manual", undefined, 5), "context compacted (manual)");
-  assert.equal(header(undefined, "x", undefined), "context compacted");
+  assert.equal(line("manual", undefined, 5), "context compacted (manual)");
+  assert.equal(line(undefined, "x", undefined), "context compacted");
 });
 
-test("a control is its header", () => {
-  assert.equal(
-    renderingHeader(
+test("a control is one line", () => {
+  assert.deepEqual(
+    linesOf(
       elementView.render(
         {
           kind: "control",
@@ -434,25 +511,23 @@ test("a control is its header", () => {
         CONTEXT,
       ),
     ),
-    "[model: a -> b]",
+    ["[model: a -> b]"],
   );
 });
 
-test("an entry with only a summary is its header at every level; coalesced declines to one-line", () => {
+test("an entry with only a summary is its one line at every level; coalesced declines to one-line", () => {
   const other = { kind: "other", summary: "system: hook ran" } as const;
-  assert.deepEqual(elementView.render(other, "coalesced", CONTEXT), {
+  assert.deepEqual(elementView.render(other, "coalesced", HINTED), {
     level: "one-line",
-    header: "system: hook ran",
-    nextLevelShowsMore: false,
+    lines: ["system: hook ran"],
   });
-  assert.deepEqual(elementView.render(other, "expanded", CONTEXT), {
+  assert.deepEqual(elementView.render(other, "expanded", HINTED), {
     level: "expanded",
-    header: "system: hook ran",
-    body: [],
+    lines: ["system: hook ran"],
   });
 });
 
-test("a malformed hook output's header begins with a warning naming what it lacks", () => {
+test("a malformed hook output's first line begins with a warning naming what it lacks", () => {
   const rendering = elementView.render(
     {
       kind: "attachment",
@@ -468,7 +543,7 @@ test("a malformed hook output's header begins with a warning naming what it lack
     CONTEXT,
   );
   assert.match(
-    renderingHeader(rendering) ?? "",
+    linesOf(rendering)[0] ?? "",
     /^\[malformed hook_system_message, expected content: string\]/,
   );
 });

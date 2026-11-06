@@ -74,7 +74,16 @@ test("atMostOneLineSource rounds collapsed and expanded only", () => {
 test("parseShow: every kind string", () => {
   for (const [text, pattern] of [
     ["prompt", { match: "plain", elementKind: { kind: "prompt" } }],
-    ["command", { match: "plain", elementKind: { kind: "command" } }],
+    [
+      "slash-command",
+      { match: "plain", elementKind: { kind: "slashCommand" } },
+    ],
+    [
+      "slash-command-output",
+      { match: "plain", elementKind: { kind: "slashCommandOutput" } },
+    ],
+    ["bash-input", { match: "plain", elementKind: { kind: "bashInput" } }],
+    ["bash-output", { match: "plain", elementKind: { kind: "bashOutput" } }],
     [
       "assistant-text",
       { match: "plain", elementKind: { kind: "assistantText" } },

@@ -13,7 +13,13 @@ interface TokenUsagePayload {
 
 export const tokenUsageView: AttachmentView<TokenUsagePayload> = {
   render: (payload, wireTexts, level, context) =>
-    wireTextRendering(context.type, summary(payload), wireTexts, level),
+    wireTextRendering(
+      context.type,
+      summary(payload),
+      wireTexts,
+      level,
+      context,
+    ),
 };
 
 function summary(payload: TokenUsagePayload): string {

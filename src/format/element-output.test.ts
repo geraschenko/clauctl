@@ -43,7 +43,7 @@ test("elementOutput: a headered level gives lines at the rendered level", () => 
   assert.deepEqual(output, {
     kind: "lines",
     level: "collapsed",
-    lines: ["[thinking] Thought for 12 tokens", "hmm"],
+    lines: ["Thought for 12 tokens", "hmm"],
   });
 });
 

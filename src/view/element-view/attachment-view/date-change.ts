@@ -13,12 +13,13 @@ export const dateChangeView: AttachmentView<DateChangePayload> = {
   render: (payload, wireTexts, level, context) =>
     wireTextRendering(
       context.type,
-      summary(payload, context.maxChars),
+      summary(payload, context.width),
       wireTexts,
       level,
+      context,
     ),
 };
 
-function summary(payload: DateChangePayload, maxChars: number): string {
-  return oneLinePrefix(stringField(payload, "newDate") ?? "", maxChars);
+function summary(payload: DateChangePayload, width: number): string {
+  return oneLinePrefix(stringField(payload, "newDate") ?? "", width);
 }

@@ -6,20 +6,22 @@ export {
 export {
   markdownTextView,
   plainTextView,
+  type TextKind,
   type TextView,
   thinkingView,
 } from "./text-view.ts";
-export { displayThinkingSeconds, thinkingSummary } from "./thinking-phrase.ts";
+export { displayThinkingSeconds } from "./thinking-phrase.ts";
 export { outputText } from "./part-text.ts";
 export {
   userTurnPartView,
   type UserTurnPartView,
 } from "./user-turn-part-view.ts";
+export { placedUserTurnPart } from "./placed-user-turn-part.ts";
 export {
   EXPANSION_LEVELS,
   type ExpansionLevel,
   type ShownLevel,
-  type HeaderedLevel,
+  type LinesLevel,
 } from "./expansion-level.ts";
 export {
   blockElementKind,
@@ -29,23 +31,17 @@ export {
 } from "./element-kind.ts";
 export {
   type CoalescedClause,
-  renderingBody,
-  renderingNextLevelShowsMore,
-  renderingHeader,
-  type TextRendering,
-  type ViewBlock,
-  type ViewRendering,
-} from "./view-rendering.ts";
+  type PresentationContext,
+  type TextViewContext,
+  type ElementRendering,
+} from "./element-rendering.ts";
 export {
   collapsedOutputSummary,
   formatToolArguments,
-  oneLineHeader,
   PREFERRED_ARG_KEYS,
   stringArg,
-  type ToolHeader,
   type ToolInputMap,
   type ToolName,
-  type ToolRendering,
   type ToolView,
   type ToolViewContext,
   toolViewFor,
@@ -62,11 +58,5 @@ export { elementKind, elementLevel } from "./element-level.ts";
 export {
   type ElementView,
   elementView,
-  type PresentationContext,
   type TextElement,
 } from "./element-view.ts";
-export {
-  blockLines,
-  NESTED_BLOCK_INDENT,
-  renderingLines,
-} from "./view-block-lines.ts";

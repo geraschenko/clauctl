@@ -17,18 +17,19 @@ export const fileView: AttachmentView<FileAttachmentPayload> = {
   render: (payload, wireTexts, level, context) =>
     wireTextRendering(
       context.type,
-      summary(payload, context.maxChars),
+      summary(payload, context.width),
       wireTexts,
       level,
+      context,
     ),
 };
 
-function summary(payload: FileAttachmentPayload, maxChars: number): string {
+function summary(payload: FileAttachmentPayload, width: number): string {
   return oneLinePrefix(
     stringField(payload, "displayPath") ??
       stringField(payload, "filename") ??
       stringField(payload, "path") ??
       "",
-    maxChars,
+    width,
   );
 }

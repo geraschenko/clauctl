@@ -10,7 +10,7 @@ import { uuidN } from "../test-support/uuids.ts";
 
 const OPTIONS: MessageFormatOptions = {
   presentationPolicy: DEFAULT_POLICY,
-  maxToolArgChars: 120,
+  width: 120,
 };
 
 /** A prompt stamped `uuidN(n)` — the uuid its entry and dequeue carry. */
@@ -333,8 +333,9 @@ test("snapshot lists live tasks and pending asks, main before task, with the tas
     [
       "[snapshot: working]",
       "[task t1: explore repo]",
-      "[pending permission toolu_main: [Bash: list — ls -la]]",
-      "[pending permission toolu_task: [Read: /x] (task t1)]",
+      "[pending permission toolu_main: Bash(list)]",
+      "    ls -la",
+      "[pending permission toolu_task: Read(/x) (task t1)]",
       "",
     ].join("\n"),
   );
@@ -377,7 +378,7 @@ test("permission events render one-liners with the resolution summarised", () =>
   assert.equal(
     output,
     [
-      `[event ${uuidN(20)}]\n[permission requested toolu_1: [ExitPlanMode]]`,
+      `[event ${uuidN(20)}]\n[permission requested toolu_1: ExitPlanMode]`,
       `[event ${uuidN(21)}]\n[permission resolved toolu_1: allow + 1 permission updates]`,
       `[event ${uuidN(22)}]\n[permission resolved toolu_1: deny: no]`,
       `[event ${uuidN(23)}]\n[permission resolved toolu_1: cancelled]\n`,
@@ -423,9 +424,9 @@ test("a snapshot's pending AskUserQuestion lists every question below the attrib
     [
       "[snapshot: working]",
       "[task t1: survey]",
-      "[pending permission toolu_q: [AskUserQuestion] (task t1)]",
-      "⤷ · Cats or dogs? (Cats / Dogs)",
-      "  · Which color? (Red)",
+      "[pending permission toolu_q: AskUserQuestion (task t1)]",
+      "   · Cats or dogs? (Cats / Dogs)",
+      "   · Which color? (Red)",
       "",
     ].join("\n"),
   );
@@ -456,8 +457,8 @@ test("a pending AskUserQuestion shows its questions and option labels", () => {
     output,
     [
       `[event ${uuidN(20)}]`,
-      "[permission requested toolu_q: [AskUserQuestion]]",
-      "⤷ · Cats or dogs? (Cats / Dogs)",
+      "[permission requested toolu_q: AskUserQuestion]",
+      "   · Cats or dogs? (Cats / Dogs)",
       "",
     ].join("\n"),
   );

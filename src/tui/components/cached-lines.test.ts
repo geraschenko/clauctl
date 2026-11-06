@@ -82,7 +82,12 @@ test("UserCommandComponent caches; setOutput and setExpanded recompute", () => {
   component.setOutput("line 1\nline 2\nline 3\nline 4\nline 5");
   const withOutput = component.render(80);
   assert.notEqual(withOutput, before);
-  component.setExpansionLevel("expanded");
+  component.setExpansionLevels({
+    slashCommand: "expanded",
+    slashCommandOutput: "expanded",
+    bashInput: "expanded",
+    bashOutput: "expanded",
+  });
   const expanded = component.render(80);
   assert.notEqual(expanded, withOutput);
   assert.ok(expanded.length > withOutput.length);
@@ -90,6 +95,7 @@ test("UserCommandComponent caches; setOutput and setExpanded recompute", () => {
 
 test("ToolExecutionComponent caches; updateResult recomputes", () => {
   const component = new ToolExecutionComponent(
+    "t",
     { name: "Bash", input: { command: "ls" } },
     "/repo",
   );
@@ -108,6 +114,7 @@ test("ToolExecutionComponent caches; updateResult recomputes", () => {
 
 test("ToolExecutionComponent with a subagent child appends live lines", () => {
   const component = new ToolExecutionComponent(
+    "t",
     { name: "Agent", input: { prompt: "go" } },
     "/",
   );
@@ -129,6 +136,7 @@ test("cached local-command and subagent hints follow a rebinding", () => {
   });
   command.setOutput("line 1\nline 2");
   const agent = new ToolExecutionComponent(
+    "t",
     { name: "Agent", input: { prompt: "go" } },
     "/",
   );

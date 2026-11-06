@@ -11,10 +11,14 @@ import { defaultToolView } from "./default-tool-view.ts";
 import {
   renderOneLine,
   renderCoalesced,
-  withHeader,
+  withOutcome,
+  layoutBody,
 } from "./shared-renderings.ts";
-import type { ToolView, ToolPhrases } from "./tool-view.ts";
-import { renderingBody, type ViewBlock } from "../view-rendering.ts";
+import {
+  type ToolLayoutView,
+  type ToolPhrases,
+  type ToolBlock,
+} from "./tool-view.ts";
 import { toolResultContentText } from "../../element/index.ts";
 
 interface AgentTotals {
@@ -72,7 +76,7 @@ function doneSummary(totals: AgentTotals): string {
   );
 }
 
-export const agentView: ToolView<AgentInput> = {
+export const agentView: ToolLayoutView<AgentInput> = {
   render(args, level, context, result) {
     if (level === "coalesced") {
       return renderCoalesced(
@@ -101,19 +105,19 @@ export const agentView: ToolView<AgentInput> = {
       );
       return totals === undefined
         ? rendering
-        : withHeader(rendering, { arg: doneSummary(totals) });
+        : withOutcome(rendering, doneSummary(totals));
     }
     const prompt = stringArg(args, "prompt") ?? "";
-    const summary: ViewBlock[] =
+    const summary: ToolBlock[] =
       totals === undefined
         ? []
-        : [{ text: doneSummary(totals), kind: "result" }];
+        : [{ text: doneSummary(totals), part: "result" }];
     const renderedResult =
       result === undefined
         ? undefined
         : defaultToolView.render(undefined, level, context, result);
     const resultBody =
-      renderedResult === undefined ? [] : renderingBody(renderedResult);
+      renderedResult === undefined ? [] : layoutBody(renderedResult);
     if (level === "collapsed") {
       const [firstLine = ""] = prompt.split("\n");
       return {
@@ -122,7 +126,7 @@ export const agentView: ToolView<AgentInput> = {
         body: [
           ...(firstLine === ""
             ? []
-            : [{ text: firstLine, kind: "plain" as const }]),
+            : [{ text: firstLine, part: "call" as const }]),
           ...(totals === undefined ? resultBody : summary),
         ],
         // Expanded adds the prompt's later lines, and the result content
@@ -141,7 +145,7 @@ export const agentView: ToolView<AgentInput> = {
       header,
       body: [
         ...summary,
-        ...(prompt === "" ? [] : [{ text: prompt, kind: "plain" as const }]),
+        ...(prompt === "" ? [] : [{ text: prompt, part: "call" as const }]),
         ...resultBody,
       ],
     };

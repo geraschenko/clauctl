@@ -11,14 +11,12 @@ import {
 import { policyLevel } from "../view/presentation-policy/index.ts";
 import { elementOutput } from "./element-output.ts";
 import { runLine } from "./run-line.ts";
+import type { Speaker } from "./speaker.ts";
 import type { MessageFormatOptions } from "./types.ts";
 
-export const ASSISTANT_HEADER = "== assistant ==";
-
-/** A block of `format messages` output: a speaker header (undefined for
- *  role-neutral blocks) and a body. */
+/** A block of `format messages` output: its speaker and its body. */
 export interface FormatBlock {
-  readonly header: string | undefined;
+  readonly speaker: Speaker;
   readonly body: string;
 }
 
@@ -37,11 +35,11 @@ export interface PendingCallSlot {
 /** Lines that would print as their own block, held while an earlier
  *  coalesced call of the run waits on its result. In practice parallel
  *  tool calls at mixed levels (a later non-coalesced call, its result, or
- *  a failed coalesced call with its result) and header-less records
- *  (controls). Slots with one `blockId` print as one block. */
+ *  a failed coalesced call with its result) and controls. Slots with one
+ *  `blockId` print as one block. */
 export interface HeldLinesSlot {
   readonly kind: "lines";
-  readonly header: string | undefined;
+  readonly speaker: Speaker;
   readonly body: string;
   readonly blockId: number;
   /** The call these lines printed while its result is still to come; its
@@ -81,25 +79,24 @@ export function releaseSlots(slots: readonly RunSlot[]): SlotRelease {
 }
 
 /** The slots as blocks: a pending call gives what it renders at
- *  coalesced now; each run prints one run line under ASSISTANT_HEADER;
- *  consecutive lines slots with one blockId and header print as one
- *  block. */
+ *  coalesced now; each run prints one assistant run line; consecutive
+ *  lines slots with one blockId and speaker print as one block. */
 export function slotBlocks(
   slots: readonly RunSlot[],
-  maxToolArgChars: number,
+  width: number,
 ): FormatBlock[] {
   const settled = slots.map((slot): ClauseSlot | HeldLinesSlot => {
     if (slot.kind !== "pendingCall") {
       return slot;
     }
-    const output = elementOutput(slot.element, "coalesced", maxToolArgChars);
+    const output = elementOutput(slot.element, "coalesced", width);
     switch (output.kind) {
       case "clause":
         return { kind: "clause", clause: output.clause };
       case "lines":
         return {
           kind: "lines",
-          header: ASSISTANT_HEADER,
+          speaker: "assistant",
           body: output.lines.join("\n"),
           blockId: slot.blockId,
           awaitedResultCallId: undefined,
@@ -107,20 +104,20 @@ export function slotBlocks(
     }
   });
   const groups: {
-    header: string | undefined;
+    speaker: Speaker;
     blockId: number | "run";
     lines: string[];
   }[] = [];
   const append = (
-    header: string | undefined,
+    speaker: Speaker,
     blockId: number | "run",
     line: string,
   ): void => {
     const last = groups.at(-1);
-    if (last?.blockId === blockId && last.header === header) {
+    if (last?.blockId === blockId && last.speaker === speaker) {
       last.lines.push(line);
     } else {
-      groups.push({ header, blockId, lines: [line] });
+      groups.push({ speaker, blockId, lines: [line] });
     }
   };
   for (const segment of runSegments(settled, (slot) =>
@@ -128,17 +125,17 @@ export function slotBlocks(
   )) {
     switch (segment.kind) {
       case "run":
-        append(ASSISTANT_HEADER, "run", runLine(segment.run));
+        append("assistant", "run", runLine(segment.run));
         break;
       case "item":
         if (segment.item.kind === "lines") {
-          append(segment.item.header, segment.item.blockId, segment.item.body);
+          append(segment.item.speaker, segment.item.blockId, segment.item.body);
         }
         break;
     }
   }
-  return groups.map(({ header, lines }) => ({
-    header,
+  return groups.map(({ speaker, lines }) => ({
+    speaker,
     body: lines.join("\n"),
   }));
 }
@@ -156,8 +153,8 @@ export function messagesLevel(
 
 /** An assistant message's elements at their policy levels: hidden or
  *  lineless adds nothing, a coalesced call a pending slot, a clause a
- *  clause slot, other lines a lines slot under ASSISTANT_HEADER in
- *  `blockId` (a call's awaiting its result). */
+ *  clause slot, other lines an assistant lines slot in `blockId` (a
+ *  call's awaiting its result). */
 export function assistantSlots(
   elements: readonly Element[],
   blockId: number,
@@ -171,7 +168,7 @@ export function assistantSlots(
     if (level === "coalesced" && element.kind === "tool") {
       return [{ kind: "pendingCall", element, blockId }];
     }
-    const output = elementOutput(element, level, options.maxToolArgChars);
+    const output = elementOutput(element, level, options.width);
     switch (output.kind) {
       case "clause":
         return [{ kind: "clause", clause: output.clause }];
@@ -181,7 +178,7 @@ export function assistantSlots(
           : [
               {
                 kind: "lines",
-                header: ASSISTANT_HEADER,
+                speaker: "assistant",
                 body: output.lines.join("\n"),
                 blockId,
                 awaitedResultCallId:

@@ -4,68 +4,124 @@ import { homedir } from "node:os";
 import { stripAnsi } from "../../../core/generated/text.ts";
 import { ANSI_STYLE, PLAIN_STYLE } from "../../style/index.ts";
 import { abbreviatePath } from "./args.ts";
-import { defaultToolView } from "./default-tool-view.ts";
-import {
-  collapsedOutputSummary,
-  resultSummaryHeader,
-} from "./shared-renderings.ts";
-import type { ToolRendering, ToolView, ToolViewContext } from "./tool-view.ts";
+import { collapsedOutputSummary, resultOutcome } from "./shared-renderings.ts";
+import type {
+  ResultParagraph,
+  ToolView,
+  ToolViewContext,
+} from "./tool-view.ts";
 import { toolViewFor } from "./tool-view-for.ts";
-import type { CoalescedClause } from "../view-rendering.ts";
-import { renderingBody, renderingHeader } from "../view-rendering.ts";
+import type { CoalescedClause } from "../element-rendering.ts";
+import type { ShownLevel } from "../expansion-level.ts";
 import type { ToolResult } from "../../element/index.ts";
 
-const PLAIN = { cwd: undefined, style: PLAIN_STYLE, toolName: "Tool" };
-const REPO = { cwd: "/repo", style: PLAIN_STYLE, toolName: "Tool" };
+/** A plain context wide enough that nothing is cut. */
+function context(
+  toolName: string,
+  overrides: Partial<ToolViewContext> = {},
+): ToolViewContext {
+  return {
+    style: PLAIN_STYLE,
+    width: 200,
+    markdownTheme: undefined,
+    hyperlinks: false,
+    cwd: undefined,
+    toolName,
+    ...overrides,
+  };
+}
+
+const PLAIN = context("Tool");
 
 // Tests exercise views through toolViewFor — the erased ToolView<unknown>
 // shape callers use — so fixture args need no generated-type ceremony.
 const agentView = toolViewFor("Agent");
 const askUserQuestionView = toolViewFor("AskUserQuestion");
 const bashView = toolViewFor("Bash");
+const defaultToolView = toolViewFor("Grep");
 const editView = toolViewFor("Edit");
 const readView = toolViewFor("Read");
 const webSearchView = toolViewFor("WebSearch");
 const writeView = toolViewFor("Write");
 
-/** A one-line or collapsed rendering's `nextLevelShowsMore`. */
-function nextLevelShowsMore(rendering: ToolRendering): boolean {
-  assert.ok(
-    rendering.level === "one-line" || rendering.level === "collapsed",
-    rendering.level,
+/** The call's lines at a level above coalesced. */
+function renderedCallLines(
+  view: ToolView<unknown>,
+  args: unknown,
+  level: Exclude<ShownLevel, "coalesced">,
+  toolContext: ToolViewContext,
+  toolResult?: ToolResult,
+): readonly string[] {
+  const { rendering } = view.render(args, level, toolContext, toolResult);
+  assert.ok(rendering.level !== "coalesced", rendering.level);
+  return rendering.lines;
+}
+
+/** Whether the next level shows more than the call at `level`. */
+function nextLevelShowsMore(
+  view: ToolView<unknown>,
+  args: unknown,
+  level: "one-line" | "collapsed",
+  toolContext: ToolViewContext,
+  toolResult?: ToolResult,
+): boolean {
+  const call = view.render(args, level, toolContext, toolResult);
+  if (level === "one-line" || toolResult === undefined) {
+    return call.nextLevelShowsMore;
+  }
+  return (
+    call.nextLevelShowsMore ||
+    view.renderResult(args, toolResult, level, toolContext).nextLevelShowsMore
   );
-  return rendering.nextLevelShowsMore;
 }
 
 /** A coalesced rendering's clause. */
-function coalescedClause(rendering: ToolRendering): CoalescedClause {
+function coalescedClause(
+  view: ToolView<unknown>,
+  args: unknown,
+  toolContext: ToolViewContext,
+  toolResult?: ToolResult,
+): CoalescedClause {
+  const { rendering } = view.render(args, "coalesced", toolContext, toolResult);
   assert.ok(rendering.level === "coalesced", rendering.level);
   return rendering.coalescedClause;
 }
 
-/** The collapsed body's first block: the view's collapsed summary. */
+function paragraphs(
+  view: ToolView<unknown>,
+  args: unknown,
+  toolResult: ToolResult,
+  level: "collapsed" | "expanded",
+  toolContext: ToolViewContext,
+): readonly ResultParagraph[] {
+  return view.renderResult(args, toolResult, level, toolContext).paragraphs;
+}
+
+/** The collapsed result's first paragraph: the view's collapsed summary. */
 function collapsedSummary(
   view: ToolView<unknown>,
   args: unknown,
-  toolResult: ToolResult | undefined,
-  context: ToolViewContext,
+  toolResult: ToolResult,
+  toolContext: ToolViewContext,
 ): string {
   return (
-    renderingBody(view.render(args, "collapsed", context, toolResult))[0]
-      ?.text ?? ""
+    paragraphs(view, args, toolResult, "collapsed", toolContext)[0]?.lines.join(
+      "\n",
+    ) ?? ""
   );
 }
 
-/** The collapsed body's plain block (Edit's diff, Write's preview). */
+/** The expanded result's hanging paragraph (Edit's diff, Write's
+ *  preview). */
 function hangingBlock(
   view: ToolView<unknown>,
   args: unknown,
   toolResult: ToolResult,
-  context: ToolViewContext,
+  toolContext: ToolViewContext,
 ): string | undefined {
-  return renderingBody(view.render(args, "expanded", context, toolResult)).find(
-    (block) => block.kind === "plain",
-  )?.text;
+  return paragraphs(view, args, toolResult, "expanded", toolContext)
+    .find((paragraph) => paragraph.part === "resultHang")
+    ?.lines.join("\n");
 }
 
 function result(
@@ -90,11 +146,17 @@ test("abbreviatePath: cwd-relative, ~-abbreviated, absolute", () => {
 });
 
 test("toolViewFor: known tools resolve, unknown/legacy tools take the default", () => {
-  assert.notEqual(toolViewFor("Edit"), defaultToolView);
-  assert.notEqual(toolViewFor("Agent"), defaultToolView);
-  assert.equal(toolViewFor("Grep"), defaultToolView);
-  assert.equal(toolViewFor("mcp__foo__bar"), defaultToolView);
-  assert.equal(toolViewFor("toString"), defaultToolView);
+  const edited = result(
+    { structuredPatch: [{ oldStart: 1, newStart: 1, lines: ["+a"] }] },
+    false,
+    "out",
+  );
+  const summary = (name: string): string =>
+    collapsedSummary(toolViewFor(name), {}, edited, context(name));
+  assert.equal(summary("Edit"), "Added 1 line");
+  for (const name of ["Grep", "mcp__foo__bar", "toString"]) {
+    assert.equal(summary(name), "out", name);
+  }
 });
 
 test("collapsedOutputSummary: one source line shown, more counted", () => {
@@ -110,10 +172,9 @@ test("collapsedOutputSummary: one source line shown, more counted", () => {
     ),
     "x",
   );
-  assert.deepEqual(
-    renderingHeader(defaultToolView.render({}, "collapsed", PLAIN)),
-    {},
-  );
+  assert.deepEqual(renderedCallLines(defaultToolView, {}, "collapsed", PLAIN), [
+    "Tool",
+  ]);
 });
 
 test("editView summary: singular/plural, zero parts omitted", () => {
@@ -283,9 +344,7 @@ test("readView: Read N lines from structured numLines; fold labels", () => {
     "Read 1 line",
   );
   assert.equal(collapsedSummary(readView, {}, result({}), PLAIN), "");
-  const clause = coalescedClause(
-    readView.render({}, "coalesced", PLAIN, result({})),
-  );
+  const clause = coalescedClause(readView, {}, PLAIN, result({}));
   assert.deepEqual(clause.kind, { kind: "tool", name: "Tool" });
   assert.equal(clause.phrase(2, PLAIN_STYLE), "read 2 files");
   assert.equal(clause.phrase(1, PLAIN_STYLE), "read 1 file");
@@ -317,45 +376,64 @@ test("bashView: empty-output sentinel displays as (No output)", () => {
   );
 });
 
-test("bashView header: description and command as separate parts", () => {
+test("bashView call: the description in the parentheses, the command beneath", () => {
+  const bash = context("Bash");
   assert.deepEqual(
-    renderingHeader(
-      bashView.render(
-        { description: "List files", command: "ls -la" },
-        "collapsed",
-        PLAIN,
-      ),
+    renderedCallLines(
+      bashView,
+      { description: "List files", command: "ls -la" },
+      "collapsed",
+      bash,
     ),
-    { description: "List files", arg: "ls -la" },
+    ["Bash(List files)", "    ls -la"],
   );
   assert.deepEqual(
-    renderingHeader(bashView.render({ command: "ls" }, "collapsed", PLAIN)),
-    {
-      description: undefined,
-      arg: "ls",
-    },
+    renderedCallLines(
+      bashView,
+      { description: "List files", command: "ls -la" },
+      "one-line",
+      bash,
+    ),
+    ["Bash(List files)"],
   );
   assert.deepEqual(
-    renderingHeader(bashView.render("nope", "collapsed", PLAIN)),
-    {
-      description: undefined,
-      arg: undefined,
-    },
+    renderedCallLines(bashView, { command: "ls" }, "collapsed", bash),
+    ["Bash(ls)"],
   );
+  assert.deepEqual(renderedCallLines(bashView, "nope", "collapsed", bash), [
+    "Bash",
+  ]);
 });
 
-test("readView header: abbreviated path with the offset/limit range", () => {
-  const header = (args: unknown) =>
-    renderingHeader(readView.render(args, "collapsed", REPO))?.arg;
-  assert.equal(header({ file_path: "/repo/a.ts" }), "a.ts");
+test("readView call: abbreviated path with the offset/limit range", () => {
+  const read = context("Read", { cwd: "/repo" });
+  const call = (args: unknown): readonly string[] =>
+    renderedCallLines(readView, args, "collapsed", read);
+  assert.deepEqual(call({ file_path: "/repo/a.ts" }), ["Read(a.ts)"]);
+  assert.deepEqual(call({ file_path: "/repo/a.ts", offset: 10, limit: 5 }), [
+    "Read(a.ts:10-14)",
+  ]);
+  assert.deepEqual(call({ file_path: "/repo/a.ts", offset: 10 }), [
+    "Read(a.ts:10-)",
+  ]);
+  assert.deepEqual(call({ file_path: "/repo/a.ts", limit: 5 }), [
+    "Read(a.ts:1-5)",
+  ]);
+  assert.deepEqual(call({ file_path: "/repo/a.ts", pages: "1-3" }), [
+    "Read(a.ts)",
+  ]);
+  assert.deepEqual(call({}), ["Read"]);
+});
+
+test("callArg: the collapsed call's argument, its path relative to the cwd", () => {
   assert.equal(
-    header({ file_path: "/repo/a.ts", offset: 10, limit: 5 }),
-    "a.ts:10-14",
+    readView.callArg({ file_path: "/repo/src/a.ts" }, "/repo"),
+    "src/a.ts",
   );
-  assert.equal(header({ file_path: "/repo/a.ts", offset: 10 }), "a.ts:10-");
-  assert.equal(header({ file_path: "/repo/a.ts", limit: 5 }), "a.ts:1-5");
-  assert.equal(header({ file_path: "/repo/a.ts", pages: "1-3" }), "a.ts");
-  assert.deepEqual(renderingHeader(readView.render({}, "collapsed", REPO)), {});
+  assert.equal(
+    readView.callArg({ file_path: "/repo/src/a.ts" }, undefined),
+    "/repo/src/a.ts",
+  );
 });
 
 // Carved from the readonly-fold session (ae3aa47c…): the fruit.txt write,
@@ -368,11 +446,14 @@ const fruitWrite = {
 
 test("writeView: Wrote N lines summary with cwd-relative path", () => {
   assert.equal(
-    collapsedSummary(writeView, {}, result(fruitWrite), {
-      cwd: "/home/anton/.cache/clauctl-tui-parity/workdir/readonly-fold",
-      style: PLAIN_STYLE,
-      toolName: "Read",
-    }),
+    collapsedSummary(
+      writeView,
+      {},
+      result(fruitWrite),
+      context("Write", {
+        cwd: "/home/anton/.cache/clauctl-tui-parity/workdir/readonly-fold",
+      }),
+    ),
     "Wrote 2 lines to ../../../../fruit.txt",
   );
   assert.equal(
@@ -394,7 +475,7 @@ test("writeView: Wrote N lines summary with cwd-relative path", () => {
         filePath: "fruit.txt",
         content: "apple\nbanana\n",
       }),
-      { cwd: "/some/cwd", style: PLAIN_STYLE, toolName: "Tool" },
+      context("Write", { cwd: "/some/cwd" }),
     ),
     "Wrote 2 lines to fruit.txt",
   );
@@ -403,7 +484,7 @@ test("writeView: Wrote N lines summary with cwd-relative path", () => {
       writeView,
       {},
       result({ ...fruitWrite, filePath: "./fruit.txt" }),
-      { cwd: "/some/cwd", style: PLAIN_STYLE, toolName: "Tool" },
+      context("Write", { cwd: "/some/cwd" }),
     ),
     "Wrote 2 lines to fruit.txt",
   );
@@ -422,8 +503,8 @@ test("writeView preview: line-numbered content preview", () => {
   );
   // The preview is expanded only: collapsed is the outcome.
   assert.deepEqual(
-    renderingBody(writeView.render({}, "collapsed", PLAIN, result(fruitWrite))),
-    [{ text: "Wrote 2 lines to /home/anton/fruit.txt", kind: "result" }],
+    paragraphs(writeView, {}, result(fruitWrite), "collapsed", PLAIN),
+    [{ part: "result", lines: ["Wrote 2 lines to /home/anton/fruit.txt"] }],
   );
   assert.equal(
     hangingBlock(writeView, {}, result(undefined), PLAIN),
@@ -437,126 +518,143 @@ test("writeView preview: line-numbered content preview", () => {
 
 test("writeView expanded: every numbered line, no marker", () => {
   const long = { ...fruitWrite, content: Array(40).fill("x").join("\n") };
-  const preview = renderingBody(
-    writeView.render({}, "expanded", PLAIN, result(long)),
-  )
-    .find((block) => block.kind === "plain")!
-    .text.split("\n");
+  const preview = hangingBlock(writeView, {}, result(long), PLAIN)!.split("\n");
   assert.equal(preview.length, 40);
   assert.equal(preview.at(-1), " 40 x");
 });
 
-test("editView header: the change counts as its outcome, only for a change", () => {
+test("editView call: the change counts as its one-line outcome, only for a change", () => {
   const args = { file_path: "/repo/a.ts" };
+  const edit = context("Edit", { cwd: "/repo" });
   const changed = result({
     structuredPatch: [{ oldStart: 1, newStart: 1, lines: ["+a", "+b", "-c"] }],
   });
+  const failed = result({ structuredPatch: [divHunk] }, true);
   assert.deepEqual(
-    renderingHeader(editView.render(args, "collapsed", REPO, changed)),
-    {
-      arg: "a.ts",
-      outcome: "+2 -1",
-    },
+    renderedCallLines(editView, args, "one-line", edit, changed),
+    ["Edit(a.ts) → +2 -1"],
   );
-  assert.deepEqual(renderingHeader(editView.render(args, "collapsed", REPO)), {
-    arg: "a.ts",
-  });
+  assert.deepEqual(renderedCallLines(editView, args, "one-line", edit), [
+    "Edit(a.ts)",
+  ]);
   assert.deepEqual(
-    renderingHeader(
-      editView.render(
-        args,
-        "collapsed",
-        REPO,
-        result({ structuredPatch: [divHunk] }, true),
-      ),
-    ),
-    { arg: "a.ts" },
+    renderedCallLines(editView, args, "one-line", edit, failed),
+    ["Edit(a.ts) → error"],
   );
-});
-
-test("defaultToolView body: expanded is the args then the content", () => {
-  const args = { pattern: "x", glob: "*.ts" };
-  assert.deepEqual(
-    renderingBody(
-      defaultToolView.render(
-        args,
-        "expanded",
-        PLAIN,
-        result(undefined, false, "a\nb"),
-      ),
-    ),
-    [
-      {
-        text: '{\n  "pattern": "x",\n  "glob": "*.ts"\n}\n\na\nb',
-        kind: "result",
-      },
-    ],
-  );
-  // Args the header shows in full are not repeated as JSON.
-  const shownArgs = { pattern: "x" };
-  assert.deepEqual(
-    renderingBody(defaultToolView.render(shownArgs, "expanded", PLAIN)),
-    [],
-  );
-  assert.equal(
-    nextLevelShowsMore(defaultToolView.render(shownArgs, "collapsed", PLAIN)),
-    false,
-  );
-  // The header flattens whitespace, so such values keep their JSON.
-  for (const pattern of ["a  b", " a", "a\tb", "a\nb"]) {
+  for (const toolResult of [changed, undefined, failed]) {
     assert.deepEqual(
-      renderingBody(defaultToolView.render({ pattern }, "expanded", PLAIN)),
-      [{ text: JSON.stringify({ pattern }, null, 2), kind: "result" }],
+      renderedCallLines(editView, args, "collapsed", edit, toolResult),
+      ["Edit(a.ts)"],
     );
   }
-  // Pending: the args alone expanded, nothing collapsed.
+});
+
+test("defaultToolView: expanded is the args beneath the call, then the content", () => {
+  const args = { pattern: "x", glob: "*.ts" };
+  const argsLines = (value: unknown): string[] =>
+    JSON.stringify(value, null, 2)
+      .split("\n")
+      .map((line) => `   ${line}`);
+  const output = result(undefined, false, "a\nb");
   assert.deepEqual(
-    renderingBody(defaultToolView.render(args, "expanded", PLAIN)),
-    [{ text: '{\n  "pattern": "x",\n  "glob": "*.ts"\n}', kind: "result" }],
+    renderedCallLines(defaultToolView, args, "expanded", PLAIN, output).slice(
+      1,
+    ),
+    argsLines(args),
   );
   assert.deepEqual(
-    renderingBody(defaultToolView.render(args, "collapsed", PLAIN)),
-    [],
+    paragraphs(defaultToolView, args, output, "expanded", PLAIN),
+    [{ part: "result", lines: ["a", "b"] }],
+  );
+  // Args the call shows in full are not repeated as JSON.
+  const shownArgs = { pattern: "x" };
+  assert.equal(
+    renderedCallLines(defaultToolView, shownArgs, "expanded", PLAIN).length,
+    1,
+  );
+  assert.equal(
+    nextLevelShowsMore(defaultToolView, shownArgs, "collapsed", PLAIN),
+    false,
+  );
+  // The one-line call flattens whitespace, so such values keep their
+  // JSON.
+  for (const pattern of ["a  b", " a", "a\tb", "a\nb"]) {
+    const json = argsLines({ pattern });
+    assert.deepEqual(
+      renderedCallLines(defaultToolView, { pattern }, "expanded", PLAIN).slice(
+        -json.length,
+      ),
+      json,
+    );
+  }
+  // Pending: the args alone expanded, the call alone collapsed.
+  assert.deepEqual(
+    renderedCallLines(defaultToolView, args, "expanded", PLAIN).slice(1),
+    argsLines(args),
+  );
+  assert.equal(
+    renderedCallLines(defaultToolView, args, "collapsed", PLAIN).length,
+    1,
   );
 });
 
 test("defaultToolView collapsed error: its first line; more shown expanded when lines are hidden", () => {
-  const collapsed = (content: string) =>
-    defaultToolView.render(
+  const failed = (content: string): ToolResult =>
+    result(undefined, true, content);
+  assert.deepEqual(
+    paragraphs(
+      defaultToolView,
+      undefined,
+      failed("boom\nat x"),
+      "collapsed",
+      PLAIN,
+    ),
+    [{ part: "result", lines: ["boom"] }],
+  );
+  assert.equal(
+    nextLevelShowsMore(
+      defaultToolView,
       undefined,
       "collapsed",
       PLAIN,
-      result(undefined, true, content),
-    );
-  assert.deepEqual(renderingBody(collapsed("boom\nat x")), [
-    { text: "boom", kind: "result" },
-  ]);
-  assert.equal(nextLevelShowsMore(collapsed("boom\nat x")), true);
-  assert.equal(nextLevelShowsMore(collapsed("boom")), false);
+      failed("boom\nat x"),
+    ),
+    true,
+  );
+  assert.equal(
+    nextLevelShowsMore(
+      defaultToolView,
+      undefined,
+      "collapsed",
+      PLAIN,
+      failed("boom"),
+    ),
+    false,
+  );
 });
 
 test("readView expanded: the summary, then the file contents", () => {
   const args = { file_path: "/repo/a.ts" };
   const read = result({ type: "text", file: { numLines: 2 } }, false, "a\nb");
-  assert.deepEqual(
-    renderingBody(readView.render(args, "expanded", PLAIN, read)),
-    [
-      { text: "Read 2 lines", kind: "result" },
-      { text: "a\nb", kind: "result" },
-    ],
-  );
+  assert.deepEqual(paragraphs(readView, args, read, "expanded", PLAIN), [
+    { part: "result", lines: ["Read 2 lines"] },
+    { part: "result", lines: ["a", "b"] },
+  ]);
   assert.equal(
-    nextLevelShowsMore(readView.render(args, "collapsed", PLAIN, read)),
+    nextLevelShowsMore(readView, args, "collapsed", PLAIN, read),
     true,
   );
 });
 
-test("webSearchView: quoted query header, Did N searches summary, no fold", () => {
-  assert.equal(
-    renderingHeader(
-      webSearchView.render({ query: "latest node" }, "collapsed", PLAIN),
-    )?.arg,
-    '"latest node"',
+test("webSearchView: quoted query in the call, Did N searches summary, no fold", () => {
+  assert.deepEqual(
+    renderedCallLines(
+      webSearchView,
+      { query: "latest node" },
+      "collapsed",
+      PLAIN,
+    ),
+    ['Web Search("latest node")'],
   );
   assert.equal(
     collapsedSummary(
@@ -583,23 +681,17 @@ test("webSearchView: quoted query header, Did N searches summary, no fold", () =
   );
   assert.equal(collapsedSummary(webSearchView, {}, result({}), PLAIN), "");
   assert.equal(
-    coalescedClause(
-      webSearchView.render(
-        {},
-        "coalesced",
-        { ...PLAIN, toolName: "WebSearch" },
-        result({}),
-      ),
-    ).phrase(2, PLAIN_STYLE),
+    coalescedClause(webSearchView, {}, context("WebSearch"), result({})).phrase(
+      2,
+      PLAIN_STYLE,
+    ),
     "used WebSearch 2 times",
   );
 });
 
 test("webSearchView expanded: the summary, then each link list and commentary", () => {
-  const rendering = webSearchView.render(
+  const expanded = webSearchView.renderResult(
     { query: "q" },
-    "expanded",
-    PLAIN,
     result({
       query: "q",
       results: [
@@ -617,73 +709,73 @@ test("webSearchView expanded: the summary, then each link list and commentary", 
       durationSeconds: 2,
       searchCount: 1,
     }),
+    "expanded",
+    PLAIN,
   );
   // Expanded has no next level: it shows everything.
-  assert.ok(rendering.level === "expanded", rendering.level);
+  assert.equal(expanded.level, "expanded");
+  assert.equal(expanded.nextLevelShowsMore, false);
   assert.deepEqual(
-    rendering.body.map((block) => block.text),
+    expanded.paragraphs.map((paragraph) => paragraph.lines),
     [
-      "Did 1 search in 2s",
-      "Node 24 — https://nodejs.org/24\nRelease notes — https://nodejs.org/notes",
-      "Node 24 is the latest LTS.",
+      ["Did 1 search in 2s"],
+      [
+        "Node 24 — https://nodejs.org/24",
+        "Release notes — https://nodejs.org/notes",
+      ],
+      ["Node 24 is the latest LTS."],
     ],
   );
   // Not the SDK's shape: the generic result body.
   assert.deepEqual(
-    renderingBody(
-      webSearchView.render(
-        { query: "q" },
-        "expanded",
-        PLAIN,
-        result({}, false, "raw"),
-      ),
-    ).map((block) => block.text),
-    ["raw"],
+    paragraphs(
+      webSearchView,
+      { query: "q" },
+      result({}, false, "raw"),
+      "expanded",
+      PLAIN,
+    ).map((paragraph) => paragraph.lines),
+    [["raw"]],
   );
 });
 
 test("webSearchView collapsed: the hint's fact is whether results are hidden", () => {
-  const collapsedShowsMore = (results: unknown[]): boolean =>
+  const collapsedShowsMore = (toolResult: ToolResult): boolean =>
     nextLevelShowsMore(
-      webSearchView.render(
-        { query: "q" },
-        "collapsed",
-        PLAIN,
-        result({ results, durationSeconds: 1, searchCount: 1 }),
-      ),
+      webSearchView,
+      { query: "q" },
+      "collapsed",
+      PLAIN,
+      toolResult,
     );
-  assert.equal(collapsedShowsMore([]), false);
-  assert.equal(collapsedShowsMore(["commentary"]), true);
-  assert.equal(
-    nextLevelShowsMore(
-      webSearchView.render(
-        { query: "q" },
-        "collapsed",
-        PLAIN,
-        result({}, false, "one"),
-      ),
-    ),
-    false,
-  );
+  const searched = (results: unknown[]): ToolResult =>
+    result({ results, durationSeconds: 1, searchCount: 1 });
+  assert.equal(collapsedShowsMore(searched([])), false);
+  assert.equal(collapsedShowsMore(searched(["commentary"])), true);
+  assert.equal(collapsedShowsMore(result({}, false, "one")), false);
 });
 
-test("one-line nextLevelShowsMore: what collapsed adds to the row or pending header", () => {
+test("one-line nextLevelShowsMore: what collapsed adds to the row or pending call", () => {
   const oneLineShowsMore = (
     view: ToolView<unknown>,
     args: unknown,
     toolResult?: ToolResult,
-  ): boolean =>
-    nextLevelShowsMore(view.render(args, "one-line", PLAIN, toolResult));
-  // Pending: collapsed has no body beyond the same header.
+  ): boolean => nextLevelShowsMore(view, args, "one-line", PLAIN, toolResult);
+  // Pending: collapsed has no body beyond the same call.
   assert.equal(oneLineShowsMore(defaultToolView, { pattern: "x" }), false);
   assert.equal(oneLineShowsMore(bashView, { command: "ls" }), false);
-  // A result row omits the call's arg, but an argless call adds nothing.
+  // A settled call's line keeps its arg and gives the outcome; collapsed
+  // adds the arg only beneath a description.
   const output = result(undefined, false, "a\nb");
   assert.equal(
     oneLineShowsMore(defaultToolView, { pattern: "x" }, output),
+    false,
+  );
+  assert.equal(
+    oneLineShowsMore(bashView, { command: "ls", description: "List" }, output),
     true,
   );
-  assert.equal(oneLineShowsMore(defaultToolView, {}, output), false);
+  assert.equal(oneLineShowsMore(bashView, { command: "ls" }, output), false);
   // Pending Agent: collapsed shows the prompt's first line.
   assert.equal(
     oneLineShowsMore(agentView, { prompt: "Find it", subagent_type: "x" }),
@@ -691,23 +783,18 @@ test("one-line nextLevelShowsMore: what collapsed adds to the row or pending hea
   );
 });
 
-test("resultSummaryHeader: ok, the one line, line and byte counts, or the error's first line", () => {
-  assert.deepEqual(resultSummaryHeader(result(undefined, false, " \n\n")), {
-    arg: "ok",
-  });
-  assert.deepEqual(resultSummaryHeader(result(undefined, false, "done\n")), {
-    arg: "done",
-  });
-  assert.deepEqual(resultSummaryHeader(result(undefined, false, "a\né\n\n")), {
-    arg: "2 lines, 6 bytes",
-  });
-  assert.deepEqual(
-    resultSummaryHeader(result(undefined, true, "\nboom\ntrace")),
-    { outcome: "error: boom" },
+test("resultOutcome: ok, the one line, line and byte counts, or the error's first line", () => {
+  assert.equal(resultOutcome(result(undefined, false, " \n\n")), "ok");
+  assert.equal(resultOutcome(result(undefined, false, "done\n")), "done");
+  assert.equal(
+    resultOutcome(result(undefined, false, "a\né\n\n")),
+    "2 lines, 6 bytes",
   );
-  assert.deepEqual(resultSummaryHeader(result(undefined, true, "")), {
-    outcome: "error",
-  });
+  assert.equal(
+    resultOutcome(result(undefined, true, "\nboom\ntrace")),
+    "error: boom",
+  );
+  assert.equal(resultOutcome(result(undefined, true, "")), "error");
 });
 
 test("agentView: Done line from structured totals", () => {
@@ -735,17 +822,20 @@ test("agentView: Done line from structured totals", () => {
     "Done (1 tool use · 16.8k tokens · 1m 30s)",
   );
   assert.equal(collapsedSummary(agentView, {}, result({}), PLAIN), "");
-  assert.equal(
-    renderingHeader(
-      agentView.render({ description: "Count files" }, "collapsed", PLAIN),
-    )?.arg,
-    "Count files",
+  assert.deepEqual(
+    renderedCallLines(
+      agentView,
+      { description: "Count files" },
+      "collapsed",
+      context("Agent"),
+    ),
+    ["Agent(Count files)"],
   );
 });
 
 test("styled output strips to the plain output, method by method", () => {
-  const ansi = { cwd: "/repo", style: ANSI_STYLE, toolName: "Tool" };
-  const plain = { cwd: "/repo", style: PLAIN_STYLE, toolName: "Tool" };
+  const ansi = context("Tool", { cwd: "/repo", style: ANSI_STYLE });
+  const plain = context("Tool", { cwd: "/repo" });
   const edit = result({
     structuredPatch: [{ oldStart: 1, newStart: 1, lines: ["+a", "-b", " c"] }],
   });
@@ -763,12 +853,8 @@ test("styled output strips to the plain output, method by method", () => {
       hangingBlock(editView, {}, edit, plain)!,
     ],
     [
-      coalescedClause(
-        editView.render({}, "coalesced", ansi, result({})),
-      ).phrase(2, ANSI_STYLE),
-      coalescedClause(
-        editView.render({}, "coalesced", plain, result({})),
-      ).phrase(2, PLAIN_STYLE),
+      coalescedClause(editView, {}, ansi, result({})).phrase(2, ANSI_STYLE),
+      coalescedClause(editView, {}, plain, result({})).phrase(2, PLAIN_STYLE),
     ],
     [
       collapsedSummary(
@@ -785,12 +871,8 @@ test("styled output strips to the plain output, method by method", () => {
       ),
     ],
     [
-      coalescedClause(
-        readView.render({}, "coalesced", ansi, result({})),
-      ).phrase(2, ANSI_STYLE),
-      coalescedClause(
-        readView.render({}, "coalesced", plain, result({})),
-      ).phrase(2, PLAIN_STYLE),
+      coalescedClause(readView, {}, ansi, result({})).phrase(2, ANSI_STYLE),
+      coalescedClause(readView, {}, plain, result({})).phrase(2, PLAIN_STYLE),
     ],
     [
       collapsedSummary(writeView, {}, write, ansi),
@@ -807,7 +889,7 @@ test("styled output strips to the plain output, method by method", () => {
   }
 });
 
-test("askUserQuestionView: questions as the header arg, answers as its outcome, hidden while pending", () => {
+test("askUserQuestionView: questions as the call's arg, answers as its outcome, hidden while pending", () => {
   const args = {
     questions: [
       {
@@ -821,27 +903,16 @@ test("askUserQuestionView: questions as the header arg, answers as its outcome, 
     ],
   };
   const arg = "· Cats or dogs? · Which color?";
+  const ask = context("AskUserQuestion");
   assert.equal(askUserQuestionView.hiddenWhilePending, true);
   assert.deepEqual(
-    renderingHeader(askUserQuestionView.render(args, "one-line", PLAIN)),
-    {
-      arg,
-    },
-  );
-  assert.equal(
-    collapsedSummary(askUserQuestionView, args, undefined, PLAIN),
-    "· Cats or dogs? (Cats / Dogs)\n· Which color? (Red / Blue)",
+    renderedCallLines(askUserQuestionView, args, "one-line", ask),
+    [`AskUserQuestion(${arg})`],
   );
   const answered = result({ answers: { "Cats or dogs?": "Dogs" } });
   assert.deepEqual(
-    renderingHeader(
-      askUserQuestionView.render(args, "one-line", PLAIN, answered),
-    ),
-    {
-      name: "AskUserQuestion, user answered",
-      arg,
-      outcome: "Dogs",
-    },
+    renderedCallLines(askUserQuestionView, args, "one-line", ask, answered),
+    [`AskUserQuestion, user answered(${arg}) → Dogs`],
   );
   assert.equal(
     collapsedSummary(askUserQuestionView, args, answered, PLAIN),
@@ -849,13 +920,8 @@ test("askUserQuestionView: questions as the header arg, answers as its outcome, 
   );
   const declined = result(undefined, true, "rejected");
   assert.deepEqual(
-    renderingHeader(
-      askUserQuestionView.render(args, "one-line", PLAIN, declined),
-    ),
-    {
-      name: "AskUserQuestion, user declined",
-      arg,
-    },
+    renderedCallLines(askUserQuestionView, args, "one-line", ask, declined),
+    [`AskUserQuestion, user declined(${arg}) → error`],
   );
   assert.equal(
     collapsedSummary(askUserQuestionView, args, declined, PLAIN),
@@ -881,11 +947,17 @@ test("askUserQuestionView: the user's notes follow the answer in full, aligned u
     collapsedSummary(askUserQuestionView, args, answered, PLAIN),
     "· Cats or dogs? (Cats)\n → Dogs\n   big ones\n   that bark\n· Which color? (Red)\n → Red",
   );
-  assert.equal(
-    renderingHeader(
-      askUserQuestionView.render(args, "one-line", PLAIN, answered),
-    )?.outcome,
-    "Dogs · Red",
+  assert.deepEqual(
+    renderedCallLines(
+      askUserQuestionView,
+      args,
+      "one-line",
+      context("AskUserQuestion"),
+      answered,
+    ),
+    [
+      "AskUserQuestion, user answered(· Cats or dogs? · Which color?) → Dogs · Red",
+    ],
   );
 });
 
@@ -929,14 +1001,12 @@ test("askUserQuestionView: expanded shows descriptions and previews, then the an
     annotations: { "Which library?": { notes: "needs timezone support" } },
   });
   assert.deepEqual(
-    renderingBody(
-      askUserQuestionView.render(args, "expanded", PLAIN, answered),
-    ),
+    paragraphs(askUserQuestionView, args, answered, "expanded", PLAIN),
     [
       {
-        kind: "result",
+        part: "result",
         isConversation: true,
-        text: [
+        lines: [
           "· Which library?",
           "   - date-fns: Modular, functional",
           "   - luxon: Immutable, timezone-aware",
@@ -944,7 +1014,7 @@ test("askUserQuestionView: expanded shows descriptions and previews, then the an
           "   - moment",
           " → luxon",
           "   needs timezone support",
-        ].join("\n"),
+        ],
       },
     ],
   );
@@ -957,13 +1027,13 @@ test("askUserQuestionView: a success without readable answers takes the generic 
   const unreadable = result(undefined, false, "User answered");
   for (const level of ["collapsed", "expanded"] as const) {
     assert.deepEqual(
-      renderingBody(askUserQuestionView.render(args, level, PLAIN, unreadable)),
-      renderingBody(defaultToolView.render(args, level, PLAIN, unreadable)),
+      paragraphs(askUserQuestionView, args, unreadable, level, PLAIN),
+      paragraphs(defaultToolView, args, unreadable, level, PLAIN),
     );
   }
 });
 
-test("askUserQuestionView: invalid input is flagged in the header with the CLI's error as summary", () => {
+test("askUserQuestionView: invalid input is flagged in the call with the CLI's error as summary", () => {
   const rejected = result(
     undefined,
     true,
@@ -982,14 +1052,16 @@ test("askUserQuestionView: invalid input is flagged in the header with the CLI's
   };
   for (const args of [unreadable, readable]) {
     assert.deepEqual(
-      renderingHeader(
-        askUserQuestionView.render(args, "one-line", PLAIN, rejected),
+      renderedCallLines(
+        askUserQuestionView,
+        args,
+        "one-line",
+        context("AskUserQuestion"),
+        rejected,
       ),
-      {
-        name: "AskUserQuestion (invalid input)",
-        outcome:
-          "error: <tool_use_error>InputValidationError: AskUserQuestion failed</tool_use_error>",
-      },
+      [
+        "AskUserQuestion (invalid input) → error: <tool_use_error>InputValidationError: AskUserQuestion failed</tool_use_error>",
+      ],
     );
     assert.equal(
       collapsedSummary(askUserQuestionView, args, rejected, PLAIN),
@@ -1008,9 +1080,7 @@ test("a pending call at coalesced gives its present-tense clause, apart from set
     [toolViewFor("Grep"), "Grep", "using Grep 2 times"],
   ];
   for (const [view, toolName, phrase] of cases) {
-    const clause = coalescedClause(
-      view.render({}, "coalesced", { ...PLAIN, toolName }),
-    );
+    const clause = coalescedClause(view, {}, context(toolName));
     assert.equal(clause.pending, true, toolName);
     assert.equal(clause.phrase(2, PLAIN_STYLE), phrase);
   }

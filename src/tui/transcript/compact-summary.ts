@@ -1,13 +1,11 @@
+import { type Component, Container, Spacer } from "@earendil-works/pi-tui";
 import {
-  type Component,
-  Container,
-  Markdown,
-  Spacer,
-} from "@earendil-works/pi-tui";
-import { hintFits } from "../components/expand-hint-line.ts";
-import { formatTokens } from "../../view/style/index.ts";
+  formatTokens,
+  hintFits,
+  MARKDOWN_THEME,
+  markdownLines,
+} from "../../view/style/index.ts";
 import { keyHint } from "../keybindings.ts";
-import { getMarkdownTheme } from "../theme.ts";
 import type { ExpansionLevel } from "../../view/element-view/index.ts";
 import { bannerComponent } from "./banner.ts";
 
@@ -23,7 +21,11 @@ export class CompactSummaryComponent implements Component {
   constructor(text: string) {
     const container = new Container();
     container.addChild(new Spacer(1));
-    container.addChild(new Markdown(text, 2, 0, getMarkdownTheme()));
+    container.addChild({
+      render: (width) =>
+        markdownLines(text, width, MARKDOWN_THEME, { paddingX: 2 }),
+      invalidate: () => {},
+    });
     this.expandedView = container;
   }
 

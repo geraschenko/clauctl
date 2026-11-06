@@ -3,7 +3,6 @@ import { test } from "node:test";
 import type { ToolElement } from "../view/element/index.ts";
 import { elementOutput } from "./element-output.ts";
 import {
-  ASSISTANT_HEADER,
   type ClauseSlot,
   type HeldLinesSlot,
   type PendingCallSlot,
@@ -56,7 +55,7 @@ function lines(
 ): HeldLinesSlot {
   return {
     kind: "lines",
-    header: ASSISTANT_HEADER,
+    speaker: "assistant",
     body,
     blockId,
     awaitedResultCallId,
@@ -94,7 +93,7 @@ test("releaseSlots: while a call is pending, lines awaiting a result hold too", 
 test("slotBlocks: a run's clauses print one run line; a pending call its pending clause", () => {
   assert.deepEqual(
     slotBlocks([settled("a"), settled("b"), pending("c")], 100),
-    [{ header: ASSISTANT_HEADER, body: "[Read 2 files, reading 1 file]" }],
+    [{ speaker: "assistant", body: "[Read 2 files, reading 1 file]" }],
   );
 });
 
@@ -111,10 +110,10 @@ test("slotBlocks: lines slots of one block print together, a run splits them", (
       100,
     ),
     [
-      { header: ASSISTANT_HEADER, body: "x\ny" },
-      { header: ASSISTANT_HEADER, body: "[Read 1 file]" },
-      { header: ASSISTANT_HEADER, body: "z" },
-      { header: ASSISTANT_HEADER, body: "w" },
+      { speaker: "assistant", body: "x\ny" },
+      { speaker: "assistant", body: "[Read 1 file]" },
+      { speaker: "assistant", body: "z" },
+      { speaker: "assistant", body: "w" },
     ],
   );
 });
@@ -134,6 +133,6 @@ test("slotBlocks: a pending call that declines prints its lines in its message's
     blockId: 0,
   };
   assert.deepEqual(slotBlocks([lines("x", 0), declining], 100), [
-    { header: ASSISTANT_HEADER, body: "x\n[Read: a.ts → error]\n⤷ boom" },
+    { speaker: "assistant", body: "x\nRead(a.ts)\n✗  boom" },
   ]);
 });

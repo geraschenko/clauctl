@@ -61,6 +61,9 @@ export const DEFAULT_SOURCE: PolicySource = [
   { pattern: ANY, level: "collapsed" },
   plain({ kind: "prompt" }, "expanded"),
   plain({ kind: "injected" }, "expanded"),
+  // A command's words show in full, as prompts do; its output by `*`.
+  plain({ kind: "slashCommand" }, "expanded"),
+  plain({ kind: "bashInput" }, "expanded"),
   plain({ kind: "assistantText" }, "expanded"),
   plain({ kind: "thinking" }, "expanded"),
   plain({ kind: "interrupt" }, "one-line"),

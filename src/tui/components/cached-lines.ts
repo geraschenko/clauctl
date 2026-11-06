@@ -10,14 +10,38 @@
 import { type Component } from "@earendil-works/pi-tui";
 
 function sameKey(
-  previous: readonly unknown[] | undefined,
+  previous: readonly unknown[],
   current: readonly unknown[],
 ): boolean {
   return (
-    previous !== undefined &&
     previous.length === current.length &&
     previous.every((value, index) => Object.is(value, current[index]))
   );
+}
+
+/**
+ * One cached value, recomputed only when its key changes; repeat reads
+ * return the cached value by reference. Lets a component share one
+ * rendering between its lines and another reader.
+ */
+export class Memo<Value> {
+  private cached?: { readonly key: readonly unknown[]; readonly value: Value };
+
+  /** `key`: every input `compute` reads (the width included),
+   *  shallow-compared with Object.is. */
+  get(key: readonly unknown[], compute: () => Value): Value {
+    const cached = this.cached;
+    if (cached !== undefined && sameKey(cached.key, key)) {
+      return cached.value;
+    }
+    const value = compute();
+    this.cached = { key, value };
+    return value;
+  }
+
+  clear(): void {
+    this.cached = undefined;
+  }
 }
 
 /**
@@ -26,9 +50,7 @@ function sameKey(
  * repeat renders are identity-stable (the contract tests assert this).
  */
 export abstract class CachedLinesComponent implements Component {
-  private cachedKey?: readonly unknown[];
-  private cachedWidth?: number;
-  private cachedLines?: string[];
+  private readonly lines = new Memo<string[]>();
 
   /** Every mutable input computeLines reads, shallow-compared with
    *  Object.is. Immutable-input components return []. */
@@ -39,20 +61,12 @@ export abstract class CachedLinesComponent implements Component {
   /** Force a recompute even with an unchanged key (external state such as
    *  terminal capabilities may have changed). */
   invalidate(): void {
-    this.cachedLines = undefined;
+    this.lines.clear();
   }
 
   render(width: number): string[] {
-    const key = this.cacheKey();
-    if (
-      this.cachedLines === undefined ||
-      this.cachedWidth !== width ||
-      !sameKey(this.cachedKey, key)
-    ) {
-      this.cachedLines = this.computeLines(width);
-      this.cachedWidth = width;
-      this.cachedKey = key;
-    }
-    return this.cachedLines;
+    return this.lines.get([width, ...this.cacheKey()], () =>
+      this.computeLines(width),
+    );
   }
 }

@@ -1,14 +1,13 @@
 import type { RenderAssistant, ToolResult } from "../element/index.ts";
-import type { Style } from "../style/index.ts";
 import { blockElementKind } from "./element-kind.ts";
 import type { RenderableElement } from "./renderable-element.ts";
 import { markdownTextView, thinkingView } from "./text-view.ts";
-import { toolViewFor } from "./tool-view/index.ts";
+import { renderTool } from "./tool-element-view.ts";
+import type { PresentationContext } from "./element-rendering.ts";
 
 export interface AssistantRenderableElementContext {
   readonly cwd: string | undefined;
-  readonly maxChars: number;
-  readonly style: Style;
+  readonly presentationContext: PresentationContext;
   /** The message's thinking duration (its timestamp delta); its first
    *  thinking block carries it, so a run line counts it once. */
   readonly thinkingSeconds?: number;
@@ -23,7 +22,7 @@ export function assistantRenderableElements(
   rendered: RenderAssistant,
   context: AssistantRenderableElementContext,
 ): RenderableElement[] {
-  const { maxChars } = context;
+  const { presentationContext } = context;
   const firstThinking = rendered.content.findIndex(
     (block) => block.type === "thinking",
   );
@@ -35,19 +34,32 @@ export function assistantRenderableElements(
           const thinkingSeconds =
             index === firstThinking ? context.thinkingSeconds : undefined;
           return thinkingView.render(block.thinking, level, {
-            maxChars,
+            ...presentationContext,
             ...(thinkingSeconds === undefined ? {} : { thinkingSeconds }),
           });
         }
         case "text":
-          return markdownTextView.render(block.text, level, { maxChars });
-        case "toolCall":
-          return toolViewFor(block.name).render(
-            block.arguments,
+          return markdownTextView.render(
+            block.text,
             level,
-            { cwd: context.cwd, style: context.style, toolName: block.name },
-            context.resultOf(block.id),
+            presentationContext,
           );
+        case "toolCall": {
+          const result = context.resultOf(block.id);
+          return renderTool(
+            {
+              kind: "tool",
+              toolCallId: block.id,
+              apiMessageFacts: undefined,
+              call: { name: block.name, input: block.arguments },
+              cwd: context.cwd,
+              ...(result !== undefined && { result }),
+              hookOutputs: [],
+            },
+            level,
+            presentationContext,
+          );
+        }
       }
     },
   }));

@@ -8,8 +8,11 @@ import type { HookOutputKind } from "../../core/session/hook-output.ts";
 export type ElementKind =
   /** Prompt and contextTag views. */
   | { readonly kind: "prompt" }
-  /** slashCommand, bashInput and their output views. */
-  | { readonly kind: "command" }
+  /** A user's commands and their output, one kind per part. */
+  | { readonly kind: "slashCommand" }
+  | { readonly kind: "slashCommandOutput" }
+  | { readonly kind: "bashInput" }
+  | { readonly kind: "bashOutput" }
   | { readonly kind: "assistantText" }
   | { readonly kind: "thinking" }
   | { readonly kind: "compactSummary" }
@@ -71,5 +74,5 @@ export function userTurnPartElementKind(
   if (part.kind === "prompt" || part.kind === "contextTag") {
     return { kind: textKind };
   }
-  return { kind: "command" };
+  return { kind: part.kind };
 }

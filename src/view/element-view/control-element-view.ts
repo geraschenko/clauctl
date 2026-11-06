@@ -1,28 +1,24 @@
-import { oneLinePrefix, truncateText } from "../../core/generated/text.ts";
 import type { ControlElement } from "../element/index.ts";
+import { oneLineClip } from "../style/index.ts";
 import type { ShownLevel } from "./expansion-level.ts";
-import type { TextRendering } from "./view-rendering.ts";
+import {
+  type PresentationContext,
+  singleLineRendering,
+  type ElementRendering,
+} from "./element-rendering.ts";
 
-/** `[model: a -> b]`, `[queued: …]` and the like as the header at every
- *  level, one line within `maxChars`, cut inside its brackets; coalesced
+/** `[model: a -> b]`, `[queued: …]` and the like as one line at every
+ *  level within the width, cut inside its brackets; coalesced
  *  declines to one-line. */
 export function renderControl(
   element: ControlElement,
   level: ShownLevel,
-  maxChars: number,
-): TextRendering {
+  context: PresentationContext,
+): ElementRendering {
   const { label, text } = controlParts(element.control);
-  const room = maxChars - `[${label}: ]`.length;
-  const header = `[${label}: ${truncateText(oneLinePrefix(text, room), room)}]`;
-  switch (level) {
-    case "coalesced":
-    case "one-line":
-      return { level: "one-line", header, nextLevelShowsMore: false };
-    case "collapsed":
-      return { level, header, body: [], nextLevelShowsMore: false };
-    case "expanded":
-      return { level, header, body: [] };
-  }
+  const room = Math.max(1, context.width - `[${label}: ]`.length);
+  const line = `[${label}: ${oneLineClip(text, room)}]`;
+  return singleLineRendering(line, level);
 }
 
 function controlParts(control: ControlElement["control"]): {

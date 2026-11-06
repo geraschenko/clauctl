@@ -101,8 +101,8 @@ Each presentation takes these in its step (format: 3, tree: 4, TUI: 5).
   `format`'s `[error: …]` and the tree header's `(reason)` go.
 - **Redacted thinking.** A thinking block with empty text (signature
   only, or a `redacted_thinking` block) shows where today it is
-  dropped: its header gives the token count, its body reads only
-  `(text redacted)`.
+  dropped: one line, `Thought for N tokens (text redacted)`, at every
+  level but coalesced.
 - **Thinking amounts.** Headers read `Thought for 1234 tokens (5s)`,
   the seconds the block's own (its record's timestamp delta), omitted
   when they floor to 0 (claude shows a sub-second duration as `1s`); in
@@ -377,80 +377,110 @@ abnormal). Two consequences:
 ### The element view (src/view/element-view/element-view.ts, new)
 
 ```ts
-/** What a presentation decides about rendering besides the level. */
+/** What a presentation decides about rendering besides the level
+ *  (element-rendering.ts; element-view.ts re-exports it). */
 export interface PresentationContext {
   readonly style: Style;
-  /** Bounds text views' one-line header scans (Infinity: the sink cuts;
-   *  `format`: DEFAULT_FORMAT_WIDTH). Tool lines are cut by the sink
-   *  (`format`'s `maxToolArgChars` in `elementOutput`), as today. */
-  readonly maxChars: number;
+  /** Columns left after the sink's gutter; views wrap or cut every line
+   *  to it (below 1 counts as 1). */
+  readonly width: number;
+  /** Render markdown with it (the TUI); undefined prints it raw. */
+  readonly markdownTheme: MarkdownTheme | undefined;
+  /** OSC 8 links on a call's path (the TUI on a capable terminal). */
+  readonly hyperlinks: boolean;
+  /** Appended to the last line when the next level shows more or the
+   *  view cut (the TUI's `ctrl+o to expand`); absent elsewhere. */
+  readonly expandHint?: string;
 }
 
-/** The elements whose views render a text header. */
+/** The elements whose views are not a tool's. */
 export type TextElement = Exclude<Element, ToolElement | ToolResultElement>;
 
 /** Every element's view, chosen by the element's kind (a tool's by its
  *  call's name). */
 export interface ElementView {
-  render(element: ToolElement | ToolResultElement, level: ShownLevel,
-    context: PresentationContext): ToolRendering;
-  render(element: TextElement, level: ShownLevel,
-    context: PresentationContext): TextRendering;
   render(element: Element, level: ShownLevel,
-    context: PresentationContext): ToolRendering | TextRendering;
+    presentationContext: PresentationContext): ElementRendering;
 }
-// An overloaded function declaration exported as `{ render }`, as
-// user-turn-part-view.ts does: an arrow or method literal returning the
-// union does not satisfy the first two overloads.
 export const elementView: ElementView;
 ```
 
-`ToolView<A>` (tool-view.ts) gains:
+`ToolView<A>` (tool-view.ts) is:
 
 ```ts
-/** The result shown apart from its call, without repeating the call.
- *  Default (`resultRendering`): the tree's result row, a result
- *  summary header over the result blocks. */
-renderResult?(args: A, result: ToolResult, level: ShownLevel,
-  context: ToolViewContext): ToolRendering;
+/** The call: at coalesced its clause; at one-line `Name(arg) →
+ *  outcome`; above it the call's lines and its call detail. */
+render(args: A, level: ShownLevel, context: ToolViewContext,
+  result?: ToolResult): PartRendering;
+/** The result's paragraphs above one-line, without a gutter. */
+renderResult(args: A, result: ToolResult,
+  level: Exclude<ShownLevel, "coalesced" | "one-line">,
+  context: ToolViewContext): ResultPartRendering;
+/** The call's argument as the permission dialog presents it, paths
+ *  relative to `cwd`. */
+callArg(args: A, cwd: string | undefined): string | undefined;
+readonly hiddenWhilePending?: true;
 ```
 
-- The presentation context is only style and `maxChars`; everything
-  else (cwd, `thinkingSeconds`) is element data. The element view builds
-  a `ToolViewContext` from the element's `cwd`, the context's style and
-  the call's name.
-- A `tool` element renders through `toolViewFor(call.name).render(input,
-  level, …, result)`, then each hook context as a `"hookContext"` block
-  from one shared hook-context block function, which also renders a
-  `hookAdditionalContext` element. At coalesced with allow feedback the
-  `tool` view declines to collapsed (unreachable through `elementLevel`;
-  kept so the view is total).
-- A `toolResult` element renders through `renderResult`, or its default.
-- `compactBoundary`, `control` and `other` get text views (today inline
-  in the TUI component and entry views); the other elements use the
-  existing text, user-turn-part and attachment views.
-- The TUI reads `toolViewFor(call.name).hiddenWhilePending` and
-  `.headerLink` directly: TUI affordances (a dialog presents a pending
-  call; an OSC 8 link), not renderings, so they stay off `ElementView`.
+- The presentation context holds only what the sink decides (style,
+  width, markdown theme, hyperlinks, the expand hint); everything else
+  (cwd, `thinkingSeconds`) is element data. The element view builds a
+  `ToolViewContext extends PresentationContext {cwd, toolName}` from
+  the element.
+- Inside tool-view/, each view is a `ToolLayoutView` whose `render`
+  returns a `ToolLayoutRendering` (a `ToolHeader` and `ToolBlock`s, each
+  naming its part: `call`, `result` or `resultHang`); one wrapper builds
+  the public `ToolView` from it.
+  `callLines` draws the call in claude's look (`Bash(ls -la)`, `→
+  outcome` at one-line, the OSC 8 link under `hyperlinks`). `ToolHeader`
+  is private to tool-view/.
+- A `tool` element renders through `renderTool` (tool-element-view.ts),
+  the only place a call joins its result and hook outputs: the call's
+  lines; each result paragraph behind `⤷` and two spaces with a 3-column
+  hang (`✗`, error-styled, for an error result below expanded); then
+  each hook output behind a grey `⤷`. The parts return
+  `PartRendering {rendering, nextLevelShowsMore}` without the hint, and
+  `renderTool` appends one hint at the end. At coalesced with allow
+  feedback it declines to collapsed (unreachable through
+  `elementLevel`; kept so the view is total).
+- A `toolResult` element renders through `renderToolResult`: at
+  one-line the call's one-line rendering with the result; above it the
+  result's paragraphs, the first one's gutter left to the sink.
+- `compactBoundary`, `control` and `other` get views of their own; the
+  other elements use the text, user-turn-part and attachment views.
+- The TUI reads `toolViewFor(call.name).hiddenWhilePending` directly: a
+  TUI affordance (a dialog presents a pending call), not a rendering, so
+  it stays off `ElementView`.
+- Markdown renders in src/view/style/markdown.ts (`markdownLines`), the
+  only importer of pi-tui's `Markdown`.
 
-### Renderings (src/view/element-view/view-rendering.ts)
+### Renderings (src/view/element-view/element-rendering.ts)
 
-- The stop mark is part of the header. The element view starts the
-  header of an element whose message stopped abnormally (from
-  `apiMessageFacts`, text and tool elements alike) with the raw reason in
-  brackets, `[max_tokens]`, styled red and bold through the context's
-  style; the mark counts against `maxChars` and is never cut. A
-  rendering with no header at its level (text at collapsed and
-  expanded) gets the mark alone as its header; `TextRendering`'s doc
-  allows that header. Text sinks draw headers as they do today. A tool
-  header has no string to prefix: `ToolHeader` gains `stopMark?: string`
-  (styled), which the tool-header sinks (`format`'s tool lines, the
-  tree's header parts, the TUI header line) print first, and
-  `oneLineHeader` reserves its width so it is never cut (Anton,
-  2026-10-30).
-- `ViewBlock.kind` gains `"hookContext"`: a hook's added context. Only
-  allow feedback (the user's words) sets `isConversation`, so sinks
-  never cut it; any other hook's context is cut like a result.
+- `ElementRendering` is finished lines, wrapped or cut to the context's
+  width, styled, markdown rendered, without a gutter:
+
+  ```ts
+  export type ElementRendering =
+    | { readonly level: "coalesced"; readonly coalescedClause: CoalescedClause }
+    | { readonly level: "one-line"; readonly lines: readonly [string] }
+    | { readonly level: "collapsed" | "expanded";
+        readonly lines: readonly string[] };
+  ```
+
+  A summary (a call's line, `Thought for N tokens`) is the first line.
+  A view appends its own expand hint; the rendering carries no
+  `nextLevelShowsMore`.
+- The stop mark begins the first line. The element view starts the
+  first line of an element whose message stopped abnormally (from
+  `apiMessageFacts`, text and tool elements alike) with the raw reason
+  in brackets, `[max_tokens]`, styled red and bold through the context's
+  style; the view renders narrower by the mark, so it is never cut. A
+  rendering with no summary line (text at collapsed and expanded) gets
+  the mark as a line of its own. `renderTool` prefixes the mark to the
+  call's first line and indents its later lines by it.
+- A hook output renders as grey lines (`hookOutputLines`). Only allow
+  feedback (the user's words) is never cut; any other hook's output is
+  cut like a result.
 - `CoalescedClause` gains `amountKey?: string`: amounts with equal keys
   count once in a merge. The element view's thinking clause sets it to
   its message id and its amount to the message's thinking token count
@@ -459,9 +489,9 @@ renderResult?(args: A, result: ToolResult, level: ShownLevel,
   phrase, so `coalescedLine` changes in step 2 without changing the
   closure paths' seconds clauses. Its doc names thinking's amount as
   tokens once step 5 removes the seconds clause.
-- `ViewRendering`'s doc states that a rendering is at the level asked
+- `ElementRendering`'s doc states that a rendering is at the level asked
   for, or higher when the view declines, never lower.
-- `HeaderedLevel` (expansion-level.ts): `Exclude<ShownLevel,
+- `LinesLevel` (expansion-level.ts): `Exclude<ShownLevel,
   "coalesced">`, as in step-4-structure.md.
 
 ### Thinking
@@ -475,10 +505,12 @@ figure; `(Ns)` is the element's `thinkingSeconds`, floored. Without
 `thinkingSeconds`, or when it floors to 0, the `(Ns)` is (a message's
 later entries follow its first at once, so only its first block shows a
 duration). Display never uses `output_tokens`.
-When `text` is empty the body reads only `(text redacted)`; the figure
-is only in the header. Its coalesced clause's phrase gives tokens only
-(`amountKey` above). `TextRendering`'s doc allows thinking's header at
-collapsed.
+At one-line it reads `(Thought for N tokens) text…`, the text on one
+line cut to the width (`(Thought for Ns)` or `(Thought)` without
+`thinking_tokens`). When `text` is empty it is one line at every level
+but coalesced: the header and `(text redacted)`. Its coalesced clause's
+phrase gives tokens only (`amountKey` above). At collapsed and expanded
+the header is the rendering's first line.
 
 The closure paths keep `thinkingView`, `TextViewContext.thinkingSeconds`
 and the seconds phrase (`thinkingPhrase`, thinking-phrase.ts) until
@@ -524,15 +556,20 @@ export function userMessageElements(
   `elementOutput` as in step-4-structure.md, total over `Element`:
 
   ```ts
-  export function elementOutput(element: Element, level: HeaderedLevel,
-    maxToolArgChars: number): ElementOutput & { readonly kind: "lines" };
+  export function elementOutput(element: Element, level: LinesLevel,
+    width: number): ElementOutput & { readonly kind: "lines" };
   export function elementOutput(element: Element, level: ShownLevel,
-    maxToolArgChars: number): ElementOutput;
+    width: number): ElementOutput;
   ```
 
-  It renders with plain style and `maxChars` DEFAULT_FORMAT_WIDTH.
-- src/format/message-run.ts: `FormatBlock`, `ASSISTANT_HEADER`,
-  `holdsPendingCall`, `SlotRelease`, `releaseSlots` and `slotBlocks` as
+  It renders every element through `elementView` with
+  `formatContext(width)`: plain style, `format`'s width
+  (the `width` option, `--width`), markdown raw, no links, no hint. A user
+  command's output goes behind `⤷` through `placedUserTurnPart`.
+- src/format/message-run.ts: `FormatBlock {speaker, body}` (every block
+  has a `Speaker`, src/format/speaker.ts: `user` for what the user typed
+  and a command's output, `assistant` otherwise; a header prints when the
+  speaker changes), `holdsPendingCall`, `SlotRelease`, `releaseSlots` and `slotBlocks` as
   in step-4-structure.md; `PendingCallSlot.element` is a `ToolElement`
   (element.ts); `assistantSlots` takes the message's elements:
 
@@ -541,7 +578,7 @@ export function userMessageElements(
     blockId: number, options: MessageFormatOptions): RunSlot[];
   ```
 
-- src/format/sdk-message.ts: `eventsLevel(policy, kind): HeaderedLevel`
+- src/format/sdk-message.ts: `eventsLevel(policy, kind): LinesLevel`
   as in step-4-structure.md.
 - src/view/element-view/run-segments.ts (step 1): `RunSegment` and
   `runSegments` as in step-4-structure.md; `isCoalescedRun` moves there.
@@ -560,11 +597,21 @@ export function userMessageElements(
    `levelOf`: the tree, the policy; the TUI, `transcriptLevel` (policy
    plus toggles); `format events`, the policy raised to at least
    one-line (`eventsLevel`, hidden included).
-3. **Rendering.** `elementView.render(element, level, context)`.
+3. **Rendering.** `elementView.render(element, level, context)`, with
+   one `PresentationContext` per render from the sink: the TUI's
+   `ANSI_STYLE`, `width - 2`, the markdown theme, the terminal's
+   hyperlinks and `ctrl+o to expand`; `format`'s plain style and width,
+   no theme, links or hint; the tree's style and text column less its
+   nesting indent, no theme, links or hint.
 
-Then the presentation lays the renderings out: TUI components; `format`
-blocks (`runSegments` over consecutive clauses, and the release rule in
-`format messages`, the only append-only presentation); tree rows.
+Then the presentation places the lines; it never wraps, cuts, prefixes
+or styles them. It adds its gutter on the first line and indents the
+rest by the gutter's width (the TUI's `▸`, `●` or `❯` band; the tree's
+glyph column; none in `format messages`; `⤷`/`✗` for a standalone
+result in `format events` and the tree), orders them, and merges
+coalesced runs: TUI components; `format` blocks (`runSegments` over
+consecutive clauses, and the release rule in `format messages`, the
+only append-only presentation); tree rows.
 
 ### Grouping per presentation
 
@@ -575,8 +622,10 @@ blocks (`runSegments` over consecutive clauses, and the release rule in
   hook context a `hookAdditionalContext` element. The call and result
   take the call's `tool(name)` level; a hook context its own key. Events
   loses the result chunk's repeated call header.
-- The tree also groups per entry: a row joins its elements' one-line
-  headers and their bodies (entry views).
+- The tree also groups per entry: an entry view returns `EntryRendering
+  {lines}`, its shown elements' lines in order. The row's text is the
+  first line, the rest nests beneath; an empty rendering shows `(no
+  content)`.
 - The allow-feedback raise covers what each presentation groups: the
   whole tool (result included) in the TUI, only the hook context row in
   the tree. `format` never sees hook contexts (attachments are not
@@ -584,9 +633,8 @@ blocks (`runSegments` over consecutive clauses, and the release rule in
 
 ### The stop mark
 
-The mark is in the header (Renderings), so every sink shows it where it
-shows the header: `format` on the header line, the tree in the
-element's part of `headerParts`, the TUI on the header line.
+The mark begins the rendering's first line (Renderings), so every sink
+shows it without code of its own.
 
 Live frames carry `stop_reason: null`, so the mark appears when the
 entry is written.
@@ -597,7 +645,7 @@ entry is written.
 builds `assistantElements` and appends `assistantSlots`; per element at
 `elementLevel(element, policyLevelOf)`: hidden adds nothing; a tool at
 coalesced adds a pending slot; otherwise `elementOutput(element, level,
-maxToolArgChars)` adds a clause slot or a lines slot (a tool's awaiting
+width)` adds a clause slot or a lines slot (a tool's awaiting
 its result). Then `release()` as in step-4-structure.md.
 
 - A result (from a user record) joins its call's `tool` element as
@@ -623,8 +671,7 @@ through `renderResult`.
 
 - **Tree** (step 4): `entryElements(entry, content, toolCalls):
   Element[]` (hook contexts as `hookAdditionalContext` elements, results
-  as `toolResult`); entry views keep glyph, size and their header
-  composition; `shown` filters by `elementLevel`; `elementsBody` takes
+  as `toolResult`); entry views keep glyph and size; `shown` filters by `elementLevel`; `elementsBody` takes
   `Element[]` and a `PresentationContext`. An entry without elements
   counts as one element of its default kind: an assistant message with
   no blocks ("(no content)"), all-redacted thinking, a results entry
@@ -1011,6 +1058,112 @@ capture how the claude CLI shows image and document results.
   `hookAdditionalContext.hookName`; linked to a call only when `toolUseId` names one;
   the raise for allow feedback only. The SPEC's Open lists what waits.
 
+## Step 4 derisk (Anton, 2026-11-06)
+
+Step 4 splits: 4a reshapes renderings, 4b moves the tree onto elements.
+Each gets a spec under elements-as-data/; 4a has a usage sketch.
+
+**4a: renderings without headers.**
+
+- `ViewRendering` loses `header` and its type parameter. A tool view
+  renders finished text: `ToolHeader` becomes the tool views' internal
+  input to `oneLineHeader`, and the view cuts to
+  `PresentationContext.maxChars`. The header link joins `style` and
+  `maxChars` as a context field. The shape:
+  `coalesced {coalescedClause} | one-line {line, nextLevelShowsMore} |
+  collapsed {blocks, nextLevelShowsMore} | expanded {blocks}`.
+  Summaries ("Thought for N tokens", a call's line) are first blocks;
+  the stop mark prefixes the first line.
+- Calls and results: every presentation renders a call and a result
+  apart; the TUI and `format messages` place the result right after its
+  call. `ToolView` keeps `render` and `renderResult`, and `renderTool`
+  (tool-element-view.ts) joins them, so no view can break the rule:
+  - at coalesced and one-line, `render(input, level, ctx, result)` (the
+    outcome on the call's line: `[Edit a.ts → +3 -1]`, AskUserQuestion's
+    answers);
+  - above one-line, `render` without the result, then `renderResult`'s
+    blocks.
+
+  A result has no header. `renderResult`'s default at one-line is today's
+  tree result row (the call view's one-line with the result), which
+  supersedes D5 (Anton: results sit right after their calls in the
+  tree, `format entries` and `format events`).
+- Views leave empty output empty. The sinks decide: the tree row shows
+  `(no content)`, the TUI shows nothing.
+- Why the header field went: the only sink that needed it apart was the
+  tree, joining elements' headers into one row. Counted in
+  ~/.claude/projects (1193 files): 111 of 521,599 assistant entries have
+  more than one block, 101 of them from CLI 2.1.126 (one has 3
+  tool_use). User turns often have several parts (a local command's
+  caveat, `<bash-input>`, `<bash-stdout>`).
+- Accepted changes: (a) a collapsed tree result row's text is the
+  output's first line, not `[Read: ok]` / `12 lines`; (b) a row with
+  several elements no longer joins them: the first element's line is the
+  row, and the rest nest beneath.
+
+Superseded by the sketch (elements-as-data/step-4a.sketch.ts): first
+blocks, `maxChars` and `nextLevelShowsMore` above; a rendering is
+finished lines.
+
+**4a reader survey (2026-11-06).** Where each sink's layout lives today,
+so the spec can say where it moves:
+
+- tool-execution.ts (TUI) owns the call look: `▸ Name(arg)` wrapped to
+  2 lines (`wrapHeaderArg`, `…)`), the description header with the arg
+  line beneath, the OSC 8 link (`headerLink`, `getCapabilities()`), the
+  glyph's colour from the result state, `resultBlockLines` (`⤷`, the
+  5-column hang, error style collapsed, truncate collapsed except
+  conversation), hook contexts as grey ⤷ blocks (strings from
+  transcript.ts via `hookContextDisplayText`, not `HookOutput`s), and
+  the expand hint (`withExpandHint`, on `nextLevelShowsMore` or a cut).
+  It reads `ToolHeader.name/description/arg`, not `stopMark`/`outcome`.
+- assistant-message.ts renders text and thinking blocks with pi-tui's
+  `Markdown` (theme `getMarkdownTheme()`, thinking grey italic), pad 2,
+  and draws the `●` gutter itself (`withClaudeLayout`); its thinking
+  label and stop notices are its own (step 5).
+- user-message.ts / user-command.ts: the `❯` band, inline markdown
+  styling (`styleInlineMarkdown`), `resultBlockLines` for command output,
+  the hint on `renderingNextLevelShowsMore`. attachment.ts: grey lines
+  indented 2.
+- permission-views.ts reads `renderingHeader(…one-line…)?.arg`.
+- compact-summary.ts and question-prompt.ts use `Markdown` without views.
+- format: `toolRenderingLines` (tool-text.ts) brackets via
+  `oneLineHeader` and nests with `blockLines` (`⤷`, 2-space indent),
+  cutting collapsed non-conversation lines; element-output.ts cuts text
+  headers. The tree: entry views join headers (`elementsBody`,
+  `joinedHeader`), `rowMessage` wraps body lines (`wrapTextWithAnsi`).
+- `getMarkdownTheme()` (tui/theme.ts) depends only on pi-tui's types and
+  a fixed palette, so it can move to src/view/style. src/view already
+  imports pi-tui (`visibleWidth`, `wrapTextWithAnsi`); no rule mentions
+  pi-tui.
+- The parity captures (scripts/tui-parity/out/_.clauctl._) recapture for
+  free, so "TUI output unchanged" is checkable.
+
+**4b: the tree on elements.**
+
+- The row's text is the first line of the entry's rendering; the rest
+  nests beneath. `EntryView<C>` keeps only `glyph(content)` and
+  `size(entry, content)`; the generic code in shown-entry.ts does the
+  rest.
+- `EntryContent`'s assistant variant carries the narrowed `BetaMessage`
+  in place of `RenderAssistant`, `thinkingOnly` and
+  `abnormalStopReason`. The TUI's `entryContent` callers call
+  `renderAssistant` until step 5, which deletes it.
+- `entryElements(entry, content, callOf, …)` in element-builders.ts
+  builds the entry's elements, and the predecessor's timestamp is one of
+  its inputs. Thinking seconds are an input fact: a record's timestamp
+  minus its predecessor's (in session entries, the parent). Whoever
+  walks the entries supplies it.
+- An entry with no elements gets an empty element of its default kind:
+  an `AssistantTextElement` with empty text, or a `ToolResultElement`
+  with `UNKNOWN_TOOL_CALL` (id-less blocks).
+- `ShownEntry { entry, glyph, size, elements }`, holding the shown
+  elements, and `elementsBody(elements, levelOf, presentationContext)`.
+  Deleted: `RenderableElement`, `assistantRenderableElements`,
+  `toolKind`, `blockElementKind`. `elementKind` stops being exported.
+- Supersedes the "Steps 4–5" sketch in Data flow, whose hook-context
+  wording phase B already superseded (policy-keys.md).
+
 # WORK LOG
 
 **Instructions**: Update this section during each work session. Add new tasks, mark completed ones with [x], document decisions and problems encountered.
@@ -1246,8 +1399,36 @@ capture how the claude CLI shows image and document results.
         docs/specs/hook-events/policy-keys.md (committed 2026-11-05).
         This SPEC's Type design points to it rather than being rewritten
         (Anton): its hook-context wording is superseded there.
-- [ ] Step 4: tree entry views on elements.
-  - [ ] Write step 4's spec (elements-as-data/); derisk, approval.
+- [x] Step 4a: renderings without headers (IMPLEMENTATION IDEAS, "Step
+      4 derisk"). Implemented 2026-11-08; open items in step-4a.md
+      Tensions (format messages header rule, the tree's thinking row).
+  - [x] Usage sketch elements-as-data/step-4a.sketch.ts with a friction
+        list; type design approval. Drafted 2026-11-06; rewritten after
+        Anton's TDCs (ebd61931): a rendering is finished lines; one call
+        look everywhere; the view wraps, cuts, styles, renders markdown
+        (src/view the only markdown renderer; import rules change) and
+        appends the expand hint; `ViewBlock`, `nextLevelShowsMore`,
+        `maxChars` (now `width`) go. Awaiting Anton's review.
+        Approved 2026-11-07 with the gutter (F10–F12), `callArg`,
+        `markdownTheme` and the TUI tool component on `ToolElement`.
+  - [x] Write the spec (elements-as-data/step-4a.md); implement it.
+        Written and critiqued 2026-11-07; its Open questions resolved
+        with Anton 2026-11-08 (the hint across a join: `PartRendering`;
+        a one-line description call; the prompt's styling). Ready to
+        implement.
+- [ ] Step 4b: the tree on elements.
+  - [ ] Write the spec (elements-as-data/step-4b.md); approval.
+  - [ ] Settle in 4b's spec (Anton, 2026-11-08, review of step-4a.md):
+        the tree's size indicator is sink rendering today (dag-lines.ts
+        `nodeLineText` cuts the row's text and right-aligns
+        `EntryView.size`). Proposal: the generic entry rendering takes
+        an `EntryViewContext extends PresentationContext {includeSize}`
+        and puts the size at the right of the first line (the tree sets
+        it; other sinks don't).
+- [ ] Later, its own spec: the size as the tokens an entry adds to the
+      assistant's context, in place of bytes (for context surgery).
+      Sessions record no per-entry token count; usage deltas between
+      consecutive requests may give one (unverified).
   - [ ] Implement it: `RenderableElement` and
         `assistantRenderableElements` gone.
 - [ ] Step 5: TUI components on elements.

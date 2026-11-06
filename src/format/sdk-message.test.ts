@@ -46,11 +46,11 @@ test("events: a coalesced call prints its one-line header, its result the result
   const options = DEFAULT_MESSAGE_FORMAT_OPTIONS;
   assert.equal(
     formatSdkMessage(readCall, formatState, options),
-    "== assistant ==\n[Read: a.ts]",
+    "== assistant ==\nRead(a.ts)",
   );
   assert.equal(
     formatSdkMessage(readResult(false), formatState, options),
-    "[Read: ok]",
+    "Read(a.ts) → ok",
   );
 });
 
@@ -60,7 +60,7 @@ test("events: an error result prints at its call's level raised to one-line", ()
   formatSdkMessage(readCall, formatState, options);
   assert.equal(
     formatSdkMessage(readResult(true), formatState, options),
-    "[Read → error: boom]",
+    "Read(a.ts) → error: boom",
   );
 });
 
@@ -72,6 +72,6 @@ test("events: a hidden element prints at one-line", () => {
   };
   assert.equal(
     formatSdkMessage(readCall, formatState, options),
-    "== assistant ==\n[Read: a.ts]",
+    "== assistant ==\nRead(a.ts)",
   );
 });

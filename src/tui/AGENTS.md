@@ -36,7 +36,7 @@ match claude pixel-exactly where that would mean forking a pi component.
   cancels); conflicts land as `.rej` files for manual resolution against each
   file's intentional-differences list.
 - `theme.ts` intentionally exposes pi's theme call-site API (`theme.fg/bg/
-bold/italic/…`, `getMarkdownTheme`) over a fixed dark palette, so ported
+bold/italic/…`) over a fixed dark palette, so ported
   code keeps its pi shape verbatim. Extend the palette rather than changing
   the API.
 

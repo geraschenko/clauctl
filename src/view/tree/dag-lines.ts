@@ -31,9 +31,10 @@ export interface DagRow {
   readonly glyph: string;
   /** Right-aligned char count (formatSize); undefined or 0 shows none. */
   readonly size: number | undefined;
-  /** The row's message, given the width of its text column (`width` minus
-   *  the node line's graph): the label, then the lines below it at the same
-   *  column. Lines wider than `textWidth` are cut by `dagLineText`. */
+  /** The row's message, given the width of the node line's text column
+   *  (`width` minus the node line's graph and the size column): the label,
+   *  then the lines below it at the same column. Lines wider than their
+   *  room are cut by `dagLineText`. */
   readonly message: (textWidth: number) => readonly string[];
 }
 
@@ -108,7 +109,10 @@ function rowLines(
     } else if (prefixLine.kind === "node") {
       // -1: renderdag's separating space before the message.
       const textWidth =
-        width - visibleWidth(prefixLineText(prefixLine, row.glyph)) - 1;
+        width -
+        visibleWidth(prefixLineText(prefixLine, row.glyph)) -
+        1 -
+        sizeColumnWidth(row.size);
       const [label = "", ...rest] = row.message(Math.max(0, textWidth));
       lines.push(nodeLine(prefixLine, row, label));
       pending = rest;
@@ -251,20 +255,32 @@ export function dagLineText(
     : text;
 }
 
+/** The size text on a node line; undefined when it shows none. */
+function sizeText(size: number | undefined): string | undefined {
+  return size === undefined || size === 0 ? undefined : formatSize(size);
+}
+
+/** Columns the size takes at the end of a node line, its separating space
+ *  included. */
+function sizeColumnWidth(size: number | undefined): number {
+  const text = sizeText(size);
+  return text === undefined ? 0 : text.length + 1;
+}
+
 /** dagLineText's plain text of a node line. */
 function nodeLineText(
   line: Extract<DagLine, { kind: "node" }>,
   width: number,
 ): string {
   const text = `${line.graphBeforeGlyph}${line.glyph}${line.graphAfterGlyph} ${line.label}`;
-  if (line.size === undefined || line.size === 0) {
+  const size = sizeText(line.size);
+  if (size === undefined) {
     return truncateText(text, width).trimEnd();
   }
-  const sizeText = formatSize(line.size);
-  const textWidth = width - sizeText.length - 1;
+  const textWidth = width - sizeColumnWidth(line.size);
   if (textWidth <= 0) {
-    return sizeText.padStart(width);
+    return size.padStart(width);
   }
   const label = truncateText(text, textWidth).trimEnd();
-  return `${padEndCodePoints(label, textWidth)} ${sizeText}`;
+  return `${padEndCodePoints(label, textWidth)} ${size}`;
 }

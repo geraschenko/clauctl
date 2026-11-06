@@ -11,17 +11,14 @@ import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import type {
   ElementKind,
   ExpansionLevel,
-  ViewBlock,
   PresentationContext,
 } from "../element-view/index.ts";
 import type { EntryContent } from "../element/index.ts";
 
-/** An entry's shown elements as a tree row and its body; its elements
- *  render each at its own level, so the rendering has none. */
+/** An entry's shown elements' lines in order; its elements render each
+ *  at its own level, so the rendering has none. */
 export interface EntryRendering {
-  readonly header: string;
-  readonly body: readonly ViewBlock[];
-  readonly nextLevelShowsMore: boolean;
+  readonly lines: readonly string[];
 }
 
 export interface EntryView<C extends EntryContent> {
@@ -41,12 +38,9 @@ export interface EntryView<C extends EntryContent> {
     toolCalls: ReadonlyMap<string, ToolCall>,
     levelOf: (elementKind: ElementKind) => ExpansionLevel,
   ): C | undefined;
-  /** `shown`'s elements at their levels: the header joins their one-line
-   *  headers; the body holds their blocks (elementsBody). Body lines are cut
-   *  to `maxChars` except expanded and conversation lines; the header is
-   *  cut too, and a sink that prefixes it (uuid, size column) cuts it
-   *  again. Reads the raw entry for its
-   *  cwd (tool headers abbreviate paths). */
+  /** `shown`'s elements' lines at their levels (elementsLines), each
+   *  view's at the context's width. Reads the raw entry for its cwd (tool
+   *  calls abbreviate paths). */
   render(
     entry: SessionEntry,
     shown: C,

@@ -3,7 +3,7 @@ import type { PresentationPolicy } from "../view/presentation-policy/index.ts";
 
 export interface MessageFormatOptions {
   presentationPolicy: PresentationPolicy;
-  maxToolArgChars: number;
+  width: number;
 }
 
 /** One line of `format events` input: tail's framing. (`format messages`

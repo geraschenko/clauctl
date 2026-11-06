@@ -59,7 +59,7 @@ test("uuid-less entries blank-pad the uuid column; a 0 size shows no column", ()
   );
 });
 
-test("assistant content renders thinking, tool calls and text", () => {
+test("an assistant entry prints its first element's line", () => {
   assert.equal(
     line({
       uuid: UUID,
@@ -73,10 +73,7 @@ test("assistant content renders thinking, tool calls and text", () => {
         ],
       },
     }),
-    withSize(
-      `${UUID_DISPLAY} assistant  [thinking] ... [Read] reading the parser`,
-      "21",
-    ),
+    withSize(`${UUID_DISPLAY} assistant  ...`, "21"),
   );
 });
 
@@ -98,9 +95,9 @@ test("tool results name their tool once trackToolCalls saw the call", () => {
     },
   };
   const toolCalls = new Map<string, ToolCall>();
-  assert.match(line(resultEntry, {}, toolCalls), / user {7}\[tool: ok!\] +3$/u);
+  assert.match(line(resultEntry, {}, toolCalls), / user {7}tool → ok! +3$/u);
   trackToolCalls(call, toolCalls);
-  assert.match(line(resultEntry, {}, toolCalls), / user {7}\[Read: ok!\] +3$/u);
+  assert.match(line(resultEntry, {}, toolCalls), / user {7}Read → ok! +3$/u);
 });
 
 test("bookkeeping types get concise summaries", () => {

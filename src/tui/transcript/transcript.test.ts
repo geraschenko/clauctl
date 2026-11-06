@@ -91,6 +91,11 @@ function renderedText(container: Container): string {
     .trim();
 }
 
+/** How many times `text` occurs in the rendered plain text. */
+function occurrences(container: Container, text: string): number {
+  return renderedText(container).split(text).length - 1;
+}
+
 function makeRenderer(presentationPolicy = DEFAULT_POLICY): {
   renderer: Transcript;
   container: Container;
@@ -191,7 +196,7 @@ test("append(user) renders prompt text unless the frame is a replay", () => {
 test("append(user) with no visible text renders nothing", () => {
   const { renderer, container } = makeRenderer();
   renderer.append(userMessage([{ type: "image", source: {} }]));
-  assert.equal(container.children.length, 0);
+  assert.equal(renderedText(container), "");
 });
 
 test("stream events drive a streaming component that the assistant message finalizes", () => {
@@ -224,15 +229,11 @@ test("stream events drive a streaming component that the assistant message final
   renderer.append(
     assistantFrame("s1", "msg_s", [{ type: "text", text: "final text" }]),
   );
-  const text = renderedText(container);
-  assert.match(text, /final text/);
-  assert.doesNotMatch(text, /partial/);
-  // The block's own item, then the (now empty) stream still open for the
-  // rest of the response.
-  assert.equal(container.children.length, 2);
+  // The block's own item; the stream, still open for the rest of the
+  // response, is now empty and draws nothing.
+  assert.equal(renderedText(container), "● final text");
   renderer.append(streamEvent({ type: "message_stop" }));
-  assert.equal(container.children.length, 1);
-  assert.match(renderedText(container), /final text/);
+  assert.equal(renderedText(container), "● final text");
 });
 
 test("each assistant frame of a response takes its block out of the stream, in order", () => {
@@ -263,15 +264,12 @@ test("each assistant frame of a response takes its block out of the stream, in o
   textBlock(1, "second partial");
   // Item for block 0 ahead of the stream rendering block 1.
   assert.match(renderedText(container), /first block[\s\S]*second partial/);
-  assert.equal(container.children.length, 2);
+  assert.equal(occurrences(container, "first block"), 1);
   renderer.append(
     assistantFrame("m2", "msg_m", [{ type: "text", text: "second block" }]),
   );
   renderer.append(streamEvent({ type: "message_stop" }));
-  const text = renderedText(container);
-  assert.match(text, /first block[\s\S]*second block/);
-  assert.doesNotMatch(text, /partial/);
-  assert.equal(container.children.length, 2);
+  assert.equal(renderedText(container), "● first block\n\n● second block");
 });
 
 test("a block's entry ahead of its frame leaves the stream open for the rest of the response", () => {
@@ -296,13 +294,12 @@ test("a block's entry ahead of its frame leaves the stream open for the rest of 
   renderer.appendEntry(
     assistantEntry("e1", "msg_e", [{ type: "text", text: "entry text" }]),
   );
-  // The entry's item, then the stream.
-  assert.equal(container.children.length, 2);
-  assert.doesNotMatch(renderedText(container), /partial/);
+  // The entry's item, then the stream, emptied of the entry's block.
+  assert.equal(renderedText(container), "● entry text");
   renderer.append(
     assistantFrame("e1", "msg_e", [{ type: "text", text: "entry text" }]),
   );
-  assert.equal(container.children.length, 2);
+  assert.equal(renderedText(container), "● entry text");
   renderer.append(
     streamEvent({
       type: "content_block_start",
@@ -312,7 +309,7 @@ test("a block's entry ahead of its frame leaves the stream open for the rest of 
   );
   assert.match(renderedText(container), /entry text[\s\S]*still streaming/);
   renderer.append(streamEvent({ type: "message_stop" }));
-  assert.equal(container.children.length, 1);
+  assert.equal(renderedText(container), "● entry text");
 });
 
 test("parent_tool_use_id routes content nested under the owning tool", () => {
@@ -322,14 +319,12 @@ test("parent_tool_use_id routes content nested under the owning tool", () => {
       { type: "tool_use", id: "task-1", name: "Task", input: {} },
     ]),
   );
-  const topLevelChildren = container.children.length;
   renderer.append(
     assistantMessage([{ type: "text", text: "subagent says hi" }], "task-1"),
   );
-  assert.equal(container.children.length, topLevelChildren);
-  // Collapsed, the subagent transcript hides behind the expand hint.
-  assert.doesNotMatch(renderedText(container), /subagent says hi/);
-  assert.match(renderedText(container), /\(ctrl\+o to expand\)/);
+  // Collapsed, the subagent transcript hides behind the Task's expand hint
+  // and adds nothing at the top level.
+  assert.equal(renderedText(container), "▸ Task\n  (ctrl+o to expand)");
   renderer.setToolsExpanded(true);
   assert.match(renderedText(container), /subagent says hi/);
 });
@@ -420,7 +415,7 @@ test("appendEntry skips meta and sidechain entries", () => {
       message: { role: "user", content: "sidechain noise" },
     }),
   );
-  assert.equal(container.children.length, 0);
+  assert.equal(renderedText(container), "");
 });
 
 test("appendEntry renders a queued_command attachment as the user turn it was; other attachments render nothing", () => {
@@ -432,8 +427,8 @@ test("appendEntry renders a queued_command attachment as the user turn it was; o
       attachment: { type: "queued_command", prompt: "also say QUEUED" },
     }),
   );
-  assert.match(renderedText(container), /❯ also say QUEUED/);
-  const rendered = container.children.length;
+  const rendered = renderedText(container);
+  assert.match(rendered, /❯ also say QUEUED/);
   renderer.appendEntry(
     sessionEntry({
       type: "attachment",
@@ -441,7 +436,7 @@ test("appendEntry renders a queued_command attachment as the user turn it was; o
       attachment: { type: "total_tokens_reminder" },
     }),
   );
-  assert.equal(container.children.length, rendered);
+  assert.equal(renderedText(container), rendered);
 });
 
 test("coalesced attachments join the run as their type, counted per type", () => {
@@ -495,7 +490,6 @@ test("appendEntry renders a hook_additional_context attachment once, under the t
       },
     }),
   );
-  const items = container.children.length;
   const hookEntry = sessionEntry({
     type: "attachment",
     uuid: "h1",
@@ -509,8 +503,8 @@ test("appendEntry renders a hook_additional_context attachment once, under the t
   });
   renderer.appendEntry(hookEntry);
   renderer.appendEntry(hookEntry);
-  assert.equal(container.children.length, items, "no item of its own");
   const text = renderedText(container);
+  assert.match(text, /^ {2}⤷ {2}zebra feedback$/mu, "no item of its own");
   assert.match(text, /^▸ Read\(\/tmp\/x\)$/mu, "unfolded");
   assert.doesNotMatch(text, /The user approved|PostToolUse/);
   assert.equal(text.split("zebra feedback").length, 2, "rendered once");
@@ -969,8 +963,9 @@ test("output entry with unknown parent renders standalone", () => {
       content: "<local-command-stdout>Login successful</local-command-stdout>",
     }),
   );
-  assert.equal(container.children.length, 2);
-  assert.match(renderedText(container), /Login successful/);
+  // Its own item: a blank line separates it from the command, unlike an
+  // attached output.
+  assert.equal(renderedText(container), "❯ /login\n\n  ⤷  Login successful");
 });
 
 test("/compact stdout attaches as the command's result line; 'No response requested.' is hidden", () => {
@@ -1008,6 +1003,26 @@ test("bash passthrough: \u276f ! command with unescaped collapsed output", () =>
   const lines = renderedText(container).split("\n");
   assert.equal(lines[0], "\u276f ! git show HEAD");
   assert.match(lines[1]!, /\u2937 {2}Author: A <a@b\.c>/u);
+});
+
+test("a command's empty output shows (no output)", () => {
+  const { renderer, container } = makeRenderer();
+  const command = userMessage(
+    "<command-name>/login</command-name><command-args></command-args>",
+  );
+  renderer.append(command);
+  renderer.appendEntry(
+    sessionEntry({
+      type: "system",
+      subtype: "local_command",
+      uuid: "login-output",
+      parentUuid: command.uuid,
+      content: "<local-command-stdout></local-command-stdout>",
+    }),
+  );
+  const lines = renderedText(container).split("\n");
+  assert.equal(lines[0], "\u276f /login");
+  assert.match(lines[1]!, /\u2937 {2}\(no output\)$/u);
 });
 
 // Render-once fixtures: the same assistant message as its query-stream
@@ -1123,13 +1138,11 @@ test("render-once: an assistant message renders once from whichever side arrives
   const frameFirst = makeRenderer();
   frameFirst.renderer.append(assistantFrame("a1", "msg_1", TEXT_A));
   frameFirst.renderer.appendEntry(assistantEntry("a1", "msg_1", TEXT_A));
-  assert.equal(frameFirst.container.children.length, 1);
   assert.equal(renderedText(frameFirst.container), "● reply A");
 
   const entryFirst = makeRenderer();
   entryFirst.renderer.appendEntry(assistantEntry("a1", "msg_1", TEXT_A));
   entryFirst.renderer.append(assistantFrame("a1", "msg_1", TEXT_A));
-  assert.equal(entryFirst.container.children.length, 1);
   assert.equal(renderedText(entryFirst.container), "● reply A");
 });
 
@@ -1137,13 +1150,12 @@ test("render-once: a compact boundary banners once from either side", () => {
   const frameFirst = makeRenderer();
   frameFirst.renderer.append(boundaryFrame("b1"));
   frameFirst.renderer.appendEntry(boundaryEntry("b1"));
-  assert.equal(frameFirst.container.children.length, 1);
+  assert.equal(occurrences(frameFirst.container, "context compacted"), 1);
 
   const entryFirst = makeRenderer();
   entryFirst.renderer.appendEntry(boundaryEntry("b1"));
   entryFirst.renderer.append(boundaryFrame("b1"));
-  assert.equal(entryFirst.container.children.length, 1);
-  assert.match(renderedText(entryFirst.container), /context compacted/);
+  assert.equal(occurrences(entryFirst.container, "context compacted"), 1);
 });
 
 test("stream ownership is the API message id: file A → message_start A → file B → frame A", () => {
@@ -1156,12 +1168,11 @@ test("stream ownership is the API message id: file A → message_start A → fil
   renderer.appendEntry(assistantEntry("b1", "msg_B", TEXT_B));
   assert.match(renderedText(container), /partial A/);
   assert.match(renderedText(container), /reply B/);
-  // A's frame takes its block out of its own stream, which stays open.
+  // A's frame takes its block out of its own stream, which stays open,
+  // empty, below A's and B's items.
   renderer.append(assistantFrame("a1", "msg_A", TEXT_A));
-  assert.equal(container.children.length, 3);
-  assert.doesNotMatch(renderedText(container), /partial A/);
+  assert.equal(renderedText(container), "● reply A\n\n● reply B");
   renderer.append(messageStop());
-  assert.equal(container.children.length, 2);
   assert.equal(renderedText(container), "● reply A\n\n● reply B");
 });
 
@@ -1172,12 +1183,12 @@ test("resolve with the frame's entry updates its item in place without re-creati
     { type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } },
   ];
   renderer.append(assistantFrame("a1", "msg_1", content));
-  const childrenBefore = container.children.length;
   renderer.resolve(
     "a1" as never,
     assistantEntry("a1", "msg_1", content, "max_tokens"),
   );
-  assert.equal(container.children.length, childrenBefore);
+  assert.equal(occurrences(container, "cut off"), 1);
+  assert.equal(occurrences(container, "Bash(ls)"), 1);
   assert.match(renderedText(container), /truncated before completion/);
 });
 
@@ -1239,20 +1250,20 @@ test("a compact summary renders once: the frame as its boundary's anchor, the en
   const frameFirst = makeRenderer();
   frameFirst.renderer.append(boundaryFrame("b1", "cs1"));
   frameFirst.renderer.append(summaryFrame("cs1"));
-  assert.equal(frameFirst.container.children.length, 2);
-  assert.match(renderedText(frameFirst.container), /Compacted/);
-  assert.doesNotMatch(renderedText(frameFirst.container), /❯/u);
+  const fromFrames = renderedText(frameFirst.container);
+  assert.equal(occurrences(frameFirst.container, "context compacted"), 1);
+  assert.equal(occurrences(frameFirst.container, "Compacted"), 1);
+  assert.doesNotMatch(fromFrames, /❯/u);
   frameFirst.renderer.appendEntry(boundaryEntry("b1", "cs1"));
   frameFirst.renderer.appendEntry(summaryEntry("cs1"));
-  assert.equal(frameFirst.container.children.length, 2);
+  assert.equal(renderedText(frameFirst.container), fromFrames);
 
   const entryFirst = makeRenderer();
   entryFirst.renderer.appendEntry(boundaryEntry("b1", "cs1"));
   entryFirst.renderer.appendEntry(summaryEntry("cs1"));
   entryFirst.renderer.append(boundaryFrame("b1", "cs1"));
   entryFirst.renderer.append(summaryFrame("cs1"));
-  assert.equal(entryFirst.container.children.length, 2);
-  assert.match(renderedText(entryFirst.container), /Compacted/);
+  assert.equal(renderedText(entryFirst.container), fromFrames);
 });
 
 test("a self-anchored boundary frame (no summary) expects none: the next user frame is a prompt", () => {
@@ -1315,8 +1326,7 @@ test("output-only frame then entry attaches the output once", () => {
       message: { role: "user", content: output },
     }),
   );
-  assert.equal(container.children.length, 1);
-  assert.equal(renderedText(container).match(/Login successful/g)?.length, 1);
+  assert.equal(renderedText(container), "❯ /login\n  ⤷  Login successful");
 });
 
 // Resolution fixtures (see file comment of transcript.ts: resolved part,
@@ -1338,7 +1348,8 @@ test("resolve: a frame's item moves into the resolved part and re-renders from i
     "a1" as never,
     assistantEntry("a1", "msg_1", TEXT_A, "max_tokens"),
   );
-  assert.equal(container.children.length, 2);
+  assert.equal(occurrences(container, "reply A"), 1);
+  assert.equal(occurrences(container, "reply B"), 1);
   assert.match(
     renderedText(container),
     /reply A[\s\S]*truncated before completion[\s\S]*reply B/,
@@ -1438,7 +1449,9 @@ test("resolve: an open stream stays pending and stops the prefix move; a file-on
     "a2" as never,
     assistantEntry("a2", "msg_2", TEXT_B, "max_tokens"),
   );
-  assert.equal(container.children.length, 3);
+  for (const text of ["reply A", "a steer", "reply B"]) {
+    assert.equal(occurrences(container, text), 1, text);
+  }
   assert.match(
     renderedText(container),
     /reply A[\s\S]*a steer[\s\S]*reply B[\s\S]*truncated before completion/,
@@ -1579,7 +1592,6 @@ test("resolve: a dequeue echo's user turn is replaced in place by its entry, kee
     content: "Login successful",
   } as unknown as SDKMessage);
   renderer.setToolsExpanded(true);
-  const childrenBefore = container.children.length;
   renderer.resolve(
     echo.uuid as never,
     sessionEntry({
@@ -1592,7 +1604,7 @@ test("resolve: a dequeue echo's user turn is replaced in place by its entry, kee
       },
     }),
   );
-  assert.equal(container.children.length, childrenBefore);
+  assert.equal(occurrences(container, "/login"), 1);
   const lines = renderedText(container).split("\n");
   assert.equal(lines[0], "❯ /login --sso");
   assert.match(lines[1]!, /Login successful/);
@@ -1621,8 +1633,7 @@ test("resolve: a steer's echo is replaced by its queued_command attachment under
       },
     }),
   );
-  assert.equal(container.children.length, 1);
-  assert.match(renderedText(container), /❯ also say QUEUED/);
+  assert.equal(occurrences(container, "❯ also say QUEUED"), 1);
   assert.doesNotMatch(renderedText(container), /QUEUD/);
 });
 
@@ -1638,9 +1649,8 @@ test("resolve: a merged run's echo is replaced by the entry's joined text", () =
       message: { role: "user", content: "first\nsecond\nthird" },
     }),
   );
-  assert.equal(container.children.length, 1);
   assert.match(renderedText(container), /first[\s\S]*second[\s\S]*third/);
-  assert.equal(renderedText(container).match(/first/g)?.length, 1);
+  assert.equal(occurrences(container, "first"), 1);
 });
 
 test("batch defers the rebuild to its end and renders what per-change rebuilds do", () => {
@@ -1675,12 +1685,8 @@ test("batch defers the rebuild to its end and renders what per-change rebuilds d
     for (const message of messages()) {
       batched.renderer.append(message);
     }
-    assert.equal(batched.container.children.length, 0);
+    assert.equal(renderedText(batched.container), "");
   });
-  assert.equal(
-    batched.container.children.length,
-    perChange.container.children.length,
-  );
   assert.equal(
     renderedText(batched.container),
     renderedText(perChange.container),

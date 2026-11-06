@@ -11,17 +11,21 @@ import {
   type ExpansionLevel,
 } from "../../view/element-view/index.ts";
 import type { UserTurnPart } from "../../view/element/index.ts";
-import { type CommandPart, UserCommandComponent } from "./user-command.ts";
+import {
+  type CommandExpansionLevels,
+  type CommandPart,
+  type OutputKind,
+  UserCommandComponent,
+} from "./user-command.ts";
 import type { UserTextKind } from "../../core/session/entry-predicates.ts";
 import { UserMessageComponent } from "./user-message.ts";
 
 export const isOutputPart = (part: UserTurnPart): boolean =>
-  part.kind === "commandOutput" || part.kind === "bashOutput";
+  part.kind === "slashCommandOutput" || part.kind === "bashOutput";
 
-export interface UserTurnExpansionLevels {
+export interface UserTurnExpansionLevels extends CommandExpansionLevels {
   readonly prompt: ExpansionLevel;
   readonly injected: ExpansionLevel;
-  readonly command: ExpansionLevel;
 }
 
 interface CommandChild {
@@ -37,7 +41,8 @@ export class UserTurnComponent extends Container {
   private readonly textKind: UserTextKind;
   /** Output attached after rendering (a later frame or entry); re-applied
    *  on every re-render. */
-  private attachedOutput: string | undefined;
+  private attachedOutput:
+    { readonly text: string; readonly kind: OutputKind } | undefined;
   /** The turn's command child, the target of output parts. */
   private commandChild: CommandChild | undefined;
 
@@ -73,18 +78,18 @@ export class UserTurnComponent extends Container {
         case "bashInput":
           this.addCommand(part, undefined);
           break;
-        case "commandOutput":
+        case "slashCommandOutput":
         case "bashOutput": {
           const text = outputText(part);
           if (text !== undefined) {
-            this.addOutput(text);
+            this.addOutput(text, part.kind);
           }
           break;
         }
       }
     }
     if (this.attachedOutput !== undefined) {
-      this.addOutput(this.attachedOutput);
+      this.addOutput(this.attachedOutput.text, this.attachedOutput.kind);
     }
   }
 
@@ -92,18 +97,18 @@ export class UserTurnComponent extends Container {
    *  the turn has no command child or it already holds output — the caller
    *  renders the output standalone. */
   attachOutput(text: string): boolean {
-    const attached = this.attachToCommand(text);
-    if (attached) {
-      this.attachedOutput = text;
+    const outputKind = this.attachToCommand(text);
+    if (outputKind !== undefined) {
+      this.attachedOutput = { text, kind: outputKind };
     }
-    return attached;
+    return outputKind !== undefined;
   }
 
   setExpansionLevels(expansionLevels: UserTurnExpansionLevels): void {
     this.userTurnExpansionLevels = expansionLevels;
     for (const child of this.children) {
       if (child instanceof UserCommandComponent) {
-        child.setExpansionLevel(expansionLevels.command);
+        child.setExpansionLevels(expansionLevels);
       } else if (child instanceof UserMessageComponent) {
         child.setExpansionLevel(this.textLevel(expansionLevels));
       }
@@ -121,29 +126,31 @@ export class UserTurnComponent extends Container {
 
   private addCommand(part: CommandPart, command: string | undefined): void {
     const component = new UserCommandComponent(part);
-    component.setExpansionLevel(this.userTurnExpansionLevels.command);
+    component.setExpansionLevels(this.userTurnExpansionLevels);
     this.addChild(component);
     this.commandChild = { component, command, hasOutput: false };
   }
 
-  private attachToCommand(text: string): boolean {
+  /** The kind the output takes from its command; undefined when it
+   *  found no command to hold it. */
+  private attachToCommand(text: string): OutputKind | undefined {
     if (this.commandChild === undefined || this.commandChild.hasOutput) {
-      return false;
+      return undefined;
     }
     this.commandChild.hasOutput = true;
     this.commandChild.component.setOutput(text);
-    return true;
+    return this.commandChild.component.outputKind;
   }
 
   /** An output part inside the turn: attached like `attachOutput`, but a
    *  turn without a command to hold it shows the output as a bare block. */
-  private addOutput(text: string): void {
-    if (this.attachToCommand(text)) {
+  private addOutput(text: string, kind: OutputKind): void {
+    if (this.attachToCommand(text) !== undefined) {
       return;
     }
-    const component = new UserCommandComponent(undefined);
+    const component = new UserCommandComponent(kind);
     component.setOutput(text);
-    component.setExpansionLevel(this.userTurnExpansionLevels.command);
+    component.setExpansionLevels(this.userTurnExpansionLevels);
     this.addChild(component);
   }
 }

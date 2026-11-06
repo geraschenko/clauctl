@@ -12,33 +12,29 @@
 // - stop-reason notices (truncated, aborted, error) after the content.
 
 import {
-  type Component,
   Container,
-  Markdown,
   type MarkdownTheme,
   Spacer,
   Text,
-  TruncatedText,
 } from "@earendil-works/pi-tui";
 import { keyHint } from "../keybindings.ts";
-import { getMarkdownTheme, theme } from "../theme.ts";
+import { theme } from "../theme.ts";
 import type { RenderAssistant } from "../../view/element/index.ts";
-import { ANSI_STYLE, ASSISTANT_GLYPH } from "../../view/style/index.ts";
+import {
+  ANSI_STYLE,
+  ASSISTANT_GLYPH,
+  MARKDOWN_THEME,
+} from "../../view/style/index.ts";
 import {
   type CoalescedClause,
   markdownTextView,
-  renderingBody,
-  renderingHeader,
+  type ShownLevel,
+  type TextKind,
+  type TextView,
   thinkingView,
   type ExpansionLevel,
-  type TextRendering,
-  type ViewBlock,
   displayThinkingSeconds,
 } from "../../view/element-view/index.ts";
-
-/** The one-line header scans the whole text; TruncatedText cuts it at the
- *  render width, which updateContent does not know. */
-const ONE_LINE_SCAN = { maxChars: Number.POSITIVE_INFINITY };
 
 export interface AssistantExpansionLevels {
   readonly text: ExpansionLevel;
@@ -55,6 +51,23 @@ function hiddenThinkingLabel(seconds: number | undefined): string {
       : `Thought for ${displayThinkingSeconds(seconds)}s`;
   const hint = keyHint("app.thinking.toggle", "to show");
   return hint === undefined ? label : `${label} ${hint}`;
+}
+
+/** The kinds of text an assistant message shows. */
+type AssistantTextKind = Extract<TextKind, "markdown" | "thinking">;
+
+/** An assistant text kind's view, and whether its first line takes the
+ *  `●` gutter (assistant text does, thinking doesn't). */
+function assistantTextLayout(textKind: AssistantTextKind): {
+  readonly view: TextView;
+  readonly hasGlyph: boolean;
+} {
+  switch (textKind) {
+    case "markdown":
+      return { view: markdownTextView, hasGlyph: true };
+    case "thinking":
+      return { view: thinkingView, hasGlyph: false };
+  }
 }
 
 const OSC133_ZONE_START = "\x1b]133;A\x07";
@@ -79,7 +92,7 @@ export class AssistantMessageComponent extends Container {
       text: "expanded",
       thinking: "expanded",
     },
-    markdownTheme: MarkdownTheme = getMarkdownTheme(),
+    markdownTheme: MarkdownTheme = MARKDOWN_THEME,
     outputPad = 2,
   ) {
     super();
@@ -119,11 +132,11 @@ export class AssistantMessageComponent extends Container {
     }
   }
 
-  /** The message's clauses in a coalesced run: undefined with visible
-   *  text, a visible stop reason, or non-blank thinking above coalesced;
-   *  one thinking clause at coalesced (blank thinking included), or none
-   *  for a message that shows no thinking. */
-  coalescedClauses(): readonly CoalescedClause[] | undefined {
+  /** The message's clauses in a coalesced run at `width`: undefined with
+   *  visible text, a visible stop reason, or non-blank thinking above
+   *  coalesced; one thinking clause at coalesced (blank thinking
+   *  included), or none for a message that shows no thinking. */
+  coalescedClauses(width: number): readonly CoalescedClause[] | undefined {
     const message = this.lastMessage;
     if (message === undefined) {
       return [];
@@ -156,7 +169,10 @@ export class AssistantMessageComponent extends Container {
       thinkingTexts.join("\n\n"),
       thinking,
       {
-        maxChars: 0,
+        style: ANSI_STYLE,
+        width: width - this.outputPad,
+        markdownTheme: undefined,
+        hyperlinks: false,
         thinkingSeconds: this.thinkingSeconds,
       },
     );
@@ -184,34 +200,39 @@ export class AssistantMessageComponent extends Container {
     return lines;
   }
 
-  private addTextRendering(rendering: TextRendering): void {
-    const header = renderingHeader(rendering);
-    if (header !== undefined) {
-      this.contentContainer.addChild(
-        new TruncatedText(header, this.outputPad, 0),
-      );
-    }
-    for (const block of renderingBody(rendering)) {
-      this.contentContainer.addChild(this.markdownBlock(block));
-    }
-  }
-
-  /** "thinking": dim italic, no gutter; any other kind: assistant text. */
-  private markdownBlock(block: ViewBlock): Component {
-    const isThinking = block.kind === "thinking";
-    const markdown = new Markdown(
-      block.text,
-      this.outputPad,
-      0,
-      this.markdownTheme,
-      isThinking
-        ? {
-            color: (text: string) => theme.fg("thinkingText", text),
-            italic: true,
-          }
-        : undefined,
-    );
-    return withClaudeLayout(markdown, !isThinking);
+  /** A text view's lines at each render width, behind the output pad;
+   *  `●` overlays the pad's first two columns on assistant text above
+   *  one-line. */
+  private addTextRendering(
+    textKind: AssistantTextKind,
+    text: string,
+    level: ShownLevel,
+  ): void {
+    const pad = this.outputPad;
+    const markdownTheme = this.markdownTheme;
+    const { view, hasGlyph } = assistantTextLayout(textKind);
+    const hasGutter = hasGlyph && pad >= 2;
+    this.contentContainer.addChild({
+      render(width: number): string[] {
+        const rendering = view.render(text, level, {
+          style: ANSI_STYLE,
+          width: width - pad,
+          markdownTheme,
+          hyperlinks: false,
+        });
+        if (rendering.level === "coalesced") {
+          return [];
+        }
+        return rendering.lines.map((line, index) =>
+          index === 0 && hasGutter && rendering.level !== "one-line"
+            ? `${ANSI_STYLE.white(ASSISTANT_GLYPH)} ${" ".repeat(pad - 2)}${line}`
+            : line === ""
+              ? ""
+              : `${" ".repeat(pad)}${line}`,
+        );
+      },
+      invalidate(): void {},
+    });
   }
 
   updateContent(message: RenderAssistant): void {
@@ -246,9 +267,7 @@ export class AssistantMessageComponent extends Container {
         const level = textLevel;
         // Assistant text messages with no background - trim the text
         // Set paddingY=0 to avoid extra spacing before tool executions
-        this.addTextRendering(
-          markdownTextView.render(content.text.trim(), level, ONE_LINE_SCAN),
-        );
+        this.addTextRendering("markdown", content.text.trim(), level);
       } else if (content.type === "thinking") {
         const thinkingBlocks: string[] = [];
         for (; i < message.content.length; i++) {
@@ -294,11 +313,9 @@ export class AssistantMessageComponent extends Container {
         } else {
           // Render each run of thinking blocks as one section.
           this.addTextRendering(
-            thinkingView.render(
-              thinkingBlocks.join("\n\n"),
-              thinkingLevel,
-              ONE_LINE_SCAN,
-            ),
+            "thinking",
+            thinkingBlocks.join("\n\n"),
+            thinkingLevel,
           );
         }
         if (hasVisibleContentAfter) {
@@ -340,29 +357,4 @@ export class AssistantMessageComponent extends Container {
       }
     }
   }
-}
-
-/**
- * claude's markdown layout: a 2-column left gutter and NO right margin,
- * where pi's Markdown reserves paddingX on both sides. Rendering 2 wider
- * and stripping the trailing pad (always plain spaces appended after the
- * styled content) wraps content at claude's width while keeping visible
- * width ≤ width. With `gutter`, `● ` overlays the first line's two literal
- * padding spaces (outputPad = 2).
- */
-function withClaudeLayout(markdown: Markdown, gutter: boolean): Component {
-  return {
-    render(width: number): string[] {
-      const lines = markdown
-        .render(width + 2)
-        .map((line) => line.replace(/ +$/u, ""));
-      if (gutter && lines.length > 0) {
-        lines[0] = `${ANSI_STYLE.white(ASSISTANT_GLYPH)} ${lines[0]!.slice(2)}`;
-      }
-      return lines;
-    },
-    invalidate(): void {
-      markdown.invalidate();
-    },
-  };
 }

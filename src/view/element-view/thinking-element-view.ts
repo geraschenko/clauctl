@@ -1,26 +1,31 @@
-/** A thinking element's view: its message's thinking tokens and duration
- *  in the header, its text (or that the API redacted it) in the body. */
+/** A thinking element's view: a summary line with its message's thinking
+ *  tokens and its duration, then its text (or that the API redacted it). */
 
+import { oneLinePrefix } from "../../core/generated/text.ts";
 import type { ThinkingElement } from "../element/index.ts";
-import type { Style } from "../style/index.ts";
+import { clipToWidth, type Style, withExpandHint } from "../style/index.ts";
 import type { ShownLevel } from "./expansion-level.ts";
-import { COLLAPSED_TEXT_LINES } from "./text-view.ts";
-import type { TextRendering, ViewBlock } from "./view-rendering.ts";
+import { collapsedText, conversationLines } from "./text-view.ts";
+import {
+  type PresentationContext,
+  singleLineRendering,
+  type ElementRendering,
+} from "./element-rendering.ts";
 
-const TEXT_REDACTED = "(text redacted)";
-
-/** One-line and above: `Thought for N tokens (Ns)` over the text (the
+/** Collapsed and expanded: `Thought for N tokens (Ns)` over the text (the
  *  first COLLAPSED_TEXT_LINES lines at collapsed); the seconds floored and
  *  omitted at 0, since a message's later entries follow its first at
- *  once. Coalesced: a clause
- *  whose amount is the message's thinking tokens, counted once per
- *  message (`amountKey`: each of a message's entries carries its full
- *  usage, tests/sdk/api-message-facts.test.ts). */
+ *  once. One-line: `(Thought for N tokens) text` on one line. Redacted
+ *  (empty) text: the summary line and `(text redacted)` on one line.
+ *  Coalesced: a clause whose amount is the message's thinking tokens,
+ *  counted once per message (`amountKey`: each of a message's entries
+ *  carries its full usage, tests/sdk/api-message-facts.test.ts). */
 export function renderThinking(
   element: ThinkingElement,
   level: ShownLevel,
-  style: Style,
-): TextRendering {
+  context: PresentationContext,
+): ElementRendering {
+  const { style } = context;
   const tokens = thinkingTokens(element);
   if (level === "coalesced") {
     return {
@@ -34,29 +39,51 @@ export function renderThinking(
       },
     };
   }
+  const width = Math.max(1, context.width);
   const wholeSeconds =
     element.thinkingSeconds === undefined
       ? 0
       : Math.floor(element.thinkingSeconds);
-  const header = [
-    `Thought${tokens === undefined ? "" : ` for ${style.bold(String(tokens))} tokens`}`,
+  const boldTokens =
+    tokens === undefined ? undefined : style.bold(String(tokens));
+  const summary = [
+    `Thought${boldTokens === undefined ? "" : ` for ${boldTokens} tokens`}`,
     ...(wholeSeconds === 0 ? [] : [`(${wholeSeconds}s)`]),
   ].join(" ");
-  if (level === "one-line") {
-    return { level, header, nextLevelShowsMore: true };
+  if (element.text === "") {
+    return singleLineRendering(
+      clipToWidth(`${summary} (text redacted)`, width),
+      level,
+    );
   }
-  const text = element.text === "" ? TEXT_REDACTED : element.text;
-  const lines = text.split("\n");
-  const shownText =
-    level === "collapsed" && lines.length > COLLAPSED_TEXT_LINES
-      ? lines.slice(0, COLLAPSED_TEXT_LINES).join("\n")
-      : text;
-  const body: ViewBlock[] = [
-    { text: shownText, kind: "thinking", isConversation: true },
-  ];
-  return level === "expanded"
-    ? { level, header, body }
-    : { level, header, body, nextLevelShowsMore: shownText !== text };
+  if (level === "one-line") {
+    const oneLineSummary =
+      boldTokens !== undefined
+        ? `Thought for ${boldTokens} tokens`
+        : wholeSeconds !== 0
+          ? `Thought for ${wholeSeconds}s`
+          : "Thought";
+    const line = clipToWidth(
+      `(${oneLineSummary}) ${oneLinePrefix(element.text, width + 1)}`,
+      width,
+    );
+    return {
+      level,
+      lines: [
+        withExpandHint([line], context.expandHint, width, true)[0] ?? line,
+      ],
+    };
+  }
+  const header = clipToWidth(summary, width);
+  const shownText = collapsedText(element.text, level);
+  const lines = [header, ...conversationLines(shownText, "thinking", context)];
+  return {
+    level,
+    lines:
+      shownText === element.text
+        ? lines
+        : withExpandHint(lines, context.expandHint, width, false),
+  };
 }
 
 /** The message's thinking token count; undefined where the input has

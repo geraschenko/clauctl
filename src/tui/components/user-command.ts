@@ -10,18 +10,16 @@
 // bare ⤷ block.
 
 import {
-  userTurnPartView,
   type ExpansionLevel,
-  renderingBody,
-  renderingHeader,
-  renderingNextLevelShowsMore,
+  placedUserTurnPart,
+  type PresentationContext,
+  userTurnPartView,
 } from "../../view/element-view/index.ts";
 import type { UserTurnPart } from "../../view/element/index.ts";
 import { keyHint } from "../keybindings.ts";
 import { CachedLinesComponent } from "./cached-lines.ts";
-import { withExpandHint } from "./expand-hint-line.ts";
-import { RESULT_BLOCK_STYLE, resultBlockLines } from "./tool-execution.ts";
-import { userPromptLines } from "./user-message.ts";
+import { ANSI_STYLE, MARKDOWN_THEME } from "../../view/style/index.ts";
+import { bandLines, USER_GUTTER_WIDTH } from "./user-message.ts";
 
 /** The parts a command line shows. */
 export type CommandPart = Extract<
@@ -29,71 +27,106 @@ export type CommandPart = Extract<
   { kind: "slashCommand" | "bashInput" }
 >;
 
+/** The kinds of output a command block shows. */
+export type OutputKind = "slashCommandOutput" | "bashOutput";
+
+/** A level per command and output kind. */
+export type CommandExpansionLevels = Readonly<
+  Record<CommandPart["kind"] | OutputKind, ExpansionLevel>
+>;
+
 export class UserCommandComponent extends CachedLinesComponent {
   private readonly commandPart: CommandPart | undefined;
+  readonly outputKind: OutputKind;
   private output: string | undefined;
-  private expansionLevel: ExpansionLevel = "collapsed";
+  private expansionLevels: CommandExpansionLevels = {
+    slashCommand: "collapsed",
+    slashCommandOutput: "collapsed",
+    bashInput: "collapsed",
+    bashOutput: "collapsed",
+  };
 
-  /** An undefined `commandPart` renders a standalone output block. */
-  constructor(commandPart: CommandPart | undefined) {
+  /** Given an output kind instead of a command, renders a standalone
+   *  output block. */
+  constructor(commandOrOutputKind: CommandPart | OutputKind) {
     super();
-    this.commandPart = commandPart;
+    if (typeof commandOrOutputKind === "string") {
+      this.commandPart = undefined;
+      this.outputKind = commandOrOutputKind;
+    } else {
+      this.commandPart = commandOrOutputKind;
+      this.outputKind = outputKindOf(commandOrOutputKind);
+    }
   }
 
   setOutput(text: string): void {
     this.output = text;
   }
 
-  setExpansionLevel(level: ExpansionLevel): void {
-    this.expansionLevel = level;
+  setExpansionLevels(levels: CommandExpansionLevels): void {
+    this.expansionLevels = levels;
   }
 
   protected cacheKey(): readonly unknown[] {
     return [
       this.output,
-      this.expansionLevel,
+      this.expansionLevels,
       keyHint("app.tools.expand", "to expand"),
     ];
   }
 
   protected computeLines(width: number): string[] {
-    const level = this.expansionLevel;
-    if (level === "hidden") {
-      return [];
-    }
-    const context = { maxChars: width };
-    const lines = [""];
-    if (this.commandPart !== undefined) {
-      const header = renderingHeader(
-        userTurnPartView.render(this.commandPart, level, context),
+    const outputLevel = this.expansionLevels[this.outputKind];
+    const expandHint = keyHint("app.tools.expand", "to expand");
+    const context = (viewWidth: number): PresentationContext => ({
+      style: ANSI_STYLE,
+      width: viewWidth,
+      markdownTheme: MARKDOWN_THEME,
+      hyperlinks: false,
+      ...(expandHint !== undefined && { expandHint }),
+    });
+    const lines: string[] = [];
+    const commandLevel =
+      this.commandPart === undefined
+        ? undefined
+        : this.expansionLevels[this.commandPart.kind];
+    if (
+      this.commandPart !== undefined &&
+      commandLevel !== undefined &&
+      commandLevel !== "hidden"
+    ) {
+      const command = userTurnPartView.render(
+        this.commandPart,
+        commandLevel,
+        context(width - USER_GUTTER_WIDTH),
       );
-      lines.push(...userPromptLines(header ?? "", width));
+      if (command.level !== "coalesced") {
+        lines.push(...bandLines(command.lines));
+      }
     }
-    if (this.output !== undefined) {
-      const output = userTurnPartView.render(
-        { kind: "commandOutput", text: this.output.trim() },
-        level,
-        context,
+    if (this.output !== undefined && outputLevel !== "hidden") {
+      const output = placedUserTurnPart(
+        { kind: "slashCommandOutput", text: this.output.trim() },
+        outputLevel,
+        context(width - USER_GUTTER_WIDTH),
       );
-      const drawn = resultBlockLines(
-        renderingHeader(output) ??
-          renderingBody(output)
-            .map((block) => block.text)
-            .join("\n"),
-        width,
-        RESULT_BLOCK_STYLE,
-      ).lines;
-      lines.push(
-        ...(renderingNextLevelShowsMore(output)
-          ? withExpandHint(
-              drawn,
-              keyHint("app.tools.expand", "to expand"),
-              width,
-              true,
-            )
-          : drawn),
-      );
+      if (output.level !== "coalesced") {
+        lines.push(
+          ...output.lines.map(
+            (line) => `${" ".repeat(USER_GUTTER_WIDTH)}${line}`,
+          ),
+        );
+      }
     }
-    return lines;
+    return lines.length === 0 ? [] : ["", ...lines];
+  }
+}
+
+function outputKindOf(commandPart: CommandPart): OutputKind {
+  switch (commandPart.kind) {
+    case "slashCommand":
+      return "slashCommandOutput";
+    case "bashInput":
+      return "bashOutput";
   }
 }

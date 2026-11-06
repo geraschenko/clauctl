@@ -57,19 +57,14 @@ function parsePositiveInteger(input: string): number {
 
 const formatFlags = {
   ...showFlags,
-  maxToolArgChars: parsedFlag(
-    "Maximum tool argument characters",
-    parsePositiveInteger,
-    "num",
-  ),
+  width: parsedFlag("Output width", parsePositiveInteger, "num"),
 };
 type FormatFlags = InferFlags<typeof formatFlags>;
 
 function formatOptions(flags: FormatFlags): MessageFormatOptions {
   return {
     presentationPolicy: policyFromFlags(DEFAULT_SOURCE, flags),
-    maxToolArgChars:
-      flags.maxToolArgChars ?? DEFAULT_MESSAGE_FORMAT_OPTIONS.maxToolArgChars,
+    width: flags.width ?? DEFAULT_MESSAGE_FORMAT_OPTIONS.width,
   };
 }
 

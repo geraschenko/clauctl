@@ -26,7 +26,7 @@ import {
 import {
   type ElementKind,
   elementLevel,
-  type HeaderedLevel,
+  type LinesLevel,
   UNKNOWN_TOOL_CALL,
 } from "../view/element-view/index.ts";
 import {
@@ -71,7 +71,7 @@ export function annotation(content: string): string {
 export function eventsLevel(
   policy: PresentationPolicy,
   elementKind: ElementKind,
-): HeaderedLevel {
+): LinesLevel {
   const level = policyLevel(policy, elementKind);
   switch (level) {
     case "hidden":
@@ -93,7 +93,7 @@ function eventsLines(
   const level = elementLevel(element, (kind) =>
     eventsLevel(options.presentationPolicy, kind),
   );
-  return elementOutput(element, level, options.maxToolArgChars).lines;
+  return [...elementOutput(element, level, options.width).lines];
 }
 
 /** `== user ==` over the user's text, then each result apart from its

@@ -79,10 +79,13 @@ export function formatEntryLine(
   const size = shown.size;
   const sizeColumn = size === 0 ? "" : ` ${formatSize(size)}`;
   const bodyWidth = options.width - sizeColumn.length;
-  const summary = entryRendering(shown, toolCalls, EVERY_ELEMENT_LEVEL, {
-    style: PLAIN_STYLE,
-    maxChars: Math.max(bodyWidth - head.length, MIN_SUMMARY_CHARS),
-  }).header;
+  const summary =
+    entryRendering(shown, toolCalls, EVERY_ELEMENT_LEVEL, {
+      style: PLAIN_STYLE,
+      width: Math.max(bodyWidth - head.length, MIN_SUMMARY_CHARS),
+      markdownTheme: undefined,
+      hyperlinks: false,
+    }).lines[0] ?? "";
   const body = `${head}${summary}`.trimEnd();
   const line =
     sizeColumn === ""

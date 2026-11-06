@@ -1,9 +1,10 @@
 /** Abnormal stops: which stop reasons are abnormal, and the mark an
- *  element of such a message begins its header with. */
+ *  element of such a message begins its rendering with. */
 
+import { visibleWidth } from "@earendil-works/pi-tui";
 import type { ApiMessageFacts } from "../element/index.ts";
-import type { Style } from "../style/index.ts";
-import type { TextRendering } from "./view-rendering.ts";
+import { clipToWidth, type Style } from "../style/index.ts";
+import type { ElementRendering } from "./element-rendering.ts";
 
 /** The message's stop reason when it is abnormal: any raw reason but the
  *  normal ones (`pause_turn` is a routine pause in a long server-tool
@@ -28,41 +29,49 @@ const NORMAL_STOP_REASONS: ReadonlySet<string> = new Set([
   "compaction",
 ]);
 
-interface StopMark {
-  readonly text: string;
-  /** Columns the mark and its separating space take. */
-  readonly width: number;
-}
-
 /** `[max_tokens]`, red and bold, for a message that stopped abnormally. */
 export function stopMarkOf(
   apiMessageFacts: ApiMessageFacts | undefined,
   style: Style,
-): StopMark | undefined {
+): string | undefined {
   const reason = abnormalStopReason(apiMessageFacts);
   return reason === undefined
     ? undefined
-    : {
-        text: style.error(style.bold(`[${reason}]`)),
-        width: reason.length + 3,
-      };
+    : style.error(style.bold(`[${reason}]`));
 }
 
-/** The rendering's header begun with the stop mark: the mark alone where
- *  the level has no header. Coalesced carries no header (an abnormal stop
- *  rises above it through `elementLevel`). */
+/** Columns the stop mark and its separating space take; 0 without one. */
+export function stopMarkColumns(stopMark: string | undefined): number {
+  return stopMark === undefined ? 0 : visibleWidth(stopMark) + 1;
+}
+
+/** The rendering begun with the stop mark: on its first line when that
+ *  is a summary line (`firstLineIsSummary`, and always at one-line), else
+ *  as a line of its own. The first line is cut back to `width`; at
+ *  one-line render `width` less the mark's so nothing is lost. Coalesced
+ *  carries no mark (an abnormal stop rises above it through
+ *  `elementLevel`). */
 export function withStopMark(
-  rendering: TextRendering,
-  apiMessageFacts: ApiMessageFacts,
-  style: Style,
-): TextRendering {
-  const stopMark = stopMarkOf(apiMessageFacts, style);
+  rendering: ElementRendering,
+  stopMark: string | undefined,
+  firstLineIsSummary: boolean,
+  width: number,
+): ElementRendering {
   if (stopMark === undefined || rendering.level === "coalesced") {
     return rendering;
   }
-  const header =
-    rendering.header === undefined || rendering.header === ""
-      ? stopMark.text
-      : `${stopMark.text} ${rendering.header}`;
-  return { ...rendering, header };
+  const [first, ...rest] = rendering.lines;
+  if (rendering.level === "one-line") {
+    return {
+      level: "one-line",
+      lines: [clipToWidth(`${stopMark} ${first ?? ""}`, width)],
+    };
+  }
+  return {
+    level: rendering.level,
+    lines:
+      firstLineIsSummary && first !== undefined
+        ? [clipToWidth(`${stopMark} ${first}`, width), ...rest]
+        : [stopMark, ...rendering.lines],
+  };
 }

@@ -15,10 +15,14 @@ import { defaultToolView } from "./default-tool-view.ts";
 import {
   renderOneLine,
   renderCoalesced,
-  withHeader,
+  withOutcome,
+  layoutBody,
 } from "./shared-renderings.ts";
-import type { ToolView, ToolPhrases } from "./tool-view.ts";
-import { renderingBody, type ViewBlock } from "../view-rendering.ts";
+import {
+  type ToolLayoutView,
+  type ToolPhrases,
+  type ToolBlock,
+} from "./tool-view.ts";
 import { countLines } from "../../../core/generated/text.ts";
 import { toolResultContentText } from "../../element/index.ts";
 
@@ -26,7 +30,7 @@ import { toolResultContentText } from "../../element/index.ts";
  *  command with no output. */
 const EMPTY_OUTPUT_SENTINEL = "(Bash completed with no output)";
 
-export const bashView: ToolView<BashInput> = {
+export const bashView: ToolLayoutView<BashInput> = {
   render(args, level, context, result) {
     if (level === "coalesced") {
       return renderCoalesced(
@@ -48,15 +52,13 @@ export const bashView: ToolView<BashInput> = {
         result,
         bashView.render(args, "collapsed", context, result),
       );
-      return isEmptyOutput ? withHeader(rendering, { arg: "ok" }) : rendering;
+      return isEmptyOutput ? withOutcome(rendering, "ok") : rendering;
     }
-    const outputBlocks: readonly ViewBlock[] = isEmptyOutput
-      ? [{ text: "(No output)", kind: "result" }]
+    const outputBlocks: readonly ToolBlock[] = isEmptyOutput
+      ? [{ text: "(No output)", part: "result" }]
       : result === undefined
         ? []
-        : renderingBody(
-            defaultToolView.render(undefined, level, context, result),
-          );
+        : layoutBody(defaultToolView.render(undefined, level, context, result));
     if (level === "collapsed") {
       return {
         level: "collapsed",
@@ -77,7 +79,7 @@ export const bashView: ToolView<BashInput> = {
       body: [
         ...(command === undefined
           ? []
-          : [{ text: command, kind: "plain" as const }]),
+          : [{ text: command, part: "call" as const }]),
         ...outputBlocks,
       ],
     };

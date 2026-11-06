@@ -483,7 +483,7 @@ test("a tool-only assistant that is the current leaf stays visible", () => {
   assert.equal(
     render(input),
     "❯  00000001 Run a tool\n" +
-      "▸    00000002 [Bash]\n" +
+      "▸    00000002 Bash\n" +
       "├─╮\n" +
       "│ │\n" +
       "~ │\n" +
@@ -499,7 +499,7 @@ test("a hidden tool_result leaf shows at one-line", () => {
   assert.equal(
     render(input),
     "❯  00000001 Run a tool\n" +
-      "⤷    00000003 [Bash: ok]\n" +
+      "⤷    00000003 Bash → ok\n" +
       "├─╮\n" +
       "│ │\n" +
       "~ │\n" +
@@ -522,8 +522,8 @@ test("all shows every node, with the tool call and result glyphs", () => {
   assert.equal(
     render(toolSession(), { show: ALL }),
     "❯  00000001 Run a tool\n" +
-      "▸  00000002 [Bash]\n" +
-      "⤷  00000003 [Bash: ok]\n" +
+      "▸  00000002 Bash\n" +
+      "⤷  00000003 Bash → ok\n" +
       "●  00000004 Done\n" +
       `[cursor: ${uuid(4)}]\n`,
   );
@@ -533,8 +533,8 @@ test("size column: char counts right-aligned at the width on every row", () => {
   assert.equal(
     render(toolSession(), { show: ALL, width: 40, sizes: true }),
     "❯  00000001 Run a tool                10\n" +
-      "▸  00000002 [Bash]\n" +
-      "⤷  00000003 [Bash: ok]                 2\n" +
+      "▸  00000002 Bash\n" +
+      "⤷  00000003 Bash → ok                  2\n" +
       "●  00000004 Done                       4\n" +
       `[cursor: ${uuid(4)}]\n`,
   );
@@ -626,6 +626,32 @@ function summaryOf(entry: SessionEntry): string {
   return output.split("\n")[0]!.replace("00000001 ", "");
 }
 
+test("an empty command output's row and body show (no output)", () => {
+  const entries = [
+    nonHumanUserEntry(uuid(1), "<command-name>/login</command-name>"),
+    nonHumanUserEntry(
+      uuid(2),
+      "<local-command-stdout></local-command-stdout>",
+      uuid(1),
+    ),
+  ];
+  assert.equal(
+    render({ entries, leaf: { uuid: uuid(2) } }, { show: ALL }),
+    "◌  00000001 /login\n" +
+      "◌  00000002 (no output)\n" +
+      `[cursor: ${uuid(2)}]\n`,
+  );
+  assert.equal(
+    render(
+      { entries, leaf: { uuid: uuid(2) } },
+      { show: ["*=collapsed"], bodies: true },
+    ),
+    "◌  00000001 /login\n" +
+      "◌  00000002 ⤷  (no output)\n" +
+      `[cursor: ${uuid(2)}]\n`,
+  );
+});
+
 test("summary: user text, compact summary, tool results", () => {
   assert.equal(summaryOf(userEntry(uuid(1), "hi\nthere")), "❯  hi there");
   assert.equal(
@@ -654,8 +680,8 @@ test("summary: user text, compact summary, tool results", () => {
       ],
     },
   });
-  assert.equal(summaryOf(result(false)), "⤷  [tool: output]");
-  assert.equal(summaryOf(result(true)), "✗  [tool → error: output]");
+  assert.equal(summaryOf(result(false)), "⤷  tool → output");
+  assert.equal(summaryOf(result(true)), "✗  tool → error: output");
 });
 
 test("summary: attachments carry their type and the attachment view's text", () => {
@@ -698,22 +724,22 @@ test("summary: tool calls carry the tool header", () => {
   });
   assert.equal(
     summaryOf(call("Bash", { description: "List files", command: "ls\n-la" })),
-    "▸  [Bash: List files — ls -la]",
+    "▸  Bash(List files)",
   );
-  assert.equal(summaryOf(call("Bash", { command: "ls" })), "▸  [Bash: ls]");
+  assert.equal(summaryOf(call("Bash", { command: "ls" })), "▸  Bash(ls)");
   assert.equal(
     summaryOf(
       call("Read", { file_path: "/repo/src/a.ts", offset: 3, limit: 2 }),
     ),
-    "▸  [Read: src/a.ts:3-4]",
+    "▸  Read(src/a.ts:3-4)",
   );
   assert.equal(
     summaryOf(call("WebSearch", { query: "q" })),
-    '▸  [Web Search: "q"]',
+    '▸  Web Search("q")',
   );
   assert.equal(
     summaryOf(call("Grep", "not a record")),
-    "▸  [Grep: not a record]",
+    "▸  Grep(not a record)",
   );
 });
 
@@ -731,7 +757,7 @@ test("summary: assistant parts, abnormal stop_reason, no content", () => {
         stop_reason: "tool_use",
       },
     }),
-    "▸  [thinking] hmm [Read] Looking.",
+    "▸  hmm",
   );
   assert.equal(
     summaryOf({
@@ -970,8 +996,11 @@ test("bare format tree shows every row but attachments", () => {
     [
       "❯  00000001 ",
       "▸  00000002 ",
+      // The call's line, nested under the thinking line that is the row.
+      "│  AskUserQu",
       "⤷  00000003 ",
       "●  00000005 ",
+      "   A it is",
       "[cursor: 000",
       "",
     ],
@@ -984,8 +1013,8 @@ test("conversation shows AskUserQuestion's rows, summaries from shown elements o
   const rows = output.split("\n").map((row) => row.slice(0, 22));
   assert.deepEqual(rows, [
     "❯  00000001 Pick",
-    "▸  00000002 [AskUserQu",
-    "⤷  00000003 [AskUserQu",
+    "▸  00000002 AskUserQue",
+    "⤷  00000003 AskUserQue",
     "●  00000005 A it is",
     `[cursor: ${uuid(5)}]`.slice(0, 22),
     "",
@@ -1013,11 +1042,11 @@ test("tool:*=expanded shows tool bodies under their rows with intact graph colum
     render(input, { show: ["tool:*=expanded"], bodies: true, width: 34 }),
     "❯    00000001 Run a tool\n" +
       "├─╮\n" +
-      "▸ │  00000002 [Bash]\n" +
-      "⤷ │  00000003 [Bash: 2 lines, 53 …\n" +
-      "│ │  ⤷ first line of output\n" +
-      "│ │    second line, long enough to\n" +
-      "│ │  wrap\n" +
+      "▸ │  00000002 Bash\n" +
+      "⤷ │  00000003 first line of\n" +
+      "│ │  output\n" +
+      "│ │  second line, long\n" +
+      "│ │  enough to wrap\n" +
       "● │  00000004 Done\n" +
       "  ●  00000005 Elsewhere\n" +
       `[cursor: ${uuid(4)}]\n`,
@@ -1049,11 +1078,9 @@ test("--show conversation: summaries from shown elements, prompt and text bodies
   // The hidden thinking drops out of the assistant row's summary.
   assert.equal(
     output,
-    "❯  00000001 Question with detail\n" +
-      "│  Question\n" +
+    "❯  00000001 Question\n" +
       "│  with detail\n" +
-      "●  00000002 First line second line\n" +
-      "   First line\n" +
+      "●  00000002 First line\n" +
       "   second line\n" +
       `[cursor: ${uuid(2)}]\n`,
   );

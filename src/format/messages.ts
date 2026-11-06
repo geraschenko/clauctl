@@ -23,7 +23,6 @@ import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
 import { userTextKind } from "../core/session/entry-predicates.ts";
 import { elementOutput } from "./element-output.ts";
 import {
-  ASSISTANT_HEADER,
   assistantSlots,
   type FormatBlock,
   type HeldLinesSlot,
@@ -36,6 +35,12 @@ import {
 import { DEFAULT_POLICY } from "../view/presentation-policy/index.ts";
 import { UNKNOWN_TOOL_CALL } from "../view/element-view/index.ts";
 import { runLine } from "./run-line.ts";
+import {
+  controlSpeaker,
+  type Speaker,
+  speakerHeader,
+  userElementSpeaker,
+} from "./speaker.ts";
 import {
   registerToolCalls,
   formatResult,
@@ -60,7 +65,7 @@ import {
  *  through `format` with the same `--show`. */
 export const DEFAULT_MESSAGE_FORMAT_OPTIONS: MessageFormatOptions = {
   presentationPolicy: DEFAULT_POLICY,
-  maxToolArgChars: DEFAULT_FORMAT_WIDTH,
+  width: DEFAULT_FORMAT_WIDTH,
 };
 
 /** The element's lines at its `format messages` level, a clause as a run
@@ -70,12 +75,12 @@ function shownLines(element: Element, options: MessageFormatOptions): string[] {
   if (level === "hidden") {
     return [];
   }
-  const output = elementOutput(element, level, options.maxToolArgChars);
+  const output = elementOutput(element, level, options.width);
   switch (output.kind) {
     case "clause":
       return [runLine([output.clause])];
     case "lines":
-      return output.lines;
+      return [...output.lines];
   }
 }
 
@@ -97,7 +102,7 @@ function controlElement(
   }
 }
 
-/** A control's role-neutral block; none when hidden. */
+/** A control's block; none when hidden. */
 function controlBlocks(
   control: MessageControl,
   options: MessageFormatOptions,
@@ -105,22 +110,34 @@ function controlBlocks(
   const lines = shownLines(controlElement(control), options);
   return lines.length === 0
     ? []
-    : [{ header: undefined, body: lines.join("\n") }];
+    : [{ speaker: controlSpeaker(control), body: lines.join("\n") }];
 }
 
-/** The user's shown text as one `== user ==` block; none for a
- *  tool-result carrier or when every part is hidden. */
+/** The user message's shown text, a block per run of one speaker; none
+ *  for a tool-result carrier or when every part is hidden. */
 function userTextBlocks(
   message: SDKUserMessage,
   options: MessageFormatOptions,
 ): FormatBlock[] {
+  const blocks: { speaker: Speaker; lines: string[] }[] = [];
   // Message records are stored entries (entryToSessionMessage).
-  const lines = userMessageElements(message, userTextKind(message)).flatMap(
-    (element) => shownLines(element, options),
-  );
-  return lines.length === 0
-    ? []
-    : [{ header: "== user ==", body: lines.join("\n") }];
+  for (const element of userMessageElements(message, userTextKind(message))) {
+    const lines = shownLines(element, options);
+    if (lines.length === 0) {
+      continue;
+    }
+    const speaker = userElementSpeaker(element);
+    const last = blocks.at(-1);
+    if (last?.speaker === speaker) {
+      last.lines.push(...lines);
+    } else {
+      blocks.push({ speaker, lines });
+    }
+  }
+  return blocks.map(({ speaker, lines }) => ({
+    speaker,
+    body: lines.join("\n"),
+  }));
 }
 
 /** A result printed apart from its call: the call's `tool` element with
@@ -145,9 +162,8 @@ function unjoinedResultLines(
 }
 
 /** The messages-path blocks of one non-assistant SDK message. Tool results
- *  are user-role in the protocol but assistant-side activity
- *  conceptually: they count as `== assistant ==`, so a result directly
- *  after a real user message reasserts the assistant header. */
+ *  are user-role in the protocol but the assistant's activity: they are
+ *  assistant blocks. */
 function renderMessageBlocks(
   message: Exclude<SDKMessage, SDKAssistantMessage>,
   formatState: FormatState,
@@ -165,12 +181,12 @@ function renderMessageBlocks(
         const lines = unjoinedResultLines(result, formatState, options);
         return lines.length === 0
           ? []
-          : [{ header: ASSISTANT_HEADER, body: lines.join("\n") }];
+          : [{ speaker: "assistant", body: lines.join("\n") }];
       });
       return [...userTextBlocks(message, options), ...resultBlocks];
     }
     case "result":
-      return [{ header: undefined, body: formatResult(message) }];
+      return [{ speaker: "assistant", body: formatResult(message) }];
     case "stream_event":
     case "rate_limit_event":
       return [];
@@ -178,28 +194,16 @@ function renderMessageBlocks(
       if (message.subtype === "init") {
         return [];
       }
-      return [{ header: undefined, body: genericAnnotation(message) }];
+      return [{ speaker: "assistant", body: genericAnnotation(message) }];
     case "tool_progress":
     case "auth_status":
     case "tool_use_summary":
     case "prompt_suggestion":
     case "conversation_reset":
-      return [{ header: undefined, body: genericAnnotation(message) }];
+      return [{ speaker: "assistant", body: genericAnnotation(message) }];
   }
   // The CLI can send types beyond the SDK's declared union.
-  return [{ header: undefined, body: genericAnnotation(message) }];
-}
-
-/** Bracketed lines (`[...]`) are self-delimiting; any other non-blank line
- *  is raw text whose boundary with a following same-speaker block would be
- *  ambiguous without a header. */
-function hasRawTextLine(body: string): boolean {
-  return body
-    .split("\n")
-    .some(
-      (line) =>
-        line.trim() !== "" && !(line.startsWith("[") && line.endsWith("]")),
-    );
+  return [{ speaker: "assistant", body: genericAnnotation(message) }];
 }
 
 /**
@@ -217,10 +221,8 @@ function hasRawTextLine(body: string): boolean {
  * pending clause. `push()` returns "" while everything it rendered is
  * held.
  *
- * Speaker headers (`== user ==`, `== assistant ==`) are emitted only when
- * the speaker changes; tool results and coalesced runs count as assistant
- * output. A block containing raw (unbracketed) text forces the next headered
- * block to re-emit its header so the raw text's end stays unambiguous.
+ * A block's speaker header (`== user ==`, `== assistant ==`) prints only
+ * when the speaker differs from the last printed one (`speaker.ts`).
  */
 export class MessageFormatter {
   private readonly options: MessageFormatOptions;
@@ -232,11 +234,9 @@ export class MessageFormatter {
   private openSlots: RunSlot[] = [];
   /** The id of the next `HeldLinesSlot` block. */
   private nextBlockId = 0;
-  /** Header of the last speaker-attributed block; a matching next block
-   *  omits its header unless raw text forced re-emission. */
-  private lastHeader: string | undefined;
-  /** Set when a block rendered raw (unbracketed) text; see class docs. */
-  private forceNextHeader = false;
+  /** The speaker of the last printed block; a next block of the same
+   *  speaker omits its header. */
+  private lastSpeaker: Speaker | undefined;
   /** Epoch ms of the last timestamped record; a thinking message's duration
    *  is its timestamp minus this (the session-file delta rule). */
   private previousTimestampMs: number | undefined;
@@ -279,7 +279,7 @@ export class MessageFormatter {
       for (const block of blocks) {
         this.openSlots.push({
           kind: "lines",
-          header: undefined,
+          speaker: block.speaker,
           body: block.body,
           blockId: this.nextBlockId++,
           awaitedResultCallId: undefined,
@@ -289,7 +289,7 @@ export class MessageFormatter {
     }
     let output = this.flushRun();
     for (const block of blocks) {
-      output += this.block(block.header, block.body);
+      output += this.block(block);
     }
     return output;
   }
@@ -303,29 +303,25 @@ export class MessageFormatter {
       // The cursor keeps the full uuid (unlike displayUuid sites): it exists
       // for lossless copy-paste, and the full value is the fallback when a
       // truncated prefix collides.
-      output += this.block(undefined, `[cursor: ${this.lastUuid}]`);
+      output += this.chunk(`[cursor: ${this.lastUuid}]`);
     }
     return `${output}${this.emitted ? "\n" : ""}`;
   }
 
-  private block(header: string | undefined, body: string): string {
-    const emitHeader =
-      header !== undefined &&
-      (this.forceNextHeader || header !== this.lastHeader);
-    if (header !== undefined) {
-      this.lastHeader = header;
-      this.forceNextHeader = false;
-    }
-    if (hasRawTextLine(body)) {
-      this.forceNextHeader = true;
-    }
-    const chunk = emitHeader ? `${header}\n${body}` : body;
-    if (chunk === "") {
+  private block({ speaker, body }: FormatBlock): string {
+    const emitHeader = speaker !== this.lastSpeaker;
+    this.lastSpeaker = speaker;
+    return this.chunk(emitHeader ? `${speakerHeader(speaker)}\n${body}` : body);
+  }
+
+  /** The text as the output's next chunk, behind a blank line. */
+  private chunk(text: string): string {
+    if (text === "") {
       return "";
     }
     const separator = this.emitted ? "\n\n" : "";
     this.emitted = true;
-    return `${separator}${chunk}`;
+    return `${separator}${text}`;
   }
 
   /** Prints every slot of the run and empties it. */
@@ -344,8 +340,8 @@ export class MessageFormatter {
   }
 
   private printSlots(slots: readonly RunSlot[]): string {
-    return slotBlocks(slots, this.options.maxToolArgChars)
-      .map(({ header, body }) => this.block(header, body))
+    return slotBlocks(slots, this.options.width)
+      .map((block) => this.block(block))
       .join("");
   }
 
@@ -403,7 +399,7 @@ export class MessageFormatter {
       blockId: number,
     ): HeldLinesSlot => ({
       kind: "lines",
-      header: ASSISTANT_HEADER,
+      speaker: "assistant",
       body: lines.join("\n"),
       blockId,
       awaitedResultCallId: undefined,
@@ -423,7 +419,7 @@ export class MessageFormatter {
       const output = elementOutput(
         { ...pendingSlot.element, result },
         "coalesced",
-        this.options.maxToolArgChars,
+        this.options.width,
       );
       this.openSlots[pendingIndex] =
         output.kind === "clause"

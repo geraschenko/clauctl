@@ -108,6 +108,28 @@ export default tseslint.config(
       "no-restricted-imports": ["error", { patterns: barrelPatterns }],
     },
   },
+  // Markdown renders in one place (markdownLines), so every presentation
+  // renders it alike. The typescript-eslint rule, so that per-directory
+  // no-restricted-imports options don't replace it.
+  {
+    files: ["**/*.ts"],
+    ignores: ["src/view/style/markdown.ts"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@earendil-works/pi-tui",
+              importNames: ["Markdown"],
+              message:
+                "Render markdown with markdownLines (src/view/style/markdown.ts).",
+            },
+          ],
+        },
+      ],
+    },
+  },
   // Every event is observed by foldEvent alone.
   {
     files: ["src/core/agent-state/*.ts"],
