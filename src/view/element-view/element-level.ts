@@ -30,7 +30,8 @@ export function elementLevel<Level extends ExpansionLevel>(
 
 /** The element's policy key (a call or result: its call's `tool(name)`;
  *  a hook output: `allowFeedback` or `hook(event, output)`; a user-turn
- *  part: its `textKind` or `command`; the rest: their kind). */
+ *  part: its `textKind` for text, else the part's kind; the rest: their
+ *  kind). */
 export function elementKind(element: Element): ElementKind {
   switch (element.kind) {
     case "thinking":

@@ -15,10 +15,6 @@ import { UsageError } from "../core/generated/util.ts";
 import { CanonicalEntryFilter } from "../core/session/entry-stream.ts";
 import { entriesByUuid, type SessionEntry } from "../core/session/file.ts";
 import { projectEntries } from "../core/session/messages.ts";
-import {
-  type ToolCall,
-  trackToolCalls,
-} from "../core/session/track-tool-calls.ts";
 import { readSettings, settingsPath } from "../core/settings.ts";
 import { buildTree } from "../core/tree/build-tree.ts";
 import { toContextTree } from "../core/tree/context-tree.ts";
@@ -26,7 +22,7 @@ import { toApiMessages } from "../core/api-messages/to-api-messages.ts";
 import { formatApiMessages } from "../format/api-messages.ts";
 import {
   DEFAULT_ENTRY_FORMAT_OPTIONS,
-  formatEntryLine,
+  EntryFormatter,
   type EntryFormatOptions,
 } from "../format/entries.ts";
 import { EventFormatter } from "../format/events.ts";
@@ -170,16 +166,13 @@ async function formatEntries(
     width: flags.width ?? DEFAULT_ENTRY_FORMAT_OPTIONS.width,
   };
   const filter = new CanonicalEntryFilter();
-  const toolCalls = new Map<string, ToolCall>();
+  const entryFormatter = new EntryFormatter(options);
   for await (const entry of input.records) {
     const accepted = filter.accept(entry);
     if (accepted === undefined) {
       continue;
     }
-    this.process.stdout.write(
-      `${formatEntryLine(accepted, options, toolCalls)}\n`,
-    );
-    trackToolCalls(accepted, toolCalls);
+    this.process.stdout.write(entryFormatter.push(accepted));
   }
 }
 

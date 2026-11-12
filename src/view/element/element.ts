@@ -13,6 +13,7 @@ import type {
   HookOutput,
   MalformedHookOutput,
 } from "../../core/session/hook-output.ts";
+import type { CompactionMetadata } from "../../core/session/file.ts";
 import type { MessageControl } from "../../core/session/messages.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import type { UserTurnPart } from "./sdk-render.ts";
@@ -152,12 +153,8 @@ export interface CompactSummaryElement {
 }
 
 /** Renders as `context compacted (a → b tokens, auto)`. */
-export interface CompactBoundaryElement {
+export interface CompactBoundaryElement extends CompactionMetadata {
   readonly kind: "compactBoundary";
-  /** `manual` or `auto`, where the input says. */
-  readonly trigger: string | undefined;
-  readonly preTokens: unknown;
-  readonly postTokens: unknown;
 }
 
 /** A session control `format messages` prints (a model or

@@ -24,9 +24,9 @@ function compactBoundaryText({
   postTokens,
 }: CompactBoundaryElement): string {
   const tokenSummary =
-    typeof preTokens !== "number"
+    preTokens === undefined
       ? undefined
-      : typeof postTokens === "number"
+      : postTokens !== undefined
         ? `${formatTokens(preTokens)} → ${formatTokens(postTokens)} tokens`
         : `${formatTokens(preTokens)} tokens`;
   const parts = [tokenSummary, trigger].filter((part) => part !== undefined);

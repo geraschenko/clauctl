@@ -21,7 +21,11 @@ export const ATTACHMENT_GLYPH = "⎘";
 export const COMPACT_BOUNDARY_GLYPH = "═";
 export const COMPACT_SUMMARY_GLYPH = "□";
 /** A user entry that is not a human prompt: isMeta expansions, command
- *  and shell echoes, interrupt markers, task notifications. In the
- *  assistant's context, not typed by the user. */
+ *  and shell echoes, task notifications. In the assistant's context, not
+ *  typed by the user. */
 export const USER_BUT_NON_HUMAN_GLYPH = "◌";
+/** The CLI's interrupted-request marker. */
+export const INTERRUPT_GLYPH = "↯";
+/** An assistant entry of thinking only. */
+export const THINKING_GLYPH = "✻";
 export const OTHER_ENTRY_GLYPH = "·";

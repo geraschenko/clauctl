@@ -476,8 +476,8 @@ test("a tool's call line carries its message's stop mark, printed first and neve
 test("compaction: tokens and trigger where known", () => {
   const line = (
     trigger: string | undefined,
-    preTokens: unknown,
-    postTokens: unknown,
+    preTokens: number | undefined,
+    postTokens: number | undefined,
   ): string | undefined => {
     const boundary: CompactBoundaryElement = {
       kind: "compactBoundary",
@@ -496,7 +496,7 @@ test("compaction: tokens and trigger where known", () => {
     "context compacted (1.5k tokens)",
   );
   assert.equal(line("manual", undefined, 5), "context compacted (manual)");
-  assert.equal(line(undefined, "x", undefined), "context compacted");
+  assert.equal(line(undefined, undefined, undefined), "context compacted");
 });
 
 test("a control is one line", () => {

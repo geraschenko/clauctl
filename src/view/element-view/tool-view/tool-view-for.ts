@@ -1,6 +1,5 @@
 /** The tool-view registry: the only module that imports the views. */
 
-import type { ToolCall } from "../../../core/session/track-tool-calls.ts";
 import { agentView } from "./agent.ts";
 import { askUserQuestionView } from "./ask-user-question.ts";
 import { bashView } from "./bash.ts";
@@ -38,7 +37,3 @@ export function toolViewFor(name: string): ToolView<unknown> {
     : undefined;
   return toolViewOfLayout(view ?? defaultToolView);
 }
-
-/** The call a result renders through when its call is unknown (a stream
- *  joined mid-turn, a resumed session's earlier calls). */
-export const UNKNOWN_TOOL_CALL: ToolCall = { name: "tool", input: undefined };

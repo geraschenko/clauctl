@@ -17,6 +17,9 @@ export type ElementRendering =
       readonly lines: readonly string[];
     };
 
+/** A rendering with lines: every level but coalesced. */
+export type LinesRendering = Exclude<ElementRendering, { level: "coalesced" }>;
+
 /** A view's contribution to a coalesced line. The host merges a run's
  *  clauses of equal `kind` and `pending` by adding their amounts and
  *  phrasing the sum with the first clause's phrase, in order of first

@@ -2,8 +2,10 @@
 
 > **Superseded in part:** `--filter all` is now `--show '*=one-line'`
 > (presentation policy stage 3), which also removed `isHumanPrompt`; the
-> single `entry-view.ts` is now `src/view/entry-view/`, one file per entry
-> kind composing element views (stage 3.5; see `src/view/AGENTS.md`).
+> entry views are now entry rows (`src/view/entry-row/`; see
+> `src/view/AGENTS.md`): `entryMarks` gives the glyph and size of the
+> table below, and each summary is the entry's elements' element views
+> (presentation-policy/elements-as-data/step-4b.md).
 
 > Status: **SPEC WRITTEN** (2026-09-23; derisked with Anton 2026-09-22/23).
 > Follow-up to `docs/specs/tree-presentation.md` (rows, glyphs) and
@@ -274,18 +276,19 @@ export function trackToolNames(entry: SessionEntry, toolNames: Map<string, strin
 
 Summaries per view:
 
-| view             | glyph     | summary                                                                                                                                                                                                                                                                     | size                                             |
-| ---------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| compact boundary | `═`       | `[compaction: Nk tokens]` / `[compaction]` (as today)                                                                                                                                                                                                                       | 0                                                |
-| compact summary  | `□`       | text (as today)                                                                                                                                                                                                                                                             | text length                                      |
-| prompt           | `❯`       | text / queued prompt (as today)                                                                                                                                                                                                                                             | text length                                      |
-| attachment       | `⎘`       | `<type>:` + `attachmentViewFor(type).summary(payload)`                                                                                                                                                                                                                      | sum of the wire rendering's texts                |
-| tool result      | `⤷` / `✗` | `<Name>: ok                                                                                                                                                                                                                                                                 | error`(as today;`tool` when unnamed)             |
-| user with text   | `◌`       | text (as today)                                                                                                                                                                                                                                                             | text length                                      |
-| assistant        | `▸` / `●` | parts joined by spaces: `[thinking] <thought>` per thinking block; `[<Name>: <description> — <arg>]` per tool_use (`toolViewFor(name).header(input, entry.cwd)`; omit absent parts and the `—`); text; `(stop_reason)` when abnormal and no text; `(no content)` when empty | thinking + text + tool-call `input` JSON lengths |
-| other            | `·`       | `entries.ts`'s current per-type summaries (`permission-mode`, `mode`, `ai-title`, `custom-title`, `last-prompt`, `queue-operation`, `file-history-snapshot`, `file-history-delta`); else `<type>[: <subtype>]` (so `system: informational` — the tree has no type column)   | 0                                                |
+| view             | glyph       | summary                                                                                                                                                                                                                                                                     | size                                             |
+| ---------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| compact boundary | `═`         | `[compaction: Nk tokens]` / `[compaction]` (as today)                                                                                                                                                                                                                       | 0                                                |
+| compact summary  | `□`         | text (as today)                                                                                                                                                                                                                                                             | text length                                      |
+| prompt           | `❯`         | text / queued prompt (as today)                                                                                                                                                                                                                                             | text length                                      |
+| attachment       | `⎘`         | `<type>:` + `attachmentViewFor(type).summary(payload)`                                                                                                                                                                                                                      | sum of the wire rendering's texts                |
+| tool result      | `⤷` / `✗`   | `<Name>: ok                                                                                                                                                                                                                                                                 | error`(as today;`tool` when unnamed)             |
+| user with text   | `◌` / `↯`   | text (as today)                                                                                                                                                                                                                                                             | text length                                      |
+| assistant        | `▸`/`●`/`✻` | parts joined by spaces: `[thinking] <thought>` per thinking block; `[<Name>: <description> — <arg>]` per tool_use (`toolViewFor(name).header(input, entry.cwd)`; omit absent parts and the `—`); text; `(stop_reason)` when abnormal and no text; `(no content)` when empty | thinking + text + tool-call `input` JSON lengths |
+| other            | `·`         | `entries.ts`'s current per-type summaries (`permission-mode`, `mode`, `ai-title`, `custom-title`, `last-prompt`, `queue-operation`, `file-history-snapshot`, `file-history-delta`); else `<type>[: <subtype>]` (so `system: informational` — the tree has no type column)   | 0                                                |
 
-`Name` in the assistant summary is `header.name ?? block.name`.
+`Name` in the assistant summary is `header.name ?? block.name`. `↯`: an
+interrupt marker; `✻`: an assistant entry of thinking only.
 
 ### `src/format/dag-lines.ts`
 

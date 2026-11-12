@@ -5,6 +5,8 @@ import type { SessionEntry } from "../../core/session/file.ts";
 import {
   assistantElements,
   attachmentElement,
+  entryElements,
+  UNKNOWN_TOOL_CALL,
   userMessageElements,
 } from "./element-builders.ts";
 
@@ -72,14 +74,11 @@ test("assistantElements: unknown seconds and a null stop reason stay absent and 
   assert.ok(!("thinkingSeconds" in element));
 });
 
-function userEntry(content: unknown): SessionEntry {
-  return { type: "user", message: { role: "user", content } };
-}
-
 test("userMessageElements: an interrupt marker alone", () => {
   assert.deepEqual(
     userMessageElements(
-      userEntry([{ type: "text", text: "[Request interrupted by user]" }]),
+      [{ kind: "prompt", text: "beside it" }],
+      "[Request interrupted by user]",
       "injected",
     ),
     [{ kind: "interruptMarker", text: "[Request interrupted by user]" }],
@@ -87,23 +86,19 @@ test("userMessageElements: an interrupt marker alone", () => {
 });
 
 test("userMessageElements: otherwise its parts with the text kind", () => {
-  assert.deepEqual(userMessageElements(userEntry("a question"), "prompt"), [
-    {
-      kind: "userTurnPart",
-      part: { kind: "prompt", text: "a question" },
-      textKind: "prompt",
-    },
-  ]);
-});
-
-test("userMessageElements: malformed content and tool-result carriers build nothing", () => {
-  assert.deepEqual(userMessageElements(userEntry(42), "prompt"), []);
   assert.deepEqual(
     userMessageElements(
-      userEntry([{ type: "tool_result", tool_use_id: "t", content: "ok" }]),
-      "injected",
+      [{ kind: "prompt", text: "a question" }],
+      undefined,
+      "prompt",
     ),
-    [],
+    [
+      {
+        kind: "userTurnPart",
+        part: { kind: "prompt", text: "a question" },
+        textKind: "prompt",
+      },
+    ],
   );
 });
 
@@ -148,4 +143,125 @@ test("attachmentElement: a hook output with the call it names; any other attachm
       reason: "content: string",
     },
   });
+});
+
+const NO_CALLS = (): undefined => undefined;
+
+test("entryElements: an assistant entry's blocks with the entry's cwd and seconds", () => {
+  const entry: SessionEntry = {
+    type: "assistant",
+    cwd: "/repo",
+    message: betaMessage(
+      [
+        { type: "thinking", thinking: "hmm", signature: "sig" },
+        { type: "tool_use", id: "t1", name: "Read", input: {} },
+      ],
+      "tool_use",
+    ),
+  };
+  const [thinking, tool] = entryElements(entry, 2, NO_CALLS);
+  assert.ok(thinking.kind === "thinking");
+  assert.equal(thinking.thinkingSeconds, 2);
+  assert.ok(tool?.kind === "tool");
+  assert.equal(tool.cwd, "/repo");
+});
+
+test("entryElements: an assistant entry with no elements is an empty text with the stop", () => {
+  const entry: SessionEntry = {
+    type: "assistant",
+    message: betaMessage([], "max_tokens"),
+  };
+  const elements = entryElements(entry, undefined, NO_CALLS);
+  assert.equal(elements.length, 1);
+  assert.ok(elements[0].kind === "assistantText");
+  assert.equal(elements[0].text, "");
+  assert.equal(elements[0].apiMessageFacts.stopReason, "max_tokens");
+});
+
+test("entryElements: tool results through their calls; id-less ones as an unknown call's empty result", () => {
+  const call = { name: "Bash", input: { command: "ls" } };
+  const resultEntry = (content: unknown[]): SessionEntry => ({
+    type: "user",
+    cwd: "/repo",
+    message: { role: "user", content },
+  });
+  const [element] = entryElements(
+    resultEntry([{ type: "tool_result", tool_use_id: "t1", content: "ok" }]),
+    undefined,
+    (id) => (id === "t1" ? call : undefined),
+  );
+  assert.ok(element.kind === "toolResult");
+  assert.equal(element.call, call);
+  assert.equal(element.cwd, "/repo");
+  assert.equal(element.result.toolUseId, "t1");
+  const [idless] = entryElements(
+    resultEntry([{ type: "tool_result", content: "lost" }]),
+    undefined,
+    NO_CALLS,
+  );
+  assert.ok(idless.kind === "toolResult");
+  assert.equal(idless.call, UNKNOWN_TOOL_CALL);
+  assert.equal(idless.result.content, "");
+});
+
+test("entryElements: a user turn's parts; an interrupt as its marker; no parts as an empty prompt", () => {
+  const userEntry = (content: unknown): SessionEntry => ({
+    type: "user",
+    message: { role: "user", content },
+  });
+  assert.deepEqual(entryElements(userEntry("hello"), undefined, NO_CALLS), [
+    {
+      kind: "userTurnPart",
+      part: { kind: "prompt", text: "hello" },
+      textKind: "prompt",
+    },
+  ]);
+  assert.deepEqual(
+    entryElements(
+      userEntry([{ type: "text", text: "[Request interrupted by user]" }]),
+      undefined,
+      NO_CALLS,
+    ),
+    [{ kind: "interruptMarker", text: "[Request interrupted by user]" }],
+  );
+  assert.deepEqual(
+    entryElements(
+      { type: "system", subtype: "local_command", content: "" },
+      undefined,
+      NO_CALLS,
+    ),
+    [
+      {
+        kind: "userTurnPart",
+        part: { kind: "prompt", text: "" },
+        textKind: "injected",
+      },
+    ],
+  );
+});
+
+test("entryElements: a compaction boundary with its trigger; other entries as their one element", () => {
+  assert.deepEqual(
+    entryElements(
+      {
+        type: "system",
+        subtype: "compact_boundary",
+        compactMetadata: { trigger: "auto", preTokens: 9000, postTokens: 900 },
+      },
+      undefined,
+      NO_CALLS,
+    ),
+    [
+      {
+        kind: "compactBoundary",
+        trigger: "auto",
+        preTokens: 9000,
+        postTokens: 900,
+      },
+    ],
+  );
+  assert.deepEqual(
+    entryElements({ type: "mode", mode: "normal" }, undefined, NO_CALLS),
+    [{ kind: "other", summary: "normal" }],
+  );
 });

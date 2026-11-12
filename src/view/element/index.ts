@@ -16,15 +16,18 @@ export {
   type UserTurnPartElement,
 } from "./element.ts";
 export {
-  type AssistantMessageFacts,
   assistantElements,
   attachmentElement,
+  entryElements,
+  type StreamFacts,
+  UNKNOWN_TOOL_CALL,
   userMessageElements,
 } from "./element-builders.ts";
 export {
   type AttachmentContent,
   type EntryContent,
   entryContent,
+  userContent,
 } from "./entry-content.ts";
 export {
   type RenderAssistant,

@@ -175,23 +175,35 @@ export function queuedCommandSourceUuid(entry: SessionEntry): UUID | undefined {
   return typeof sourceUuid === "string" ? (sourceUuid as UUID) : undefined;
 }
 
-/** The boundary fields `MessageControl`'s compaction variant carries. */
+/** The boundary fields readers use: `MessageControl`'s compaction variant
+ *  and the compact boundary element carry them. */
 export interface CompactionMetadata {
+  /** `manual` or `auto`. */
   readonly trigger?: string;
   readonly preTokens?: number;
+  /** The CLI's token estimate reads it off the last boundary when present
+   *  (docs/derisk/compact-boundary-injection/FINDINGS.md); clauctl's
+   *  boundaries omit it. */
+  readonly postTokens?: number;
 }
 
 /** The validated part of a boundary's `compactMetadata`: the boundary
- *  fact is never dropped, a malformed field is just omitted. */
+ *  fact is never dropped, a malformed field is just omitted. A native
+ *  boundary's `trigger` is captured in docs/derisk/
+ *  compact-boundary-injection/captures/p0b-native-compact-post-compact.jsonl. */
 export function compactionMetadata(entry: SessionEntry): CompactionMetadata {
   const metadata = entry.compactMetadata as
-    { trigger?: unknown; preTokens?: unknown } | undefined;
+    | { trigger?: unknown; preTokens?: unknown; postTokens?: unknown }
+    | undefined;
   return {
     ...(typeof metadata?.trigger === "string" && {
       trigger: metadata.trigger,
     }),
     ...(typeof metadata?.preTokens === "number" && {
       preTokens: metadata.preTokens,
+    }),
+    ...(typeof metadata?.postTokens === "number" && {
+      postTokens: metadata.postTokens,
     }),
   };
 }

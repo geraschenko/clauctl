@@ -78,13 +78,22 @@ test("compact_boundary projects a compaction control with uuid and metadata", ()
       type: "system",
       subtype: "compact_boundary",
       timestamp: "2026-07-29T00:00:00.000Z",
-      compactMetadata: { trigger: "manual", preTokens: 12345 },
+      compactMetadata: {
+        trigger: "manual",
+        preTokens: 12345,
+        postTokens: 1200,
+      },
     }),
   ]);
   assert.deepEqual(records, [
     {
       type: "control",
-      control: { kind: "compaction", trigger: "manual", preTokens: 12345 },
+      control: {
+        kind: "compaction",
+        trigger: "manual",
+        preTokens: 12345,
+        postTokens: 1200,
+      },
       uuid: boundaryUuid,
       timestamp: "2026-07-29T00:00:00.000Z",
     },
@@ -97,7 +106,7 @@ test("malformed compactMetadata still emits the boundary fact", () => {
       uuid: uuid(),
       type: "system",
       subtype: "compact_boundary",
-      compactMetadata: { trigger: 7, preTokens: "many" },
+      compactMetadata: { trigger: 7, preTokens: "many", postTokens: "few" },
     }),
   ]);
   assert.equal(records.length, 1);

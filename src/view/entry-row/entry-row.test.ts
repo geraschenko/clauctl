@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionEntry } from "../../core/session/file.ts";
-import { entryRendering, shownEntry } from "./shown-entry.ts";
+import { entryRow } from "./entry-row.ts";
+import { entryRowView } from "./entry-row-view.ts";
 import type { ElementKind, ExpansionLevel } from "../element-view/index.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import { DEFAULT_POLICY, policyLevel } from "../presentation-policy/index.ts";
@@ -24,20 +25,27 @@ function rowOf(
   levelOf: (kind: ElementKind) => ExpansionLevel,
   width: number,
 ): Row | undefined {
-  const shown = shownEntry(entry, toolCalls, levelOf);
-  return shown === undefined
+  const row = entryRow(
+    entry,
+    undefined,
+    (toolCallId) => toolCalls.get(toolCallId),
+    levelOf,
+  );
+  return row === undefined
     ? undefined
     : {
-        glyph: shown.glyph,
+        glyph: row.glyph,
         // The row's line as the tree shows it (tree-lines.ts).
         line:
-          entryRendering(shown, toolCalls, levelOf, {
-            style: PLAIN_STYLE,
-            width,
-            markdownTheme: undefined,
-            hyperlinks: false,
-          }).lines[0] ?? "(no content)",
-        size: shown.size,
+          entryRowView
+            .render(row, {
+              style: PLAIN_STYLE,
+              width,
+              markdownTheme: undefined,
+              hyperlinks: false,
+            })
+            .elementRenderings.flatMap((rendering) => rendering.lines)[0] ?? "",
+        size: row.size,
       };
 }
 
@@ -91,11 +99,11 @@ test("compact boundary and compact summary", () => {
       subtype: "compact_boundary",
       compactMetadata: { preTokens: 42_000 },
     }),
-    ["═", "[compaction: 42k tokens]", 0],
+    ["═", "context compacted (42k tokens)", 0],
   );
   assert.deepEqual(viewOf({ type: "system", subtype: "compact_boundary" }), [
     "═",
-    "[compaction]",
+    "context compacted",
     0,
   ]);
   assert.deepEqual(
@@ -242,16 +250,16 @@ test("assistant: thinking, tool headers, text, stop reason, sizes", () => {
       ),
     ),
     // The first element's line is the row.
-    ["▸", "hmm hm", 8 + (4 + 6 + 1) + 8],
+    ["▸", "(Thought) hmm hm", 8 + (4 + 6 + 1) + 8],
   );
   // All-thinking: the CLI drops the message from the wire.
   assert.deepEqual(
     viewOf(assistantEntry([{ type: "thinking", thinking: "" }])),
-    ["·", "", 0],
+    ["✻", "Thought (text redacted)", 0],
   );
   assert.deepEqual(
     viewOf(assistantEntry([{ type: "redacted_thinking", data: "x" }])),
-    ["·", "(no content)", 0],
+    ["✻", "Thought (text redacted)", 0],
   );
   assert.deepEqual(
     viewOf(
@@ -260,14 +268,15 @@ test("assistant: thinking, tool headers, text, stop reason, sizes", () => {
         { type: "text", text: "" },
       ]),
     ),
-    ["●", "hm", 2],
+    ["●", "(Thought) hm", 2],
   );
+  // An empty message is its empty text, behind the stop mark if any.
   assert.deepEqual(viewOf(assistantEntry([], { stop_reason: "refusal" })), [
     "●",
-    "(refusal)",
+    "[refusal]",
     0,
   ]);
-  assert.deepEqual(viewOf(assistantEntry([])), ["●", "(no content)", 0]);
+  assert.deepEqual(viewOf(assistantEntry([])), ["●", "", 0]);
   // A string content is both the summary and the size.
   assert.deepEqual(viewOf(assistantEntry("plain\ntext")), [
     "●",
@@ -392,11 +401,11 @@ test("hidden elements drop out of the summary; the glyph keeps the whole entry",
   );
 });
 
-test("an abnormal stop shows its row with every element hidden", () => {
+test("an abnormal stop shows no row when every element is hidden", () => {
   const entry = assistantEntry([{ type: "text", text: "" }], {
     stop_reason: "refusal",
   });
-  assert.equal(summaryOf(entry, hiding("assistantText")), "(refusal)");
+  assert.equal(summaryOf(entry, hiding("assistantText")), undefined);
 });
 
 test("a call.s results and hook outputs follow its tool kind; a hook output also its own key", () => {
@@ -490,7 +499,7 @@ test("user text is prompt or injected by the turn's origin", () => {
 });
 
 test("an entry without elements counts as one of its default kind", () => {
-  assert.equal(summaryOf(assistantEntry([]), hiding()), "(no content)");
+  assert.equal(summaryOf(assistantEntry([]), hiding()), "");
   assert.equal(
     summaryOf(assistantEntry([]), hiding("assistantText")),
     undefined,
@@ -506,4 +515,34 @@ test("a multi-line command's row header is one line", () => {
     },
   };
   assert.equal(shownRow(entry, NO_TOOLS, WIDTH).line, "! echo a echo b");
+});
+
+test("an interrupt marker reads with the interrupt glyph", () => {
+  assert.deepEqual(
+    viewOf(
+      userEntry("[Request interrupted by user]", { origin: undefined }),
+    ).slice(0, 2),
+    ["↯", "[Request interrupted by user]"],
+  );
+});
+
+test("a thought's seconds are the row's thinking seconds", () => {
+  const row = entryRow(
+    assistantEntry([{ type: "thinking", thinking: "hmm" }]),
+    12.7,
+    () => undefined,
+    EVERY_ELEMENT_LEVEL,
+  );
+  assert.ok(row !== undefined);
+  assert.deepEqual(
+    entryRowView
+      .render(row, {
+        style: PLAIN_STYLE,
+        width: WIDTH,
+        markdownTheme: undefined,
+        hyperlinks: false,
+      })
+      .elementRenderings.flatMap((rendering) => rendering.lines),
+    ["(Thought for 12s) hmm"],
+  );
 });

@@ -1148,7 +1148,9 @@ so the spec can say where it moves:
 - `EntryContent`'s assistant variant carries the narrowed `BetaMessage`
   in place of `RenderAssistant`, `thinkingOnly` and
   `abnormalStopReason`. The TUI's `entryContent` callers call
-  `renderAssistant` until step 5, which deletes it.
+  `renderAssistant` until step 5, which deletes it. (Superseded by
+  step-4b.md: the tree and `format entries` read no EntryContent; step
+  5 deletes EntryContent.)
 - `entryElements(entry, content, callOf, …)` in element-builders.ts
   builds the entry's elements, and the predecessor's timestamp is one of
   its inputs. Thinking seconds are an input fact: a record's timestamp
@@ -1416,24 +1418,22 @@ so the spec can say where it moves:
         with Anton 2026-11-08 (the hint across a join: `PartRendering`;
         a one-line description call; the prompt's styling). Ready to
         implement.
-- [ ] Step 4b: the tree on elements.
-  - [ ] Write the spec (elements-as-data/step-4b.md); approval.
-  - [ ] Settle in 4b's spec (Anton, 2026-11-08, review of step-4a.md):
-        the tree's size indicator is sink rendering today (dag-lines.ts
-        `nodeLineText` cuts the row's text and right-aligns
-        `EntryView.size`). Proposal: the generic entry rendering takes
-        an `EntryViewContext extends PresentationContext {includeSize}`
-        and puts the size at the right of the first line (the tree sets
-        it; other sinks don't).
-- [ ] Later, its own spec: the size as the tokens an entry adds to the
-      assistant's context, in place of bytes (for context surgery).
-      Sessions record no per-entry token count; usage deltas between
-      consecutive requests may give one (unverified).
-  - [ ] Implement it: `RenderableElement` and
-        `assistantRenderableElements` gone.
+- [x] Step 4b: the tree on elements.
+  - [x] Write the spec (elements-as-data/step-4b.md); approved
+        2026-11-15.
+  - [x] Settle in 4b's spec (Anton, 2026-11-08, review of step-4a.md):
+        the tree's size indicator. Settled (step-4b.md, Q3): the size
+        stays data the sink places (`EntryRow.size`).
+  - [x] Implement it (2026-11-15): `RenderableElement`,
+        `assistantRenderableElements` and the entry views gone; the tree
+        and `format entries` render `entryRow`s. Reviewed with Anton
+        2026-11-15 (step-4b.md WORK LOG, Tensions).
 - [ ] Step 5: TUI components on elements.
   - [ ] Write step 5's spec (elements-as-data/); derisk, approval.
-  - [ ] Implement it: render-types.ts gone.
+  - [ ] Implement it: render-types.ts gone, and EntryContent with it:
+        the TUI routes on elements (`entryElements`), so an entry's only
+        parsed form is its elements (Anton, 2026-11-15, step 4b's
+        review: as clean an architecture as possible at the end).
   - [ ] The TUI hands `ThinkingElement.thinkingSeconds` the per-record
         figure (today it computes its own: transcript.ts
         `setThinkingSeconds`); `displayThinkingSeconds`' 1s minimum goes

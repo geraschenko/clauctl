@@ -24,7 +24,6 @@ export {
   type LinesLevel,
 } from "./expansion-level.ts";
 export {
-  blockElementKind,
   type ElementKind,
   sameElementKind,
   userTurnPartElementKind,
@@ -34,6 +33,7 @@ export {
   type PresentationContext,
   type TextViewContext,
   type ElementRendering,
+  type LinesRendering,
 } from "./element-rendering.ts";
 export {
   collapsedOutputSummary,
@@ -45,16 +45,10 @@ export {
   type ToolView,
   type ToolViewContext,
   toolViewFor,
-  UNKNOWN_TOOL_CALL,
 } from "./tool-view/index.ts";
-export {
-  type AssistantRenderableElementContext,
-  assistantRenderableElements,
-} from "./assistant-renderable-elements.ts";
 export { type CoalescedRun, coalescedLine } from "./coalesced-line.ts";
 export { type RunSegment, runSegments } from "./run-segments.ts";
-export { type RenderableElement } from "./renderable-element.ts";
-export { elementKind, elementLevel } from "./element-level.ts";
+export { elementLevel } from "./element-level.ts";
 export {
   type ElementView,
   elementView,

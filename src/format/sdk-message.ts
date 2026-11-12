@@ -14,20 +14,25 @@ import type {
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { CompactionMetadata } from "../core/session/file.ts";
-import { frameTextKind } from "../core/session/entry-predicates.ts";
+import {
+  frameTextKind,
+  interruptMarkerText,
+} from "../core/session/entry-predicates.ts";
 import { oneLine, truncateText } from "../core/generated/text.ts";
 import type { ToolCall } from "../core/session/track-tool-calls.ts";
 import {
   assistantElements,
   type Element,
   toolResultsOfContent,
+  userContent,
+  UNKNOWN_TOOL_CALL,
   userMessageElements,
+  userTurnParts,
 } from "../view/element/index.ts";
 import {
   type ElementKind,
   elementLevel,
   type LinesLevel,
-  UNKNOWN_TOOL_CALL,
 } from "../view/element-view/index.ts";
 import {
   type PresentationPolicy,
@@ -103,8 +108,10 @@ function formatUser(
   formatState: FormatState,
   options: MessageFormatOptions,
 ): string | undefined {
+  const content = userContent(message);
   const textLines = userMessageElements(
-    message,
+    content === undefined ? [] : userTurnParts(content),
+    interruptMarkerText(message),
     frameTextKind(message),
   ).flatMap((element) => eventsLines(element, options));
   const resultChunks = toolResultsOfContent(

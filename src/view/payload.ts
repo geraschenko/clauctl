@@ -1,6 +1,6 @@
 /**
  * Defensive reads and sizes of untrusted payloads, shared by the
- * attachment views and the entry views. Apart from attachment-view.ts so
+ * attachment views and the entry rows. Apart from attachment-view.ts so
  * views need no runtime import from the registry that imports them,
  * keeping module evaluation order-independent.
  */

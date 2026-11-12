@@ -1,5 +1,5 @@
 /**
- * Predicates over session entries that the entry views, `format` and the
+ * Predicates over session entries that the entry rows, `format` and the
  * TUI share: what a human typed (`userTextKind`, `isPromptEntry`),
  * what an entry's message contains (`hasText`, `toolResultOnly`), the
  * CLI's interrupt marker (`interruptMarkerText`) and whether a turn ended

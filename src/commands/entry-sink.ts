@@ -9,14 +9,10 @@
 
 import {
   DEFAULT_ENTRY_FORMAT_OPTIONS,
-  formatEntryLine,
+  EntryFormatter,
 } from "../format/entries.ts";
 import { MessageFormatter } from "../format/messages.ts";
 import type { MessageFormatOptions } from "../format/types.ts";
-import {
-  type ToolCall,
-  trackToolCalls,
-} from "../core/session/track-tool-calls.ts";
 import type { CommandContext } from "../core/generated/targets.ts";
 import type { SessionEntry } from "../core/session/file.ts";
 import { MessageProjector } from "../core/session/messages.ts";
@@ -38,17 +34,14 @@ export function entrySink(
     }
   };
   if (type === "entries") {
-    const toolCalls = new Map<string, ToolCall>();
+    const entryFormatter = new EntryFormatter(DEFAULT_ENTRY_FORMAT_OPTIONS);
     return {
       push: (entry) => {
         if (json) {
           write(`${JSON.stringify(entry)}\n`);
           return;
         }
-        write(
-          `${formatEntryLine(entry, DEFAULT_ENTRY_FORMAT_OPTIONS, toolCalls)}\n`,
-        );
-        trackToolCalls(entry, toolCalls);
+        write(entryFormatter.push(entry));
       },
       end: () => {},
     };

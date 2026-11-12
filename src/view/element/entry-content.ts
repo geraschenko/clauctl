@@ -1,7 +1,6 @@
 /**
- * The one classification of a session entry: the blocks it carries and the
- * facts its glyph needs, read by the tree, `format entries` and the TUI
- * (docs/specs/presentation-policy/stage-2-level-aware-entry-views.md).
+ * The one classification of a session entry: the blocks it carries, read
+ * by `entryElements` (for the tree and `format entries`) and the TUI.
  * Session entries are untrusted JSON; this is where an entry's `message`
  * becomes the SDK content types, narrowed by discriminant as far as the
  * conversions read it.
@@ -13,7 +12,6 @@ import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { isRecord } from "../../core/generated/util.ts";
 import { extractTextContent } from "../../core/generated/text.ts";
 import {
-  abnormalStopReason,
   hasText,
   interruptMarkerText,
   isPromptEntry,
@@ -21,6 +19,8 @@ import {
   type UserTextKind,
 } from "../../core/session/entry-predicates.ts";
 import {
+  type CompactionMetadata,
+  compactionMetadata,
   messageContent,
   queuedCommandPrompt,
   type SessionEntry,
@@ -37,11 +37,7 @@ import type { ToolResult } from "./element.ts";
 import { toolResultsOfContent } from "./tool-results-of-content.ts";
 
 export type EntryContent =
-  | {
-      readonly kind: "compactBoundary";
-      readonly preTokens: unknown;
-      readonly postTokens: unknown;
-    }
+  | ({ readonly kind: "compactBoundary" } & CompactionMetadata)
   | { readonly kind: "compactSummary"; readonly text: string }
   | {
       readonly kind: "userTurn";
@@ -55,18 +51,13 @@ export type EntryContent =
     }
   | {
       readonly kind: "assistant";
+      /** The entry's message as the SDK type (its content narrowed). */
+      readonly betaMessage: BetaMessage;
       readonly message: RenderAssistant;
-      /** Every content block is thinking or redacted_thinking (which
-       *  RenderAssistant drops). */
-      readonly thinkingOnly: boolean;
-      readonly abnormalStopReason: string | undefined;
     }
   | {
       readonly kind: "toolResults";
       readonly results: readonly ToolResult[];
-      /** Any tool_result block failed, including one without an id (which
-       *  `results` cannot carry). */
-      readonly anyFailed: boolean;
     }
   | {
       readonly kind: "attachment";
@@ -142,21 +133,19 @@ function assistantContent(entry: SessionEntry): EntryContent | undefined {
     return undefined;
   }
   const stopReason = entry.message.stop_reason;
+  const usage = entry.message.usage;
+  const betaMessage = {
+    ...entry.message,
+    content,
+    // Readers take usage's counts as optional (the thinking view's
+    // thinking tokens); an entry without usage reads as one with none.
+    usage: isRecord(usage) ? usage : {},
+    stop_reason: typeof stopReason === "string" ? stopReason : null,
+  } as unknown as BetaMessage;
   return {
     kind: "assistant",
-    message: renderAssistant(
-      content as BetaMessage["content"],
-      typeof stopReason === "string"
-        ? (stopReason as BetaMessage["stop_reason"])
-        : null,
-    ),
-    thinkingOnly:
-      content.length > 0 &&
-      content.every(
-        (block) =>
-          block.type === "thinking" || block.type === "redacted_thinking",
-      ),
-    abnormalStopReason: abnormalStopReason(entry),
+    betaMessage,
+    message: renderAssistant(betaMessage.content, betaMessage.stop_reason),
   };
 }
 
@@ -215,14 +204,7 @@ function otherSummary(entry: SessionEntry): string {
  *  text (userTurn) → assistant → other. */
 export function entryContent(entry: SessionEntry): EntryContent {
   if (entry.subtype === "compact_boundary") {
-    const metadata = isRecord(entry.compactMetadata)
-      ? entry.compactMetadata
-      : {};
-    return {
-      kind: "compactBoundary",
-      preTokens: metadata.preTokens,
-      postTokens: metadata.postTokens,
-    };
+    return { kind: "compactBoundary", ...compactionMetadata(entry) };
   }
   if (entry.isCompactSummary === true) {
     return {
@@ -273,11 +255,6 @@ export function entryContent(entry: SessionEntry): EntryContent {
       return {
         kind: "toolResults",
         results: toolResultsOfContent(content, entry.toolUseResult),
-        anyFailed:
-          Array.isArray(content) &&
-          content.some(
-            (block) => block.type === "tool_result" && block.is_error === true,
-          ),
       };
     }
     if (hasText(entry)) {

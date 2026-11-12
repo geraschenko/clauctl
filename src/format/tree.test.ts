@@ -203,7 +203,7 @@ test("a boundary and its summary render off the active path", () => {
       "├─╮\n" +
       "❯ │  00000004 Fix the first failure\n" +
       "● │  00000005 Fixed\n" +
-      "  ═  00000003 [compaction: 42k tokens]\n" +
+      "  ═  00000003 context compacted (42k tokens)\n" +
       "  □  00000006 Earlier we set up the build\n" +
       `[cursor: ${uuid(5)}]\n`,
   );
@@ -256,7 +256,7 @@ test("raw mode shows the boundary block with ~ on relinked rows", () => {
     render(hiddenBoundarySession(), { fullTree: true, show: ALL }),
     "❯  00000001 Start\n" +
       "●  00000002 Reply\n" +
-      "═  00000003 [compaction: 1k tokens]\n" +
+      "═  00000003 context compacted (1.0k tokens)\n" +
       "❯  ~00000001 Start\n" +
       "●  ~00000002 Reply\n" +
       `[cursor: ${uuid(2)}]\n`,
@@ -310,7 +310,7 @@ test("a compacted session renders linear with the chain ending on the summary", 
     render(input, { show: ALL }),
     "❯  00000001 Start\n" +
       "●  00000002 Reply\n" +
-      "═  00000003 [compaction: 2k tokens]\n" +
+      "═  00000003 context compacted (2.0k tokens)\n" +
       "□  00000004 Earlier: a reply\n" +
       `[cursor: ${uuid(2)}]\n`,
   );
@@ -356,7 +356,7 @@ test("an up_to compaction with a follow-up turn renders as one linear chain", ()
       "●  00000002 First reply\n" +
       "❯  00000004 Continue\n" +
       "●  00000005 Second reply\n" +
-      "═  00000006 [compaction: 3k tokens]\n" +
+      "═  00000006 context compacted (3.0k tokens)\n" +
       "□  00000003 Earlier: setup\n" +
       "❯  00000007 After compaction\n" +
       `[cursor: ${uuid(7)}]\n`,
@@ -374,7 +374,7 @@ test("raw mode shows the up_to block connected under its summary row", () => {
       "├─╮\n" +
       "│ ❯  00000004 Continue\n" +
       "│ ●  00000005 Second reply\n" +
-      "═  00000006 [compaction: 3k tokens]\n" +
+      "═  00000006 context compacted (3.0k tokens)\n" +
       "□  00000003 Earlier: setup\n" +
       "❯  ~00000004 Continue\n" +
       "●  ~00000005 Second reply\n" +
@@ -757,21 +757,39 @@ test("summary: assistant parts, abnormal stop_reason, no content", () => {
         stop_reason: "tool_use",
       },
     }),
-    "▸  hmm",
+    "▸  (Thought) hmm",
   );
   assert.equal(
     summaryOf({
       type: "assistant",
       message: { role: "assistant", content: [], stop_reason: "refusal" },
     }),
-    "●  (refusal)",
+    "●  [refusal]",
   );
   assert.equal(
     summaryOf({
       type: "assistant",
       message: { role: "assistant", content: [] },
     }),
-    "●  (no content)",
+    // An empty message renders its empty text: the row is the uuid alone.
+    "●  00000001",
+  );
+  // Above one-line an empty text renders no lines: the row is the same.
+  assert.equal(
+    render(
+      {
+        entries: [
+          {
+            uuid: uuid(1),
+            type: "assistant",
+            message: { role: "assistant", content: [] },
+          },
+        ],
+        leaf: null,
+      },
+      { show: ["*=hidden", "assistant-text=collapsed"], bodies: true },
+    ).split("\n")[0],
+    "●  00000001",
   );
 });
 
@@ -782,11 +800,11 @@ test("summary: boundary token count and generic types", () => {
       subtype: "compact_boundary",
       compactMetadata: { preTokens: 123_456 },
     }),
-    "═  [compaction: 123k tokens]",
+    "═  context compacted (123k tokens)",
   );
   assert.equal(
     summaryOf({ type: "system", subtype: "compact_boundary" }),
-    "═  [compaction]",
+    "═  context compacted",
   );
   assert.equal(summaryOf({ type: "attachment" }), "⎘  attachment");
   assert.equal(
@@ -901,11 +919,11 @@ test("treeLines omitUuid drops the uuid column and the ~ marker", () => {
       .map((line) => `${line.glyph} ${line.label}`);
   assert.deepEqual(labels(false), [
     "❯ 00000001 hello",
-    "═ 00000002 [compaction]",
+    "═ 00000002 context compacted",
     "❯ ~00000001 hello",
   ]);
   // Relinked rows are told apart by rowId (the sink dims the glyph).
-  assert.deepEqual(labels(true), ["❯ hello", "═ [compaction]", "❯ hello"]);
+  assert.deepEqual(labels(true), ["❯ hello", "═ context compacted", "❯ hello"]);
 });
 
 test("treeLines rejects a row preceding its parent", () => {
@@ -1083,5 +1101,29 @@ test("--show conversation: summaries from shown elements, prompt and text bodies
       "●  00000002 First line\n" +
       "   second line\n" +
       `[cursor: ${uuid(2)}]\n`,
+  );
+});
+
+test("a thought's seconds run from its parent entry's timestamp", () => {
+  const input: SnapshotDocument = {
+    entries: [
+      { ...userEntry(uuid(1), "Think"), timestamp: "2026-11-15T10:00:00.000Z" },
+      {
+        uuid: uuid(2),
+        parentUuid: uuid(1),
+        type: "assistant",
+        timestamp: "2026-11-15T10:00:12.500Z",
+        message: {
+          role: "assistant",
+          content: [{ type: "thinking", thinking: "hmm" }],
+          stop_reason: "end_turn",
+        },
+      },
+    ],
+    leaf: { uuid: uuid(2) },
+  };
+  assert.match(
+    render(input, { show: ALL }),
+    /✻ +00000002 \(Thought for 12s\) hmm/,
   );
 });

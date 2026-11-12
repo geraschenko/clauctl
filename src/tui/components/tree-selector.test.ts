@@ -316,7 +316,7 @@ test("selector shows the display rows with the leaf's visible row pre-selected",
     "❯    second question",
     "├─╮",
     "│ ●  answer two",
-    "═  [compaction: 1k tokens]",
+    "═  context compacted (1.0k tokens, manual)",
     "□  summary text",
   ]);
   // With sizes: right-aligned at the render width; connector lines carry none.

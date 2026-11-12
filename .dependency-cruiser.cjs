@@ -113,21 +113,21 @@ module.exports = {
     },
     ...dependencyDagRules,
     {
-      name: "entry-view-importers",
+      name: "entry-row-importers",
       severity: "error",
       comment:
-        "Entry views compose a session entry's rendering; only the tree sinks use them " +
-        "(src/view/AGENTS.md). The TUI transcript and `format messages` have no " +
-        "SessionEntry and use element views. A DEPENDENCY_DAG edge grants all of " +
+        "Entry rows render a session entry's row; only the tree sinks use them " +
+        "(src/view/AGENTS.md). The TUI transcript and `format messages` use " +
+        "element views directly. A DEPENDENCY_DAG edge grants all of " +
         "`view`, so this boundary is its own rule.",
       from: {
         pathNot: [
           "^src/view/tree/",
           "^src/format/entries\\.ts$",
-          "^src/view/entry-view/",
+          "^src/view/entry-row/",
         ],
       },
-      to: { path: "^src/view/entry-view/" },
+      to: { path: "^src/view/entry-row/" },
     },
     {
       name: "view-barrels",

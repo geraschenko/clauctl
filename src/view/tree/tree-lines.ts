@@ -4,9 +4,8 @@
  * column 0 (see docs/specs/tree-presentation.md). The graph geometry is
  * dag-lines.ts (generic); this file owns the clauctl-specific parts: which
  * rows show (presentation policy) and the visible relation; row glyphs,
- * renderings and sizes come from the entry views
- * (src/view/entry-view/), rendered once the graph layout
- * gives each row its text width. Lenient like `format messages` —
+ * sizes and renderings come from the entry rows (src/view/entry-row/),
+ * rendered once the graph layout gives each row its text width. Lenient like `format messages` —
  * verbatim entries drift with Anthropic CLI versions, so unrecognized shapes
  * render generically rather than rejecting.
  */
@@ -14,6 +13,10 @@
 import type { UUID } from "node:crypto";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { SessionEntry } from "../../core/session/file.ts";
+import {
+  entryThinkingSeconds,
+  timestampMs,
+} from "../../core/session/record-time.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import {
   parseTreeNodeRef,
@@ -25,11 +28,7 @@ import {
   type ElementKind,
   type ExpansionLevel,
 } from "../element-view/index.ts";
-import {
-  entryRendering,
-  shownEntry,
-  type ShownEntry,
-} from "../entry-view/index.ts";
+import { type EntryRow, entryRow, entryRowView } from "../entry-row/index.ts";
 import type { Style } from "../style/index.ts";
 import { renderDagLines, type DagLine, type DagRow } from "./dag-lines.ts";
 
@@ -50,32 +49,27 @@ const LEAF_LEVEL_OF = (): ExpansionLevel => "one-line";
 
 /** The row's message at a `textWidth`-wide column: `labelPrefix` (the
  *  uuid prefix) and the rendering's first line, then its other lines
- *  verbatim; `(no content)` for an empty rendering. The rendering gets the
- *  width the prefix leaves. */
+ *  verbatim; the prefix alone for an empty rendering. The rendering gets
+ *  the width the prefix leaves. */
 function rowMessage(
   labelPrefix: string,
-  shown: ShownEntry,
-  toolCalls: ReadonlyMap<string, ToolCall>,
-  levelOf: (elementKind: ElementKind) => ExpansionLevel,
+  row: EntryRow,
   style: Style,
   textWidth: number,
 ): string[] {
-  const [first = "(no content)", ...rest] = entryRendering(
-    shown,
-    toolCalls,
-    levelOf,
-    {
+  const [first = "", ...rest] = entryRowView
+    .render(row, {
       style,
       width: textWidth - visibleWidth(labelPrefix),
       markdownTheme: undefined,
       hyperlinks: false,
-    },
-  ).lines;
+    })
+    .elementRenderings.flatMap((rendering) => rendering.lines);
   return [`${labelPrefix}${first}`, ...rest];
 }
 
 /** The one rendering shared by `format tree` and `/tree`: the rows of
- *  `parentMap` with a shown element (`shownEntry` at `levelOf`), in parentMap
+ *  `parentMap` with a shown element (`entryRow` at `levelOf`), in parentMap
  *  order, hidden rows' children re-attached to their nearest visible
  *  ancestor; the active chain = currentLeafId → root over that visible
  *  relation (currentLeafId always has a row; no chain when it is null or
@@ -110,17 +104,18 @@ export function treeLines(
     visibleAncestorOf.set(id, visibleAncestor);
     const ref = parseTreeNodeRef(id);
     const entry = byUuid.get(ref.uuid)!;
-    const policyShown = shownEntry(entry, toolCalls, options.levelOf);
-    const levelOf =
-      policyShown === undefined && id === currentLeafId
-        ? LEAF_LEVEL_OF
-        : options.levelOf;
-    const shown =
-      policyShown ??
-      (levelOf === LEAF_LEVEL_OF
-        ? shownEntry(entry, toolCalls, levelOf)
+    const thinkingSeconds = entryThinkingSeconds(entry, (uuid) => {
+      const parent = byUuid.get(uuid as UUID);
+      return parent === undefined ? undefined : timestampMs(parent.timestamp);
+    });
+    const callOf = (toolCallId: string): ToolCall | undefined =>
+      toolCalls.get(toolCallId);
+    const row =
+      entryRow(entry, thinkingSeconds, callOf, options.levelOf) ??
+      (id === currentLeafId
+        ? entryRow(entry, thinkingSeconds, callOf, LEAF_LEVEL_OF)
         : undefined);
-    if (shown === undefined) {
+    if (row === undefined) {
       continue;
     }
     visible.add(id);
@@ -130,17 +125,10 @@ export function treeLines(
     rows.push({
       id,
       parentId: visibleAncestor,
-      glyph: shown.glyph,
-      size: options.sizes ? shown.size : undefined,
+      glyph: row.glyph,
+      size: options.sizes ? row.size : undefined,
       message: (textWidth) =>
-        rowMessage(
-          labelPrefix,
-          shown,
-          toolCalls,
-          levelOf,
-          options.style,
-          textWidth,
-        ),
+        rowMessage(labelPrefix, row, options.style, textWidth),
     });
   }
   return renderDagLines(

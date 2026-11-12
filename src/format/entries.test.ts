@@ -2,12 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CanonicalEntryFilter } from "../core/session/entry-stream.ts";
 import type { SessionEntry } from "../core/session/file.ts";
-import { formatEntryLine, type EntryFormatOptions } from "./entries.ts";
+import { EntryFormatter, type EntryFormatOptions } from "./entries.ts";
 import { decodeFormatInput, type FormatInput } from "./input.ts";
-import {
-  type ToolCall,
-  trackToolCalls,
-} from "../core/session/track-tool-calls.ts";
 
 const OPTIONS: EntryFormatOptions = {
   timestamps: false,
@@ -19,16 +15,14 @@ const UUID = "7f3f2c9e-93d1-4b8a-b1a2-000000000001";
 /** What displayUuid renders for UUID. */
 const UUID_DISPLAY = "7f3f2c9e";
 
+/** The entry's line, first in its stream, without the newline. */
 function line(
   entry: Record<string, unknown>,
   options: Partial<EntryFormatOptions> = {},
-  toolCalls: ReadonlyMap<string, ToolCall> = new Map(),
 ): string {
-  return formatEntryLine(
-    entry as SessionEntry,
-    { ...OPTIONS, ...options },
-    toolCalls,
-  );
+  return new EntryFormatter({ ...OPTIONS, ...options })
+    .push(entry as SessionEntry)
+    .trimEnd();
 }
 
 /** `body` padded so `size` ends at the OPTIONS width. */
@@ -73,11 +67,11 @@ test("an assistant entry prints its first element's line", () => {
         ],
       },
     }),
-    withSize(`${UUID_DISPLAY} assistant  ...`, "21"),
+    withSize(`${UUID_DISPLAY} assistant  (Thought) ...`, "21"),
   );
 });
 
-test("tool results name their tool once trackToolCalls saw the call", () => {
+test("tool results name their tool once the stream carried the call", () => {
   const call = {
     uuid: UUID,
     type: "assistant",
@@ -94,16 +88,19 @@ test("tool results name their tool once trackToolCalls saw the call", () => {
       content: [{ type: "tool_result", tool_use_id: "t1", content: "ok!" }],
     },
   };
-  const toolCalls = new Map<string, ToolCall>();
-  assert.match(line(resultEntry, {}, toolCalls), / user {7}tool → ok! +3$/u);
-  trackToolCalls(call, toolCalls);
-  assert.match(line(resultEntry, {}, toolCalls), / user {7}Read → ok! +3$/u);
+  assert.match(line(resultEntry), / user {7}tool → ok! +3$/u);
+  const entryFormatter = new EntryFormatter(OPTIONS);
+  entryFormatter.push(call);
+  assert.match(
+    entryFormatter.push(resultEntry as SessionEntry),
+    / user {7}Read → ok! +3\n$/u,
+  );
 });
 
 test("bookkeeping types get concise summaries", () => {
   assert.match(
     line({ uuid: UUID, type: "system", subtype: "compact_boundary" }),
-    / system {5}\[compaction\] *$/u,
+    / system {5}context compacted *$/u,
   );
   assert.match(
     line({ uuid: UUID, type: "system", subtype: "local_command" }),
@@ -204,13 +201,12 @@ async function formatEntriesInput(input: FormatInput): Promise<string> {
     return "";
   }
   const filter = new CanonicalEntryFilter();
-  const toolCalls = new Map<string, ToolCall>();
+  const entryFormatter = new EntryFormatter(OPTIONS);
   let output = "";
   for await (const entry of input.records) {
     const accepted = filter.accept(entry);
     if (accepted !== undefined) {
-      output += `${formatEntryLine(accepted, OPTIONS, toolCalls)}\n`;
-      trackToolCalls(accepted, toolCalls);
+      output += entryFormatter.push(accepted);
     }
   }
   return output;
@@ -241,4 +237,29 @@ test("get-entries document and raw JSONL of the same session format identically"
   assert.equal(fromJsonl, fromDocument);
   assert.match(fromJsonl, /hi/u);
   assert.doesNotMatch(fromJsonl, /mutated/u);
+});
+
+test("a thought's seconds run from its parent entry's timestamp in the stream", () => {
+  const parent = {
+    uuid: UUID,
+    type: "user",
+    timestamp: "2026-11-15T10:00:00.000Z",
+    message: { role: "user", content: "Think" },
+  } as SessionEntry;
+  const thought = {
+    uuid: "7f3f2c9e-93d1-4b8a-b1a2-000000000002",
+    parentUuid: UUID,
+    type: "assistant",
+    timestamp: "2026-11-15T10:00:12.500Z",
+    message: {
+      role: "assistant",
+      content: [{ type: "thinking", thinking: "hmm" }],
+    },
+  } as SessionEntry;
+  const entryFormatter = new EntryFormatter(OPTIONS);
+  entryFormatter.push(parent);
+  assert.match(
+    entryFormatter.push(thought),
+    /assistant +\(Thought for 12s\) hmm/,
+  );
 });

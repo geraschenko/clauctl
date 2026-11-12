@@ -468,8 +468,8 @@ export class Transcript {
   }
 
   private addCompactBoundary(
-    preTokens: unknown,
-    postTokens: unknown,
+    preTokens: number | undefined,
+    postTokens: number | undefined,
     uuid: UUID | undefined,
     part: ItemPart,
   ): void {

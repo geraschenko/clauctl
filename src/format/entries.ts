@@ -1,9 +1,10 @@
 /**
  * `format entries`: one summary line per canonical session entry — uuid
- * column (the displayUuid seam), type, the entry view's one-line summary,
- * and its size right-aligned at the width. Stateless per line except for
- * the caller-owned tool-name map that lets a tool_result name its tool;
- * canonicalization happens upstream.
+ * column (the displayUuid seam), type, the entry row's one-line summary,
+ * and its size right-aligned at the width. A line depends on the stream
+ * before it only through the tool calls that let a tool_result name its
+ * tool and the timestamps an entry's duration counts from, which
+ * `EntryFormatter` tracks; canonicalization happens upstream.
  */
 
 import type { SessionEntry } from "../core/session/file.ts";
@@ -11,8 +12,15 @@ import { formatSize, padEndCodePoints } from "../core/generated/text.ts";
 import { displayUuid } from "../core/uuid.ts";
 import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
 import { type ExpansionLevel } from "../view/element-view/index.ts";
-import { entryRendering, shownEntry } from "../view/entry-view/index.ts";
-import type { ToolCall } from "../core/session/track-tool-calls.ts";
+import { entryRow, entryRowView } from "../view/entry-row/index.ts";
+import {
+  entryThinkingSeconds,
+  trackTimestamps,
+} from "../core/session/record-time.ts";
+import {
+  type ToolCall,
+  trackToolCalls,
+} from "../core/session/track-tool-calls.ts";
 import { PLAIN_STYLE } from "../view/style/index.ts";
 
 export type EntryFormatOptions = Readonly<{
@@ -51,15 +59,42 @@ function stringField(entry: SessionEntry, key: string): string {
   return typeof value === "string" ? value : "";
 }
 
+/** Formats a stream of canonical entries, one line each. */
+export class EntryFormatter {
+  private readonly options: EntryFormatOptions;
+  private readonly toolCalls = new Map<string, ToolCall>();
+  private readonly timestampMsByUuid = new Map<string, number>();
+
+  constructor(options: EntryFormatOptions) {
+    this.options = options;
+  }
+
+  /** The entry's line, newline included, given the entries pushed before
+   *  it. */
+  push(entry: SessionEntry): string {
+    const line = formatEntryLine(
+      entry,
+      this.options,
+      this.toolCalls,
+      this.timestampMsByUuid,
+    );
+    trackToolCalls(entry, this.toolCalls);
+    trackTimestamps(entry, this.timestampMsByUuid);
+    return `${line}\n`;
+  }
+}
+
 /** One line: `<displayUuid(uuid) | blank-padded> <type> <summary> <size>`,
  *  the size right-aligned at `options.width` (the line overflows rather
  *  than shrink the summary below MIN_SUMMARY_CHARS; a 0 size shows no
  *  column at all), without a trailing newline. `toolCalls` is the stream's
- *  tool_use id → name map so far (trackToolCalls). */
-export function formatEntryLine(
+ *  tool_use id → call map so far, `timestampMsByUuid` its timestamps so
+ *  far. */
+function formatEntryLine(
   entry: SessionEntry,
   options: EntryFormatOptions,
   toolCalls: ReadonlyMap<string, ToolCall>,
+  timestampMsByUuid: ReadonlyMap<string, number>,
 ): string {
   const columns: string[] = [];
   if (options.timestamps) {
@@ -75,17 +110,27 @@ export function formatEntryLine(
   const type = typeof entry.type === "string" ? entry.type : "unknown";
   columns.push(type.padEnd(TYPE_COLUMN_WIDTH));
   const head = `${columns.join(" ")} `;
-  const shown = shownEntry(entry, toolCalls, EVERY_ELEMENT_LEVEL)!;
-  const size = shown.size;
-  const sizeColumn = size === 0 ? "" : ` ${formatSize(size)}`;
+  const thinkingSeconds = entryThinkingSeconds(entry, (uuid) =>
+    timestampMsByUuid.get(uuid),
+  );
+  // EVERY_ELEMENT_LEVEL never hides, so every entry has a row.
+  const row = entryRow(
+    entry,
+    thinkingSeconds,
+    (toolCallId) => toolCalls.get(toolCallId),
+    EVERY_ELEMENT_LEVEL,
+  )!;
+  const sizeColumn = row.size === 0 ? "" : ` ${formatSize(row.size)}`;
   const bodyWidth = options.width - sizeColumn.length;
   const summary =
-    entryRendering(shown, toolCalls, EVERY_ELEMENT_LEVEL, {
-      style: PLAIN_STYLE,
-      width: Math.max(bodyWidth - head.length, MIN_SUMMARY_CHARS),
-      markdownTheme: undefined,
-      hyperlinks: false,
-    }).lines[0] ?? "";
+    entryRowView
+      .render(row, {
+        style: PLAIN_STYLE,
+        width: Math.max(bodyWidth - head.length, MIN_SUMMARY_CHARS),
+        markdownTheme: undefined,
+        hyperlinks: false,
+      })
+      .elementRenderings.flatMap((rendering) => rendering.lines)[0] ?? "";
   const body = `${head}${summary}`.trimEnd();
   const line =
     sizeColumn === ""

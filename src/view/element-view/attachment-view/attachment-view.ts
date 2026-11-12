@@ -3,7 +3,7 @@
  * entry, rendered with its wire texts): each view summarizes its payload
  * after `<type>: ` and renders through wireTextRendering (see
  * docs/specs/entry-views.md). Size is not
- * the payload's to give: the entry view sizes the attachment by its wire
+ * the payload's to give: `entryMarks` sizes the attachment by its wire
  * rendering. Payload shapes are the CLI's and untrusted; every view reads
  * its fields defensively and falls back rather than throwing. Unknown
  * types take `defaultAttachmentView`.

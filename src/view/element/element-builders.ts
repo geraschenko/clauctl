@@ -1,11 +1,7 @@
 /** Elements from SDK messages and session entries. */
 
-import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { BetaMessage } from "@anthropic-ai/sdk/resources/beta/messages/messages.mjs";
-import {
-  interruptMarkerText,
-  type UserTextKind,
-} from "../../core/session/entry-predicates.ts";
+import type { UserTextKind } from "../../core/session/entry-predicates.ts";
 import type { SessionEntry } from "../../core/session/file.ts";
 import {
   hookOutputOf,
@@ -15,23 +11,40 @@ import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import type {
   ApiMessageFacts,
   AssistantTextElement,
+  Element,
   AttachmentElement,
   HookOutputElement,
   InterruptMarkerElement,
   ThinkingElement,
   ToolElement,
+  ToolResultElement,
   UserTurnPartElement,
 } from "./element.ts";
-import { type AttachmentContent, userContent } from "./entry-content.ts";
-import { userTurnParts } from "./sdk-render.ts";
+import { type AttachmentContent, entryContent } from "./entry-content.ts";
+import type { UserTurnPart } from "./sdk-render.ts";
 
-/** What an assistant message's elements know beyond the message. */
-export interface AssistantMessageFacts {
+/** The call a result renders through when its call is unknown (a stream
+ *  joined mid-turn, a resumed session's earlier calls). */
+export const UNKNOWN_TOOL_CALL: ToolCall = { name: "tool", input: undefined };
+
+/** Facts about a record that its stream supplies, not the record itself:
+ *  the agent's cwd there, and the time since the record it follows.
+ *  ApiMessageFacts, by contrast, are what the API message says about
+ *  itself (id, usage, stop reason). */
+export interface StreamFacts {
   /** The agent's cwd (calls' paths abbreviate against it). */
   readonly cwd: string | undefined;
-  /** The input's own duration (an entry's: its timestamp minus the
-   *  previous record's), given to its thinking blocks. */
+  /** The record's own duration (`entryThinkingSeconds` for a session
+   *  entry), given to its thinking blocks. */
   readonly thinkingSeconds: number | undefined;
+}
+
+function apiMessageFactsOf(message: BetaMessage): ApiMessageFacts {
+  return {
+    id: message.id,
+    usage: message.usage,
+    stopReason: message.stop_reason,
+  };
 }
 
 /** One entry's (or SDK message's) elements: thinking, text and calls (no
@@ -40,17 +53,13 @@ export interface AssistantMessageFacts {
  *  is built, not dropped. */
 export function assistantElements(
   message: BetaMessage,
-  facts: AssistantMessageFacts,
+  streamFacts: StreamFacts,
 ): (ThinkingElement | AssistantTextElement | ToolElement)[] {
-  const apiMessageFacts: ApiMessageFacts = {
-    id: message.id,
-    usage: message.usage,
-    stopReason: message.stop_reason,
-  };
+  const apiMessageFacts = apiMessageFactsOf(message);
   const thinkingSeconds =
-    facts.thinkingSeconds === undefined
+    streamFacts.thinkingSeconds === undefined
       ? {}
-      : { thinkingSeconds: facts.thinkingSeconds };
+      : { thinkingSeconds: streamFacts.thinkingSeconds };
   return message.content.flatMap(
     (block): (ThinkingElement | AssistantTextElement | ToolElement)[] => {
       switch (block.type) {
@@ -76,7 +85,7 @@ export function assistantElements(
               toolCallId: block.id,
               apiMessageFacts,
               call: { name: block.name, input: block.input },
-              cwd: facts.cwd,
+              cwd: streamFacts.cwd,
               hookOutputs: [],
             },
           ];
@@ -134,22 +143,91 @@ export function attachmentElement(
   );
 }
 
-/** A user message's elements: its interrupt marker alone when
- *  `interruptMarkerText` recognises one, else its parts. */
+/** A user message's elements: its interrupt marker alone when it has one
+ *  (`interruptMarkerText`), else its parts. */
 export function userMessageElements(
-  userMessage: SessionEntry | SDKUserMessage,
+  parts: readonly UserTurnPart[],
+  interruptMarker: string | undefined,
   textKind: UserTextKind,
 ): (InterruptMarkerElement | UserTurnPartElement)[] {
-  const marker = interruptMarkerText(userMessage);
-  if (marker !== undefined) {
-    return [{ kind: "interruptMarker", text: marker }];
+  return interruptMarker !== undefined
+    ? [{ kind: "interruptMarker", text: interruptMarker }]
+    : parts.map((part) => ({ kind: "userTurnPart", part, textKind }));
+}
+
+/** The entry's elements, never none: an entry without any gets an empty
+ *  element of its default kind (an empty AssistantTextElement; a
+ *  ToolResultElement of UNKNOWN_TOOL_CALL for id-less results; an empty
+ *  prompt part with the turn's textKind). Its cwd is the entry's. */
+export function entryElements(
+  entry: SessionEntry,
+  thinkingSeconds: number | undefined,
+  callOf: (toolCallId: string) => ToolCall | undefined,
+): readonly [Element, ...Element[]] {
+  const cwd = typeof entry.cwd === "string" ? entry.cwd : undefined;
+  const content = entryContent(entry);
+  switch (content.kind) {
+    case "compactBoundary":
+      return [
+        {
+          kind: "compactBoundary",
+          trigger: content.trigger,
+          preTokens: content.preTokens,
+          postTokens: content.postTokens,
+        },
+      ];
+    case "compactSummary":
+      return [{ kind: "compactSummary", text: content.text }];
+    case "userTurn":
+      return orDefault(
+        userMessageElements(
+          content.parts,
+          content.interruptMarker,
+          content.textKind,
+        ),
+        {
+          kind: "userTurnPart",
+          part: { kind: "prompt", text: "" },
+          textKind: content.textKind,
+        },
+      );
+    case "assistant":
+      return orDefault<Element>(
+        assistantElements(content.betaMessage, { cwd, thinkingSeconds }),
+        {
+          kind: "assistantText",
+          text: "",
+          apiMessageFacts: apiMessageFactsOf(content.betaMessage),
+        },
+      );
+    case "toolResults":
+      return orDefault(
+        content.results.map((result): ToolResultElement => ({
+          kind: "toolResult",
+          call: callOf(result.toolUseId) ?? UNKNOWN_TOOL_CALL,
+          cwd,
+          result,
+        })),
+        {
+          kind: "toolResult",
+          call: UNKNOWN_TOOL_CALL,
+          cwd,
+          result: {
+            toolUseId: "",
+            content: "",
+            isError: false,
+            toolUseResult: undefined,
+          },
+        },
+      );
+    case "attachment":
+      return [attachmentElement(content, callOf)];
+    case "other":
+      return [{ kind: "other", summary: content.summary }];
   }
-  const content = userContent(userMessage);
-  return content === undefined
-    ? []
-    : userTurnParts(content).map((part) => ({
-        kind: "userTurnPart",
-        part,
-        textKind,
-      }));
+}
+
+function orDefault<E>(elements: readonly E[], empty: E): readonly [E, ...E[]] {
+  const [first, ...rest] = elements;
+  return first === undefined ? [empty] : [first, ...rest];
 }

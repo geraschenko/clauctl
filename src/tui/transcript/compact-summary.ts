@@ -54,16 +54,18 @@ export class CompactSummaryComponent implements Component {
   }
 }
 
-/** "context compacted (156k → 12k tokens)". Unknown-typed so replayed
- *  entries' compactMetadata needs no narrowing at the call site; counts are
- *  omitted when the boundary does not carry them (clauctl-injected
- *  boundaries write only preTokens). */
-export function compactBanner(preTokens: unknown, postTokens: unknown): string {
-  if (typeof preTokens !== "number") {
+/** "context compacted (156k → 12k tokens)"; counts are omitted when the
+ *  boundary does not carry them (clauctl-injected boundaries write only
+ *  preTokens). */
+export function compactBanner(
+  preTokens: number | undefined,
+  postTokens: number | undefined,
+): string {
+  if (preTokens === undefined) {
     return "context compacted";
   }
   const pre = formatTokens(preTokens);
-  return typeof postTokens === "number"
+  return postTokens !== undefined
     ? `context compacted (${pre} → ${formatTokens(postTokens)} tokens)`
     : `context compacted (${pre} tokens)`;
 }

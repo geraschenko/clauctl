@@ -20,7 +20,11 @@ import type {
   MessageRecord,
 } from "../core/session/messages.ts";
 import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
-import { userTextKind } from "../core/session/entry-predicates.ts";
+import {
+  interruptMarkerText,
+  userTextKind,
+} from "../core/session/entry-predicates.ts";
+import { timestampMs, secondsSince } from "../core/session/record-time.ts";
 import { elementOutput } from "./element-output.ts";
 import {
   assistantSlots,
@@ -33,7 +37,6 @@ import {
   slotBlocks,
 } from "./message-run.ts";
 import { DEFAULT_POLICY } from "../view/presentation-policy/index.ts";
-import { UNKNOWN_TOOL_CALL } from "../view/element-view/index.ts";
 import { runLine } from "./run-line.ts";
 import {
   controlSpeaker,
@@ -56,7 +59,10 @@ import {
   type Element,
   type ToolResult,
   toolResultsOfContent,
+  userContent,
   userMessageElements,
+  UNKNOWN_TOOL_CALL,
+  userTurnParts,
 } from "../view/element/index.ts";
 
 /** The defaults `format messages`/`format events` apply for omitted flags,
@@ -93,7 +99,7 @@ function controlElement(
         kind: "compactBoundary",
         trigger: control.trigger,
         preTokens: control.preTokens,
-        postTokens: undefined,
+        postTokens: control.postTokens,
       };
     case "model_changed":
     case "permission_mode_changed":
@@ -120,8 +126,14 @@ function userTextBlocks(
   options: MessageFormatOptions,
 ): FormatBlock[] {
   const blocks: { speaker: Speaker; lines: string[] }[] = [];
+  const content = userContent(message);
   // Message records are stored entries (entryToSessionMessage).
-  for (const element of userMessageElements(message, userTextKind(message))) {
+  const elements = userMessageElements(
+    content === undefined ? [] : userTurnParts(content),
+    interruptMarkerText(message),
+    userTextKind(message),
+  );
+  for (const element of elements) {
     const lines = shownLines(element, options);
     if (lines.length === 0) {
       continue;
@@ -346,13 +358,10 @@ export class MessageFormatter {
   }
 
   private pushAssistant(record: SDKAssistantMessage & MessageRecord): string {
-    const timestampMs = recordTimestampMs(record);
-    const thinkingSeconds =
-      timestampMs !== undefined &&
-      this.previousTimestampMs !== undefined &&
-      timestampMs >= this.previousTimestampMs
-        ? (timestampMs - this.previousTimestampMs) / 1000
-        : undefined;
+    const thinkingSeconds = secondsSince(
+      this.previousTimestampMs,
+      timestampMs(record.timestamp),
+    );
     this.trackTimestamp(record);
     registerToolCalls(record.message, this.formatState);
     this.openSlots.push(
@@ -445,19 +454,9 @@ export class MessageFormatter {
   }
 
   private trackTimestamp(record: MessageRecord): void {
-    const timestampMs = recordTimestampMs(record);
-    if (timestampMs !== undefined) {
-      this.previousTimestampMs = timestampMs;
+    const recordTimestampMs = timestampMs(record.timestamp);
+    if (recordTimestampMs !== undefined) {
+      this.previousTimestampMs = recordTimestampMs;
     }
   }
-}
-
-/** The record's entry timestamp as epoch ms; undefined when absent or
- *  unparseable (live-captured records may carry none). */
-function recordTimestampMs(record: MessageRecord): number | undefined {
-  if (typeof record.timestamp !== "string") {
-    return undefined;
-  }
-  const parsed = Date.parse(record.timestamp);
-  return Number.isNaN(parsed) ? undefined : parsed;
 }

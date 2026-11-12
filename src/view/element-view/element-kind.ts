@@ -1,4 +1,4 @@
-import type { RenderBlock, UserTurnPart } from "../element/index.ts";
+import type { UserTurnPart } from "../element/index.ts";
 import type { UserTextKind } from "../../core/session/entry-predicates.ts";
 import type { HookOutputKind } from "../../core/session/hook-output.ts";
 
@@ -52,17 +52,6 @@ export function sameElementKind(a: ElementKind, b: ElementKind): boolean {
     return a.event === b.event && a.output === b.output;
   }
   return a.kind === b.kind;
-}
-
-export function blockElementKind(block: RenderBlock): ElementKind {
-  switch (block.type) {
-    case "thinking":
-      return { kind: "thinking" };
-    case "text":
-      return { kind: "assistantText" };
-    case "toolCall":
-      return { kind: "tool", name: block.name };
-  }
 }
 
 /** Text (prompt, contextTag) takes the turn's `textKind`; the rest is a
