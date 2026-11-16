@@ -1,7 +1,7 @@
 // SDK expectation: the two `<synthetic>` assistant rows of the classification
 // table (docs/stream-merging.md). (a) A resumed CLI closes a turn the file
 // left open by an interrupt with an assistant entry — model `<synthetic>`,
-// "No response requested." — that it persists with the next prompt and never
+// "No response requested." (NO_RESPONSE_REQUESTED) — that it persists with the next prompt and never
 // emits to the SDK consumer: session-only. (b) An API-error synthetic
 // (`isApiErrorMessage: true`) is emitted on the query stream with the uuid the
 // file records: shared. `excludedFromQuery` must agree with both. LIVE: two
@@ -24,6 +24,7 @@ import {
   type SessionEntry,
   sessionFilePath,
 } from "../../src/core/session/file.ts";
+import { NO_RESPONSE_REQUESTED } from "../../src/tui/transcript/index.ts";
 import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
@@ -113,6 +114,13 @@ test("resume turn closer: session-only; API-error synthetic: shared", async () =
     assert.equal(closers.length, 1, "expected one resume turn closer");
     const closer = closers[0]!;
     assert.notEqual(closer.isApiErrorMessage, true);
+    // The TUI hides this text (suppressNoResponse).
+    assert.deepEqual(
+      (closer.message as { content: readonly { text?: string }[] }).content
+        .map((block) => block.text)
+        .join(""),
+      NO_RESPONSE_REQUESTED,
+    );
     assert.ok(
       !resumed.some((message) => message.uuid === closer.uuid),
       "the query stream must not carry the closer",

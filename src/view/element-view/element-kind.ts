@@ -4,7 +4,7 @@ import type { HookOutputKind } from "../../core/session/hook-output.ts";
 
 /** What a presentation policy maps to an `ExpansionLevel`. Every element
  *  has a concrete kind (a tool always has its name); policy rules match
- *  kinds through patterns (presentation policy stage 3). */
+ *  kinds through patterns. */
 export type ElementKind =
   /** Prompt and contextTag views. */
   | { readonly kind: "prompt" }
@@ -15,6 +15,9 @@ export type ElementKind =
   | { readonly kind: "bashOutput" }
   | { readonly kind: "assistantText" }
   | { readonly kind: "thinking" }
+  /** A thinking block whose text the API redacted: only its amount
+   *  shows, at every level above coalesced. */
+  | { readonly kind: "thinkingRedacted" }
   | { readonly kind: "compactSummary" }
   | { readonly kind: "compactBoundary" }
   /** EntryContent's `other`: system entries besides the boundary,

@@ -60,6 +60,7 @@ function assistantEntry(
     type: "assistant",
     message: {
       role: "assistant",
+      id: `msg-${entryUuid}`,
       content: [{ type: "text", text }],
       stop_reason: "end_turn",
     },
@@ -439,6 +440,7 @@ function toolSession(): SnapshotDocument {
     parentUuid: uuid(1),
     type: "assistant",
     message: {
+      id: "msg_106",
       role: "assistant",
       content: [{ type: "tool_use", id: "toolu_01", name: "Bash", input: {} }],
       stop_reason: "tool_use",
@@ -717,6 +719,7 @@ test("summary: tool calls carry the tool header", () => {
     type: "assistant",
     cwd: "/repo",
     message: {
+      id: "msg_107",
       role: "assistant",
       content: [{ type: "tool_use", id: "t1", name, input }],
       stop_reason: "tool_use",
@@ -749,6 +752,7 @@ test("summary: assistant parts, abnormal stop_reason, no content", () => {
       type: "assistant",
       message: {
         role: "assistant",
+        id: "msg_1",
         content: [
           { type: "thinking", thinking: "hmm" },
           { type: "tool_use", id: "t1", name: "Read", input: {} },
@@ -762,14 +766,19 @@ test("summary: assistant parts, abnormal stop_reason, no content", () => {
   assert.equal(
     summaryOf({
       type: "assistant",
-      message: { role: "assistant", content: [], stop_reason: "refusal" },
+      message: {
+        role: "assistant",
+        id: "msg_2",
+        content: [],
+        stop_reason: "refusal",
+      },
     }),
     "●  [refusal]",
   );
   assert.equal(
     summaryOf({
       type: "assistant",
-      message: { role: "assistant", content: [] },
+      message: { role: "assistant", id: "msg_3", content: [] },
     }),
     // An empty message renders its empty text: the row is the uuid alone.
     "●  00000001",
@@ -782,7 +791,7 @@ test("summary: assistant parts, abnormal stop_reason, no content", () => {
           {
             uuid: uuid(1),
             type: "assistant",
-            message: { role: "assistant", content: [] },
+            message: { role: "assistant", id: "msg_4", content: [] },
           },
         ],
         leaf: null,
@@ -962,6 +971,7 @@ function askSession(): SnapshotDocument {
         type: "assistant",
         message: {
           role: "assistant",
+          id: "msg_5",
           content: [
             { type: "thinking", thinking: "ask" },
             {
@@ -995,6 +1005,7 @@ function askSession(): SnapshotDocument {
         type: "assistant",
         message: {
           role: "assistant",
+          id: "msg_6",
           content: [
             { type: "thinking", thinking: "fine" },
             { type: "text", text: "A it is" },
@@ -1079,6 +1090,7 @@ test("--show conversation: summaries from shown elements, prompt and text bodies
     type: "assistant",
     message: {
       role: "assistant",
+      id: "msg_7",
       content: [
         { type: "thinking", thinking: "private musing" },
         { type: "text", text: "First line\nsecond line" },
@@ -1115,6 +1127,7 @@ test("a thought's seconds run from its parent entry's timestamp", () => {
         timestamp: "2026-11-15T10:00:12.500Z",
         message: {
           role: "assistant",
+          id: "m1",
           content: [{ type: "thinking", thinking: "hmm" }],
           stop_reason: "end_turn",
         },
@@ -1126,4 +1139,64 @@ test("a thought's seconds run from its parent entry's timestamp", () => {
     render(input, { show: ALL }),
     /✻ +00000002 \(Thought for 12s\) hmm/,
   );
+});
+
+test("a message's thinking amounts show once down each parent chain", () => {
+  const thought = (
+    n: number,
+    parent: number,
+    messageId: string,
+  ): SessionEntry => ({
+    uuid: uuid(n),
+    parentUuid: uuid(parent),
+    type: "assistant",
+    timestamp: `2026-11-15T10:00:${String(12 * n).padStart(2, "0")}.000Z`,
+    message: {
+      role: "assistant",
+      id: messageId,
+      content: [{ type: "thinking", thinking: `t${n}` }],
+      stop_reason: "end_turn",
+    },
+  });
+  const input: SnapshotDocument = {
+    entries: [
+      { ...userEntry(uuid(1), "Think"), timestamp: "2026-11-15T10:00:00.000Z" },
+      thought(2, 1, "m1"),
+      thought(3, 2, "m2"),
+      // After m2 in the file, but its parent chain (1, 2) last counted m1.
+      thought(4, 2, "m1"),
+    ],
+    leaf: { uuid: uuid(4) },
+  };
+  const output = render(input, { show: ALL });
+  assert.match(output, /00000002 \(Thought for 24s\) t2/);
+  assert.match(output, /00000003 \(Thought for 12s\) t3/);
+  assert.match(output, /00000004 \(Thought\) t4/);
+});
+
+test("a hidden row passes the thinking amounts on to the leaf it follows", () => {
+  const thought = (n: number, parent: number): SessionEntry => ({
+    uuid: uuid(n),
+    parentUuid: uuid(parent),
+    type: "assistant",
+    timestamp: `2026-11-15T10:00:${String(12 * n).padStart(2, "0")}.000Z`,
+    message: {
+      role: "assistant",
+      id: "m1",
+      content: [{ type: "thinking", thinking: `t${n}` }],
+      stop_reason: "end_turn",
+    },
+  });
+  const input: SnapshotDocument = {
+    entries: [
+      { ...userEntry(uuid(1), "Think"), timestamp: "2026-11-15T10:00:00.000Z" },
+      thought(2, 1),
+      // Shown although thinking is hidden: it is the leaf.
+      thought(3, 2),
+    ],
+    leaf: { uuid: uuid(3) },
+  };
+  const output = render(input, { show: USER_ONLY });
+  assert.doesNotMatch(output, /t2/);
+  assert.match(output, /00000003 \(Thought for 12s\) t3/);
 });

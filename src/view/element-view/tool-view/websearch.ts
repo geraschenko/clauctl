@@ -12,7 +12,7 @@ import { isRecord } from "../../../core/generated/util.ts";
 import { defaultToolView } from "./default-tool-view.ts";
 import {
   renderOneLine,
-  renderCoalesced,
+  toolClause,
   usedToolPhrases,
   layoutBody,
 } from "./shared-renderings.ts";
@@ -58,15 +58,9 @@ function resultBlocks(
 }
 
 export const webSearchView: ToolLayoutView<WebSearchInput> = {
+  clause: (_args, toolName, result) =>
+    toolClause(toolName, result, usedToolPhrases(toolName)),
   render(args, level, context, result) {
-    if (level === "coalesced") {
-      return renderCoalesced(
-        context,
-        result,
-        webSearchView.render(args, "collapsed", context, result),
-        usedToolPhrases(context.toolName),
-      );
-    }
     const query = stringArg(args, "query");
     const header =
       query === undefined

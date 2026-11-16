@@ -401,6 +401,37 @@ written when the stage starts.
     it needs the kitty keyboard protocol (check pi-tui's support).
     ctrl+t toggles thinking coalesced↔expanded.
     Option: we can have (floor, ceiling) levels for non-hidden elements, starting at (coalesced, expanded). ctrl+o raises the ceiling, and if it's already at "expanded", it raises the floor. ctrl+shift+o lowers the floor, and if it's already at "coalesced", it lowers the ceiling. If we make it so that user prompts always decline at "coalesced", then even when fully lowered we should get a compact representation of the conversation. Another option: we could have a levelShift, which starts at 0 and adjusts all expansion levels up or down, clamped to [coalesced, expanded]. Neither of these allows for a behavior Anton wants: one-line or coalesce everything that is collapsed-or-lower, leaving expanded things expanded. And another: hide nothing. These behaviors don't have to be fully implemented through these keybindings; `/show preset` is another option.
+  - Decided for stage 5 (Anton, 2026-11-24): a toggle edits the policy,
+    and every element takes its level from the edited policy; no toggle
+    pushes levels into components. Today (after elements-as-data step
+    5a) the TUI pushes levels four ways, and each toggle setter in
+    src/tui/transcript/transcript.ts knows which kinds it affects:
+    - assistant messages and tools: `setLevelOf(levelOf)` from
+      `applyLevelOf`, a closure over `transcriptLevel(kind, policy,
+      toggles)` (transcript-levels.ts);
+    - attachments: `setExpansionLevel(level)` from
+      `applyAttachmentLevels`, via the private `attachmentLevel`;
+    - user turns: `setExpansionLevels(userTurnExpansionLevels(...))`,
+      only in `setToolsExpanded`;
+    - compact summaries: `setExpansionLevel(...)`, only in
+      `setCompactSummaryExpanded`.
+
+    `setShowThinking` skips user turns and compact summaries, which is
+    right only because their levels ignore that toggle: a fact the setter
+    holds, not the data. Stage 5 replaces all four with one level source
+    every component reads (components' caches already key on the
+    `levelOf` closure's identity, so a new closure per policy edit
+    invalidates them). Stage 5 also deletes what exists only to push
+    levels: Transcript's `assistantComponents` and `compactSummaries`
+    lists (and the stream's removal from the former at `message_stop`),
+    `applyLevelOf`, `applyAttachmentLevels`, `attachmentLevel`, and the
+    components' level setters.
+  - Decided for stage 5 (Anton, 2026-11-24): leave room for a
+    per-element override on top of the policy, for clicking one element
+    to expand it (docs/follow-ups/click-to-expand.md, which also records
+    how pi resets per-item state on a global toggle). Open: whether the
+    override lives with the element or the component, and whether a
+    toggle clears overrides.
 - Open for stage 4: tree fold lines in interactive `/tree`, where rows
   are selection targets (cursor, leaf highlight, picking a relinked
   occurrence).
@@ -432,8 +463,19 @@ written when the stage starts.
 - [x] Stage 3 (policy, `--show`, presets, tree rows from shown elements):
       presentation-policy/stage-3-policy.md, implemented and reviewed
       (Anton's R1); its I9 carry-over finished in stage 3.5.
-- [ ] Stage 3.5 (element and entry views, `render` everywhere):
-      presentation-policy/stage-3.5-element-views.md, implemented;
-      awaiting Anton's review.
-- [ ] Stage 4 (folds): presentation-policy/stage-4-folds.md, derisking
-      (2026-10-20: phases 4a/4b; toggles moved to stage 5, settings to 6).
+- [x] Stage 3.5 (element and entry views, `render` everywhere):
+      presentation-policy/stage-3.5-element-views.md, implemented and
+      reviewed.
+- [ ] Stage 4 (folds): presentation-policy/stage-4-folds.md (2026-10-20:
+      phases 4a/4b; toggles moved to stage 5, settings to 6).
+      - [x] 4a (format runs), implemented and reviewed.
+      - [ ] Elements as data (presentation-policy/elements-as-data.md),
+      which precedes 4b: steps 1–4 and 5a done and reviewed
+      (2026-11-24); 5b next, then the spec's critical review.
+      - [ ] 4b (tree fold rows): spec after elements as data.
+- Plan (Anton, 2026-11-24): 5b (task ad62d95a), then a release with an
+  SDK bump (c7cb3661), then 4b (44cd6613), stage 5 (906c1b15) and stage 6
+  (9e6d7238). After this spec: self-updating, and `/tree` navigation
+  (expanding single messages, rotating between views of the tree,
+  rewinding while taking a set of messages along). The task edges hold
+  only real requirements; this order lives here.

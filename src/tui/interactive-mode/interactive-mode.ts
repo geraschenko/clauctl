@@ -3,7 +3,8 @@
  * pi's interactive-mode.ts (single event switch dispatching to components)
  * at a fraction of the size — everything pi-core-specific (extensions,
  * session trees, model registry, settings, auth) has no counterpart here.
- * All claude-specificity of *content* lives in sdk-render.ts; this file owns
+ * Claude-specificity of *content* lives in src/view/element/ and
+ * src/tui/transcript/; this file owns
  * keybindings and the AgentEvent → component dispatch.
  */
 

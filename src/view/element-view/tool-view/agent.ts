@@ -10,7 +10,7 @@ import { stringArg } from "./args.ts";
 import { defaultToolView } from "./default-tool-view.ts";
 import {
   renderOneLine,
-  renderCoalesced,
+  toolClause,
   withOutcome,
   layoutBody,
 } from "./shared-renderings.ts";
@@ -77,15 +77,9 @@ function doneSummary(totals: AgentTotals): string {
 }
 
 export const agentView: ToolLayoutView<AgentInput> = {
+  clause: (_args, toolName, result) =>
+    toolClause(toolName, result, agentPhrases),
   render(args, level, context, result) {
-    if (level === "coalesced") {
-      return renderCoalesced(
-        context,
-        result,
-        agentView.render(args, "collapsed", context, result),
-        agentPhrases,
-      );
-    }
     const arg = [
       stringArg(args, "subagent_type"),
       stringArg(args, "description"),

@@ -20,6 +20,7 @@ import type {
 import { allowFeedbackContext } from "../../core/protocol/index.ts";
 import type { SessionEntry } from "../../core/session/file.ts";
 import { Transcript } from "./transcript.ts";
+import { AssistantMessageComponent } from "../components/assistant-message.ts";
 
 // The TUI hints read clauctl's keybindings (runInteractive installs them).
 setKeybindings(new KeybindingsManager(CLAUCTL_KEYBINDINGS, {}));
@@ -29,13 +30,17 @@ setKeybindings(new KeybindingsManager(CLAUCTL_KEYBINDINGS, {}));
 initTheme("dark");
 
 // The renderer only inspects the fields the conversions read
-// (sdk-render.ts), so partial stubs cast through unknown suffice — the same
-// fixture style as sdk-render.test.ts. Shapes are carved from real session
+// (src/view/element/), so partial stubs cast through unknown suffice — the
+// same fixture style as streaming-message.test.ts. Shapes are carved from real session
 // jsonl entries, reduced to the minimum.
 
 // Each message gets its own uuid: the renderer renders a uuid's content
 // once, and these tests are about content, not identity.
 let nextUuid = 0;
+
+/** A wire message's usage without counts: the fixtures pin rendering,
+ *  not token phrases. */
+const NO_USAGE = { input_tokens: 0, output_tokens: 0 };
 
 function assistantMessage(
   content: unknown[],
@@ -46,7 +51,12 @@ function assistantMessage(
     type: "assistant",
     uuid: `a-uuid-${nextUuid}`,
     parent_tool_use_id: parentToolUseId,
-    message: { id: `msg-${nextUuid}`, content, stop_reason: null },
+    message: {
+      id: `msg-${nextUuid}`,
+      content,
+      stop_reason: null,
+      usage: NO_USAGE,
+    },
   } as unknown as SDKMessage;
 }
 
@@ -209,7 +219,10 @@ test("stream events drive a streaming component that the assistant message final
       event,
     }) as unknown as SDKMessage;
   renderer.append(
-    streamEvent({ type: "message_start", message: { id: "msg_s" } }),
+    streamEvent({
+      type: "message_start",
+      message: { id: "msg_s", usage: NO_USAGE },
+    }),
   );
   renderer.append(
     streamEvent({
@@ -255,7 +268,10 @@ test("each assistant frame of a response takes its block out of the stream, in o
     );
   };
   renderer.append(
-    streamEvent({ type: "message_start", message: { id: "msg_m" } }),
+    streamEvent({
+      type: "message_start",
+      message: { id: "msg_m", usage: NO_USAGE },
+    }),
   );
   textBlock(0, "first block");
   renderer.append(
@@ -282,7 +298,10 @@ test("a block's entry ahead of its frame leaves the stream open for the rest of 
       event,
     }) as unknown as SDKMessage;
   renderer.append(
-    streamEvent({ type: "message_start", message: { id: "msg_e" } }),
+    streamEvent({
+      type: "message_start",
+      message: { id: "msg_e", usage: NO_USAGE },
+    }),
   );
   renderer.append(
     streamEvent({
@@ -322,11 +341,66 @@ test("parent_tool_use_id routes content nested under the owning tool", () => {
   renderer.append(
     assistantMessage([{ type: "text", text: "subagent says hi" }], "task-1"),
   );
-  // Collapsed, the subagent transcript hides behind the Task's expand hint
-  // and adds nothing at the top level.
-  assert.equal(renderedText(container), "▸ Task\n  (ctrl+o to expand)");
+  // Below expanded, the subagent transcript hides behind the Task's own
+  // expand hint, on its call line, and adds nothing at the top level.
+  assert.equal(renderedText(container), "▸ Task (ctrl+o to expand)");
   renderer.setToolsExpanded(true);
   assert.match(renderedText(container), /subagent says hi/);
+});
+
+/** A Task call at `level` with one nested text message. */
+function taskWithSubagentText(level: string): string {
+  const { renderer, container } = makeRenderer([
+    DEFAULT_SOURCE,
+    parseShow(`tool:Task=${level}`),
+  ]);
+  renderer.append(
+    assistantMessage([
+      { type: "tool_use", id: "task-1", name: "Task", input: {} },
+    ]),
+  );
+  renderer.append(
+    assistantMessage([{ type: "text", text: "subagent says hi" }], "task-1"),
+  );
+  return renderedText(container);
+}
+
+test("a subagent's expand hint is its call's, on the call line at one-line and collapsed", () => {
+  for (const level of ["one-line", "collapsed"]) {
+    const lines = taskWithSubagentText(level)
+      .split("\n")
+      .filter((line) => line !== "");
+    assert.equal(lines.length, 1, level);
+    assert.match(lines[0] ?? "", /Task.*\(ctrl\+o to expand\)/, level);
+  }
+});
+
+test("a coalesced subagent call draws no hint line of its own", () => {
+  const text = taskWithSubagentText("coalesced");
+  assert.doesNotMatch(text, /▸|subagent says hi/);
+  assert.equal(text.match(/ctrl\+o to expand/g)?.length ?? 0, 1);
+});
+
+test("a subagent's coalesced thinking forms a run in its transcript", () => {
+  const { renderer, container } = makeRenderer([
+    DEFAULT_SOURCE,
+    parseShow("tool:Task=expanded"),
+    parseShow("thinking=coalesced"),
+  ]);
+  renderer.append(
+    assistantMessage([
+      { type: "tool_use", id: "task-1", name: "Task", input: {} },
+    ]),
+  );
+  renderer.append(
+    assistantMessage([{ type: "thinking", thinking: "hmm" }], "task-1"),
+  );
+  renderer.append(
+    assistantMessage([{ type: "thinking", thinking: "more" }], "task-1"),
+  );
+  const text = renderedText(container);
+  assert.equal(text.match(/Thought/g)?.length, 1);
+  assert.doesNotMatch(text, /hmm|more/);
 });
 
 test("appendEntry: boundary banner, user prompt + result resolution, assistant", () => {
@@ -343,6 +417,7 @@ test("appendEntry: boundary banner, user prompt + result resolution, assistant",
       type: "assistant",
       uuid: "a1",
       message: {
+        id: "msg_101",
         content: [{ type: "tool_use", id: "tool-9", name: "Grep", input: {} }],
         stop_reason: "tool_use",
       },
@@ -466,6 +541,7 @@ test("appendEntry renders a hook_additional_context attachment once, under the t
       type: "assistant",
       uuid: "a1",
       message: {
+        id: "msg_102",
         content: [
           {
             type: "tool_use",
@@ -573,7 +649,7 @@ test("coalesced thinking folds and setShowThinking(true) reveals it", () => {
   assert.doesNotMatch(renderedText(container), /later reasoning/);
 });
 
-test("a fold run sums thinking durations and counts tools, claude-style", () => {
+test("a fold run joins thinking and counts tools, claude-style", () => {
   const { renderer, container } = makeRenderer(THINKING_COALESCED);
   const at = (seconds: number): string =>
     new Date(1700000000000 + seconds * 1000).toISOString();
@@ -591,6 +667,7 @@ test("a fold run sums thinking durations and counts tools, claude-style", () => 
       uuid: "a1",
       timestamp: at(2.21),
       message: {
+        id: "msg_103",
         content: [
           { type: "thinking", thinking: "hmm" },
           { type: "tool_use", id: "r1", name: "Read", input: { file: "a" } },
@@ -618,6 +695,7 @@ test("a fold run sums thinking durations and counts tools, claude-style", () => 
       uuid: "a2",
       timestamp: at(5.67),
       message: {
+        id: "msg_104",
         content: [
           { type: "thinking", thinking: "hmm more" },
           { type: "tool_use", id: "r2", name: "Read", input: { file: "b" } },
@@ -639,25 +717,35 @@ test("a fold run sums thinking durations and counts tools, claude-style", () => 
       },
     }),
   );
-  // 2.21s + 2.67s of thinking = 4.88 → floored to 4s, two Reads fold in.
+  // The two Reads fold in beside the thinking.
   assert.match(
     renderedText(container),
-    /Thought for 4s, read 2 files \(ctrl\+o to expand\)/,
+    /Thought, read 2 files \(ctrl\+o to expand\)/,
   );
   assert.doesNotMatch(renderedText(container), /a contents/);
 });
 
-test("a message's late second arrival does not move the thinking baseline backwards", () => {
+const THINKING_AT_EPOCH = 1700000000000;
+
+function atSeconds(seconds: number): string {
+  return new Date(THINKING_AT_EPOCH + seconds * 1000).toISOString();
+}
+
+test("a resolved item's thinking seconds are its parent entry's delta, whatever arrives late", () => {
   const { renderer, container } = makeRenderer(THINKING_COALESCED);
   renderer.setToolsExpanded(true);
-  const at = (seconds: number): string =>
-    new Date(1700000000000 + seconds * 1000).toISOString();
-  const thinkingEntry = (uuid: string, seconds: number): SessionEntry =>
+  const thinkingEntry = (
+    uuid: string,
+    parentUuid: string,
+    seconds: number,
+  ): SessionEntry =>
     sessionEntry({
       type: "assistant",
       uuid,
-      timestamp: at(seconds),
+      parentUuid,
+      timestamp: atSeconds(seconds),
       message: {
+        id: `m-${uuid}`,
         content: [{ type: "thinking", thinking: "hmm" }],
         stop_reason: "end_turn",
       },
@@ -666,23 +754,106 @@ test("a message's late second arrival does not move the thinking baseline backwa
     sessionEntry({
       type: "user",
       uuid: "u1",
-      timestamp: at(0),
+      timestamp: atSeconds(0),
       message: { role: "user", content: "go" },
     }),
   );
-  renderer.appendEntry(thinkingEntry("a1", 2));
+  renderer.appendEntry(thinkingEntry("a1", "u1", 2));
   // u1's query frame, delivered after a1 (the two sides lag independently).
   renderer.append({
     type: "user",
     uuid: "u1",
     parent_tool_use_id: null,
-    timestamp: at(0),
+    timestamp: atSeconds(0),
     message: { role: "user", content: "go" },
   } as unknown as SDKMessage);
-  renderer.appendEntry(thinkingEntry("a2", 5));
-  // The two thinking-only messages share one run line, summing a1's 2s and
-  // a2's 3s; a2 measured from u1 would make it 7s.
-  assert.match(renderedText(container), /Thought for 5s \(ctrl\+t to show\)/);
+  renderer.appendEntry(thinkingEntry("a2", "a1", 5));
+  // a2 measured from u1 would read 5s.
+  renderer.setShowThinking(true);
+  const text = renderedText(container);
+  assert.match(text, /\(2s\)[\s\S]*\(3s\)/);
+  assert.doesNotMatch(text, /\(5s\)/);
+});
+
+test("a message's thinking amounts show on its first thinking block only, a later block without a header", () => {
+  const { renderer, container } = makeRenderer(THINKING_COALESCED);
+  renderer.setShowThinking(true);
+  const thinkingEntry = (
+    uuid: string,
+    parentUuid: string,
+    seconds: number,
+  ): SessionEntry =>
+    sessionEntry({
+      type: "assistant",
+      uuid,
+      parentUuid,
+      timestamp: atSeconds(seconds),
+      message: {
+        id: "msg_1",
+        content: [{ type: "thinking", thinking: `hmm ${uuid}` }],
+        stop_reason: "end_turn",
+      },
+    });
+  renderer.appendEntry(
+    sessionEntry({
+      type: "user",
+      uuid: "u1",
+      timestamp: atSeconds(0),
+      message: { role: "user", content: "go" },
+    }),
+  );
+  renderer.appendEntry(thinkingEntry("a1", "u1", 2));
+  renderer.appendEntry(thinkingEntry("a2", "a1", 5));
+  const text = renderedText(container);
+  // a2's block is its text alone: no `Thought (3s)` header.
+  assert.equal(text, "❯ go\n\n  Thought (2s)\n  hmm a1\n\n  hmm a2");
+});
+
+test("a pending thinking item takes its parent entry's delta once it resolves", () => {
+  const { renderer, container } = makeRenderer(THINKING_COALESCED);
+  renderer.setShowThinking(true);
+  renderer.appendEntry(
+    sessionEntry({
+      type: "user",
+      uuid: "u1",
+      timestamp: atSeconds(0),
+      message: { role: "user", content: "go" },
+    }),
+  );
+  const content = [{ type: "thinking", thinking: "hmm" }];
+  renderer.append(assistantFrame("a1", "msg_1", content));
+  renderer.resolve(
+    "a1" as never,
+    sessionEntry({
+      type: "assistant",
+      uuid: "a1",
+      parentUuid: "u1",
+      timestamp: atSeconds(4),
+      message: { id: "msg_1", content, stop_reason: "end_turn" },
+    }),
+  );
+  assert.match(renderedText(container), /\(4s\)/);
+});
+
+test("a thinking entry whose parent the transcript never saw shows no seconds", () => {
+  const { renderer, container } = makeRenderer(THINKING_COALESCED);
+  renderer.setShowThinking(true);
+  renderer.appendEntry(
+    sessionEntry({
+      type: "assistant",
+      uuid: "a1",
+      parentUuid: "unseen",
+      timestamp: atSeconds(4),
+      message: {
+        id: "msg_105",
+        content: [{ type: "thinking", thinking: "hmm" }],
+        stop_reason: "end_turn",
+      },
+    }),
+  );
+  const text = renderedText(container);
+  assert.match(text, /hmm/);
+  assert.doesNotMatch(text, /\(\d+s\)/);
 });
 
 test("a running coalesced Read says reading, then read once its result arrives", () => {
@@ -699,7 +870,7 @@ test("a running coalesced Read says reading, then read once its result arrives",
   assert.doesNotMatch(text, /Reading/);
 });
 
-test("blank thinking above coalesced renders nothing and leaves the run whole", () => {
+test("whitespace thinking is redacted thinking: a clause in its run", () => {
   const container = new Container();
   const renderer = new Transcript(container, [
     DEFAULT_SOURCE,
@@ -718,10 +889,12 @@ test("blank thinking above coalesced renders nothing and leaves the run whole", 
     ]),
   );
   renderer.append(toolResultMessage("r2", "b contents"));
-  assert.match(renderedText(container), /Read 2 files/);
+  const text = renderedText(container);
+  assert.match(text, /Read 2 files, thought/);
+  assert.doesNotMatch(text, /text redacted/);
 });
 
-test("blank thinking at coalesced shows its label before visible text", () => {
+test("coalesced thinking beside visible text in one message draws nothing", () => {
   const { renderer, container } = makeRenderer(THINKING_COALESCED);
   renderer.append(
     assistantMessage([
@@ -730,8 +903,8 @@ test("blank thinking at coalesced shows its label before visible text", () => {
     ]),
   );
   const text = renderedText(container);
-  assert.match(text, /Thinking…|Thought for/);
-  assert.match(text, /done/);
+  assert.doesNotMatch(text, /Thought/);
+  assert.match(text, /● done/);
 });
 
 test("error results and non-readOnly tools break fold runs", () => {
@@ -840,12 +1013,14 @@ test("claude chrome: ❯ gutter with styled prompt echo, ● assistant gutter, o
   );
   // Inline markdown markers are consumed (claude 2.1.258 behavior) and the
   // wrap points follow the styled text.
+  // The transcript keeps its first and last blocks' outer blank lines.
   assert.deepEqual(lines, [
     "",
     "❯ keep bold and code markers verbatim",
     "  in this prompt",
     "",
     "● Sure thing",
+    "",
   ]);
   // The user band uses claude's exact colors: bg 237, ❯ gutter 239, text
   // 231, inline code 153; **bold** is SGR 1.
@@ -1037,7 +1212,7 @@ function assistantFrame(
     type: "assistant",
     uuid,
     parent_tool_use_id: null,
-    message: { id: apiMessageId, content, stop_reason: null },
+    message: { id: apiMessageId, content, stop_reason: null, usage: NO_USAGE },
   } as unknown as SDKMessage;
 }
 
@@ -1059,7 +1234,10 @@ function messageStart(apiMessageId: string): SDKMessage {
     type: "stream_event",
     uuid: `stream-${apiMessageId}`,
     parent_tool_use_id: null,
-    event: { type: "message_start", message: { id: apiMessageId } },
+    event: {
+      type: "message_start",
+      message: { id: apiMessageId, usage: NO_USAGE },
+    },
   } as unknown as SDKMessage;
 }
 
@@ -1189,7 +1367,18 @@ test("resolve with the frame's entry updates its item in place without re-creati
   );
   assert.equal(occurrences(container, "cut off"), 1);
   assert.equal(occurrences(container, "Bash(ls)"), 1);
-  assert.match(renderedText(container), /truncated before completion/);
+  assert.match(renderedText(container), /\[max_tokens\]\n {2}cut off/);
+  // The tool item keeps its component but takes the entry's stop.
+  assert.match(renderedText(container), /\[max_tokens\] Bash\(ls\)/);
+});
+
+test("an abnormal stop on a tool-only message begins the tool's call line", () => {
+  const { renderer, container } = makeRenderer();
+  const content = [
+    { type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } },
+  ];
+  renderer.appendEntry(assistantEntry("a1", "msg_1", content, "max_tokens"));
+  assert.match(renderedText(container), /\[max_tokens\] Bash\(ls\)/);
 });
 
 test("a user frame renders its prompt and resolves tool results; its entry renders nothing more", () => {
@@ -1352,7 +1541,7 @@ test("resolve: a frame's item moves into the resolved part and re-renders from i
   assert.equal(occurrences(container, "reply B"), 1);
   assert.match(
     renderedText(container),
-    /reply A[\s\S]*truncated before completion[\s\S]*reply B/,
+    /\[max_tokens\]\n {2}reply A[\s\S]*reply B/,
   );
   // An entry without a frame lands at the end of the resolved part: after
   // a1, before the still-pending a2.
@@ -1454,7 +1643,7 @@ test("resolve: an open stream stays pending and stops the prefix move; a file-on
   }
   assert.match(
     renderedText(container),
-    /reply A[\s\S]*a steer[\s\S]*reply B[\s\S]*truncated before completion/,
+    /reply A[\s\S]*a steer[\s\S]*\[max_tokens\]\n {2}reply B/,
   );
 });
 
@@ -1692,4 +1881,180 @@ test("batch defers the rebuild to its end and renders what per-change rebuilds d
     renderedText(perChange.container),
   );
   assert.match(renderedText(batched.container), /read 2 files/i);
+});
+
+test("one-line tools sit on consecutive lines; a collapsed neighbour brings a gap", () => {
+  const { renderer, container } = makeRenderer([
+    DEFAULT_SOURCE,
+    parseShow("tool:Bash=one-line"),
+  ]);
+  const bash = (id: string, command: string): unknown => ({
+    type: "tool_use",
+    id,
+    name: "Bash",
+    input: { command },
+  });
+  renderer.append(assistantMessage([bash("b1", "ls")]));
+  renderer.append(assistantMessage([bash("b2", "pwd")]));
+  renderer.append(assistantMessage([{ type: "text", text: "Done" }]));
+  const lines = renderedText(container).split("\n");
+  const ls = lines.findIndex((line) => line.includes("ls"));
+  assert.match(lines[ls + 1] ?? "", /pwd/);
+  assert.equal(lines[ls + 2], "");
+  assert.match(lines[ls + 3] ?? "", /Done/);
+});
+
+test("thinking after a tool in a run reads in lower case", () => {
+  const { renderer, container } = makeRenderer(THINKING_COALESCED);
+  renderer.append(
+    assistantMessage([
+      { type: "tool_use", id: "r1", name: "Read", input: { file_path: "a" } },
+    ]),
+  );
+  renderer.append(toolResultMessage("r1", "a contents"));
+  renderer.append(assistantMessage([{ type: "thinking", thinking: "hmm" }]));
+  assert.match(renderedText(container), /Read 1 file, thought/);
+});
+
+test("redacted thinking is a clause in its run, and above coalesced says so", () => {
+  const redacted = (): SessionEntry =>
+    assistantEntry("a1", "msg_1", [{ type: "thinking", thinking: "" }]);
+  const coalesced = makeRenderer();
+  coalesced.renderer.appendEntry(redacted());
+  assert.match(renderedText(coalesced.container), /Thought/);
+  assert.doesNotMatch(renderedText(coalesced.container), /text redacted/);
+  const collapsed = makeRenderer([
+    DEFAULT_SOURCE,
+    parseShow("thinking-redacted=collapsed"),
+  ]);
+  collapsed.renderer.appendEntry(redacted());
+  assert.match(renderedText(collapsed.container), /Thought \(text redacted\)/);
+});
+
+function thinkingBlockStart(thinking: string): SDKMessage {
+  return {
+    type: "stream_event",
+    uuid: "stream-thinking",
+    parent_tool_use_id: null,
+    event: {
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "thinking", thinking, signature: "" },
+    },
+  } as unknown as SDKMessage;
+}
+
+test("a stream's coalesced thinking reads Thinking in its run until the frame says Thought", () => {
+  const { renderer, container } = makeRenderer(THINKING_COALESCED);
+  renderer.append(messageStart("msg_1"));
+  renderer.append(thinkingBlockStart("hmm"));
+  const streaming = renderedText(container);
+  assert.match(streaming, /Thinking/);
+  assert.doesNotMatch(streaming, /hmm|Thinking…|Thought/);
+  renderer.append(
+    assistantFrame("a1", "msg_1", [{ type: "thinking", thinking: "hmm" }]),
+  );
+  const arrived = renderedText(container);
+  assert.match(arrived, /Thought/);
+  assert.doesNotMatch(arrived, /Thinking/);
+});
+
+test("a stream's thinking above coalesced has a Thinking… header without a count", () => {
+  const { renderer, container } = makeRenderer(THINKING_COALESCED);
+  renderer.setShowThinking(true);
+  renderer.append(messageStart("msg_1"));
+  renderer.append(thinkingBlockStart("hmm"));
+  const text = renderedText(container);
+  assert.match(text, /Thinking…/);
+  assert.match(text, /hmm/);
+  assert.doesNotMatch(text, /tokens|Thought|ctrl\+t/);
+});
+
+test("a streamed thinking block before its first delta is not redacted", () => {
+  const { renderer, container } = makeRenderer([
+    DEFAULT_SOURCE,
+    parseShow("thinking=collapsed"),
+    parseShow("thinking-redacted=collapsed"),
+  ]);
+  renderer.append(messageStart("msg_1"));
+  renderer.append(thinkingBlockStart(""));
+  const text = renderedText(container);
+  assert.match(text, /Thinking…/);
+  assert.doesNotMatch(text, /redacted/);
+});
+
+test("a nested stream that started before its tool was known leaves the tool's nested items at its stop", () => {
+  const { renderer, container } = makeRenderer();
+  const nestedStreamEvent = (event: unknown): SDKMessage =>
+    ({
+      type: "stream_event",
+      uuid: "stream-nested",
+      parent_tool_use_id: "task-1",
+      event,
+    }) as unknown as SDKMessage;
+  renderer.append(
+    nestedStreamEvent({
+      type: "message_start",
+      message: { id: "msg_nested", usage: NO_USAGE },
+    }),
+  );
+  renderer.append(
+    assistantMessage([
+      { type: "tool_use", id: "task-1", name: "Task", input: {} },
+    ]),
+  );
+  renderer.append(
+    assistantMessage([{ type: "text", text: "subagent says hi" }], "task-1"),
+  );
+  renderer.append(nestedStreamEvent({ type: "message_stop" }));
+  renderer.setToolsExpanded(true);
+  assert.match(renderedText(container), /subagent says hi/);
+});
+
+/** Counts calls to `AssistantMessageComponent.coalescedClauses` (the run
+ *  grouping's per-item question) while `body` runs. */
+function clauseCallsDuring(body: () => void): number {
+  const prototype = AssistantMessageComponent.prototype;
+  const coalescedClauses = Object.getOwnPropertyDescriptor(
+    prototype,
+    "coalescedClauses",
+  )!;
+  let calls = 0;
+  Object.defineProperty(prototype, "coalescedClauses", {
+    ...coalescedClauses,
+    value(this: AssistantMessageComponent) {
+      calls += 1;
+      return (
+        coalescedClauses.value as AssistantMessageComponent["coalescedClauses"]
+      ).call(this);
+    },
+  });
+  try {
+    body();
+  } finally {
+    Object.defineProperty(prototype, "coalescedClauses", coalescedClauses);
+  }
+  return calls;
+}
+
+test("a batch walks the items once and a render walks none", () => {
+  const { renderer, container } = makeRenderer(THINKING_COALESCED);
+  const count = 200;
+  const loadCalls = clauseCallsDuring(() =>
+    renderer.batch(() => {
+      for (let index = 0; index < count; index += 1) {
+        renderer.appendEntry(
+          assistantEntry(`u${index}`, `m${index}`, [
+            { type: "thinking", thinking: "hmm", signature: "" },
+          ]),
+        );
+      }
+    }),
+  );
+  assert.ok(loadCalls <= 2 * count, `${loadCalls} clause calls`);
+  container.render(80);
+  assert.equal(
+    clauseCallsDuring(() => container.render(80)),
+    0,
+  );
 });

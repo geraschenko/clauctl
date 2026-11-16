@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { hyperlink, sliceByColumn, visibleWidth } from "@earendil-works/pi-tui";
 import { oneLine, oneLinePrefix } from "../../../core/generated/text.ts";
 import { clipToWidth, wrapHeaderArg } from "../../style/index.ts";
-import type { ShownLevel } from "../expansion-level.ts";
+import type { LinesLevel } from "../expansion-level.ts";
 import type { ToolHeader, ToolViewContext } from "./tool-view.ts";
 
 /** Lines a collapsed call wraps to. */
@@ -20,10 +20,10 @@ const CALL_CONTINUATION_INDENT = 4;
  *  error result without one). Collapsed: wrapped to 2 lines, `…)` when
  *  cut. Expanded: in full. A description takes the parentheses; above
  *  one-line the arg follows on its own line. The message's stop mark is
- *  not part of it: `renderTool` puts it before the first line. */
+ *  not part of it: `toolElementLines` puts it before the first line. */
 export function callLines(
   header: ToolHeader,
-  level: Exclude<ShownLevel, "coalesced">,
+  level: LinesLevel,
   context: ToolViewContext,
   isError: boolean,
 ): { readonly lines: readonly string[]; readonly didCut: boolean } {

@@ -1,9 +1,7 @@
 /** The attachment-view registry: the only module that imports the views. */
 
-import {
-  type AttachmentView,
-  defaultAttachmentView,
-} from "./attachment-view.ts";
+import type { AttachmentView } from "./attachment-view.ts";
+import { defaultAttachmentView } from "./default-attachment-view.ts";
 import { dateChangeView } from "./date-change.ts";
 import { deferredToolsDeltaView } from "./deferred-tools-delta.ts";
 import { fileView } from "./file.ts";

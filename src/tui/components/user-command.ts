@@ -1,4 +1,4 @@
-// Custom, claude-2.1.211-style local-command block (parity spec, phase 5):
+// Custom, claude-style local-command block:
 //
 //   ❯ /login                       (or `❯ ! cmd` for bash passthrough)
 //     ⤷  Login successful          captured output, collapsed like a tool
@@ -11,10 +11,13 @@
 
 import {
   type ExpansionLevel,
+  type LinesLevel,
   placedUserTurnPart,
   type PresentationContext,
+  type ShownLevel,
   userTurnPartView,
 } from "../../view/element-view/index.ts";
+import type { UserTextKind } from "../../core/session/entry-predicates.ts";
 import type { UserTurnPart } from "../../view/element/index.ts";
 import { keyHint } from "../keybindings.ts";
 import { CachedLinesComponent } from "./cached-lines.ts";
@@ -30,6 +33,9 @@ export type CommandPart = Extract<
 /** The kinds of output a command block shows. */
 export type OutputKind = "slashCommandOutput" | "bashOutput";
 
+/** The parts a command block shows as its output. */
+export type OutputPart = Extract<UserTurnPart, { kind: OutputKind }>;
+
 /** A level per command and output kind. */
 export type CommandExpansionLevels = Readonly<
   Record<CommandPart["kind"] | OutputKind, ExpansionLevel>
@@ -38,7 +44,10 @@ export type CommandExpansionLevels = Readonly<
 export class UserCommandComponent extends CachedLinesComponent {
   private readonly commandPart: CommandPart | undefined;
   readonly outputKind: OutputKind;
-  private output: string | undefined;
+  /** Empty until output arrives. */
+  private outputParts: readonly OutputPart[] = [];
+  /** Who wrote the turn the command belongs to. */
+  private readonly textKind: UserTextKind;
   private expansionLevels: CommandExpansionLevels = {
     slashCommand: "collapsed",
     slashCommandOutput: "collapsed",
@@ -48,8 +57,12 @@ export class UserCommandComponent extends CachedLinesComponent {
 
   /** Given an output kind instead of a command, renders a standalone
    *  output block. */
-  constructor(commandOrOutputKind: CommandPart | OutputKind) {
+  constructor(
+    commandOrOutputKind: CommandPart | OutputKind,
+    textKind: UserTextKind,
+  ) {
     super();
+    this.textKind = textKind;
     if (typeof commandOrOutputKind === "string") {
       this.commandPart = undefined;
       this.outputKind = commandOrOutputKind;
@@ -59,8 +72,8 @@ export class UserCommandComponent extends CachedLinesComponent {
     }
   }
 
-  setOutput(text: string): void {
-    this.output = text;
+  setOutput(outputParts: readonly OutputPart[]): void {
+    this.outputParts = outputParts;
   }
 
   setExpansionLevels(levels: CommandExpansionLevels): void {
@@ -69,7 +82,7 @@ export class UserCommandComponent extends CachedLinesComponent {
 
   protected cacheKey(): readonly unknown[] {
     return [
-      this.output,
+      this.outputParts,
       this.expansionLevels,
       keyHint("app.tools.expand", "to expand"),
     ];
@@ -95,30 +108,28 @@ export class UserCommandComponent extends CachedLinesComponent {
       commandLevel !== undefined &&
       commandLevel !== "hidden"
     ) {
-      const command = userTurnPartView.render(
-        this.commandPart,
-        commandLevel,
-        context(width - USER_GUTTER_WIDTH),
-      );
-      if (command.level !== "coalesced") {
-        lines.push(...bandLines(command.lines));
-      }
-    }
-    if (this.output !== undefined && outputLevel !== "hidden") {
-      const output = placedUserTurnPart(
-        { kind: "slashCommandOutput", text: this.output.trim() },
-        outputLevel,
-        context(width - USER_GUTTER_WIDTH),
-      );
-      if (output.level !== "coalesced") {
-        lines.push(
-          ...output.lines.map(
-            (line) => `${" ".repeat(USER_GUTTER_WIDTH)}${line}`,
+      lines.push(
+        ...bandLines(
+          userTurnPartView.render(
+            this.commandPart,
+            atLeastOneLine(commandLevel),
+            context(width - USER_GUTTER_WIDTH),
           ),
+        ),
+      );
+    }
+    if (outputLevel !== "hidden") {
+      for (const outputPart of this.outputParts) {
+        lines.push(
+          ...placedUserTurnPart(
+            { kind: "userTurnPart", part: outputPart, textKind: this.textKind },
+            atLeastOneLine(outputLevel),
+            context(width - USER_GUTTER_WIDTH),
+          ).map((line) => `${" ".repeat(USER_GUTTER_WIDTH)}${line}`),
         );
       }
     }
-    return lines.length === 0 ? [] : ["", ...lines];
+    return lines;
   }
 }
 
@@ -129,4 +140,9 @@ function outputKindOf(commandPart: CommandPart): OutputKind {
     case "bashInput":
       return "bashOutput";
   }
+}
+
+/** A command part gives no clause, so coalesced shows it at one-line. */
+function atLeastOneLine(level: ShownLevel): LinesLevel {
+  return level === "coalesced" ? "one-line" : level;
 }

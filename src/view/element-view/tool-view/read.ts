@@ -9,11 +9,7 @@ import type { FileReadOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js
 import type { ReadInput } from "./generated.ts";
 import { abbreviatePath, stringArg } from "./args.ts";
 import { defaultToolView } from "./default-tool-view.ts";
-import {
-  renderOneLine,
-  renderCoalesced,
-  withHeader,
-} from "./shared-renderings.ts";
+import { renderOneLine, toolClause, withHeader } from "./shared-renderings.ts";
 import type { ToolLayoutView, ToolPhrases } from "./tool-view.ts";
 import { toolResultContentText } from "../../element/index.ts";
 
@@ -51,15 +47,9 @@ function readLineCount(structured: unknown): number | undefined {
 }
 
 export const readView: ToolLayoutView<ReadInput> = {
+  clause: (_args, toolName, result) =>
+    toolClause(toolName, result, readPhrases),
   render(args, level, context, result) {
-    if (level === "coalesced") {
-      return renderCoalesced(
-        context,
-        result,
-        readView.render(args, "collapsed", context, result),
-        readPhrases,
-      );
-    }
     const path = stringArg(args, "file_path");
     const header =
       path === undefined

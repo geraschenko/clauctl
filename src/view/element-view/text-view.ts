@@ -7,13 +7,8 @@ import {
   THINKING_TEXT_STYLE,
   withExpandHint,
 } from "../style/index.ts";
-import type { ShownLevel } from "./expansion-level.ts";
-import { thinkingPhrase } from "./thinking-phrase.ts";
-import type {
-  PresentationContext,
-  TextViewContext,
-  ElementRendering,
-} from "./element-rendering.ts";
+import type { LinesLevel } from "./expansion-level.ts";
+import type { PresentationContext } from "./presentation-context.ts";
 
 /** Source lines shown at "collapsed": enough to recognize a message when
  *  scanning a conversation at a reduced level. */
@@ -21,15 +16,13 @@ export const COLLAPSED_TEXT_LINES = 5;
 
 /** one-line: the text on one line, cut to the width; collapsed: the first
  *  COLLAPSED_TEXT_LINES source lines; expanded: all of it (both as
- *  `conversationLines`, empty for blank text). coalesced: thinking gives
- *  its clause (amount thinkingSeconds); markdown and plain decline with
- *  their one-line rendering. */
+ *  `conversationLines`, empty for blank text). */
 export interface TextView {
   render(
     text: string,
-    level: ShownLevel,
-    context: TextViewContext,
-  ): ElementRendering;
+    level: LinesLevel,
+    context: PresentationContext,
+  ): readonly string[];
 }
 
 /** How a text's lines are drawn: markdown, thinking's grey italic
@@ -37,57 +30,38 @@ export interface TextView {
 export type TextKind = "markdown" | "thinking" | "plain";
 
 export const markdownTextView: TextView = textView("markdown");
-export const thinkingView: TextView = textView("thinking");
 export const plainTextView: TextView = textView("plain");
 
 function textView(kind: TextKind): TextView {
   return {
     render(
       text: string,
-      level: ShownLevel,
-      context: TextViewContext,
-    ): ElementRendering {
+      level: LinesLevel,
+      context: PresentationContext,
+    ): readonly string[] {
       const hasText = text.trim() !== "";
-      if (level === "coalesced" && kind === "thinking") {
-        return {
-          level,
-          coalescedClause: {
-            kind: { kind: "thinking" },
-            pending: false,
-            amount: context.thinkingSeconds,
-            phrase: thinkingPhrase,
-          },
-        };
-      }
       const width = Math.max(1, context.width);
-      if (level === "one-line" || level === "coalesced") {
+      if (level === "one-line") {
         const line = oneLineClip(text, width);
-        return {
-          level: "one-line",
-          lines: [
-            hasText
-              ? (withExpandHint([line], context.expandHint, width, true)[0] ??
-                line)
-              : line,
-          ],
-        };
+        return [
+          hasText
+            ? (withExpandHint([line], context.expandHint, width, true)[0] ??
+              line)
+            : line,
+        ];
       }
       if (!hasText) {
-        return { level, lines: [] };
+        return [];
       }
       const shown = collapsedText(text, level);
-      return {
-        level,
-        lines:
-          shown === text
-            ? conversationLines(text, kind, context)
-            : withExpandHint(
-                conversationLines(shown, kind, context),
-                context.expandHint,
-                width,
-                false,
-              ),
-      };
+      return shown === text
+        ? conversationLines(text, kind, context)
+        : withExpandHint(
+            conversationLines(shown, kind, context),
+            context.expandHint,
+            width,
+            false,
+          );
     },
   };
 }

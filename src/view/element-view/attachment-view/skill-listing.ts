@@ -2,7 +2,7 @@
 
 import { isRecord } from "../../../core/generated/util.ts";
 import type { AttachmentView } from "./attachment-view.ts";
-import { wireTextRendering } from "./wire-text-rendering.ts";
+import { attachmentClause, wireTextLines } from "./default-attachment-view.ts";
 import { numberField } from "../../payload.ts";
 
 interface SkillListingPayload {
@@ -11,14 +11,9 @@ interface SkillListingPayload {
 }
 
 export const skillListingView: AttachmentView<SkillListingPayload> = {
+  clause: (_payload, type) => attachmentClause(type),
   render: (payload, wireTexts, level, context) =>
-    wireTextRendering(
-      context.type,
-      summary(payload),
-      wireTexts,
-      level,
-      context,
-    ),
+    wireTextLines(context.type, summary(payload), wireTexts, level, context),
 };
 
 function summary(payload: SkillListingPayload): string {

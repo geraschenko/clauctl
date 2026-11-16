@@ -94,6 +94,36 @@ test("a call and its result take the call's tool kind; a hook output its hook ki
   ]);
 });
 
+test("thinking whose text the API redacted (empty or whitespace) takes thinkingRedacted; readable thinking, thinking; still thinking, thinking", () => {
+  const { levelOf, asked } = constant("one-line");
+  for (const text of ["", " \n", "hmm"]) {
+    elementLevel(
+      {
+        kind: "thinking",
+        text,
+        thinkingTime: { kind: "thought", seconds: undefined },
+        apiMessageFacts: message("end_turn"),
+      },
+      levelOf,
+    );
+  }
+  elementLevel(
+    {
+      kind: "thinking",
+      text: "",
+      thinkingTime: { kind: "still-thinking" },
+      apiMessageFacts: message("end_turn"),
+    },
+    levelOf,
+  );
+  assert.deepEqual(asked, [
+    { kind: "thinkingRedacted" },
+    { kind: "thinkingRedacted" },
+    { kind: "thinking" },
+    { kind: "thinking" },
+  ]);
+});
+
 test("a hook output of a hidden call is hidden; of a shown call, its own kind decides", () => {
   const levelOf = (elementKind: ElementKind): ExpansionLevel =>
     elementKind.kind === "tool" ? "hidden" : "expanded";

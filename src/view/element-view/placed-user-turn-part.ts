@@ -1,66 +1,52 @@
 /** A user-turn part as a transcript places it: a command's output is a
  *  result to its command. */
 
-import type { UserTurnPart } from "../element/index.ts";
+import type { UserTurnPartElement } from "../element/index.ts";
 import {
   behindResultGutter,
   RESULT_GUTTER_WIDTH,
   resultGlyph,
 } from "../style/index.ts";
-import type { ShownLevel } from "./expansion-level.ts";
-import { userTurnPartView } from "./user-turn-part-view.ts";
-import type {
-  PresentationContext,
-  ElementRendering,
-} from "./element-rendering.ts";
+import { elementView } from "./element-view.ts";
+import type { LinesLevel } from "./expansion-level.ts";
+import type { PresentationContext } from "./presentation-context.ts";
 
-/** A command's output behind a grey `⤷`; every other part, and a
- *  declined clause, as its view renders it. */
+/** The part's lines from `elementView.render`, a command's output behind
+ *  a grey `⤷` (rendered narrower by the gutter); placement only wraps
+ *  the view's lines, so the part renders as every other sink sees it. */
 export function placedUserTurnPart(
-  part: UserTurnPart,
-  level: ShownLevel,
+  element: UserTurnPartElement,
+  level: LinesLevel,
   presentationContext: PresentationContext,
-): ElementRendering {
-  switch (part.kind) {
+): readonly string[] {
+  switch (element.part.kind) {
     case "prompt":
     case "slashCommand":
     case "bashInput":
     case "contextTag":
-      return userTurnPartView.render(part, level, presentationContext);
+      return elementView.render(element, level, presentationContext);
     case "slashCommandOutput":
     case "bashOutput":
-      return placedOutput(part, level, presentationContext);
+      return placedOutput(element, level, presentationContext);
   }
 }
 
 /** A command's output behind a grey `⤷`. */
 function placedOutput(
-  part: Extract<UserTurnPart, { kind: "slashCommandOutput" | "bashOutput" }>,
-  level: ShownLevel,
+  element: UserTurnPartElement,
+  level: LinesLevel,
   presentationContext: PresentationContext,
-): ElementRendering {
-  const rendering = userTurnPartView.render(part, level, {
+): readonly string[] {
+  const lines = elementView.render(element, level, {
     ...presentationContext,
     width: presentationContext.width - RESULT_GUTTER_WIDTH,
   });
-  switch (rendering.level) {
-    case "coalesced":
-      return rendering;
+  const glyph = resultGlyph(presentationContext.style, false);
+  switch (level) {
     case "one-line":
-      return {
-        level: rendering.level,
-        lines: [
-          `${resultGlyph(presentationContext.style, false)}${rendering.lines[0]}`,
-        ],
-      };
+      return [`${glyph}${lines[0] ?? ""}`];
     case "collapsed":
     case "expanded":
-      return {
-        level: rendering.level,
-        lines: behindResultGutter(
-          rendering.lines,
-          resultGlyph(presentationContext.style, false),
-        ),
-      };
+      return behindResultGutter(lines, glyph);
   }
 }

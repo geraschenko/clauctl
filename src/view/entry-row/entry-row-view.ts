@@ -2,15 +2,15 @@
 
 import {
   elementView,
-  type LinesRendering,
   placedUserTurnPart,
   type PresentationContext,
+  type ShownElement,
 } from "../element-view/index.ts";
-import type { EntryRow, ShownElement } from "./entry-row.ts";
+import type { EntryRow } from "./entry-row.ts";
 
-/** An entry row's elements' renderings, in order. */
+/** An entry row's elements' lines, in order. */
 export interface EntryRendering {
-  readonly elementRenderings: readonly LinesRendering[];
+  readonly elementLines: readonly (readonly string[])[];
 }
 
 export interface EntryRowView {
@@ -25,25 +25,20 @@ export interface EntryRowView {
 
 export const entryRowView: EntryRowView = {
   render: (entryRow, presentationContext) => ({
-    elementRenderings: entryRow.shownElements.map((shownElement) =>
-      shownElementRendering(shownElement, presentationContext),
+    elementLines: entryRow.shownElements.map((shownElement) =>
+      shownElementLines(shownElement, presentationContext),
     ),
   }),
 };
 
-function shownElementRendering(
+/** A row has no run to merge into, so a coalesced element shows
+ *  one-line; command output sits behind its `⤷` above one-line. */
+function shownElementLines(
   { element, level }: ShownElement,
   presentationContext: PresentationContext,
-): LinesRendering {
+): readonly string[] {
   const linesLevel = level === "coalesced" ? "one-line" : level;
-  const rendering =
-    element.kind === "userTurnPart" && linesLevel !== "one-line"
-      ? placedUserTurnPart(element.part, linesLevel, presentationContext)
-      : elementView.render(element, linesLevel, presentationContext);
-  if (rendering.level === "coalesced") {
-    // A view renders at the level asked or higher, never coalesced when
-    // asked for lines.
-    throw new Error(`${element.kind} rendered coalesced at ${linesLevel}`);
-  }
-  return rendering;
+  return element.kind === "userTurnPart" && linesLevel !== "one-line"
+    ? placedUserTurnPart(element, linesLevel, presentationContext)
+    : elementView.render(element, linesLevel, presentationContext);
 }

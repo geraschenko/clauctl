@@ -12,7 +12,7 @@ import type { AskUserQuestionOutput } from "@anthropic-ai/claude-agent-sdk/sdk-t
 import { isRecord } from "../../../core/generated/util.ts";
 import { defaultToolView } from "./default-tool-view.ts";
 import {
-  renderCoalesced,
+  toolClause,
   usedToolPhrases,
   withHeader,
 } from "./shared-renderings.ts";
@@ -154,15 +154,9 @@ function outcomeName(result: ToolResult): string {
 
 export const askUserQuestionView: ToolLayoutView<AskUserQuestionInput> = {
   hiddenWhilePending: true,
+  clause: (_args, toolName, result) =>
+    toolClause(toolName, result, usedToolPhrases(toolName)),
   render(args, level, context, result) {
-    if (level === "coalesced") {
-      return renderCoalesced(
-        context,
-        result,
-        askUserQuestionView.render(args, "collapsed", context, result),
-        usedToolPhrases(context.toolName),
-      );
-    }
     if (
       !isWellFormed(args) ||
       (result !== undefined && isRejectedInput(result))

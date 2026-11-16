@@ -35,6 +35,12 @@ export function elementLevel<Level extends ExpansionLevel>(
 export function elementKind(element: Element): ElementKind {
   switch (element.kind) {
     case "thinking":
+      return {
+        kind:
+          element.thinkingTime.kind === "thought" && element.text.trim() === ""
+            ? "thinkingRedacted"
+            : "thinking",
+      };
     case "assistantText":
     case "compactSummary":
     case "compactBoundary":

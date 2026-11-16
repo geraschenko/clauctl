@@ -1,13 +1,13 @@
 /** The generic renderings the tool views delegate to: the collapse rule,
- *  the result row, and the one-line and coalesced forms. */
+ *  the result row, the one-line form and the clause. */
 
 import { countLines } from "../../../core/generated/text.ts";
+import type { CoalescedClause } from "../coalesced-clause.ts";
 import type {
   ToolBlock,
   ToolHeader,
   ToolPhrases,
   ToolLayoutRendering,
-  ToolViewContext,
 } from "./tool-view.ts";
 import type { ToolResult } from "../../element/index.ts";
 import { toolResultContentText } from "../../element/index.ts";
@@ -47,7 +47,7 @@ export function renderOneLine(
   collapsedRendering: ToolLayoutRendering,
 ): ToolLayoutRendering {
   const collapsedBody = layoutBody(collapsedRendering);
-  const collapsedHeader = layoutHeader(collapsedRendering) ?? {};
+  const collapsedHeader = collapsedRendering.header;
   return {
     level: "one-line",
     header:
@@ -63,17 +63,11 @@ export function renderOneLine(
   };
 }
 
-/** A layout rendering's header; none at coalesced. */
-function layoutHeader(rendering: ToolLayoutRendering): ToolHeader | undefined {
-  return rendering.level === "coalesced" ? undefined : rendering.header;
-}
-
-/** A layout rendering's body blocks: none at coalesced and one-line. */
+/** A layout rendering's body blocks: none at one-line. */
 export function layoutBody(
   rendering: ToolLayoutRendering,
 ): readonly ToolBlock[] {
   switch (rendering.level) {
-    case "coalesced":
     case "one-line":
       return [];
     case "collapsed":
@@ -82,46 +76,38 @@ export function layoutBody(
   }
 }
 
-/** `rendering` with its header replaced (no header at coalesced). */
+/** `rendering` with its header replaced. */
 export function withHeader(
   rendering: ToolLayoutRendering,
   header: ToolHeader,
 ): ToolLayoutRendering {
-  return rendering.level === "coalesced" ? rendering : { ...rendering, header };
+  return { ...rendering, header };
 }
 
-/** `rendering` with its header's outcome replaced (no header at
- *  coalesced). */
+/** `rendering` with its header's outcome replaced. */
 export function withOutcome(
   rendering: ToolLayoutRendering,
   outcome: string,
 ): ToolLayoutRendering {
-  return rendering.level === "coalesced"
-    ? rendering
-    : { ...rendering, header: { ...rendering.header, outcome } };
+  return { ...rendering, header: { ...rendering.header, outcome } };
 }
 
-/** A "coalesced" rendering: a clause of amount 1, pending without a
- *  result; on an error result the view declines with
- *  `collapsedRendering`. */
-export function renderCoalesced(
-  context: ToolViewContext,
+/** A call's clause: amount 1, pending without a result; none on an error
+ *  result. */
+export function toolClause(
+  toolName: string,
   result: ToolResult | undefined,
-  collapsedRendering: ToolLayoutRendering,
   phrases: ToolPhrases,
-): ToolLayoutRendering {
+): CoalescedClause | undefined {
   if (result?.isError === true) {
-    return collapsedRendering;
+    return undefined;
   }
   const phrase = result === undefined ? phrases.pending : phrases.settled;
   return {
-    level: "coalesced",
-    coalescedClause: {
-      kind: { kind: "tool", name: context.toolName },
-      pending: result === undefined,
-      amount: 1,
-      phrase: (amount, style) => phrase(amount ?? 1, style),
-    },
+    kind: { kind: "tool", name: toolName },
+    pending: result === undefined,
+    amount: 1,
+    phrase: (amount, style) => phrase(amount ?? 1, style),
   };
 }
 

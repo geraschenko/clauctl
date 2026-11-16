@@ -1430,6 +1430,9 @@ so the spec can say where it moves:
         2026-11-15 (step-4b.md WORK LOG, Tensions).
 - [ ] Step 5: TUI components on elements.
   - [ ] Write step 5's spec (elements-as-data/); derisk, approval.
+        Split into 5a and 5b (Anton, 2026-11-15); overview
+        elements-as-data/step-5.md holds the decisions so far and a
+        defect 5b fixes (`entryElements` drops a user turn's results).
   - [ ] Implement it: render-types.ts gone, and EntryContent with it:
         the TUI routes on elements (`entryElements`), so an entry's only
         parsed form is its elements (Anton, 2026-11-15, step 4b's

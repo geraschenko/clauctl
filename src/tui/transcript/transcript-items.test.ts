@@ -14,6 +14,9 @@ const openStream = (): TranscriptItem =>
 
 const uuid = (value: string): UUID => value as UUID;
 
+const newItems = (): TranscriptItems =>
+  new TranscriptItems(() => undefined, undefined);
+
 function parts(items: TranscriptItems): {
   resolved: readonly TranscriptItem[];
   pending: readonly TranscriptItem[];
@@ -22,126 +25,124 @@ function parts(items: TranscriptItems): {
 }
 
 test("a keyed item goes to its part", () => {
-  const items = new TranscriptItems();
+  const items = newItems();
   const a = keyed("a");
   const b = keyed("b");
-  items.insert(a, "pending");
-  items.insert(b, "resolved");
+  items.insert(a, null, "pending");
+  items.insert(b, null, "resolved");
   assert.deepEqual(parts(items), { resolved: [b], pending: [a] });
 });
 
 test("an unkeyed item goes to resolved when pending is empty, behind pending otherwise", () => {
-  const items = new TranscriptItems();
+  const items = newItems();
   const first = unkeyed();
-  items.insert(first, "pending");
+  items.insert(first, null, "pending");
   const a = keyed("a");
-  items.insert(a, "pending");
+  items.insert(a, null, "pending");
   const second = unkeyed();
-  items.insert(second, "resolved");
+  items.insert(second, null, "resolved");
   assert.deepEqual(parts(items), { resolved: [first], pending: [a, second] });
 });
 
 test("an open stream's item goes to pending", () => {
-  const items = new TranscriptItems();
+  const items = newItems();
   const stream = openStream();
-  items.insert(stream, "resolved");
+  items.insert(stream, null, "resolved");
   assert.deepEqual(parts(items), { resolved: [], pending: [stream] });
 });
 
 test("before: in the target list inserts ahead; elsewhere or absent appends", () => {
-  const items = new TranscriptItems();
+  const items = newItems();
   const stream = openStream();
   const r = keyed("r");
-  items.insert(stream, "pending");
-  items.insert(r, "resolved");
+  items.insert(stream, null, "pending");
+  items.insert(r, null, "resolved");
   const ahead = keyed("x");
-  items.insert(ahead, "pending", stream);
+  items.insert(ahead, null, "pending", stream);
   const otherList = keyed("y");
-  items.insert(otherList, "resolved", stream);
+  items.insert(otherList, null, "resolved", stream);
   const absent = keyed("z");
-  items.insert(absent, "pending", keyed("missing"));
+  items.insert(absent, null, "pending", keyed("missing"));
   assert.deepEqual(parts(items), {
     resolved: [r, otherList],
     pending: [ahead, stream, absent],
   });
 });
 
-test("last: pending's last, else resolved's", () => {
-  const items = new TranscriptItems();
-  assert.equal(items.last(), undefined);
+test("topLevel: resolved, then pending", () => {
+  const items = newItems();
   const r = keyed("r");
-  items.insert(r, "resolved");
-  assert.equal(items.last(), r);
   const p = keyed("p");
-  items.insert(p, "pending");
-  assert.equal(items.last(), p);
+  items.insert(p, null, "pending");
+  items.insert(r, null, "resolved");
+  assert.deepEqual(items.topLevelItems(), [r, p]);
 });
 
 test("resolveThrough moves through the last item sharing the uuid and the unkeyed items after it, stopping at a keyed item", () => {
-  const items = new TranscriptItems();
+  const items = newItems();
   const a1 = keyed("a");
   const a2 = keyed("a");
   const banner = unkeyed();
   const b = keyed("b");
-  items.insert(a1, "pending");
-  items.insert(a2, "pending");
-  items.insert(banner, "pending");
-  items.insert(b, "pending");
+  items.insert(a1, null, "pending");
+  items.insert(a2, null, "pending");
+  items.insert(banner, null, "pending");
+  items.insert(b, null, "pending");
   items.resolveThrough(uuid("a"));
   assert.deepEqual(parts(items), { resolved: [a1, a2, banner], pending: [b] });
 });
 
 test("resolveThrough stops at an open stream", () => {
-  const items = new TranscriptItems();
+  const items = newItems();
   const a = keyed("a");
   const stream = openStream();
-  items.insert(a, "pending");
-  items.insert(stream, "pending");
+  items.insert(a, null, "pending");
+  items.insert(stream, null, "pending");
   const banner = unkeyed();
-  items.insert(banner, "pending");
+  items.insert(banner, null, "pending");
   items.resolveThrough(uuid("a"));
   assert.deepEqual(parts(items), { resolved: [a], pending: [stream, banner] });
 });
 
 test("resolveThrough an unknown uuid is a no-op", () => {
-  const items = new TranscriptItems();
+  const items = newItems();
   const a = keyed("a");
-  items.insert(a, "pending");
+  items.insert(a, null, "pending");
   items.resolveThrough(uuid("b"));
   assert.deepEqual(parts(items), { resolved: [], pending: [a] });
 });
 
-test("removePending of an absent item is a no-op", () => {
-  const items = new TranscriptItems();
+test("remove of an absent item is a no-op", () => {
+  const items = newItems();
   const a = keyed("a");
-  items.insert(a, "pending");
-  items.removePending(keyed("a"));
+  items.insert(a, null, "pending");
+  items.remove(keyed("a"));
   assert.deepEqual(parts(items), { resolved: [], pending: [a] });
 });
 
-test("removePending of a non-head item resolves nothing", () => {
-  const items = new TranscriptItems();
+test("remove of a non-head item resolves nothing", () => {
+  const items = newItems();
   const a = keyed("a");
   const stream = openStream();
   const banner = unkeyed();
-  items.insert(a, "pending");
-  items.insert(stream, "pending");
-  items.insert(banner, "pending");
-  items.removePending(stream);
+  items.insert(a, null, "pending");
+  items.insert(stream, null, "pending");
+  items.insert(banner, null, "pending");
+  items.remove(stream);
   assert.deepEqual(parts(items), { resolved: [], pending: [a, banner] });
 });
 
-test("removePending of the head resolves the unkeyed items behind it, stopping at an open stream", () => {
-  const items = new TranscriptItems();
+test("remove of the head resolves the unkeyed items behind it, stopping at an open stream", () => {
+  const items = newItems();
   const stream = openStream();
   const banner = unkeyed();
   const later = openStream();
   const trailing = unkeyed();
-  items.insert(stream, "pending");
-  items.insert(banner, "pending");
-  items.insert(later, "pending");
-  items.insert(trailing, "pending");
-  items.removePending(stream);
+  items.insert(stream, null, "pending");
+  items.insert(banner, null, "pending");
+  items.insert(later, null, "pending");
+  items.insert(trailing, null, "pending");
+  items.remove(stream);
   assert.deepEqual(parts(items), {
     resolved: [banner],
     pending: [later, trailing],
@@ -149,9 +150,9 @@ test("removePending of the head resolves the unkeyed items behind it, stopping a
 });
 
 test("clear empties both parts", () => {
-  const items = new TranscriptItems();
-  items.insert(keyed("r"), "resolved");
-  items.insert(keyed("p"), "pending");
+  const items = newItems();
+  items.insert(keyed("r"), null, "resolved");
+  items.insert(keyed("p"), null, "pending");
   items.clear();
   assert.deepEqual(parts(items), { resolved: [], pending: [] });
 });

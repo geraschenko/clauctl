@@ -160,6 +160,20 @@ function hasNoOutputDetails(usage: Record<string, unknown>): boolean {
   return (usage.output_tokens_details ?? null) === null;
 }
 
+test("every assistant entry carries a string message id, an interrupted one included", async () => {
+  const { entries, interruptedId } = await capture;
+  const assistantEntries = entries.filter(
+    (entry) => entry.type === "assistant",
+  );
+  const messageIds = assistantEntries.map((entry) =>
+    isRecord(entry.message) ? entry.message.id : undefined,
+  );
+  assert.ok(messageIds.includes(interruptedId), "no interrupted entry");
+  for (const messageId of messageIds) {
+    assert.equal(typeof messageId, "string");
+  }
+});
+
 test("split entries of one API message carry identical usage and the final stop_reason", async () => {
   const { entries, interruptedId } = await capture;
   const byId = new Map<string, CapturedApiMessageFacts[]>();

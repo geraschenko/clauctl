@@ -10,18 +10,19 @@ import {
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import type {
   ApiMessageFacts,
-  AssistantTextElement,
+  ThinkingTime,
+  AssistantElement,
   Element,
   AttachmentElement,
   HookOutputElement,
   InterruptMarkerElement,
-  ThinkingElement,
   ToolElement,
+  ToolResult,
   ToolResultElement,
   UserTurnPartElement,
 } from "./element.ts";
 import { type AttachmentContent, entryContent } from "./entry-content.ts";
-import type { UserTurnPart } from "./sdk-render.ts";
+import type { UserTurnPart } from "./user-turn-parts.ts";
 
 /** The call a result renders through when its call is unknown (a stream
  *  joined mid-turn, a resumed session's earlier calls). */
@@ -34,9 +35,10 @@ export const UNKNOWN_TOOL_CALL: ToolCall = { name: "tool", input: undefined };
 export interface StreamFacts {
   /** The agent's cwd (calls' paths abbreviate against it). */
   readonly cwd: string | undefined;
-  /** The record's own duration (`entryThinkingSeconds` for a session
-   *  entry), given to its thinking blocks. */
-  readonly thinkingSeconds: number | undefined;
+  /** Its thinking blocks' time: still-thinking for a stream; thought,
+   *  with the record's own duration (`entryThinkingSeconds` for a session
+   *  entry), for a finished message. */
+  readonly thinkingTime: ThinkingTime;
 }
 
 function apiMessageFactsOf(message: BetaMessage): ApiMessageFacts {
@@ -49,69 +51,88 @@ function apiMessageFactsOf(message: BetaMessage): ApiMessageFacts {
 
 /** One entry's (or SDK message's) elements: thinking, text and calls (no
  *  results, no hook contexts) in block order, each with the message's
- *  facts; redacted thinking (empty text, and `redacted_thinking` blocks)
- *  is built, not dropped. */
+ *  facts; redacted thinking (empty or whitespace text, and
+ *  `redacted_thinking` blocks) is built, not dropped. */
 export function assistantElements(
   message: BetaMessage,
   streamFacts: StreamFacts,
-): (ThinkingElement | AssistantTextElement | ToolElement)[] {
+): AssistantElement[] {
   const apiMessageFacts = apiMessageFactsOf(message);
-  const thinkingSeconds =
-    streamFacts.thinkingSeconds === undefined
-      ? {}
-      : { thinkingSeconds: streamFacts.thinkingSeconds };
-  return message.content.flatMap(
-    (block): (ThinkingElement | AssistantTextElement | ToolElement)[] => {
-      switch (block.type) {
-        case "thinking":
-          return [
-            {
-              kind: "thinking",
-              text: block.thinking,
-              ...thinkingSeconds,
-              apiMessageFacts,
-            },
-          ];
-        case "redacted_thinking":
-          return [
-            { kind: "thinking", text: "", ...thinkingSeconds, apiMessageFacts },
-          ];
-        case "text":
-          return [{ kind: "assistantText", text: block.text, apiMessageFacts }];
-        case "tool_use":
-          return [
-            {
-              kind: "tool",
-              toolCallId: block.id,
-              apiMessageFacts,
-              call: { name: block.name, input: block.input },
-              cwd: streamFacts.cwd,
-              hookOutputs: [],
-            },
-          ];
-        case "server_tool_use":
-        case "web_search_tool_result":
-        case "web_fetch_tool_result":
-        case "advisor_tool_result":
-        case "code_execution_tool_result":
-        case "bash_code_execution_tool_result":
-        case "text_editor_code_execution_tool_result":
-        case "tool_search_tool_result":
-        case "mcp_tool_use":
-        case "mcp_tool_result":
-        case "container_upload":
-        case "compaction":
-        case "fallback":
-        case "mcp_tool_listing":
-          return [];
-      }
-      // A declared variant missing above fails to compile here; a block
-      // type the runtime API sends beyond the declared union lands here.
-      const undeclaredBlock: never = block;
-      void undeclaredBlock;
-      return [];
-    },
-  );
+  return message.content.flatMap((block): AssistantElement[] => {
+    switch (block.type) {
+      case "thinking":
+        return [
+          {
+            kind: "thinking",
+            text: block.thinking,
+            thinkingTime: streamFacts.thinkingTime,
+            apiMessageFacts,
+          },
+        ];
+      case "redacted_thinking":
+        return [
+          {
+            kind: "thinking",
+            text: "",
+            thinkingTime: streamFacts.thinkingTime,
+            apiMessageFacts,
+          },
+        ];
+      case "text":
+        return [{ kind: "assistantText", text: block.text, apiMessageFacts }];
+      case "tool_use":
+        return [
+          {
+            kind: "tool",
+            toolCallId: block.id,
+            apiMessageFacts,
+            call: { name: block.name, input: block.input },
+            cwd: streamFacts.cwd,
+            hookOutputs: [],
+          },
+        ];
+      case "server_tool_use":
+      case "web_search_tool_result":
+      case "web_fetch_tool_result":
+      case "advisor_tool_result":
+      case "code_execution_tool_result":
+      case "bash_code_execution_tool_result":
+      case "text_editor_code_execution_tool_result":
+      case "tool_search_tool_result":
+      case "mcp_tool_use":
+      case "mcp_tool_result":
+      case "container_upload":
+      case "compaction":
+      case "fallback":
+      case "mcp_tool_listing":
+        return [];
+    }
+    // A declared variant missing above fails to compile here; a block
+    // type the runtime API sends beyond the declared union lands here.
+    const undeclaredBlock: never = block;
+    void undeclaredBlock;
+    return [];
+  });
+}
+
+/** A call's element built apart from the API message that made it (a
+ *  permission request, a result printed apart from its call), before any
+ *  hook output. */
+export function toolElementWithoutApiMessage(
+  toolCallId: string,
+  call: ToolCall,
+  cwd: string | undefined,
+  result?: ToolResult,
+): ToolElement {
+  return {
+    kind: "tool",
+    toolCallId,
+    apiMessageFacts: undefined,
+    call,
+    cwd,
+    ...(result === undefined ? {} : { result }),
+    hookOutputs: [],
+  };
 }
 
 /** The attachment's element: a hook output with its call, else the
@@ -193,7 +214,10 @@ export function entryElements(
       );
     case "assistant":
       return orDefault<Element>(
-        assistantElements(content.betaMessage, { cwd, thinkingSeconds }),
+        assistantElements(content.betaMessage, {
+          cwd,
+          thinkingTime: { kind: "thought", seconds: thinkingSeconds },
+        }),
         {
           kind: "assistantText",
           text: "",

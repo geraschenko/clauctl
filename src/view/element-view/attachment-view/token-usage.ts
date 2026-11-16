@@ -2,7 +2,7 @@
 // `<system-reminder>` wrapper.
 
 import type { AttachmentView } from "./attachment-view.ts";
-import { wireTextRendering } from "./wire-text-rendering.ts";
+import { attachmentClause, wireTextLines } from "./default-attachment-view.ts";
 import { numberField } from "../../payload.ts";
 
 interface TokenUsagePayload {
@@ -12,14 +12,9 @@ interface TokenUsagePayload {
 }
 
 export const tokenUsageView: AttachmentView<TokenUsagePayload> = {
+  clause: (_payload, type) => attachmentClause(type),
   render: (payload, wireTexts, level, context) =>
-    wireTextRendering(
-      context.type,
-      summary(payload),
-      wireTexts,
-      level,
-      context,
-    ),
+    wireTextLines(context.type, summary(payload), wireTexts, level, context),
 };
 
 function summary(payload: TokenUsagePayload): string {

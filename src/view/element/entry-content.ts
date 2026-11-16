@@ -26,13 +26,11 @@ import {
   type SessionEntry,
 } from "../../core/session/file.ts";
 import { renderAttachmentEntry } from "../../core/api-messages/render-attachment.ts";
-import type { RenderAssistant } from "./render-types.ts";
 import {
-  renderAssistant,
   userTurnParts,
   userTurnPartsFromText,
   type UserTurnPart,
-} from "./sdk-render.ts";
+} from "./user-turn-parts.ts";
 import type { ToolResult } from "./element.ts";
 import { toolResultsOfContent } from "./tool-results-of-content.ts";
 
@@ -53,7 +51,6 @@ export type EntryContent =
       readonly kind: "assistant";
       /** The entry's message as the SDK type (its content narrowed). */
       readonly betaMessage: BetaMessage;
-      readonly message: RenderAssistant;
     }
   | {
       readonly kind: "toolResults";
@@ -129,7 +126,14 @@ function assistantContent(entry: SessionEntry): EntryContent | undefined {
     typeof rawContent === "string"
       ? [{ type: "text", text: rawContent, citations: null }]
       : rawContent;
-  if (!isBlockArray(content) || !isRecord(entry.message)) {
+  // Every assistant entry carries its API message's id
+  // (tests/sdk/api-message-facts.test.ts "every assistant entry carries a
+  // string message id…"); `ApiMessageFacts.id` relies on it.
+  if (
+    !isBlockArray(content) ||
+    !isRecord(entry.message) ||
+    typeof entry.message.id !== "string"
+  ) {
     return undefined;
   }
   const stopReason = entry.message.stop_reason;
@@ -142,11 +146,7 @@ function assistantContent(entry: SessionEntry): EntryContent | undefined {
     usage: isRecord(usage) ? usage : {},
     stop_reason: typeof stopReason === "string" ? stopReason : null,
   } as unknown as BetaMessage;
-  return {
-    kind: "assistant",
-    betaMessage,
-    message: renderAssistant(betaMessage.content, betaMessage.stop_reason),
-  };
+  return { kind: "assistant", betaMessage };
 }
 
 function stringField(entry: SessionEntry, key: string): string {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PLAIN_STYLE } from "../style/index.ts";
-import type { CoalescedClause } from "./element-rendering.ts";
+import type { CoalescedClause } from "./coalesced-clause.ts";
 import { type RunSegment, runSegments } from "./run-segments.ts";
 
 /** An item stands alone (undefined) or contributes clauses. */

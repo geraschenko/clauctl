@@ -6,7 +6,7 @@ import { isRecord } from "../../../core/generated/util.ts";
 import { identifyingArgs, identifyingArgsShowAll } from "./args.ts";
 import {
   collapsedOutputSummary,
-  renderCoalesced,
+  toolClause,
   renderOneLine,
   usedToolPhrases,
 } from "./shared-renderings.ts";
@@ -22,16 +22,10 @@ function genericCallHeader(args: unknown): ToolHeader {
 }
 
 export const defaultToolView: ToolLayoutView<unknown> = {
+  clause: (_args, toolName, result) =>
+    toolClause(toolName, result, usedToolPhrases(toolName)),
   render(args, level, context, result) {
     const header = genericCallHeader(args);
-    if (level === "coalesced") {
-      return renderCoalesced(
-        context,
-        result,
-        defaultToolView.render(args, "collapsed", context, result),
-        usedToolPhrases(context.toolName),
-      );
-    }
     if (level === "one-line") {
       return renderOneLine(
         header,

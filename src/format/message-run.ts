@@ -4,12 +4,13 @@
 import type { Element, ToolElement } from "../view/element/index.ts";
 import {
   type CoalescedClause,
-  elementLevel,
-  type ExpansionLevel,
   runSegments,
+  type ShownElement,
+  shownElement,
+  showAtLevel,
 } from "../view/element-view/index.ts";
 import { policyLevel } from "../view/presentation-policy/index.ts";
-import { elementOutput } from "./element-output.ts";
+import { formatLines } from "./format-lines.ts";
 import { runLine } from "./run-line.ts";
 import type { Speaker } from "./speaker.ts";
 import type { MessageFormatOptions } from "./types.ts";
@@ -89,15 +90,19 @@ export function slotBlocks(
     if (slot.kind !== "pendingCall") {
       return slot;
     }
-    const output = elementOutput(slot.element, "coalesced", width);
-    switch (output.kind) {
-      case "clause":
-        return { kind: "clause", clause: output.clause };
-      case "lines":
+    const shownCall = showAtLevel(slot.element, "coalesced");
+    switch (shownCall.level) {
+      case "coalesced":
+        return { kind: "clause", clause: shownCall.clause };
+      case "one-line":
+      case "collapsed":
+      case "expanded":
         return {
           kind: "lines",
           speaker: "assistant",
-          body: output.lines.join("\n"),
+          body: formatLines(shownCall.element, shownCall.level, width).join(
+            "\n",
+          ),
           blockId: slot.blockId,
           awaitedResultCallId: undefined,
         };
@@ -140,13 +145,13 @@ export function slotBlocks(
   }));
 }
 
-/** The element's level in `format messages`: its policy level, raised as
- *  the element demands (`elementLevel`). */
-export function messagesLevel(
+/** The element at its `format messages` level: its policy level as
+ *  `shownElement` decides it; undefined when hidden. */
+export function messagesShownElement(
   element: Element,
   options: MessageFormatOptions,
-): ExpansionLevel {
-  return elementLevel(element, (kind) =>
+): ShownElement | undefined {
+  return shownElement(element, (kind) =>
     policyLevel(options.presentationPolicy, kind),
   );
 }
@@ -161,30 +166,37 @@ export function assistantSlots(
   options: MessageFormatOptions,
 ): RunSlot[] {
   return elements.flatMap((element): RunSlot[] => {
-    const level = messagesLevel(element, options);
-    if (level === "hidden") {
+    const shownMessageElement = messagesShownElement(element, options);
+    if (shownMessageElement === undefined) {
       return [];
     }
-    if (level === "coalesced" && element.kind === "tool") {
+    if (shownMessageElement.level === "coalesced" && element.kind === "tool") {
       return [{ kind: "pendingCall", element, blockId }];
     }
-    const output = elementOutput(element, level, options.width);
-    switch (output.kind) {
-      case "clause":
-        return [{ kind: "clause", clause: output.clause }];
-      case "lines":
-        return output.lines.length === 0
+    switch (shownMessageElement.level) {
+      case "coalesced":
+        return [{ kind: "clause", clause: shownMessageElement.clause }];
+      case "one-line":
+      case "collapsed":
+      case "expanded": {
+        const lines = formatLines(
+          element,
+          shownMessageElement.level,
+          options.width,
+        );
+        return lines.length === 0
           ? []
           : [
               {
                 kind: "lines",
                 speaker: "assistant",
-                body: output.lines.join("\n"),
+                body: lines.join("\n"),
                 blockId,
                 awaitedResultCallId:
                   element.kind === "tool" ? element.toolCallId : undefined,
               },
             ];
+      }
     }
   });
 }

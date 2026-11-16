@@ -28,6 +28,7 @@ const KIND_BY_SHOW_STRING: ReadonlyMap<string, PlainElementKind> = new Map<
   ["bash-output", { kind: "bashOutput" }],
   ["assistant-text", { kind: "assistantText" }],
   ["thinking", { kind: "thinking" }],
+  ["thinking-redacted", { kind: "thinkingRedacted" }],
   ["compact-summary", { kind: "compactSummary" }],
   ["compact-boundary", { kind: "compactBoundary" }],
   ["other", { kind: "other" }],

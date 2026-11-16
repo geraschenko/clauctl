@@ -1,7 +1,7 @@
 // `deferred_tools_delta`: `{addedNames[], removedNames[], …}`.
 
 import type { AttachmentView } from "./attachment-view.ts";
-import { wireTextRendering } from "./wire-text-rendering.ts";
+import { attachmentClause, wireTextLines } from "./default-attachment-view.ts";
 import { stringList } from "../../payload.ts";
 
 interface DeferredToolsDeltaPayload {
@@ -11,14 +11,9 @@ interface DeferredToolsDeltaPayload {
 
 export const deferredToolsDeltaView: AttachmentView<DeferredToolsDeltaPayload> =
   {
+    clause: (_payload, type) => attachmentClause(type),
     render: (payload, wireTexts, level, context) =>
-      wireTextRendering(
-        context.type,
-        summary(payload),
-        wireTexts,
-        level,
-        context,
-      ),
+      wireTextLines(context.type, summary(payload), wireTexts, level, context),
   };
 
 function summary(payload: DeferredToolsDeltaPayload): string {

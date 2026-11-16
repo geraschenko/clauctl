@@ -2,10 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PLAIN_STYLE } from "../style/index.ts";
 import { userTurnPartView } from "./user-turn-part-view.ts";
-import type {
-  PresentationContext,
-  ElementRendering,
-} from "./element-rendering.ts";
+import type { PresentationContext } from "./presentation-context.ts";
 
 const CONTEXT: PresentationContext = {
   style: PLAIN_STYLE,
@@ -24,25 +21,17 @@ test("userTurnPartView: a command's words wrap in full above one-line", () => {
     args: "one two three four",
   } as const;
   const narrow = { ...HINTED, width: 12 };
-  assert.deepEqual(userTurnPartView.render(part, "one-line", narrow), {
-    level: "one-line",
-    lines: ["/spec one t…"],
-  });
-  assert.deepEqual(userTurnPartView.render(part, "expanded", narrow), {
-    level: "expanded",
-    lines: ["/spec one", "two three", "four"],
-  });
+  assert.deepEqual(userTurnPartView.render(part, "one-line", narrow), [
+    "/spec one t…",
+  ]);
+  assert.deepEqual(userTurnPartView.render(part, "expanded", narrow), [
+    "/spec one",
+    "two three",
+    "four",
+  ]);
 });
 
 test("userTurnPartView: short commands are one line at every level, output collapses", () => {
-  const commandRenderings: Record<
-    "one-line" | "collapsed" | "expanded",
-    ElementRendering
-  > = {
-    "one-line": { level: "one-line", lines: ["/compact now"] },
-    collapsed: { level: "collapsed", lines: ["/compact now"] },
-    expanded: { level: "expanded", lines: ["/compact now"] },
-  };
   for (const level of ["one-line", "collapsed", "expanded"] as const) {
     assert.deepEqual(
       userTurnPartView.render(
@@ -50,7 +39,7 @@ test("userTurnPartView: short commands are one line at every level, output colla
         level,
         HINTED,
       ),
-      commandRenderings[level],
+      ["/compact now"],
     );
   }
   assert.deepEqual(
@@ -59,23 +48,22 @@ test("userTurnPartView: short commands are one line at every level, output colla
       "expanded",
       CONTEXT,
     ),
-    { level: "expanded", lines: ["! ls"] },
+    ["! ls"],
   );
   const output = { kind: "slashCommandOutput", text: "a\nb" } as const;
-  assert.deepEqual(userTurnPartView.render(output, "collapsed", HINTED), {
-    level: "collapsed",
-    lines: ["2 lines [more]"],
-  });
-  assert.deepEqual(userTurnPartView.render(output, "expanded", HINTED), {
-    level: "expanded",
-    lines: ["a", "b"],
-  });
+  assert.deepEqual(userTurnPartView.render(output, "collapsed", HINTED), [
+    "2 lines [more]",
+  ]);
+  assert.deepEqual(userTurnPartView.render(output, "expanded", HINTED), [
+    "a",
+    "b",
+  ]);
   assert.deepEqual(
     userTurnPartView.render(
       { kind: "bashOutput", stdout: "", stderr: " " },
       "expanded",
       CONTEXT,
     ),
-    { level: "expanded", lines: ["(no output)"] },
+    ["(no output)"],
   );
 });

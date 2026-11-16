@@ -6,7 +6,7 @@ import type {
   ElementKind,
 } from "../../view/element-view/index.ts";
 import { stripAnsi } from "../../core/generated/text.ts";
-import { coalescedLineComponent } from "./coalesced-line.ts";
+import { coalescedRunLines } from "./coalesced-line.ts";
 
 const WIDTH = 80;
 
@@ -32,15 +32,8 @@ const grep = clause({ kind: "tool", name: "Grep" }, 1, "grep");
 const thought = (seconds: number | undefined, label = "thought") =>
   clause({ kind: "thinking" }, seconds, label);
 
-function lineText(
-  run: CoalescedRun,
-  hint: () => string | undefined = () => undefined,
-): string {
-  return coalescedLineComponent(run, hint)
-    .render(WIDTH)
-    .map(stripAnsi)
-    .join("\n")
-    .trim();
+function lineText(run: CoalescedRun, hint?: string): string {
+  return coalescedRunLines(run, hint, WIDTH).map(stripAnsi).join("\n").trim();
 }
 
 test("equal kinds merge, summing amounts, in order of first appearance; the first clause's phrase wins", () => {
@@ -64,22 +57,16 @@ test("undefined amounts: all undefined stays undefined; mixed sums the defined o
   assert.equal(lineText([thought(3), thought(undefined)]), "Thought:3");
 });
 
-test("the hint is read at each render", () => {
-  let hint = "(ctrl+o to expand)";
-  const line = coalescedLineComponent([read()], () => hint);
-  const strip = (lines: string[]): string => lines.map(stripAnsi).join("\n");
-  assert.match(strip(line.render(WIDTH)), /Read:1 \(ctrl\+o to expand\)/);
-  hint = "(ctrl+t to show)";
-  assert.match(strip(line.render(WIDTH)), /Read:1 \(ctrl\+t to show\)/);
+test("the hint ends the run's line", () => {
+  assert.equal(
+    lineText([read()], "(ctrl+o to expand)"),
+    "Read:1 (ctrl+o to expand)",
+  );
 });
 
-test("amounts with equal amountKeys count once", () => {
-  const tokens = (amount: number, amountKey: string): CoalescedClause => ({
-    ...thought(amount),
-    amountKey,
-  });
+test("an undefined amount adds nothing to its kind's sum", () => {
   assert.equal(
-    lineText([tokens(100, "msg_1"), tokens(100, "msg_1"), tokens(50, "msg_2")]),
+    lineText([thought(100), { ...thought(0), amount: undefined }, thought(50)]),
     "Thought:150",
   );
 });

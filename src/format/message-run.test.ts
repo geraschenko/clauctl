@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ToolElement } from "../view/element/index.ts";
-import { elementOutput } from "./element-output.ts";
+import { showAtLevel } from "../view/element-view/index.ts";
+import {
+  type ToolElement,
+  toolElementWithoutApiMessage,
+} from "../view/element/index.ts";
 import {
   type ClauseSlot,
   type HeldLinesSlot,
@@ -12,14 +15,11 @@ import {
 } from "./message-run.ts";
 
 function readCall(toolCallId: string, filePath: string): ToolElement {
-  return {
-    kind: "tool",
+  return toolElementWithoutApiMessage(
     toolCallId,
-    apiMessageFacts: undefined,
-    call: { name: "Read", input: { file_path: filePath } },
-    cwd: undefined,
-    hookOutputs: [],
-  };
+    { name: "Read", input: { file_path: filePath } },
+    undefined,
+  );
 }
 
 function pending(toolCallId: string, blockId = 0): PendingCallSlot {
@@ -31,7 +31,7 @@ function pending(toolCallId: string, blockId = 0): PendingCallSlot {
 }
 
 function settled(toolCallId: string): ClauseSlot {
-  const output = elementOutput(
+  const shownCall = showAtLevel(
     {
       ...readCall(toolCallId, `${toolCallId}.ts`),
       result: {
@@ -42,10 +42,9 @@ function settled(toolCallId: string): ClauseSlot {
       },
     },
     "coalesced",
-    100,
   );
-  assert.equal(output.kind, "clause");
-  return { kind: "clause", clause: output.clause };
+  assert.equal(shownCall.level, "coalesced");
+  return { kind: "clause", clause: shownCall.clause };
 }
 
 function lines(

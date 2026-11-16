@@ -1,24 +1,17 @@
 import type { ControlElement } from "../element/index.ts";
 import { oneLineClip } from "../style/index.ts";
-import type { ShownLevel } from "./expansion-level.ts";
-import {
-  type PresentationContext,
-  singleLineRendering,
-  type ElementRendering,
-} from "./element-rendering.ts";
+import type { PresentationContext } from "./presentation-context.ts";
 
 /** `[model: a -> b]`, `[queued: …]` and the like as one line at every
- *  level within the width, cut inside its brackets; coalesced
- *  declines to one-line. */
-export function renderControl(
+ *  level within the width, cut inside its brackets. */
+export function controlLines(
   element: ControlElement,
-  level: ShownLevel,
   context: PresentationContext,
-): ElementRendering {
+): readonly string[] {
   const { label, text } = controlParts(element.control);
   const room = Math.max(1, context.width - `[${label}: ]`.length);
   const line = `[${label}: ${oneLineClip(text, room)}]`;
-  return singleLineRendering(line, level);
+  return [line];
 }
 
 function controlParts(control: ControlElement["control"]): {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { TimeTracker, timestampMs as at } from "./time-tracker.ts";
+import { timestampMs as at } from "../../core/session/record-time.ts";
+import { TimeTracker } from "./time-tracker.ts";
 
 test("no previous entry → undefined", () => {
   assert.equal(

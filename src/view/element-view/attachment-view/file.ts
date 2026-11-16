@@ -3,7 +3,7 @@
 // `directory`): summarized by their path.
 
 import type { AttachmentView } from "./attachment-view.ts";
-import { wireTextRendering } from "./wire-text-rendering.ts";
+import { attachmentClause, wireTextLines } from "./default-attachment-view.ts";
 import { stringField } from "../../payload.ts";
 import { oneLinePrefix } from "../../../core/generated/text.ts";
 
@@ -14,8 +14,9 @@ interface FileAttachmentPayload {
 }
 
 export const fileView: AttachmentView<FileAttachmentPayload> = {
+  clause: (_payload, type) => attachmentClause(type),
   render: (payload, wireTexts, level, context) =>
-    wireTextRendering(
+    wireTextLines(
       context.type,
       summary(payload, context.width),
       wireTexts,

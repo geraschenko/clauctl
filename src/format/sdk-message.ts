@@ -27,6 +27,7 @@ import {
   userContent,
   UNKNOWN_TOOL_CALL,
   userMessageElements,
+  withoutBlankText,
   userTurnParts,
 } from "../view/element/index.ts";
 import {
@@ -38,7 +39,7 @@ import {
   type PresentationPolicy,
   policyLevel,
 } from "../view/presentation-policy/index.ts";
-import { elementOutput } from "./element-output.ts";
+import { formatLines } from "./format-lines.ts";
 import type { MessageFormatOptions } from "./types.ts";
 
 /**
@@ -98,7 +99,7 @@ function eventsLines(
   const level = elementLevel(element, (kind) =>
     eventsLevel(options.presentationPolicy, kind),
   );
-  return [...elementOutput(element, level, options.width).lines];
+  return [...formatLines(element, level, options.width)];
 }
 
 /** `== user ==` over the user's text, then each result apart from its
@@ -109,10 +110,12 @@ function formatUser(
   options: MessageFormatOptions,
 ): string | undefined {
   const content = userContent(message);
-  const textLines = userMessageElements(
-    content === undefined ? [] : userTurnParts(content),
-    interruptMarkerText(message),
-    frameTextKind(message),
+  const textLines = withoutBlankText(
+    userMessageElements(
+      content === undefined ? [] : userTurnParts(content),
+      interruptMarkerText(message),
+      frameTextKind(message),
+    ),
   ).flatMap((element) => eventsLines(element, options));
   const resultChunks = toolResultsOfContent(
     message.message.content,
@@ -157,10 +160,12 @@ function formatAssistant(
   options: MessageFormatOptions,
 ): string | undefined {
   registerToolCalls(message.message, formatState);
-  const lines = assistantElements(message.message, {
-    cwd: undefined,
-    thinkingSeconds: undefined,
-  }).flatMap((element) => eventsLines(element, options));
+  const lines = withoutBlankText(
+    assistantElements(message.message, {
+      cwd: undefined,
+      thinkingTime: { kind: "thought", seconds: undefined },
+    }),
+  ).flatMap((element) => eventsLines(element, options));
   return lines.length === 0
     ? undefined
     : `== assistant ==\n${lines.join("\n")}`;

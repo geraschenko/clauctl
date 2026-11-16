@@ -1,76 +1,62 @@
-/** Grouping a transcript part's items into coalesced runs, at the width
- *  each render gets. */
+/** Grouping a transcript part's items into coalesced runs and joining
+ *  the parts' blocks. */
 
-import { type Component, Container } from "@earendil-works/pi-tui";
+import type { Component } from "@earendil-works/pi-tui";
+import { joinBlocks } from "../components/spacing.ts";
 import {
   type CoalescedClause,
   runSegments,
 } from "../../view/element-view/index.ts";
-import { coalescedLineComponent } from "./coalesced-line.ts";
+import { coalescedRunLines } from "./coalesced-line.ts";
 import type { TranscriptItem } from "./transcript-item.ts";
 
-/** The item's clauses in a coalesced run at `width`; undefined when it
- *  stands alone (user turns, plain items, a streaming assistant, or a view
- *  that gives no clause). */
+/** The item's clauses in a coalesced run; undefined when it stands
+ *  alone (user turns, plain items, an item with lines). */
 export function itemClauses(
   item: TranscriptItem,
-  width: number,
 ): readonly CoalescedClause[] | undefined {
   switch (item.kind) {
     case "plain":
     case "userTurn":
       return undefined;
     case "assistant":
-      return item.rendered === undefined
-        ? undefined
-        : item.component.coalescedClauses(width);
     case "tool":
     case "attachment":
-      return item.component.coalescedClauses(width);
+      return item.component.coalescedClauses();
   }
 }
 
 /**
- * The items as one component: each run of items with clauses draws as its
- * coalesced line, any other item as its own component. The grouping is
- * cached for the last width; the items' components cache their renderings,
- * so an item's clauses and its lines are one rendering.
+ * The parts as one component: within each part, each run of items with
+ * clauses draws as its coalesced line (never spaced), any other item as
+ * its own lines; runs end at a part's edge; joinBlocks across all the
+ * parts. The grouping walks every item, so it happens here, once per
+ * change, never per render; a render reads each run's current clauses,
+ * so a delta that changes a clause but not whether its item gives
+ * clauses needs no regrouping.
  */
-export function coalescedRunsComponent<
-  Item extends { readonly component: Component },
->(
-  items: readonly Item[],
-  clausesAt: (
-    item: Item,
-    width: number,
-  ) => readonly CoalescedClause[] | undefined,
+export function coalescedRunsComponent(
+  parts: readonly (readonly TranscriptItem[])[],
   hint: () => string | undefined,
 ): Component {
-  const container = new Container();
-  let groupedWidth: number | undefined;
+  const segments = parts.flatMap((items) => runSegments(items, itemClauses));
   return {
     render(width) {
-      if (groupedWidth !== width) {
-        groupedWidth = width;
-        container.clear();
-        for (const segment of runSegments(items, (item) =>
-          clausesAt(item, width),
-        )) {
+      return joinBlocks(
+        segments.map((segment) => {
           switch (segment.kind) {
             case "run":
-              container.addChild(coalescedLineComponent(segment.run, hint));
-              break;
+              return coalescedRunLines(segment.run, hint(), width);
             case "item":
-              container.addChild(segment.item.component);
-              break;
+              return segment.item.component.render(width);
           }
-        }
-      }
-      return container.render(width);
+        }),
+      );
     },
     invalidate() {
-      groupedWidth = undefined;
-      container.invalidate();
+      for (const item of parts.flat()) {
+        item.component.invalidate();
+      }
     },
   };
 }

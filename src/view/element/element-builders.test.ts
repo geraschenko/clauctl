@@ -39,7 +39,7 @@ test("assistantElements: blocks in order with the message's facts; redacted thin
   );
   const elements = assistantElements(message, {
     cwd: "/repo",
-    thinkingSeconds: 3,
+    thinkingTime: { kind: "thought", seconds: 3 },
   });
   const apiMessageFacts = {
     id: "msg_1",
@@ -47,8 +47,18 @@ test("assistantElements: blocks in order with the message's facts; redacted thin
     stopReason: "max_tokens",
   };
   assert.deepEqual(elements, [
-    { kind: "thinking", text: "", thinkingSeconds: 3, apiMessageFacts },
-    { kind: "thinking", text: "", thinkingSeconds: 3, apiMessageFacts },
+    {
+      kind: "thinking",
+      text: "",
+      thinkingTime: { kind: "thought", seconds: 3 },
+      apiMessageFacts,
+    },
+    {
+      kind: "thinking",
+      text: "",
+      thinkingTime: { kind: "thought", seconds: 3 },
+      apiMessageFacts,
+    },
     { kind: "assistantText", text: "hello", apiMessageFacts },
     {
       kind: "tool",
@@ -67,7 +77,10 @@ test("assistantElements: unknown seconds and a null stop reason stay absent and 
       [{ type: "thinking", thinking: "hmm", signature: "sig" }],
       null,
     ),
-    { cwd: undefined, thinkingSeconds: undefined },
+    {
+      cwd: undefined,
+      thinkingTime: { kind: "thought", seconds: undefined },
+    },
   );
   assert.ok(element?.kind === "thinking");
   assert.equal(element.apiMessageFacts.stopReason, null);
@@ -161,7 +174,7 @@ test("entryElements: an assistant entry's blocks with the entry's cwd and second
   };
   const [thinking, tool] = entryElements(entry, 2, NO_CALLS);
   assert.ok(thinking.kind === "thinking");
-  assert.equal(thinking.thinkingSeconds, 2);
+  assert.deepEqual(thinking.thinkingTime, { kind: "thought", seconds: 2 });
   assert.ok(tool?.kind === "tool");
   assert.equal(tool.cwd, "/repo");
 });

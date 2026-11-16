@@ -1,5 +1,5 @@
 /**
- * Ours, claude-inspired (tui-rendering-parity spec, phase 6): a two-line footer
+ * Ours, claude-inspired: a two-line footer
  * rendered straight from the folded AgentState plus the FooterDataProvider port
  * —
  *

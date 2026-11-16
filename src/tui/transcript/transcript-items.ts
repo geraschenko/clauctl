@@ -1,10 +1,29 @@
 import type { UUID } from "node:crypto";
+import type { Component } from "@earendil-works/pi-tui";
+import type { ToolExecutionComponent } from "../components/tool-execution.ts";
+import { coalescedRunsComponent } from "./coalesced-runs.ts";
 import { isOpenStream, type TranscriptItem } from "./transcript-item.ts";
 
 export type ItemPart = "resolved" | "pending";
 
+/** Each message's thinking blocks after its first shown one in `items`,
+ *  one transcript's list in order, marked continued
+ *  (`markContinuedThinking`). */
+function markContinuedThinking(items: readonly TranscriptItem[]): void {
+  let lastThoughtMessageId: string | undefined;
+  for (const item of items) {
+    if (item.kind === "assistant") {
+      lastThoughtMessageId =
+        item.component.markContinuedThinking(lastThoughtMessageId);
+    }
+  }
+}
+
 /**
- * The transcript's items in order: the resolved part, then the pending part
+ * Every item of the transcript, top-level or nested under its subagent
+ * tool, and the tools by id; it alone knows where an item lives.
+ *
+ * Top-level items are in order: the resolved part, then the pending part
  * (docs/specs/query-pending-list/phase-1.5-render-at-resolution.md). A
  * query message renders into the pending part; an entry, which the caller
  * delivers only once the merge resolved its uuid, into the resolved part.
@@ -16,13 +35,30 @@ export type ItemPart = "resolved" | "pending";
  * next keyed item or open stream. A stream's item is never keyed (the
  * `message_start` names only the API `message.id`, shared by every block of
  * the response) and stays pending, blocking the move, until `message_stop`
- * drops it; a file-only entry resolving while it streams lands above it, in
- * file order. The pending part is therefore empty or starts with a keyed
+ * removes it; a file-only entry resolving while it streams lands above it,
+ * in file order. The pending part is therefore empty or starts with a keyed
  * item or an open stream's item.
  */
 export class TranscriptItems {
   private readonly resolvedItems: TranscriptItem[] = [];
   private readonly pendingItems: TranscriptItem[] = [];
+  /** Each subagent tool's nested items, in order: its subagent
+   *  transcript's one part. */
+  private readonly nestedItemsByToolUseId = new Map<string, TranscriptItem[]>();
+  private readonly toolsById = new Map<string, ToolExecutionComponent>();
+  private readonly hint: () => string | undefined;
+  private readonly pendingBoundary: Component | undefined;
+
+  /** `hint`: a coalesced run's expand hint, top-level and nested alike.
+   *  `pendingBoundary`: drawn between the parts when given, even with
+   *  nothing pending ("all resolved" is itself information). */
+  constructor(
+    hint: () => string | undefined,
+    pendingBoundary: Component | undefined,
+  ) {
+    this.hint = hint;
+    this.pendingBoundary = pendingBoundary;
+  }
 
   get resolved(): readonly TranscriptItem[] {
     return this.resolvedItems;
@@ -32,29 +68,60 @@ export class TranscriptItems {
     return this.pendingItems;
   }
 
-  /** The last item overall: pending's last, else resolved's. */
-  last(): TranscriptItem | undefined {
-    return this.pendingItems.at(-1) ?? this.resolvedItems.at(-1);
+  /** The top-level items in order. */
+  topLevelItems(): readonly TranscriptItem[] {
+    return [...this.resolvedItems, ...this.pendingItems];
   }
 
-  /** A keyed item into `part`; an open stream's item into pending; any
-   *  other unkeyed item behind the pending items if there are any, else
-   *  into resolved. Ahead of `before` when `before` is in the target list,
-   *  else at its end. */
-  insert(item: TranscriptItem, part: ItemPart, before?: TranscriptItem): void {
-    const target =
-      item.uuid !== undefined
-        ? part === "resolved"
-          ? this.resolvedItems
-          : this.pendingItems
-        : this.pendingItems.length > 0 || isOpenStream(item)
-          ? this.pendingItems
-          : this.resolvedItems;
-    const index = before === undefined ? -1 : target.indexOf(before);
+  /** Among the tool `parentToolUseId`'s nested items when it names a
+   *  known tool (the first gives the tool its subagent transcript), else
+   *  top-level: a keyed item into `part` (the only case `part` decides),
+   *  an open stream's item into
+   *  pending, any other unkeyed item behind the pending items if there are
+   *  any, else into resolved. Ahead of `before` when `before` is in the
+   *  same list, else at its end. A tool item becomes findable through
+   *  `tool`. */
+  insert(
+    item: TranscriptItem,
+    parentToolUseId: string | null,
+    part: ItemPart,
+    before?: TranscriptItem,
+  ): void {
+    if (item.kind === "tool") {
+      this.toolsById.set(item.component.toolCallId, item.component);
+    }
+    const partItems =
+      parentToolUseId !== null && this.toolsById.has(parentToolUseId)
+        ? this.nestedPartItems(parentToolUseId)
+        : this.topLevelPartItems(item, part);
+    const index = before === undefined ? -1 : partItems.indexOf(before);
     if (index === -1) {
-      target.push(item);
+      partItems.push(item);
     } else {
-      target.splice(index, 0, item);
+      partItems.splice(index, 0, item);
+    }
+  }
+
+  /** Remove `item` out of wherever it is (no-op if absent); a removed pending
+   *  head lets the unkeyed items behind it resolve. */
+  remove(item: TranscriptItem): void {
+    const pendingIndex = this.pendingItems.indexOf(item);
+    if (pendingIndex !== -1) {
+      this.pendingItems.splice(pendingIndex, 1);
+      if (pendingIndex === 0) {
+        this.resolvePrefix(0);
+      }
+      return;
+    }
+    for (const items of [
+      this.resolvedItems,
+      ...this.nestedItemsByToolUseId.values(),
+    ]) {
+      const index = items.indexOf(item);
+      if (index !== -1) {
+        items.splice(index, 1);
+        return;
+      }
     }
   }
 
@@ -68,22 +135,66 @@ export class TranscriptItems {
     }
   }
 
-  /** Removes `item` from pending (no-op if absent); when it was the
-   *  pending head, the unkeyed items now at the head join resolved. */
-  removePending(item: TranscriptItem): void {
-    const index = this.pendingItems.indexOf(item);
-    if (index === -1) {
-      return;
+  tool(toolUseId: string): ToolExecutionComponent | undefined {
+    return this.toolsById.get(toolUseId);
+  }
+
+  /** Every tool component, top-level and nested. */
+  tools(): Iterable<ToolExecutionComponent> {
+    return this.toolsById.values();
+  }
+
+  /** The parts and the boundary as one component, and each subagent
+   *  transcript anew: grouping runs walks every item, so the caller asks
+   *  once per change, never per render (coalescedRunsComponent). */
+  component(): Component {
+    markContinuedThinking([...this.resolvedItems, ...this.pendingItems]);
+    for (const [toolUseId, nestedItems] of this.nestedItemsByToolUseId) {
+      markContinuedThinking(nestedItems);
+      this.toolsById
+        .get(toolUseId)
+        ?.setSubagentTranscript(
+          coalescedRunsComponent([nestedItems], this.hint),
+        );
     }
-    this.pendingItems.splice(index, 1);
-    if (index === 0) {
-      this.resolvePrefix(0);
-    }
+    const boundaryPart: readonly TranscriptItem[] =
+      this.pendingBoundary === undefined
+        ? []
+        : [{ kind: "plain", uuid: undefined, component: this.pendingBoundary }];
+    return coalescedRunsComponent(
+      [this.resolvedItems, boundaryPart, this.pendingItems],
+      this.hint,
+    );
   }
 
   clear(): void {
     this.resolvedItems.length = 0;
     this.pendingItems.length = 0;
+    this.nestedItemsByToolUseId.clear();
+    this.toolsById.clear();
+  }
+
+  /** The top-level part's items `item` goes into. */
+  private topLevelPartItems(
+    item: TranscriptItem,
+    part: ItemPart,
+  ): TranscriptItem[] {
+    if (item.uuid !== undefined) {
+      return part === "resolved" ? this.resolvedItems : this.pendingItems;
+    }
+    return this.pendingItems.length > 0 || isOpenStream(item)
+      ? this.pendingItems
+      : this.resolvedItems;
+  }
+
+  /** The tool's nested part's items, created on first use. */
+  private nestedPartItems(toolUseId: string): TranscriptItem[] {
+    let nestedItems = this.nestedItemsByToolUseId.get(toolUseId);
+    if (nestedItems === undefined) {
+      nestedItems = [];
+      this.nestedItemsByToolUseId.set(toolUseId, nestedItems);
+    }
+    return nestedItems;
   }
 
   /** The pending items before `end`, plus the unkeyed ones after them up

@@ -19,10 +19,16 @@ test("withExpandHint: a cuttable last line is cut to make room", () => {
   );
 });
 
-test("withExpandHint: conversation text keeps its line; the hint goes below", () => {
-  assert.deepEqual(withExpandHint(["abcdefghij"], HINT, 15, false, "  "), [
-    "abcdefghij",
-    "  (ctrl+o)",
+test("withExpandHint: conversation text keeps its line; the hint is cut", () => {
+  assert.deepEqual(
+    withExpandHint(["abcdefghij"], HINT, 15, false).map(stripAnsi),
+    ["abcdefghij (ct…"],
+  );
+});
+
+test("withExpandHint: conversation text too wide for any hint drops it", () => {
+  assert.deepEqual(withExpandHint(["abcdefghijklm"], HINT, 15, false), [
+    "abcdefghijklm",
   ]);
 });
 

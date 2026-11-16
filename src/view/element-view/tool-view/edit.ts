@@ -12,7 +12,7 @@ import { abbreviatePath, stringArg } from "./args.ts";
 import { defaultToolView } from "./default-tool-view.ts";
 import {
   renderOneLine,
-  renderCoalesced,
+  toolClause,
   withHeader,
   withOutcome,
 } from "./shared-renderings.ts";
@@ -155,15 +155,9 @@ function changedHunks(
 }
 
 export const editView: ToolLayoutView<EditInput> = {
+  clause: (_args, toolName, result) =>
+    toolClause(toolName, result, editPhrases),
   render(args, level, context, result) {
-    if (level === "coalesced") {
-      return renderCoalesced(
-        context,
-        result,
-        editView.render(args, "collapsed", context, result),
-        editPhrases,
-      );
-    }
     const path = stringArg(args, "file_path");
     const arg =
       path === undefined ? {} : { arg: abbreviatePath(path, context.cwd) };

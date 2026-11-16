@@ -4,7 +4,6 @@ import type { AssistantMessageComponent } from "../components/assistant-message.
 import type { AttachmentComponent } from "../components/attachment.ts";
 import type { ToolExecutionComponent } from "../components/tool-execution.ts";
 import type { UserTurnComponent } from "../components/user-turn.ts";
-import type { RenderAssistant } from "../../view/element/index.ts";
 
 export interface ItemKey {
   /** The uuid the item rendered under (`renderedUuids`' key); undefined
@@ -19,8 +18,6 @@ export interface ItemKey {
 export interface AssistantItem extends ItemKey {
   kind: "assistant";
   component: AssistantMessageComponent;
-  /** Undefined while streaming; streaming components never coalesce. */
-  rendered?: RenderAssistant;
 }
 
 export interface ToolItem extends ItemKey {

@@ -2,11 +2,11 @@
  *  and the result's paragraphs. */
 
 import { blockTextLines, PLAIN_STYLE } from "../../style/index.ts";
-import type { ShownLevel } from "../expansion-level.ts";
-import type { PartRendering } from "../element-rendering.ts";
+import type { LinesLevel } from "../expansion-level.ts";
 import type { ToolResult } from "../../element/index.ts";
 import { callLines } from "./call-lines.ts";
 import type {
+  CallLines,
   ResultParagraph,
   ResultPartRendering,
   ToolBlock,
@@ -34,6 +34,7 @@ function headerOnlyContext(cwd: string | undefined): ToolViewContext {
 
 export function toolViewOfLayout<A>(view: ToolLayoutView<A>): ToolView<A> {
   return {
+    clause: (args, toolName, result) => view.clause(args, toolName, result),
     render: (args, level, context, result) =>
       renderCall(view, args, level, context, result),
     renderResult: (args, result, level, context) =>
@@ -44,9 +45,7 @@ export function toolViewOfLayout<A>(view: ToolLayoutView<A>): ToolView<A> {
         "collapsed",
         headerOnlyContext(cwd),
       );
-      return layoutRendering.level === "coalesced"
-        ? undefined
-        : layoutRendering.header.arg;
+      return layoutRendering.header.arg;
     },
     ...(view.hiddenWhilePending && { hiddenWhilePending: true as const }),
   };
@@ -55,14 +54,11 @@ export function toolViewOfLayout<A>(view: ToolLayoutView<A>): ToolView<A> {
 function renderCall<A>(
   view: ToolLayoutView<A>,
   args: A,
-  level: ShownLevel,
+  level: LinesLevel,
   context: ToolViewContext,
   result: ToolResult | undefined,
-): PartRendering {
+): CallLines {
   const layoutRendering = view.render(args, level, context, result);
-  if (layoutRendering.level === "coalesced") {
-    return { rendering: layoutRendering, nextLevelShowsMore: false };
-  }
   const link = view.link?.(args);
   const header =
     link === undefined
@@ -72,7 +68,7 @@ function renderCall<A>(
   if (layoutRendering.level === "one-line") {
     const call = callLines(header, "one-line", context, isError);
     return {
-      rendering: { level: "one-line", lines: [call.lines[0] ?? ""] },
+      lines: [call.lines[0] ?? ""],
       nextLevelShowsMore: layoutRendering.nextLevelShowsMore || call.didCut,
     };
   }
@@ -88,13 +84,10 @@ function renderCall<A>(
       ),
     );
   return {
-    rendering: {
-      level: layoutRendering.level,
-      lines: [
-        ...call.lines,
-        ...details.flatMap((detail) => detail.lines.map((line) => hang + line)),
-      ],
-    },
+    lines: [
+      ...call.lines,
+      ...details.flatMap((detail) => detail.lines.map((line) => hang + line)),
+    ],
     nextLevelShowsMore:
       (layoutRendering.level === "collapsed" &&
         layoutRendering.nextLevelShowsMore) ||
@@ -107,12 +100,11 @@ function renderResultParagraphs<A>(
   view: ToolLayoutView<A>,
   args: A,
   result: ToolResult,
-  level: Exclude<ShownLevel, "coalesced" | "one-line">,
+  level: Exclude<LinesLevel, "one-line">,
   context: ToolViewContext,
 ): ResultPartRendering {
   const layoutRendering = view.render(args, level, context, result);
   switch (layoutRendering.level) {
-    case "coalesced":
     case "one-line":
       return { level, paragraphs: [], nextLevelShowsMore: false };
     case "collapsed":

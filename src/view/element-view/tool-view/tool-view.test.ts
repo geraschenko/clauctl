@@ -11,8 +11,8 @@ import type {
   ToolViewContext,
 } from "./tool-view.ts";
 import { toolViewFor } from "./tool-view-for.ts";
-import type { CoalescedClause } from "../element-rendering.ts";
-import type { ShownLevel } from "../expansion-level.ts";
+import type { CoalescedClause } from "../coalesced-clause.ts";
+import type { LinesLevel } from "../expansion-level.ts";
 import type { ToolResult } from "../../element/index.ts";
 
 /** A plain context wide enough that nothing is cut. */
@@ -48,13 +48,11 @@ const writeView = toolViewFor("Write");
 function renderedCallLines(
   view: ToolView<unknown>,
   args: unknown,
-  level: Exclude<ShownLevel, "coalesced">,
+  level: LinesLevel,
   toolContext: ToolViewContext,
   toolResult?: ToolResult,
 ): readonly string[] {
-  const { rendering } = view.render(args, level, toolContext, toolResult);
-  assert.ok(rendering.level !== "coalesced", rendering.level);
-  return rendering.lines;
+  return view.render(args, level, toolContext, toolResult).lines;
 }
 
 /** Whether the next level shows more than the call at `level`. */
@@ -75,16 +73,16 @@ function nextLevelShowsMore(
   );
 }
 
-/** A coalesced rendering's clause. */
+/** The call's clause; fails the test where the call has none. */
 function coalescedClause(
   view: ToolView<unknown>,
   args: unknown,
   toolContext: ToolViewContext,
   toolResult?: ToolResult,
 ): CoalescedClause {
-  const { rendering } = view.render(args, "coalesced", toolContext, toolResult);
-  assert.ok(rendering.level === "coalesced", rendering.level);
-  return rendering.coalescedClause;
+  const clause = view.clause(args, toolContext.toolName, toolResult);
+  assert.ok(clause !== undefined);
+  return clause;
 }
 
 function paragraphs(

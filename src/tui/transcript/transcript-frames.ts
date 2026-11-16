@@ -6,7 +6,6 @@
 
 import type { UUID } from "node:crypto";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { isRecord } from "../../core/generated/util.ts";
 import {
   queuedCommandSourceUuid,
   type SessionEntry,
@@ -16,30 +15,25 @@ import {
   frameTextKind,
   type UserTextKind,
 } from "../../core/session/entry-predicates.ts";
-import type {
-  EntryContent,
-  RenderAssistant,
-  ToolResult,
-} from "../../view/element/index.ts";
+import type { BetaMessage } from "@anthropic-ai/sdk/resources/beta/messages/messages.mjs";
+import type { EntryContent, ToolResult } from "../../view/element/index.ts";
 import {
-  renderAssistant,
   userTurnParts,
   type UserTurnPart,
   toolResultsOfContent,
 } from "../../view/element/index.ts";
-import { suppressNoResponse } from "./suppress-no-response.ts";
-import { timestampMs } from "./time-tracker.ts";
+import { timestampMs } from "../../core/session/record-time.ts";
 
 /** An assistant message as either source delivers it: a query frame or a
  *  session entry. */
 export interface AssistantFrame {
   readonly uuid: UUID;
   readonly parentToolUseId: string | null;
-  /** The stream owner (`StreamingComponent.apiMessageId`). */
-  readonly apiMessageId: string | undefined;
   /** undefined: arrival time (`TimeTracker`). */
   readonly timestampMs: number | undefined;
-  readonly rendered: RenderAssistant;
+  /** As the API sent it; its `id` owns the stream
+   *  (`StreamingComponent.streamingMessage.partial.id`). */
+  readonly betaMessage: BetaMessage;
 }
 
 /** A user message's turn and tool results, as either source delivers it. */
@@ -66,11 +60,8 @@ export function messageAssistantFrame(
   return {
     uuid: message.uuid,
     parentToolUseId: message.parent_tool_use_id,
-    apiMessageId: message.message.id,
     timestampMs: messageTimestampMs(message),
-    rendered: suppressNoResponse(
-      renderAssistant(message.message.content, message.message.stop_reason),
-    ),
+    betaMessage: message.message,
   };
 }
 
@@ -85,12 +76,8 @@ export function entryAssistantFrame(
   return {
     uuid: entry.uuid,
     parentToolUseId: null,
-    apiMessageId:
-      isRecord(entry.message) && typeof entry.message.id === "string"
-        ? entry.message.id
-        : undefined,
     timestampMs: timestampMs(entry.timestamp),
-    rendered: suppressNoResponse(content.message),
+    betaMessage: content.betaMessage,
   };
 }
 

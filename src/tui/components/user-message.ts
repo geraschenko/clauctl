@@ -7,9 +7,8 @@
 //
 // inline markdown styled with its markers consumed (`code`, **bold**,
 // *italic*; block markdown stays verbatim), `❯ ` gutter in dark grey,
-// white text, all content cells on claude's background band; one leading
-// blank line (every transcript block leads with one, giving claude's
-// exactly-one-blank spacing). Colors/formats captured by
+// white text, all content cells on claude's background band; no leading
+// blank line (its placer adds the gap, spacing.ts). Colors/formats captured by
 // scripts/tui-parity/ (claude-derived: update against fresh captures on
 // claude version bumps). pi lineage: the Component shape and the OSC 133
 // zone markers.
@@ -25,16 +24,13 @@ import {
   type ExpansionLevel,
 } from "../../view/element-view/index.ts";
 import type { UserTurnPart } from "../../view/element/index.ts";
+import { withPromptZone } from "./prompt-zone.ts";
 
 /** The parts a prompt band shows: a user's words. */
 export type PromptPart = Extract<
   UserTurnPart,
   { kind: "prompt" | "contextTag" }
 >;
-
-const OSC133_ZONE_START = "\x1b]133;A\x07";
-const OSC133_ZONE_END = "\x1b]133;B\x07";
-const OSC133_ZONE_FINAL = "\x1b]133;C\x07";
 
 /** Gutter width: `❯ ` on the first line, 2 spaces on continuations. */
 export const USER_GUTTER_WIDTH = 2;
@@ -79,9 +75,10 @@ export class UserMessageComponent extends CachedLinesComponent {
       return [];
     }
     // No expand hint: claude shows none on a prompt.
-    const rendering = userTurnPartView.render(
+    // A prompt gives no clause, so coalesced shows it at one-line.
+    const lines = userTurnPartView.render(
       this.promptPart,
-      this.expansionLevel,
+      this.expansionLevel === "coalesced" ? "one-line" : this.expansionLevel,
       {
         style: ANSI_STYLE,
         width: width - USER_GUTTER_WIDTH,
@@ -89,14 +86,7 @@ export class UserMessageComponent extends CachedLinesComponent {
         hyperlinks: false,
       },
     );
-    const promptLines =
-      rendering.level === "coalesced" || rendering.lines.length === 0
-        ? [""]
-        : rendering.lines;
-    const out = ["", ...bandLines(promptLines)];
-    out[0] = OSC133_ZONE_START + out[0];
-    out[out.length - 1] =
-      OSC133_ZONE_END + OSC133_ZONE_FINAL + out[out.length - 1];
-    return out;
+    const promptLines = lines.length === 0 ? [""] : lines;
+    return withPromptZone(bandLines(promptLines));
   }
 }

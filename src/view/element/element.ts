@@ -16,7 +16,7 @@ import type {
 import type { CompactionMetadata } from "../../core/session/file.ts";
 import type { MessageControl } from "../../core/session/messages.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
-import type { UserTurnPart } from "./sdk-render.ts";
+import type { UserTurnPart } from "./user-turn-parts.ts";
 
 /** A tool call's result: what the agent was told, and the CLI's
  *  structured output when attributable to this result. */
@@ -65,17 +65,34 @@ export interface ApiMessageFacts {
   readonly stopReason: string | null;
 }
 
+/** What one assistant message builds into (`assistantElements`). */
+export type AssistantElement =
+  ThinkingElement | AssistantTextElement | ToolElement;
+
 export interface ThinkingElement {
   readonly kind: "thinking";
-  /** Empty when the API redacted the text: a thinking block with only a
-   *  signature, or a `redacted_thinking` block. */
+  /** Of a thought block, empty or whitespace-only: redacted, no text to
+   *  show (a thinking block with only a signature, or a
+   *  `redacted_thinking` block). Of a block still thinking: none yet. */
   readonly text: string;
-  /** The block's own duration when known: its entry's timestamp minus the
-   *  previous record's (each entry is written as its block ends), so the
-   *  figures of a message's blocks add up. */
-  readonly thinkingSeconds?: number;
+  readonly thinkingTime: ThinkingTime;
   readonly apiMessageFacts: ApiMessageFacts;
 }
+
+/** Still going (a stream's block); done, showing its message's thinking
+ *  amounts (the tokens from `apiMessageFacts.usage`, each entry carrying
+ *  its message's full usage: tests/sdk/api-message-facts.test.ts); or
+ *  done, its message's amounts showing on an earlier shown block
+ *  (`markContinuedThinking`). */
+export type ThinkingTime =
+  | { readonly kind: "still-thinking" }
+  | {
+      readonly kind: "thought";
+      /** The block's own duration when known: its entry's timestamp minus
+       *  the previous record's (each entry is written as its block ends). */
+      readonly seconds: number | undefined;
+    }
+  | { readonly kind: "thought-continued" };
 
 export interface AssistantTextElement {
   readonly kind: "assistantText";

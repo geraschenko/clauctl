@@ -10,19 +10,16 @@ import type {
 import {
   behindResultGutter,
   RESULT_GUTTER_WIDTH,
-  RESULT_HANG,
   resultGlyph,
   type Style,
   withExpandHint,
 } from "../style/index.ts";
 import { stopMarkColumns, stopMarkOf } from "./abnormal-stop.ts";
-import type { ShownLevel } from "./expansion-level.ts";
-import { hookOutputLines, isAllowFeedback } from "./hook-output-block.ts";
+import type { LinesLevel } from "./expansion-level.ts";
+import { hookOutputLines } from "./hook-output-block.ts";
 import { type ToolViewContext, toolViewFor } from "./tool-view/index.ts";
-import type {
-  PresentationContext,
-  ElementRendering,
-} from "./element-rendering.ts";
+import type { CoalescedClause } from "./coalesced-clause.ts";
+import type { PresentationContext } from "./presentation-context.ts";
 
 function toolViewContextOf(
   element: ToolElement | ToolResultElement,
@@ -35,60 +32,54 @@ function toolViewContextOf(
   };
 }
 
+/** The call's clause (its result's, for a result element); none for a
+ *  failed call. */
+export function toolElementClause(
+  element: ToolElement | ToolResultElement,
+): CoalescedClause | undefined {
+  return toolViewFor(element.call.name).clause(
+    element.call.input,
+    element.call.name,
+    element.result,
+  );
+}
+
 /** The call's lines, then its result's paragraphs behind one ⤷, then
- *  its hook outputs behind a grey ⤷ each; with allow feedback it declines
- *  coalesced and one-line for collapsed (the user's words show). */
-export function renderTool(
+ *  its hook outputs behind a grey ⤷ each. */
+export function toolElementLines(
   element: ToolElement,
-  level: ShownLevel,
+  level: LinesLevel,
   presentationContext: PresentationContext,
-): ElementRendering {
+): readonly string[] {
   const context = toolViewContextOf(element, presentationContext);
   const { style } = context;
-  const shownLevel =
-    (level === "coalesced" || level === "one-line") &&
-    element.hookOutputs.some(isAllowFeedback)
-      ? "collapsed"
-      : level;
   const view = toolViewFor(element.call.name);
   const stopMark = stopMarkOf(element.apiMessageFacts, style);
   const call = view.render(
     element.call.input,
-    shownLevel,
+    level,
     { ...context, width: context.width - stopMarkColumns(stopMark) },
     element.result,
   );
-  const callRendering = call.rendering;
-  if (callRendering.level === "coalesced") {
-    return callRendering;
-  }
-  const callLines = withStopMarkLine(callRendering.lines, stopMark);
-  if (callRendering.level === "one-line") {
-    return {
-      level: "one-line",
-      lines: [
-        hinted(
-          [callLines[0] ?? ""],
-          call.nextLevelShowsMore,
-          context,
-          true,
-        )[0] ?? "",
-      ],
-    };
+  const callLines = withStopMarkLine(call.lines, stopMark);
+  if (level === "one-line") {
+    return [
+      hinted(
+        [callLines[0] ?? ""],
+        call.nextLevelShowsMore || context.sinkShowsMoreBelow === true,
+        context,
+        true,
+      )[0] ?? "",
+    ];
   }
   const result =
     element.result === undefined
       ? undefined
-      : view.renderResult(
-          element.call.input,
-          element.result,
-          callRendering.level,
-          {
-            ...context,
-            width: context.width - RESULT_GUTTER_WIDTH,
-          },
-        );
-  const glyph = resultGlyphAt(element.result, callRendering.level, style);
+      : view.renderResult(element.call.input, element.result, level, {
+          ...context,
+          width: context.width - RESULT_GUTTER_WIDTH,
+        });
+  const glyph = resultGlyphAt(element.result, level, style);
   const resultLines = (result?.paragraphs ?? []).flatMap((paragraph, index) =>
     behindResultGutter(
       paragraph.lines,
@@ -99,8 +90,10 @@ export function renderTool(
     result?.paragraphs.at(-1)?.isConversation === true;
   const shownLines = hinted(
     [...callLines, ...resultLines],
-    callRendering.level !== "expanded" &&
-      (call.nextLevelShowsMore || result?.nextLevelShowsMore === true),
+    level !== "expanded" &&
+      (call.nextLevelShowsMore ||
+        result?.nextLevelShowsMore === true ||
+        context.sinkShowsMoreBelow === true),
     context,
     !lastBlockIsConversation,
   );
@@ -114,58 +107,37 @@ export function renderTool(
       resultGlyph(style, false),
     ),
   );
-  return { level: callRendering.level, lines: [...shownLines, ...hookLines] };
+  return [...shownLines, ...hookLines];
 }
 
 /** The result without repeating its call: at one-line the call's one-line
- *  rendering with the result (the tree's result row); above it, or when
- *  the view declines coalesced, the result's paragraphs. */
-export function renderToolResult(
+ *  rendering with the result (the tree's result row); above it the
+ *  result's paragraphs. */
+export function toolResultElementLines(
   element: ToolResultElement,
-  level: ShownLevel,
+  level: LinesLevel,
   presentationContext: PresentationContext,
-): ElementRendering {
+): readonly string[] {
   const context = toolViewContextOf(element, presentationContext);
-  const view = toolViewFor(element.call.name);
-  if (level === "coalesced" || level === "one-line") {
-    const call = view.render(
+  if (level === "one-line") {
+    const call = toolViewFor(element.call.name).render(
       element.call.input,
       level,
       context,
       element.result,
     );
-    switch (call.rendering.level) {
-      case "coalesced":
-        return call.rendering;
-      case "one-line":
-        return {
-          level: "one-line",
-          lines: hinted(
-            call.rendering.lines,
-            call.nextLevelShowsMore,
-            context,
-            true,
-          ) as [string],
-        };
-      case "collapsed":
-      case "expanded":
-        return resultParagraphsRendering(
-          element,
-          call.rendering.level,
-          context,
-        );
-    }
+    return hinted(call.lines, call.nextLevelShowsMore, context, true);
   }
-  return resultParagraphsRendering(element, level, context);
+  return resultParagraphsLines(element, level, context);
 }
 
 /** The result's paragraphs at `level`, the first one's gutter left to
  *  the sink. */
-function resultParagraphsRendering(
+function resultParagraphsLines(
   element: ToolResultElement,
   level: "collapsed" | "expanded",
   context: ToolViewContext,
-): ElementRendering {
+): readonly string[] {
   const result = toolViewFor(element.call.name).renderResult(
     element.call.input,
     element.result,
@@ -175,15 +147,12 @@ function resultParagraphsRendering(
   const lines = result.paragraphs.flatMap((paragraph, index) =>
     index === 0 ? paragraph.lines : behindResultGutter(paragraph.lines, ""),
   );
-  return {
-    level: result.level,
-    lines: hinted(
-      lines,
-      result.level !== "expanded" && result.nextLevelShowsMore,
-      context,
-      true,
-    ),
-  };
+  return hinted(
+    lines,
+    level !== "expanded" && result.nextLevelShowsMore,
+    context,
+    true,
+  );
 }
 
 /** A result paragraph's glyph: `✗` for an error result below expanded
@@ -221,12 +190,6 @@ function hinted(
   mayCut: boolean,
 ): string[] {
   return nextLevelShowsMore
-    ? withExpandHint(
-        lines,
-        context.expandHint,
-        context.width,
-        mayCut,
-        RESULT_HANG,
-      )
+    ? withExpandHint(lines, context.expandHint, context.width, mayCut)
     : [...lines];
 }

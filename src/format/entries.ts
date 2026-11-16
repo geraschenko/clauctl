@@ -12,7 +12,11 @@ import { formatSize, padEndCodePoints } from "../core/generated/text.ts";
 import { displayUuid } from "../core/uuid.ts";
 import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
 import { type ExpansionLevel } from "../view/element-view/index.ts";
-import { entryRow, entryRowView } from "../view/entry-row/index.ts";
+import {
+  type EntryRow,
+  entryRow,
+  entryRowView,
+} from "../view/entry-row/index.ts";
 import {
   entryThinkingSeconds,
   trackTimestamps,
@@ -64,6 +68,8 @@ export class EntryFormatter {
   private readonly options: EntryFormatOptions;
   private readonly toolCalls = new Map<string, ToolCall>();
   private readonly timestampMsByUuid = new Map<string, number>();
+  /** The last printed thought block's message id (`markContinuedThinking`). */
+  private lastThoughtMessageId: string | undefined;
 
   constructor(options: EntryFormatOptions) {
     this.options = options;
@@ -72,12 +78,19 @@ export class EntryFormatter {
   /** The entry's line, newline included, given the entries pushed before
    *  it. */
   push(entry: SessionEntry): string {
-    const line = formatEntryLine(
-      entry,
-      this.options,
-      this.toolCalls,
-      this.timestampMsByUuid,
+    const thinkingSeconds = entryThinkingSeconds(entry, (uuid) =>
+      this.timestampMsByUuid.get(uuid),
     );
+    // EVERY_ELEMENT_LEVEL never hides, so every entry has a row.
+    const row = entryRow(
+      entry,
+      thinkingSeconds,
+      (toolCallId) => this.toolCalls.get(toolCallId),
+      EVERY_ELEMENT_LEVEL,
+      this.lastThoughtMessageId,
+    )!;
+    this.lastThoughtMessageId = row.lastThoughtMessageId;
+    const line = formatEntryLine(entry, row, this.options);
     trackToolCalls(entry, this.toolCalls);
     trackTimestamps(entry, this.timestampMsByUuid);
     return `${line}\n`;
@@ -87,14 +100,12 @@ export class EntryFormatter {
 /** One line: `<displayUuid(uuid) | blank-padded> <type> <summary> <size>`,
  *  the size right-aligned at `options.width` (the line overflows rather
  *  than shrink the summary below MIN_SUMMARY_CHARS; a 0 size shows no
- *  column at all), without a trailing newline. `toolCalls` is the stream's
- *  tool_use id → call map so far, `timestampMsByUuid` its timestamps so
- *  far. */
+ *  column at all), without a trailing newline; the summary is `row`'s
+ *  first line. */
 function formatEntryLine(
   entry: SessionEntry,
+  row: EntryRow,
   options: EntryFormatOptions,
-  toolCalls: ReadonlyMap<string, ToolCall>,
-  timestampMsByUuid: ReadonlyMap<string, number>,
 ): string {
   const columns: string[] = [];
   if (options.timestamps) {
@@ -110,16 +121,6 @@ function formatEntryLine(
   const type = typeof entry.type === "string" ? entry.type : "unknown";
   columns.push(type.padEnd(TYPE_COLUMN_WIDTH));
   const head = `${columns.join(" ")} `;
-  const thinkingSeconds = entryThinkingSeconds(entry, (uuid) =>
-    timestampMsByUuid.get(uuid),
-  );
-  // EVERY_ELEMENT_LEVEL never hides, so every entry has a row.
-  const row = entryRow(
-    entry,
-    thinkingSeconds,
-    (toolCallId) => toolCalls.get(toolCallId),
-    EVERY_ELEMENT_LEVEL,
-  )!;
   const sizeColumn = row.size === 0 ? "" : ` ${formatSize(row.size)}`;
   const bodyWidth = options.width - sizeColumn.length;
   const summary =
@@ -130,7 +131,7 @@ function formatEntryLine(
         markdownTheme: undefined,
         hyperlinks: false,
       })
-      .elementRenderings.flatMap((rendering) => rendering.lines)[0] ?? "";
+      .elementLines.flat()[0] ?? "";
   const body = `${head}${summary}`.trimEnd();
   const line =
     sizeColumn === ""

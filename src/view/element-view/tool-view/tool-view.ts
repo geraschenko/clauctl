@@ -6,17 +6,15 @@
  * (generated.ts), so they are updated against fresh captures when the bundled
  * claude version changes. Tools without a view (including MCP and legacy tools
  * of older claude versions) render through defaultToolView, as claude itself
- * does for unknown tools. Every sink reaches the views through renderTool
- * (tool-element-view.ts), which joins a call, its result and its hook outputs.
+ * does for unknown tools. Every sink reaches the views through the tool
+ * element view (tool-element-view.ts), which joins a call, its result and
+ * its hook outputs.
  */
 
 import type { Style } from "../../style/index.ts";
-import type { ShownLevel } from "../expansion-level.ts";
-import type {
-  CoalescedClause,
-  PartRendering,
-  PresentationContext,
-} from "../element-rendering.ts";
+import type { LinesLevel } from "../expansion-level.ts";
+import type { CoalescedClause } from "../coalesced-clause.ts";
+import type { PresentationContext } from "../presentation-context.ts";
 import type { ToolResult } from "../../element/index.ts";
 
 /** Private to tool-view/: the input of `callLines`. */
@@ -48,11 +46,9 @@ export interface ToolBlock {
   readonly isConversation?: true;
 }
 
-/** A tool layout view's rendering at `level` (the level asked for, or a
- *  higher one when the view declines): the header and the body blocks,
- *  before they are laid out as lines. */
+/** A tool layout view's rendering at `level`: the header and the body
+ *  blocks, before they are laid out as lines. */
 export type ToolLayoutRendering =
-  | { readonly level: "coalesced"; readonly coalescedClause: CoalescedClause }
   | {
       readonly level: "one-line";
       readonly header: ToolHeader;
@@ -81,12 +77,19 @@ export interface ToolViewContext extends PresentationContext {
 /** A tool view as the views write it: the call's header and body blocks
  *  (`render`), and the path the call's arg links to. */
 export interface ToolLayoutView<A> {
+  /** The call's clause: amount 1, pending without a result; undefined on
+   *  an error result. */
+  clause(
+    args: A,
+    toolName: string,
+    result?: ToolResult,
+  ): CoalescedClause | undefined;
   /** `result` is absent while the call is pending. By convention each
    *  level carries every piece of information the level below does, not
    *  necessarily as a text prefix. */
   render(
     args: A,
-    level: ShownLevel,
+    level: LinesLevel,
     context: ToolViewContext,
     result?: ToolResult,
   ): ToolLayoutRendering;
@@ -98,7 +101,7 @@ export interface ToolLayoutView<A> {
 /** A result part: paragraphs behind one ⤷, which the first paragraph
  *  takes when it is a `result` one; the rest hang beneath it. */
 export interface ResultPartRendering {
-  readonly level: Exclude<ShownLevel, "coalesced" | "one-line">;
+  readonly level: Exclude<LinesLevel, "one-line">;
   readonly paragraphs: readonly ResultParagraph[];
   readonly nextLevelShowsMore: boolean;
 }
@@ -110,21 +113,34 @@ export interface ResultParagraph {
   readonly isConversation?: true;
 }
 
+/** A call's lines, without the expand hint. `nextLevelShowsMore`: the
+ *  next level shows more, or the lines cut. */
+export interface CallLines {
+  readonly lines: readonly string[];
+  readonly nextLevelShowsMore: boolean;
+}
+
 export interface ToolView<A> {
-  /** The call: at coalesced its clause; at one-line `Name(arg) →
-   *  outcome`; above it the call's lines and its call detail. */
+  /** As `ToolLayoutView.clause`. */
+  clause(
+    args: A,
+    toolName: string,
+    result?: ToolResult,
+  ): CoalescedClause | undefined;
+  /** The call: at one-line `Name(arg) → outcome`; above it the call's
+   *  lines and its call detail. */
   render(
     args: A,
-    level: ShownLevel,
+    level: LinesLevel,
     context: ToolViewContext,
     result?: ToolResult,
-  ): PartRendering;
+  ): CallLines;
   /** The result's paragraphs above one-line, without a gutter, laid out
    *  at `context.width`. */
   renderResult(
     args: A,
     result: ToolResult,
-    level: Exclude<ShownLevel, "coalesced" | "one-line">,
+    level: Exclude<LinesLevel, "one-line">,
     context: ToolViewContext,
   ): ResultPartRendering;
   /** The call's argument as the permission dialog presents it, paths

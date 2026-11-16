@@ -90,6 +90,10 @@ test("parseShow: every kind string", () => {
     ],
     ["thinking", { match: "plain", elementKind: { kind: "thinking" } }],
     [
+      "thinking-redacted",
+      { match: "plain", elementKind: { kind: "thinkingRedacted" } },
+    ],
+    [
       "compact-summary",
       { match: "plain", elementKind: { kind: "compactSummary" } },
     ],

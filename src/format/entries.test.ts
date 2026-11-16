@@ -60,6 +60,7 @@ test("an assistant entry prints its first element's line", () => {
       type: "assistant",
       message: {
         role: "assistant",
+        id: "msg_1",
         content: [
           { type: "thinking", thinking: "..." },
           { type: "tool_use", id: "t1", name: "Read", input: {} },
@@ -221,7 +222,7 @@ test("get-entries document and raw JSONL of the same session format identically"
     {
       uuid: "7f3f2c9e-93d1-4b8a-b1a2-000000000002",
       type: "assistant",
-      message: { role: "assistant", content: [] },
+      message: { role: "assistant", id: "msg_2", content: [] },
     },
   ];
   const jsonl = entries.map((entry) => `${JSON.stringify(entry)}\n`).join("");
@@ -253,6 +254,7 @@ test("a thought's seconds run from its parent entry's timestamp in the stream", 
     timestamp: "2026-11-15T10:00:12.500Z",
     message: {
       role: "assistant",
+      id: "m1",
       content: [{ type: "thinking", thinking: "hmm" }],
     },
   } as SessionEntry;

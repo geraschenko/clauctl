@@ -12,15 +12,15 @@ export function hintFits(hint: string, width: number): boolean {
   return width >= visibleWidth(hint) + MIN_EXTRA_COLUMNS;
 }
 
-/** `lines` with `hint` after the last one. `mayCut` false (conversation
- *  text, never cut) puts a hint that does not fit on its own line, indented
- *  by `indent`; no hint unless `hintFits`. */
+/** `lines` with `hint` after the last one, never adding a line; no hint
+ *  unless `hintFits`. Where the two don't fit, `mayCut` cuts the line's
+ *  end (a clipped summary); otherwise (conversation text, never cut) the
+ *  hint is cut, ending in `…`, or dropped when no part of it fits. */
 export function withExpandHint(
   lines: readonly string[],
   hint: string | undefined,
   width: number,
   mayCut: boolean,
-  indent = "",
 ): string[] {
   const last = lines.at(-1);
   if (hint === undefined || last === undefined) {
@@ -33,7 +33,17 @@ export function withExpandHint(
   if (visibleWidth(last) <= room) {
     return [...lines.slice(0, -1), `${last} ${hint}`];
   }
-  return mayCut
-    ? [...lines.slice(0, -1), `${truncateToWidth(last, room, "…")} ${hint}`]
-    : [...lines, `${indent}${hint}`];
+  if (mayCut) {
+    return [
+      ...lines.slice(0, -1),
+      `${truncateToWidth(last, room, "…")} ${hint}`,
+    ];
+  }
+  const hintRoom = width - visibleWidth(last) - 1;
+  return hintRoom < 2
+    ? [...lines]
+    : [
+        ...lines.slice(0, -1),
+        `${last} ${truncateToWidth(hint, hintRoom, "…")}`,
+      ];
 }

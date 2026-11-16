@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionEntry } from "../../core/session/file.ts";
-import { entryRow } from "./entry-row.ts";
+import { type EntryRow, entryRow } from "./entry-row.ts";
 import { entryRowView } from "./entry-row-view.ts";
 import type { ElementKind, ExpansionLevel } from "../element-view/index.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
@@ -30,6 +30,7 @@ function rowOf(
     undefined,
     (toolCallId) => toolCalls.get(toolCallId),
     levelOf,
+    undefined,
   );
   return row === undefined
     ? undefined
@@ -44,7 +45,7 @@ function rowOf(
               markdownTheme: undefined,
               hyperlinks: false,
             })
-            .elementRenderings.flatMap((rendering) => rendering.lines)[0] ?? "",
+            .elementLines.flat()[0] ?? "",
         size: row.size,
       };
 }
@@ -88,7 +89,13 @@ function assistantEntry(
 ): SessionEntry {
   return {
     type: "assistant",
-    message: { role: "assistant", content, stop_reason: "end_turn", ...extra },
+    message: {
+      role: "assistant",
+      id: "msg_1",
+      content,
+      stop_reason: "end_turn",
+      ...extra,
+    },
   };
 }
 
@@ -367,6 +374,7 @@ function kindName(elementKind: ElementKind): string {
     case "bashOutput":
     case "assistantText":
     case "thinking":
+    case "thinkingRedacted":
     case "compactSummary":
     case "compactBoundary":
     case "other":
@@ -528,10 +536,11 @@ test("an interrupt marker reads with the interrupt glyph", () => {
 
 test("a thought's seconds are the row's thinking seconds", () => {
   const row = entryRow(
-    assistantEntry([{ type: "thinking", thinking: "hmm" }]),
+    assistantEntry([{ type: "thinking", thinking: "hmm" }], { id: "m1" }),
     12.7,
     () => undefined,
     EVERY_ELEMENT_LEVEL,
+    undefined,
   );
   assert.ok(row !== undefined);
   assert.deepEqual(
@@ -542,7 +551,44 @@ test("a thought's seconds are the row's thinking seconds", () => {
         markdownTheme: undefined,
         hyperlinks: false,
       })
-      .elementRenderings.flatMap((rendering) => rendering.lines),
+      .elementLines.flat(),
     ["(Thought for 12s) hmm"],
   );
+});
+
+test("a message's thinking amounts show on its first row only", () => {
+  const thinkingRow = (lastThoughtMessageId: string | undefined) =>
+    entryRow(
+      assistantEntry([{ type: "thinking", thinking: "hmm" }], { id: "m1" }),
+      12.7,
+      () => undefined,
+      EVERY_ELEMENT_LEVEL,
+      lastThoughtMessageId,
+    );
+  const lineOf = (row: EntryRow | undefined): string | undefined =>
+    row === undefined
+      ? undefined
+      : entryRowView
+          .render(row, {
+            style: PLAIN_STYLE,
+            width: WIDTH,
+            markdownTheme: undefined,
+            hyperlinks: false,
+          })
+          .elementLines.flat()[0];
+  const first = thinkingRow(undefined);
+  assert.equal(first?.lastThoughtMessageId, "m1");
+  assert.equal(lineOf(first), "(Thought for 12s) hmm");
+  const second = thinkingRow(first?.lastThoughtMessageId);
+  assert.equal(second?.lastThoughtMessageId, "m1");
+  assert.equal(lineOf(second), "(Thought) hmm");
+});
+
+test("the tree keeps an entry whose text is blank: its row has an empty line", () => {
+  assert.deepEqual(viewOf(assistantEntry([{ type: "text", text: " \n" }])), [
+    "●",
+    "",
+    2,
+  ]);
+  assert.deepEqual(viewOf(userEntry("  ")), ["❯", "", 2]);
 });

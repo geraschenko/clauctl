@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defaultAttachmentView } from "./attachment-view.ts";
+import { defaultAttachmentView } from "./default-attachment-view.ts";
 import { attachmentViewFor } from "./attachment-view-for.ts";
 import { oneLinePrefix } from "../../../core/generated/text.ts";
-import type { PresentationContext } from "../element-rendering.ts";
+import type { PresentationContext } from "../presentation-context.ts";
 import { PLAIN_STYLE } from "../../style/index.ts";
 
 const CONTEXT: PresentationContext = {
@@ -15,14 +15,12 @@ const CONTEXT: PresentationContext = {
 
 /** The one-line line after its `<type>: ` prefix. */
 function summaryOf(type: string, payload: unknown): string {
-  const rendering = attachmentViewFor(type).render(
+  const [header] = attachmentViewFor(type).render(
     payload,
     undefined,
     "one-line",
     { ...CONTEXT, type },
   );
-  assert.ok(rendering.level === "one-line", rendering.level);
-  const [header] = rendering.lines;
   if (header === type) {
     return "";
   }
@@ -123,14 +121,10 @@ test("token_usage and instructions compress the wire text", () => {
 });
 
 test("coalesced, an attachment gives a clause naming its type, with a count above one", () => {
-  const rendering = attachmentViewFor("token_usage").render(
+  const coalescedClause = attachmentViewFor("token_usage").clause(
     { used: 1 },
-    ["Token usage: 1"],
-    "coalesced",
-    { ...CONTEXT, type: "token_usage" },
+    "token_usage",
   );
-  assert.ok(rendering.level === "coalesced");
-  const { coalescedClause } = rendering;
   assert.deepEqual(coalescedClause.kind, {
     kind: "attachment",
     type: "token_usage",

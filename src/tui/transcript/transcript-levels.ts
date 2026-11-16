@@ -4,7 +4,6 @@
  */
 
 import type { SessionEntry } from "../../core/session/file.ts";
-import type { AssistantExpansionLevels } from "../components/assistant-message.ts";
 import type { UserTurnExpansionLevels } from "../components/user-turn.ts";
 import type {
   ElementKind,
@@ -21,10 +20,9 @@ export interface TranscriptToggles {
   readonly compactSummaryExpanded: boolean;
 }
 
-/** The presentation policy's level, adjusted by the toggles (presentation policy stage 5 turns
- *  them into presentation-policy edits): ctrl+o expands shown tools and
- *  commands; ctrl+t expands thinking and lifts coalesced tools to
- *  collapsed, as today's fold. */
+/** The presentation policy's level, adjusted by the toggles: ctrl+o
+ *  expands shown tools and commands; ctrl+t expands thinking and lifts
+ *  coalesced tools to collapsed. */
 export function transcriptLevel(
   elementKind: ElementKind,
   presentationPolicy: PresentationPolicy,
@@ -48,6 +46,7 @@ export function transcriptLevel(
     case "bashOutput":
       return toggles.toolsExpanded && level !== "hidden" ? "expanded" : level;
     case "thinking":
+    case "thinkingRedacted":
       return toggles.showThinking ? "expanded" : level;
     case "compactSummary":
       return toggles.compactSummaryExpanded ? "expanded" : level;
@@ -63,24 +62,6 @@ export function transcriptLevel(
     case "other":
       return level;
   }
-}
-
-export function assistantExpansionLevels(
-  presentationPolicy: PresentationPolicy,
-  toggles: TranscriptToggles,
-): AssistantExpansionLevels {
-  return {
-    text: transcriptLevel(
-      { kind: "assistantText" },
-      presentationPolicy,
-      toggles,
-    ),
-    thinking: transcriptLevel(
-      { kind: "thinking" },
-      presentationPolicy,
-      toggles,
-    ),
-  };
 }
 
 export function userTurnExpansionLevels(

@@ -447,7 +447,12 @@ test("redacted thinking prints its token count over the redaction", () => {
         thinkingTokens: 12,
       }),
     ],
-    { presentationPolicy: [DEFAULT_SOURCE, parseShow("thinking=collapsed")] },
+    {
+      presentationPolicy: [
+        DEFAULT_SOURCE,
+        parseShow("thinking-redacted=collapsed"),
+      ],
+    },
   );
   assert.equal(
     output,
@@ -531,7 +536,7 @@ test("a coalesced call with an error result prints once, with its result", () =>
   assert.equal(output, "== assistant ==\nRead(a.ts)\n✗  boom\n");
 });
 
-test("thinking blocks at collapsed render one per block, each with its record's seconds", () => {
+test("thinking blocks at collapsed render one per block, the amounts on the first, a continued block without a header", () => {
   const output = formatBody(
     [
       timestamped(user("go"), 1000),
@@ -555,8 +560,7 @@ test("thinking blocks at collapsed render one per block, each with its record's 
   assert.equal(
     output,
     "== user ==\ngo\n\n" +
-      "== assistant ==\nThought for 12 tokens (4s)\nfirst\n\n" +
-      "Thought for 12 tokens\nsecond\n",
+      "== assistant ==\nThought for 12 tokens (4s)\nfirst\n\nsecond\n",
   );
 });
 
@@ -568,7 +572,12 @@ test("blank (scrubbed) thinking still gives its clause", () => {
         { type: "text", text: "Done." },
       ]),
     ],
-    { presentationPolicy: THINKING_COALESCED },
+    {
+      presentationPolicy: [
+        DEFAULT_SOURCE,
+        parseShow("thinking-redacted=coalesced"),
+      ],
+    },
   );
   assert.equal(output, "== assistant ==\n[Thought]\n\nDone.\n");
 });

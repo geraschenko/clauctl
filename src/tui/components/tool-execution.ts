@@ -16,121 +16,119 @@
 // transcript and the session tree agree), the two-line Bash call and
 // the collapse rule — decided divergences, see docs/specs/
 // tree-presentation.md and docs/specs/tui-rendering-parity.md. The lines
-// are the tool's element view (renderTool) behind the `▸` gutter, coloured
-// by the result's state. Expanded also shows the nested subagent
-// transcript, which stays hidden while collapsed behind the "(ctrl+o to
-// expand)" hint line (the key from the keybindings). pi lineage: the
-// Component/Container shapes.
+// are the tool's element view (elementView.render) behind the `▸` gutter,
+// coloured by the result's state. Expanded also shows the nested subagent
+// transcript; below expanded the call's own expand hint says it is there.
+// pi lineage: the Component/Container shapes.
 
-import {
-  type Component,
-  Container,
-  getCapabilities,
-} from "@earendil-works/pi-tui";
+import { type Component, getCapabilities } from "@earendil-works/pi-tui";
 import type { HookOutput } from "../../core/session/hook-output.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import { keyHint } from "../keybindings.ts";
-import { CachedLinesComponent, Memo } from "./cached-lines.ts";
+import { CachedLinesComponent } from "./cached-lines.ts";
+import { joinBlocks, spacedBlock } from "./spacing.ts";
 import {
   ANSI_STYLE,
-  hintFits,
   MARKDOWN_THEME,
   TOOL_CALL_GLYPH,
 } from "../../view/style/index.ts";
 import {
   type CoalescedClause,
+  type ElementKind,
+  elementLevel,
   elementView,
   type ExpansionLevel,
   type PresentationContext,
-  type ShownLevel,
+  type ShownElement,
+  shownElement,
   toolViewFor,
-  type ElementRendering,
 } from "../../view/element-view/index.ts";
-import type { ToolElement, ToolResult } from "../../view/element/index.ts";
+import type {
+  ApiMessageFacts,
+  ToolElement,
+  ToolResult,
+} from "../../view/element/index.ts";
 
 /** Columns of the `▸ ` gutter. */
 const GUTTER_WIDTH = 2;
 const GUTTER_INDENT = " ".repeat(GUTTER_WIDTH);
 
 export class ToolExecutionComponent extends CachedLinesComponent {
-  private readonly subagentContainer = new Container();
-  readonly call: ToolCall;
-  private readonly toolCallId: string;
-  private readonly cwd: string | undefined;
+  /** Set when the first item nested under this call arrives (its
+   *  `parent_tool_use_id`), so only a call that launches a subagent has
+   *  one. Optional rather than a variant of the component: the variant
+   *  would need, at construction, a list of the tool names that launch
+   *  subagents, and would still lack a transcript until that first item. */
+  private subagentTranscript: Component | undefined;
+  private toolElement: ToolElement;
+  private levelOf: (elementKind: ElementKind) => ExpansionLevel;
   private readonly hiddenWhilePending: boolean;
-  private expansionLevel: ExpansionLevel = "collapsed";
-  private result?: ToolResult;
-  private readonly hookOutputs: HookOutput[] = [];
-  /** Shared by coalescedClauses and computeLines, so an element renders
-   *  once per width. */
-  private readonly elementRenderingMemo = new Memo<
-    ElementRendering | undefined
-  >();
 
-  constructor(toolCallId: string, call: ToolCall, cwd: string | undefined) {
+  constructor(
+    toolElement: ToolElement,
+    levelOf: (elementKind: ElementKind) => ExpansionLevel,
+  ) {
     super();
-    this.toolCallId = toolCallId;
-    this.call = call;
-    this.cwd = cwd;
+    this.toolElement = toolElement;
+    this.levelOf = levelOf;
     this.hiddenWhilePending =
-      toolViewFor(call.name).hiddenWhilePending === true;
+      toolViewFor(toolElement.call.name).hiddenWhilePending === true;
   }
 
+  get call(): ToolCall {
+    return this.toolElement.call;
+  }
+
+  get toolCallId(): string {
+    return this.toolElement.toolCallId;
+  }
+
+  /** Replace the element's result. */
   updateResult(result: ToolResult): void {
-    this.result = result;
+    this.toolElement = { ...this.toolElement, result };
   }
 
-  setExpansionLevel(level: ExpansionLevel): void {
-    this.expansionLevel = level;
-  }
-
-  /** Show a hook's output naming this tool under its result. */
+  /** Append to the element's hook outputs: shown under its result. */
   addHookOutput(hookOutput: HookOutput): void {
-    this.hookOutputs.push(hookOutput);
+    // A new element, not a push: the cache keys on its identity.
+    this.toolElement = {
+      ...this.toolElement,
+      hookOutputs: [...this.toolElement.hookOutputs, hookOutput],
+    };
   }
 
-  /** Nest a subagent-produced component under this tool. */
-  addSubagentChild(component: Component): void {
-    this.subagentContainer.addChild(component);
+  /** The facts its message's entry carries (the stop reason), which the
+   *  query frame it was built from lacked. */
+  updateApiMessageFacts(apiMessageFacts: ApiMessageFacts): void {
+    this.toolElement = { ...this.toolElement, apiMessageFacts };
   }
 
-  /** Nest `component` ahead of `sibling` (a finalized block ahead of the
-   *  stream still rendering the rest of its message); appended when
-   *  `sibling` is not nested here. */
-  addSubagentChildBefore(component: Component, sibling: Component): void {
-    const index = this.subagentContainer.children.indexOf(sibling);
-    if (index === -1) {
-      this.subagentContainer.addChild(component);
-    } else {
-      this.subagentContainer.children.splice(index, 0, component);
-    }
+  setLevelOf(levelOf: (elementKind: ElementKind) => ExpansionLevel): void {
+    this.levelOf = levelOf;
+  }
+
+  private expansionLevel(): ExpansionLevel {
+    return elementLevel(this.toolElement, this.levelOf);
+  }
+
+  /** Its subagent's transcript: drawn below its lines at expanded; below
+   *  expanded the call's last line carries the expand hint. */
+  setSubagentTranscript(subagentTranscript: Component): void {
+    this.subagentTranscript = subagentTranscript;
   }
 
   override invalidate(): void {
     super.invalidate();
-    this.elementRenderingMemo.clear();
-    this.subagentContainer.invalidate();
+    this.subagentTranscript?.invalidate();
   }
 
   protected cacheKey(): readonly unknown[] {
     return [
-      this.expansionLevel,
-      this.result,
-      this.hookOutputs.length,
+      this.levelOf,
+      this.toolElement,
+      this.subagentTranscript,
       keyHint("app.tools.expand", "to expand"),
     ];
-  }
-
-  private element(): ToolElement {
-    return {
-      kind: "tool",
-      toolCallId: this.toolCallId,
-      apiMessageFacts: undefined,
-      call: this.call,
-      cwd: this.cwd,
-      ...(this.result !== undefined && { result: this.result }),
-      hookOutputs: this.hookOutputs,
-    };
   }
 
   /** The TUI's presentation at a component width: the view gets the
@@ -143,94 +141,80 @@ export class ToolExecutionComponent extends CachedLinesComponent {
       markdownTheme: MARKDOWN_THEME,
       hyperlinks: getCapabilities().hyperlinks,
       ...(expandHint !== undefined && { expandHint }),
+      ...(this.subagentTranscript !== undefined && {
+        sinkShowsMoreBelow: true,
+      }),
     };
   }
 
-  /** The level the call renders at; undefined when nothing renders:
+  /** The call at the level it shows at; undefined when nothing renders:
    *  hidden, or pending under hiddenWhilePending. */
-  private shownLevel(): ShownLevel | undefined {
-    const level = this.expansionLevel;
-    return level === "hidden" ||
-      (this.result === undefined && this.hiddenWhilePending)
+  private shownToolElement(): ShownElement | undefined {
+    return this.toolElement.result === undefined && this.hiddenWhilePending
       ? undefined
-      : level;
+      : shownElement(this.toolElement, this.levelOf);
   }
 
-  /** The call's clause in a coalesced run at `width`: `[]` when hidden;
-   *  undefined when it stands alone (not coalesced; pending under
-   *  hiddenWhilePending; or the view declines, as with allow feedback) and
-   *  renders the lines of the same rendering. */
-  coalescedClauses(width: number): readonly CoalescedClause[] | undefined {
-    if (this.expansionLevel === "hidden") {
+  /** The call's clause in a coalesced run: `[]` when hidden; undefined
+   *  when it stands alone (not coalesced, or pending under
+   *  hiddenWhilePending). */
+  coalescedClauses(): readonly CoalescedClause[] | undefined {
+    if (this.expansionLevel() === "hidden") {
       return [];
     }
-    const rendering = this.elementRendering(width);
-    return rendering?.level === "coalesced"
-      ? [rendering.coalescedClause]
+    const shownToolElement = this.shownToolElement();
+    return shownToolElement?.level === "coalesced"
+      ? [shownToolElement.clause]
       : undefined;
   }
 
-  /** The element's rendering at a component width; undefined when nothing
-   *  renders. */
-  private elementRendering(width: number): ElementRendering | undefined {
-    return this.elementRenderingMemo.get([width, ...this.cacheKey()], () =>
-      this.computeElementRendering(width),
-    );
-  }
-
-  private computeElementRendering(width: number): ElementRendering | undefined {
-    const level = this.shownLevel();
-    return level === undefined
-      ? undefined
-      : elementView.render(
-          this.element(),
-          level,
-          this.presentationContext(width),
-        );
-  }
-
   protected computeLines(width: number): string[] {
-    const rendering = this.elementRendering(width);
+    const shownToolElement = this.shownToolElement();
     // A clause draws in its run's line (coalescedClauses), not here.
-    if (rendering === undefined || rendering.level === "coalesced") {
+    if (
+      shownToolElement === undefined ||
+      shownToolElement.level === "coalesced"
+    ) {
       return [];
     }
+    const lines = elementView.render(
+      this.toolElement,
+      shownToolElement.level,
+      this.presentationContext(width),
+    );
+    const result = this.toolElement.result;
     const glyph =
-      this.result === undefined
+      result === undefined
         ? ANSI_STYLE.grey(TOOL_CALL_GLYPH)
-        : this.result.isError
+        : result.isError
           ? ANSI_STYLE.error(TOOL_CALL_GLYPH)
           : ANSI_STYLE.success(TOOL_CALL_GLYPH);
-    return [
-      "",
-      ...rendering.lines.map((line, index) =>
-        index === 0 ? `${glyph} ${line}` : `${GUTTER_INDENT}${line}`,
-      ),
-    ];
+    const glyphLines = lines.map((line, index) =>
+      index === 0 ? `${glyph} ${line}` : `${GUTTER_INDENT}${line}`,
+    );
+    switch (shownToolElement.level) {
+      case "one-line":
+        return glyphLines;
+      case "collapsed":
+      case "expanded":
+        return spacedBlock(glyphLines);
+    }
   }
 
-  /** Subagent lines are appended live, outside the cache: a streaming
-   *  subagent mutates subagentContainer without notifying this component
-   *  (its children are themselves caching components). */
+  /** The subagent's transcript is drawn live, outside the cache: it
+   *  changes as the subagent streams without notifying this component.
+   *  It joins below the call's block like a part (spacing.ts). */
   override render(width: number): string[] {
     const ownLines = super.render(width);
     if (
-      this.expansionLevel === "hidden" ||
-      this.subagentContainer.children.length === 0
+      this.subagentTranscript === undefined ||
+      this.shownToolElement()?.level !== "expanded"
     ) {
       return ownLines;
     }
-    if (this.expansionLevel !== "expanded") {
-      const hint = keyHint("app.tools.expand", "to expand");
-      return hint === undefined || !hintFits(hint, width - GUTTER_WIDTH)
-        ? ownLines
-        : [...ownLines, ANSI_STYLE.grey(`${GUTTER_INDENT}${hint}`)];
-    }
-    return [
-      ...ownLines,
-      ...this.subagentContainer
-        .render(Math.max(1, width - GUTTER_WIDTH))
-        .map((line) => `${GUTTER_INDENT}${line}`),
-    ];
+    const nestedLines = this.subagentTranscript
+      .render(Math.max(1, width - GUTTER_WIDTH))
+      .map((line) => (line === "" ? "" : `${GUTTER_INDENT}${line}`));
+    return joinBlocks([ownLines, nestedLines]);
   }
 }

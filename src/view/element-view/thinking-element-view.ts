@@ -1,60 +1,71 @@
 /** A thinking element's view: a summary line with its message's thinking
- *  tokens and its duration, then its text (or that the API redacted it). */
+ *  tokens and its duration (on the message's first shown block only),
+ *  then its text (or that the API redacted it). */
 
 import { oneLinePrefix } from "../../core/generated/text.ts";
 import type { ThinkingElement } from "../element/index.ts";
 import { clipToWidth, type Style, withExpandHint } from "../style/index.ts";
-import type { ShownLevel } from "./expansion-level.ts";
+import type { LinesLevel } from "./expansion-level.ts";
 import { collapsedText, conversationLines } from "./text-view.ts";
-import {
-  type PresentationContext,
-  singleLineRendering,
-  type ElementRendering,
-} from "./element-rendering.ts";
+import type { CoalescedClause } from "./coalesced-clause.ts";
+import type { PresentationContext } from "./presentation-context.ts";
+
+/** A clause whose amount is its message's thinking tokens (none on a
+ *  continued block, `markContinuedThinking`); pending, without an amount,
+ *  while the thinking is still going. */
+export function thinkingClause(element: ThinkingElement): CoalescedClause {
+  switch (element.thinkingTime.kind) {
+    case "still-thinking":
+      return {
+        kind: { kind: "thinking" },
+        pending: true,
+        amount: undefined,
+        phrase: () => "thinking",
+      };
+    case "thought":
+    case "thought-continued":
+      return {
+        kind: { kind: "thinking" },
+        pending: false,
+        amount: thinkingTokens(element),
+        phrase: thinkingTokensPhrase,
+      };
+  }
+}
 
 /** Collapsed and expanded: `Thought for N tokens (Ns)` over the text (the
  *  first COLLAPSED_TEXT_LINES lines at collapsed); the seconds floored and
  *  omitted at 0, since a message's later entries follow its first at
  *  once. One-line: `(Thought for N tokens) text` on one line. Redacted
- *  (empty) text: the summary line and `(text redacted)` on one line.
- *  Coalesced: a clause whose amount is the message's thinking tokens,
- *  counted once per message (`amountKey`: each of a message's entries
- *  carries its full usage, tests/sdk/api-message-facts.test.ts). */
-export function renderThinking(
+ *  (empty or whitespace) text: the summary line and `(text redacted)` on
+ *  one line. */
+export function thinkingLines(
   element: ThinkingElement,
-  level: ShownLevel,
+  level: LinesLevel,
   context: PresentationContext,
-): ElementRendering {
+): readonly string[] {
   const { style } = context;
   const tokens = thinkingTokens(element);
-  if (level === "coalesced") {
-    return {
-      level,
-      coalescedClause: {
-        kind: { kind: "thinking" },
-        pending: false,
-        amount: tokens ?? 0,
-        amountKey: element.apiMessageFacts.id,
-        phrase: thinkingTokensPhrase,
-      },
-    };
-  }
   const width = Math.max(1, context.width);
-  const wholeSeconds =
-    element.thinkingSeconds === undefined
-      ? 0
-      : Math.floor(element.thinkingSeconds);
+  const { thinkingTime } = element;
+  switch (thinkingTime.kind) {
+    case "still-thinking":
+      return stillThinkingLines(element.text, level, context);
+    case "thought-continued":
+      return continuedThinkingLines(element.text, level, context);
+    case "thought":
+      break;
+  }
+  const { seconds } = thinkingTime;
+  const wholeSeconds = seconds === undefined ? 0 : Math.floor(seconds);
   const boldTokens =
     tokens === undefined ? undefined : style.bold(String(tokens));
   const summary = [
     `Thought${boldTokens === undefined ? "" : ` for ${boldTokens} tokens`}`,
     ...(wholeSeconds === 0 ? [] : [`(${wholeSeconds}s)`]),
   ].join(" ");
-  if (element.text === "") {
-    return singleLineRendering(
-      clipToWidth(`${summary} (text redacted)`, width),
-      level,
-    );
+  if (element.text.trim() === "") {
+    return [clipToWidth(`${summary} (text redacted)`, width)];
   }
   if (level === "one-line") {
     const oneLineSummary =
@@ -67,38 +78,96 @@ export function renderThinking(
       `(${oneLineSummary}) ${oneLinePrefix(element.text, width + 1)}`,
       width,
     );
-    return {
-      level,
-      lines: [
-        withExpandHint([line], context.expandHint, width, true)[0] ?? line,
-      ],
-    };
+    return [withExpandHint([line], context.expandHint, width, true)[0] ?? line];
   }
   const header = clipToWidth(summary, width);
   const shownText = collapsedText(element.text, level);
   const lines = [header, ...conversationLines(shownText, "thinking", context)];
-  return {
-    level,
-    lines:
-      shownText === element.text
-        ? lines
-        : withExpandHint(lines, context.expandHint, width, false),
-  };
+  return shownText === element.text
+    ? lines
+    : withExpandHint(lines, context.expandHint, width, false);
 }
 
-/** The message's thinking token count; undefined where the input has
- *  none (live frames, interrupted messages:
- *  tests/sdk/api-message-facts.test.ts). */
+/** A stream's thinking: `Thinking…` over its text so far, without a
+ *  count; `(Thinking…) text` at one-line. */
+function stillThinkingLines(
+  text: string,
+  level: LinesLevel,
+  context: PresentationContext,
+): readonly string[] {
+  const width = Math.max(1, context.width);
+  // Without text so far (before its first delta, or whitespace only):
+  // the header alone.
+  const hasText = text.trim() !== "";
+  switch (level) {
+    case "one-line":
+      return [
+        clipToWidth(
+          hasText
+            ? `(Thinking…) ${oneLinePrefix(text, width + 1)}`
+            : "(Thinking…)",
+          width,
+        ),
+      ];
+    case "collapsed":
+    case "expanded":
+      return [
+        clipToWidth("Thinking…", width),
+        ...(hasText
+          ? conversationLines(collapsedText(text, level), "thinking", context)
+          : []),
+      ];
+  }
+}
+
+/** A block whose message's amounts show on an earlier block: its text
+ *  alone, without a summary line; `(Thought) text` at one-line, so the
+ *  line still reads as thinking. Redacted text: `(text redacted)`,
+ *  `Thought (text redacted)` at one-line. */
+function continuedThinkingLines(
+  text: string,
+  level: LinesLevel,
+  context: PresentationContext,
+): readonly string[] {
+  const width = Math.max(1, context.width);
+  if (text.trim() === "") {
+    return [
+      clipToWidth(
+        level === "one-line" ? "Thought (text redacted)" : "(text redacted)",
+        width,
+      ),
+    ];
+  }
+  if (level === "one-line") {
+    const line = clipToWidth(
+      `(Thought) ${oneLinePrefix(text, width + 1)}`,
+      width,
+    );
+    return [withExpandHint([line], context.expandHint, width, true)[0] ?? line];
+  }
+  const shownText = collapsedText(text, level);
+  const lines = conversationLines(shownText, "thinking", context);
+  return shownText === text
+    ? lines
+    : withExpandHint(lines, context.expandHint, width, false);
+}
+
+/** The message's thinking token count on a thought block; undefined on
+ *  any other block and where the input has none (live frames, interrupted
+ *  messages: tests/sdk/api-message-facts.test.ts). */
 function thinkingTokens(element: ThinkingElement): number | undefined {
-  return element.apiMessageFacts.usage.output_tokens_details?.thinking_tokens;
+  return element.thinkingTime.kind === "thought"
+    ? element.apiMessageFacts.usage.output_tokens_details?.thinking_tokens
+    : undefined;
 }
 
-/** "Thought", or "Thought for N tokens" with N bold. */
+/** "thought", or "thought for N tokens" with N bold; lower case like
+ *  every clause (the run line capitalizes its first letter). */
 function thinkingTokensPhrase(
   tokens: number | undefined,
   style: Style,
 ): string {
   return tokens === undefined || tokens === 0
-    ? "Thought"
-    : `Thought for ${style.bold(String(tokens))} tokens`;
+    ? "thought"
+    : `thought for ${style.bold(String(tokens))} tokens`;
 }

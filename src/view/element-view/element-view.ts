@@ -1,6 +1,6 @@
-/** Every element's view: the one `render` every sink calls, dispatching
- *  on the element's kind to that kind's view (a tool's by its call's
- *  name). */
+/** Every element's view: the one `clause` and `render` every sink calls,
+ *  dispatching on the element's kind to that kind's view (a tool's by its
+ *  call's name). */
 
 import type { MalformedHookOutput } from "../../core/session/hook-output.ts";
 import type {
@@ -11,50 +11,86 @@ import type {
 import { clipToWidth, oneLineClip, type Style } from "../style/index.ts";
 import { stopMarkColumns, stopMarkOf, withStopMark } from "./abnormal-stop.ts";
 import { attachmentViewFor } from "./attachment-view/index.ts";
-import { renderCompactBoundary } from "./compact-boundary-element-view.ts";
-import { renderControl } from "./control-element-view.ts";
-import type { ShownLevel } from "./expansion-level.ts";
-import { renderHookOutput } from "./hook-output-element-view.ts";
-import { markdownTextView, plainTextView } from "./text-view.ts";
-import { renderThinking } from "./thinking-element-view.ts";
-import { renderTool, renderToolResult } from "./tool-element-view.ts";
-import { userTurnPartView } from "./user-turn-part-view.ts";
+import { compactBoundaryLines } from "./compact-boundary-element-view.ts";
+import { controlLines } from "./control-element-view.ts";
+import type { LinesLevel } from "./expansion-level.ts";
 import {
-  type PresentationContext,
-  singleLineRendering,
-  type ElementRendering,
-} from "./element-rendering.ts";
+  hookOutputElementClause,
+  hookOutputElementLines,
+} from "./hook-output-element-view.ts";
+import { markdownTextView, plainTextView } from "./text-view.ts";
+import { thinkingClause, thinkingLines } from "./thinking-element-view.ts";
+import {
+  toolElementClause,
+  toolElementLines,
+  toolResultElementLines,
+} from "./tool-element-view.ts";
+import { userTurnPartView } from "./user-turn-part-view.ts";
+import type { CoalescedClause } from "./coalesced-clause.ts";
+import type { PresentationContext } from "./presentation-context.ts";
 
 /** The elements whose views are not a tool's. */
 export type TextElement = Exclude<Element, ToolElement | ToolResultElement>;
 
 export interface ElementView {
+  /** The element's clause in a coalesced run; undefined when it gives
+   *  none (text, user-turn parts, controls, boundaries, a failed call). */
+  clause(element: Element): CoalescedClause | undefined;
+  /** The element's lines at `level`, wrapped or cut to the context's
+   *  width, the stop mark on the summary line, the context's expand hint
+   *  at the end of the last line when the next level shows more. */
   render(
     element: Element,
-    level: ShownLevel,
+    level: LinesLevel,
     presentationContext: PresentationContext,
-  ): ElementRendering;
+  ): readonly string[];
+}
+
+function clause(element: Element): CoalescedClause | undefined {
+  switch (element.kind) {
+    case "tool":
+    case "toolResult":
+      return toolElementClause(element);
+    case "thinking":
+      return thinkingClause(element);
+    case "hookOutput":
+      return hookOutputElementClause(element);
+    case "attachment":
+      return attachmentViewFor(element.type).clause(
+        element.payload,
+        element.type,
+      );
+    case "assistantText":
+    case "userTurnPart":
+    case "compactSummary":
+    case "interruptMarker":
+    case "compactBoundary":
+    case "control":
+    case "other":
+      return undefined;
+  }
 }
 
 function render(
   element: Element,
-  level: ShownLevel,
+  level: LinesLevel,
   presentationContext: PresentationContext,
-): ElementRendering {
+): readonly string[] {
   const { style, width } = presentationContext;
   switch (element.kind) {
     case "tool":
-      return renderTool(element, level, presentationContext);
+      return toolElementLines(element, level, presentationContext);
     case "toolResult":
-      return renderToolResult(element, level, presentationContext);
+      return toolResultElementLines(element, level, presentationContext);
     case "thinking": {
       const stopMark = stopMarkOf(element.apiMessageFacts, style);
       return withStopMark(
-        renderThinking(
+        thinkingLines(
           element,
           level,
           stopMarkedContext(presentationContext, level, stopMark),
         ),
+        level,
         stopMark,
         true,
         width,
@@ -68,6 +104,7 @@ function render(
           level,
           stopMarkedContext(presentationContext, level, stopMark),
         ),
+        level,
         stopMark,
         false,
         width,
@@ -88,32 +125,31 @@ function render(
         width,
       );
     case "hookOutput":
-      return renderHookOutput(element, level, presentationContext);
+      return hookOutputElementLines(element, level, presentationContext);
     case "compactSummary":
       return plainTextView.render(element.text, level, presentationContext);
     case "interruptMarker":
-      return singleLineRendering(oneLineClip(element.text, width), level);
+      return [oneLineClip(element.text, width)];
     case "compactBoundary":
-      return renderCompactBoundary(element, level, presentationContext);
+      return compactBoundaryLines(element, presentationContext);
     case "control":
-      return renderControl(element, level, presentationContext);
+      return controlLines(element, presentationContext);
     case "other":
-      return singleLineRendering(oneLineClip(element.summary, width), level);
+      return [oneLineClip(element.summary, width)];
   }
 }
 
-export const elementView: ElementView = { render };
+export const elementView: ElementView = { clause, render };
 
-/** The context a view whose rendering `withStopMark` marks renders in:
- *  narrower by the mark where the mark shares its one line (one-line, and
- *  coalesced, which a text view declines with its one-line rendering);
+/** The context a view whose lines `withStopMark` marks renders in:
+ *  narrower by the mark at one-line, where the mark shares its one line;
  *  above one-line the mark goes on the summary line or a line of its own. */
 function stopMarkedContext(
   presentationContext: PresentationContext,
-  level: ShownLevel,
+  level: LinesLevel,
   stopMark: string | undefined,
 ): PresentationContext {
-  return level === "one-line" || level === "coalesced"
+  return level === "one-line"
     ? {
         ...presentationContext,
         width: presentationContext.width - stopMarkColumns(stopMark),
@@ -124,20 +160,20 @@ function stopMarkedContext(
 /** A malformed hook output's first line begins with a warning naming what
  *  its payload lacks: the SDK drifted from the shape the suite pins. */
 function withMalformedMark(
-  rendering: ElementRendering,
+  lines: readonly string[],
   malformedHookOutput: MalformedHookOutput | undefined,
   style: Style,
   width: number,
-): ElementRendering {
-  if (malformedHookOutput === undefined || rendering.level === "coalesced") {
-    return rendering;
+): readonly string[] {
+  if (malformedHookOutput === undefined) {
+    return lines;
   }
   const mark = style.warning(
     `[malformed ${malformedHookOutput.type}, expected ${malformedHookOutput.reason}]`,
   );
-  const [first = "", ...rest] = rendering.lines;
-  const marked = clipToWidth(first === "" ? mark : `${mark} ${first}`, width);
-  return rendering.level === "one-line"
-    ? { level: "one-line", lines: [marked] }
-    : { level: rendering.level, lines: [marked, ...rest] };
+  const [first = "", ...rest] = lines;
+  return [
+    clipToWidth(first === "" ? mark : `${mark} ${first}`, width),
+    ...rest,
+  ];
 }

@@ -13,11 +13,7 @@ import type { FileWriteOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.j
 import type { WriteInput } from "./generated.ts";
 import { abbreviatePath, stringArg } from "./args.ts";
 import { defaultToolView } from "./default-tool-view.ts";
-import {
-  renderOneLine,
-  renderCoalesced,
-  withHeader,
-} from "./shared-renderings.ts";
+import { renderOneLine, toolClause, withHeader } from "./shared-renderings.ts";
 import type { ToolBlock, ToolLayoutView, ToolPhrases } from "./tool-view.ts";
 
 /** The SDK's FileWriteOutput filePath/content, validated; undefined on any
@@ -38,15 +34,9 @@ function writtenFile(
 }
 
 export const writeView: ToolLayoutView<WriteInput> = {
+  clause: (_args, toolName, result) =>
+    toolClause(toolName, result, writePhrases),
   render(args, level, context, result) {
-    if (level === "coalesced") {
-      return renderCoalesced(
-        context,
-        result,
-        writeView.render(args, "collapsed", context, result),
-        writePhrases,
-      );
-    }
     const filePath = stringArg(args, "file_path");
     const header =
       filePath === undefined

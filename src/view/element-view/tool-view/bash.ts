@@ -14,7 +14,7 @@ import { stringArg } from "./args.ts";
 import { defaultToolView } from "./default-tool-view.ts";
 import {
   renderOneLine,
-  renderCoalesced,
+  toolClause,
   withOutcome,
   layoutBody,
 } from "./shared-renderings.ts";
@@ -31,15 +31,9 @@ import { toolResultContentText } from "../../element/index.ts";
 const EMPTY_OUTPUT_SENTINEL = "(Bash completed with no output)";
 
 export const bashView: ToolLayoutView<BashInput> = {
+  clause: (_args, toolName, result) =>
+    toolClause(toolName, result, bashPhrases),
   render(args, level, context, result) {
-    if (level === "coalesced") {
-      return renderCoalesced(
-        context,
-        result,
-        bashView.render(args, "collapsed", context, result),
-        bashPhrases,
-      );
-    }
     const description = stringArg(args, "description");
     const command = stringArg(args, "command");
     const isEmptyOutput =

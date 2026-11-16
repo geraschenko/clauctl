@@ -4,7 +4,7 @@
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { ApiMessageFacts } from "../element/index.ts";
 import { clipToWidth, type Style } from "../style/index.ts";
-import type { ElementRendering } from "./element-rendering.ts";
+import type { LinesLevel } from "./expansion-level.ts";
 
 /** The message's stop reason when it is abnormal: any raw reason but the
  *  normal ones (`pause_turn` is a routine pause in a long server-tool
@@ -45,33 +45,25 @@ export function stopMarkColumns(stopMark: string | undefined): number {
   return stopMark === undefined ? 0 : visibleWidth(stopMark) + 1;
 }
 
-/** The rendering begun with the stop mark: on its first line when that
- *  is a summary line (`firstLineIsSummary`, and always at one-line), else
- *  as a line of its own. The first line is cut back to `width`; at
- *  one-line render `width` less the mark's so nothing is lost. Coalesced
- *  carries no mark (an abnormal stop rises above it through
- *  `elementLevel`). */
+/** The lines begun with the stop mark: on the first line when that is a
+ *  summary line (`firstLineIsSummary`, and always at one-line), else as
+ *  a line of its own. The first line is cut back to `width`; at one-line
+ *  render `width` less the mark's so nothing is lost. */
 export function withStopMark(
-  rendering: ElementRendering,
+  lines: readonly string[],
+  level: LinesLevel,
   stopMark: string | undefined,
   firstLineIsSummary: boolean,
   width: number,
-): ElementRendering {
-  if (stopMark === undefined || rendering.level === "coalesced") {
-    return rendering;
+): readonly string[] {
+  if (stopMark === undefined) {
+    return lines;
   }
-  const [first, ...rest] = rendering.lines;
-  if (rendering.level === "one-line") {
-    return {
-      level: "one-line",
-      lines: [clipToWidth(`${stopMark} ${first ?? ""}`, width)],
-    };
+  const [first, ...rest] = lines;
+  if (level === "one-line") {
+    return [clipToWidth(`${stopMark} ${first ?? ""}`, width)];
   }
-  return {
-    level: rendering.level,
-    lines:
-      firstLineIsSummary && first !== undefined
-        ? [clipToWidth(`${stopMark} ${first}`, width), ...rest]
-        : [stopMark, ...rendering.lines],
-  };
+  return firstLineIsSummary && first !== undefined
+    ? [clipToWidth(`${stopMark} ${first}`, width), ...rest]
+    : [stopMark, ...lines];
 }

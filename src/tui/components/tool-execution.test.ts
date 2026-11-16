@@ -15,6 +15,7 @@ import {
   TOOL_RESULT_ERROR_GLYPH,
   TOOL_RESULT_GLYPH,
 } from "../../view/style/index.ts";
+import { toolElementWithoutApiMessage } from "../../view/element/index.ts";
 import { ToolExecutionComponent } from "./tool-execution.ts";
 
 // The TUI hints read clauctl's keybindings (runInteractive installs them).
@@ -29,31 +30,41 @@ function withHyperlinks<T>(hyperlinks: boolean, body: () => T): T {
   }
 }
 
-function headerLine(component: ToolExecutionComponent, width: number): string {
+/** The lines of a call shown at collapsed or above: its spaced block's
+ *  content. */
+function blockLines(
+  component: ToolExecutionComponent,
+  width: number,
+): string[] {
   const lines = component.render(width);
-  // render() emits a leading blank line before the header.
-  return lines[1]!;
+  assert.equal(lines[0], "");
+  assert.equal(lines.at(-1), "");
+  return lines.slice(1, -1);
 }
 
-/** Rendered lines after the leading blank line, ANSI-stripped. */
+function headerLine(component: ToolExecutionComponent, width: number): string {
+  return blockLines(component, width)[0]!;
+}
+
+/** Block lines, ANSI-stripped. */
 function plainLines(
   component: ToolExecutionComponent,
   width: number,
 ): string[] {
-  return component
-    .render(width)
-    .slice(1)
-    .map((line) => stripAnsi(line).trimEnd());
+  return blockLines(component, width).map((line) => stripAnsi(line).trimEnd());
 }
 
 test("Bash header: description on the header line, command beneath it", () => {
   const component = new ToolExecutionComponent(
-    "toolu_t",
-    {
-      name: "Bash",
-      input: { description: "List files", command: "ls\n-la /tmp" },
-    },
-    undefined,
+    toolElementWithoutApiMessage(
+      "toolu_t",
+      {
+        name: "Bash",
+        input: { description: "List files", command: "ls\n-la /tmp" },
+      },
+      undefined,
+    ),
+    () => "collapsed",
   );
   assert.deepEqual(plainLines(component, 80), [
     "▸ Bash(List files)",
@@ -69,17 +80,23 @@ test("Bash header: description on the header line, command beneath it", () => {
 
 test("Bash header without a description is the command, wrapped as before", () => {
   const component = new ToolExecutionComponent(
-    "toolu_t",
-    { name: "Bash", input: { command: "ls -la" } },
-    undefined,
+    toolElementWithoutApiMessage(
+      "toolu_t",
+      { name: "Bash", input: { command: "ls -la" } },
+      undefined,
+    ),
+    () => "collapsed",
   );
   assert.deepEqual(plainLines(component, 80), ["▸ Bash(ls -la)"]);
   assert.deepEqual(
     plainLines(
       new ToolExecutionComponent(
-        "toolu_t",
-        { name: "Bash", input: "nope" },
-        undefined,
+        toolElementWithoutApiMessage(
+          "toolu_t",
+          { name: "Bash", input: "nope" },
+          undefined,
+        ),
+        () => "collapsed",
       ),
       80,
     ),
@@ -89,24 +106,27 @@ test("Bash header without a description is the command, wrapped as before", () =
 
 test("AskUserQuestion renders nothing until it resolves, then its outcome header", () => {
   const component = new ToolExecutionComponent(
-    "toolu_t",
-    {
-      name: "AskUserQuestion",
-      input: {
-        questions: [
-          {
-            question: "Cats or dogs?",
-            header: "Pet",
-            multiSelect: false,
-            options: [
-              { label: "Cats", description: "" },
-              { label: "Dogs", description: "" },
-            ],
-          },
-        ],
+    toolElementWithoutApiMessage(
+      "toolu_t",
+      {
+        name: "AskUserQuestion",
+        input: {
+          questions: [
+            {
+              question: "Cats or dogs?",
+              header: "Pet",
+              multiSelect: false,
+              options: [
+                { label: "Cats", description: "" },
+                { label: "Dogs", description: "" },
+              ],
+            },
+          ],
+        },
       },
-    },
-    undefined,
+      undefined,
+    ),
+    () => "collapsed",
   );
   assert.deepEqual(component.render(80), []);
   component.updateResult({
@@ -124,9 +144,15 @@ test("AskUserQuestion renders nothing until it resolves, then its outcome header
 
 test("a header cut to the width earns the expand hint", () => {
   const component = new ToolExecutionComponent(
-    "toolu_t",
-    { name: "Bash", input: { description: "Long", command: "x".repeat(100) } },
-    undefined,
+    toolElementWithoutApiMessage(
+      "toolu_t",
+      {
+        name: "Bash",
+        input: { description: "Long", command: "x".repeat(100) },
+      },
+      undefined,
+    ),
+    () => "collapsed",
   );
   const lines = plainLines(component, 60);
   assert.equal(lines.length, 2);
@@ -136,12 +162,15 @@ test("a header cut to the width earns the expand hint", () => {
 test("an expanded header wraps in full instead of cutting", () => {
   const path = `/${"segment".repeat(30)}.ts`;
   const plain = new ToolExecutionComponent(
-    "toolu_t",
-    { name: "Read", input: { file_path: path } },
-    undefined,
+    toolElementWithoutApiMessage(
+      "toolu_t",
+      { name: "Read", input: { file_path: path } },
+      undefined,
+    ),
+    () => "collapsed",
   );
   assert.equal(plainLines(plain, 60).length, 2);
-  plain.setExpansionLevel("expanded");
+  plain.setLevelOf(() => "expanded");
   const plainExpanded = plainLines(plain, 60);
   assert.ok(plainExpanded.length > 2);
   assert.equal(
@@ -152,9 +181,12 @@ test("an expanded header wraps in full instead of cutting", () => {
 
 test("collapsed result: one source line shown, more counted, errors with ✗", () => {
   const component = new ToolExecutionComponent(
-    "toolu_t",
-    { name: "Grep", input: {} },
-    undefined,
+    toolElementWithoutApiMessage(
+      "toolu_t",
+      { name: "Grep", input: {} },
+      undefined,
+    ),
+    () => "collapsed",
   );
   component.updateResult({
     toolUseId: "toolu_t",
@@ -194,7 +226,7 @@ test("collapsed result: one source line shown, more counted, errors with ✗", (
     "  ✗  grep: bad pattern (ctrl+o to expand)",
   ]);
   // Expanded: the full result under ⤷ regardless; empty args show nothing.
-  component.setExpansionLevel("expanded");
+  component.setLevelOf(() => "expanded");
   assert.deepEqual(plainLines(component, 80).slice(1), [
     "  ⤷  grep: bad pattern",
     "     usage: grep …",
@@ -203,9 +235,12 @@ test("collapsed result: one source line shown, more counted, errors with ✗", (
 
 test("only a collapsed error result is error-styled", () => {
   const component = new ToolExecutionComponent(
-    "toolu_t",
-    { name: "Grep", input: {} },
-    undefined,
+    toolElementWithoutApiMessage(
+      "toolu_t",
+      { name: "Grep", input: {} },
+      undefined,
+    ),
+    () => "collapsed",
   );
   component.updateResult({
     toolUseId: "toolu_t",
@@ -214,21 +249,24 @@ test("only a collapsed error result is error-styled", () => {
     toolUseResult: undefined,
   });
   assert.equal(
-    component.render(80).at(-1),
+    blockLines(component, 80).at(-1),
     `  ${ANSI_STYLE.error(`${TOOL_RESULT_ERROR_GLYPH}  `)}${ANSI_STYLE.error("boom")}`,
   );
-  component.setExpansionLevel("expanded");
+  component.setLevelOf(() => "expanded");
   assert.equal(
-    component.render(80).at(-1),
+    blockLines(component, 80).at(-1),
     `  ${ANSI_STYLE.grey(`${TOOL_RESULT_GLYPH}  `)}boom`,
   );
 });
 
 test("the expand hint follows the current app.tools.expand binding", () => {
   const component = new ToolExecutionComponent(
-    "toolu_t",
-    { name: "Grep", input: {} },
-    undefined,
+    toolElementWithoutApiMessage(
+      "toolu_t",
+      { name: "Grep", input: {} },
+      undefined,
+    ),
+    () => "collapsed",
   );
   component.updateResult({
     toolUseId: "toolu_t",
@@ -257,9 +295,12 @@ test("the expand hint follows the current app.tools.expand binding", () => {
 
 test("header path is an OSC 8 file link when hyperlinks are supported", () => {
   const component = new ToolExecutionComponent(
-    "toolu_t",
-    { name: "Read", input: { file_path: "/repo/src/a.ts" } },
-    "/repo",
+    toolElementWithoutApiMessage(
+      "toolu_t",
+      { name: "Read", input: { file_path: "/repo/src/a.ts" } },
+      "/repo",
+    ),
+    () => "collapsed",
   );
   const line = withHyperlinks(true, () => headerLine(component, 80));
   const url = pathToFileURL("/repo/src/a.ts").href;
@@ -270,9 +311,12 @@ test("header path is an OSC 8 file link when hyperlinks are supported", () => {
 
 test("header path stays plain without hyperlink capability", () => {
   const component = new ToolExecutionComponent(
-    "toolu_t",
-    { name: "Read", input: { file_path: "/repo/src/a.ts" } },
-    "/repo",
+    toolElementWithoutApiMessage(
+      "toolu_t",
+      { name: "Read", input: { file_path: "/repo/src/a.ts" } },
+      "/repo",
+    ),
+    () => "collapsed",
   );
   const line = withHyperlinks(false, () => headerLine(component, 80));
   assert.ok(line.includes("src/a.ts)"));
@@ -282,9 +326,12 @@ test("header path stays plain without hyperlink capability", () => {
 test("header path stays plain when the arg wraps or truncates", () => {
   const longPath = `/repo/${"deeply/".repeat(20)}file.ts`;
   const component = new ToolExecutionComponent(
-    "toolu_t",
-    { name: "Read", input: { file_path: longPath } },
-    "/repo",
+    toolElementWithoutApiMessage(
+      "toolu_t",
+      { name: "Read", input: { file_path: longPath } },
+      "/repo",
+    ),
+    () => "collapsed",
   );
   const lines = withHyperlinks(true, () => component.render(40));
   assert.ok(!lines.join("\n").includes("\u001b]8;"));
@@ -293,25 +340,34 @@ test("header path stays plain when the arg wraps or truncates", () => {
 test("header path stays plain for control-byte or relative paths", () => {
   const escPath = "/repo/evil\u001b]8;;x\u001b\\.ts";
   const escComponent = new ToolExecutionComponent(
-    "toolu_t",
-    { name: "Read", input: { file_path: escPath } },
-    undefined,
+    toolElementWithoutApiMessage(
+      "toolu_t",
+      { name: "Read", input: { file_path: escPath } },
+      undefined,
+    ),
+    () => "collapsed",
   );
   const escLines = withHyperlinks(true, () => escComponent.render(200));
   assert.ok(!escLines.join("\n").includes("\u001b]8;;file:"));
 
   const c1Component = new ToolExecutionComponent(
-    "toolu_t",
-    { name: "Read", input: { file_path: "/repo/evil\u009b31mred.ts" } },
-    undefined,
+    toolElementWithoutApiMessage(
+      "toolu_t",
+      { name: "Read", input: { file_path: "/repo/evil\u009b31mred.ts" } },
+      undefined,
+    ),
+    () => "collapsed",
   );
   const c1Lines = withHyperlinks(true, () => c1Component.render(200));
   assert.ok(!c1Lines.join("\n").includes("\u001b]8;;file:"));
 
   const relComponent = new ToolExecutionComponent(
-    "toolu_t",
-    { name: "Read", input: { file_path: "notes.txt" } },
-    "/repo",
+    toolElementWithoutApiMessage(
+      "toolu_t",
+      { name: "Read", input: { file_path: "notes.txt" } },
+      "/repo",
+    ),
+    () => "collapsed",
   );
   const relLines = withHyperlinks(true, () => relComponent.render(80));
   assert.ok(!relLines.join("\n").includes("\u001b]8;"));
@@ -321,12 +377,15 @@ test("an expanded wide-char header fits the width on every line", () => {
   // "日本語": Japanese for "Japanese language".
   const path = `/${"日本語".repeat(20)}.ts`;
   const component = new ToolExecutionComponent(
-    "toolu_t",
-    { name: "Read", input: { file_path: path } },
-    undefined,
+    toolElementWithoutApiMessage(
+      "toolu_t",
+      { name: "Read", input: { file_path: path } },
+      undefined,
+    ),
+    () => "collapsed",
   );
   for (const expanded of [false, true]) {
-    component.setExpansionLevel(expanded ? "expanded" : "collapsed");
+    component.setLevelOf(() => (expanded ? "expanded" : "collapsed"));
     const lines = plainLines(component, 30);
     assert.ok(lines.every((line) => visibleWidth(line) <= 30));
     if (expanded) {
@@ -336,4 +395,24 @@ test("an expanded wide-char header fits the width on every line", () => {
       );
     }
   }
+});
+
+test("a call is a spaced block at collapsed and above, its lines alone at one-line", () => {
+  const component = new ToolExecutionComponent(
+    toolElementWithoutApiMessage(
+      "toolu_t",
+      { name: "Bash", input: { command: "ls" } },
+      undefined,
+    ),
+    () => "one-line",
+  );
+  assert.deepEqual(
+    component.render(80).map((line) => stripAnsi(line)),
+    ["▸ Bash(ls)"],
+  );
+  component.setLevelOf(() => "collapsed");
+  assert.deepEqual(
+    component.render(80).map((line) => stripAnsi(line)),
+    ["", "▸ Bash(ls)", ""],
+  );
 });

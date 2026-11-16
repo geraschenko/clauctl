@@ -1,4 +1,5 @@
-import { type Component, Container, Spacer } from "@earendil-works/pi-tui";
+import type { Component } from "@earendil-works/pi-tui";
+import { spacedBlock } from "../components/spacing.ts";
 import {
   formatTokens,
   hintFits,
@@ -19,14 +20,11 @@ export class CompactSummaryComponent implements Component {
   private collapsedView: { text: string; banner: Component } | undefined;
 
   constructor(text: string) {
-    const container = new Container();
-    container.addChild(new Spacer(1));
-    container.addChild({
+    this.expandedView = {
       render: (width) =>
         markdownLines(text, width, MARKDOWN_THEME, { paddingX: 2 }),
       invalidate: () => {},
-    });
-    this.expandedView = container;
+    };
   }
 
   setExpansionLevel(level: ExpansionLevel): void {
@@ -40,7 +38,7 @@ export class CompactSummaryComponent implements Component {
       return [];
     }
     if (this.expansionLevel === "expanded") {
-      return this.expandedView.render(width);
+      return spacedBlock(this.expandedView.render(width));
     }
     const hint = keyHint("app.tools.expand", "to see full summary");
     const text =
@@ -50,7 +48,15 @@ export class CompactSummaryComponent implements Component {
     if (this.collapsedView === undefined || this.collapsedView.text !== text) {
       this.collapsedView = { text, banner: bannerComponent({ text }) };
     }
-    return this.collapsedView.banner.render(width);
+    const bannerLines = this.collapsedView.banner.render(width);
+    switch (this.expansionLevel) {
+      case "collapsed":
+        return spacedBlock(bannerLines);
+      // A summary gives no clause, so coalesced shows as one-line.
+      case "coalesced":
+      case "one-line":
+        return bannerLines;
+    }
   }
 }
 

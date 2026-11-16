@@ -106,8 +106,9 @@ ctrl+shift+o as level steps, ctrl+t for thinking, "expand folds".
       plus result, call-row placement in the tree, views' phrases,
       one-line calls on their own lines); toggles moved to stage 5.
 - [x] 4a: stage-4-folds/4a-format-runs.md, implemented and reviewed
-      2026-10-20, awaiting Anton's review. Decision that 4b inherits:
+      2026-10-20, then reviewed by Anton. Decision that 4b inherits:
       where call and result are separate records, lines after a pending
       coalesced call are held until its result decides, and a held call's
       result is placed after that call (Anton, 2026-10-20).
-- [ ] 4b: spec when 4a lands.
+- [ ] 4b: spec after presentation-policy/elements-as-data.md, which
+      moves every sink onto elements first.

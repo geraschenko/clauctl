@@ -48,7 +48,11 @@ function assistantEntry(
     type: "assistant",
     uuid: uuid(n),
     parentUuid: parent === undefined ? null : uuid(parent),
-    message: { role: "assistant", content: [{ type: "text", text }] },
+    message: {
+      role: "assistant",
+      id: `msg-${n}`,
+      content: [{ type: "text", text }],
+    },
   };
 }
 

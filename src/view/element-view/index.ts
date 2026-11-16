@@ -3,14 +3,7 @@ export {
   type AttachmentViewContext,
   attachmentViewFor,
 } from "./attachment-view/index.ts";
-export {
-  markdownTextView,
-  plainTextView,
-  type TextKind,
-  type TextView,
-  thinkingView,
-} from "./text-view.ts";
-export { displayThinkingSeconds } from "./thinking-phrase.ts";
+export { plainTextView, type TextKind, type TextView } from "./text-view.ts";
 export { outputText } from "./part-text.ts";
 export {
   userTurnPartView,
@@ -28,13 +21,8 @@ export {
   sameElementKind,
   userTurnPartElementKind,
 } from "./element-kind.ts";
-export {
-  type CoalescedClause,
-  type PresentationContext,
-  type TextViewContext,
-  type ElementRendering,
-  type LinesRendering,
-} from "./element-rendering.ts";
+export { type CoalescedClause } from "./coalesced-clause.ts";
+export { type PresentationContext } from "./presentation-context.ts";
 export {
   collapsedOutputSummary,
   formatToolArguments,
@@ -50,7 +38,18 @@ export { type CoalescedRun, coalescedLine } from "./coalesced-line.ts";
 export { type RunSegment, runSegments } from "./run-segments.ts";
 export { elementLevel } from "./element-level.ts";
 export {
+  type ShownElement,
+  shownElement,
+  showAtLevel,
+  shownElements,
+} from "./shown-element.ts";
+export {
   type ElementView,
   elementView,
   type TextElement,
 } from "./element-view.ts";
+export {
+  markContinuedThinking,
+  markContinuedThinkingShown,
+  type ShownElementGroup,
+} from "./continued-thinking.ts";

@@ -1,6 +1,6 @@
 /**
  * Incremental renderer for canonical message records (`format messages` and
- * the default tail/prompt streams). Elements print through elementOutput
+ * the default tail/prompt streams). Elements print through formatLines
  * and the open run through message-run.ts; this file owns the stream
  * driver: which elements each record gives, speaker headers, blank-line
  * separation, joining results to pending calls, and the trailing cursor
@@ -25,17 +25,21 @@ import {
   userTextKind,
 } from "../core/session/entry-predicates.ts";
 import { timestampMs, secondsSince } from "../core/session/record-time.ts";
-import { elementOutput } from "./element-output.ts";
+import { formatLines } from "./format-lines.ts";
 import {
   assistantSlots,
   type FormatBlock,
   type HeldLinesSlot,
   holdsPendingCall,
-  messagesLevel,
+  messagesShownElement,
   releaseSlots,
   type RunSlot,
   slotBlocks,
 } from "./message-run.ts";
+import {
+  markContinuedThinking,
+  showAtLevel,
+} from "../view/element-view/index.ts";
 import { DEFAULT_POLICY } from "../view/presentation-policy/index.ts";
 import { runLine } from "./run-line.ts";
 import {
@@ -61,8 +65,11 @@ import {
   toolResultsOfContent,
   userContent,
   userMessageElements,
+  withoutBlankText,
+  toolElementWithoutApiMessage,
   UNKNOWN_TOOL_CALL,
   userTurnParts,
+  type AssistantElement,
 } from "../view/element/index.ts";
 
 /** The defaults `format messages`/`format events` apply for omitted flags,
@@ -77,16 +84,19 @@ export const DEFAULT_MESSAGE_FORMAT_OPTIONS: MessageFormatOptions = {
 /** The element's lines at its `format messages` level, a clause as a run
  *  of one; none when hidden. */
 function shownLines(element: Element, options: MessageFormatOptions): string[] {
-  const level = messagesLevel(element, options);
-  if (level === "hidden") {
+  const shownMessageElement = messagesShownElement(element, options);
+  if (shownMessageElement === undefined) {
     return [];
   }
-  const output = elementOutput(element, level, options.width);
-  switch (output.kind) {
-    case "clause":
-      return [runLine([output.clause])];
-    case "lines":
-      return [...output.lines];
+  switch (shownMessageElement.level) {
+    case "coalesced":
+      return [runLine([shownMessageElement.clause])];
+    case "one-line":
+    case "collapsed":
+    case "expanded":
+      return [
+        ...formatLines(element, shownMessageElement.level, options.width),
+      ];
   }
 }
 
@@ -128,10 +138,12 @@ function userTextBlocks(
   const blocks: { speaker: Speaker; lines: string[] }[] = [];
   const content = userContent(message);
   // Message records are stored entries (entryToSessionMessage).
-  const elements = userMessageElements(
-    content === undefined ? [] : userTurnParts(content),
-    interruptMarkerText(message),
-    userTextKind(message),
+  const elements = withoutBlankText(
+    userMessageElements(
+      content === undefined ? [] : userTurnParts(content),
+      interruptMarkerText(message),
+      userTextKind(message),
+    ),
   );
   for (const element of elements) {
     const lines = shownLines(element, options);
@@ -160,15 +172,12 @@ function unjoinedResultLines(
   options: MessageFormatOptions,
 ): string[] {
   return shownLines(
-    {
-      kind: "tool",
-      toolCallId: result.toolUseId,
-      apiMessageFacts: undefined,
-      call: formatState.toolCalls.get(result.toolUseId) ?? UNKNOWN_TOOL_CALL,
-      cwd: undefined,
+    toolElementWithoutApiMessage(
+      result.toolUseId,
+      formatState.toolCalls.get(result.toolUseId) ?? UNKNOWN_TOOL_CALL,
+      undefined,
       result,
-      hookOutputs: [],
-    },
+    ),
     options,
   );
 }
@@ -252,6 +261,12 @@ export class MessageFormatter {
   /** Epoch ms of the last timestamped record; a thinking message's duration
    *  is its timestamp minus this (the session-file delta rule). */
   private previousTimestampMs: number | undefined;
+  /** Per `parent_tool_use_id` ("" at top level): the message of the last
+   *  printed thought block (`markContinuedThinking`). */
+  private readonly lastThoughtMessageIdByStream = new Map<
+    string,
+    string | undefined
+  >();
 
   constructor(options: MessageFormatOptions) {
     this.options = options;
@@ -357,6 +372,25 @@ export class MessageFormatter {
       .join("");
   }
 
+  /** `elements` with each message's thinking blocks after its first shown
+   *  one in the stream `streamKey` marked continued. */
+  private withContinuedThinking(
+    elements: readonly AssistantElement[],
+    streamKey: string,
+  ): AssistantElement[] {
+    let lastThoughtMessageId = this.lastThoughtMessageIdByStream.get(streamKey);
+    const markedElements = elements.map((element) => {
+      if (messagesShownElement(element, this.options) === undefined) {
+        return element;
+      }
+      const marked = markContinuedThinking(element, lastThoughtMessageId);
+      lastThoughtMessageId = marked.lastThoughtMessageId;
+      return marked.element;
+    });
+    this.lastThoughtMessageIdByStream.set(streamKey, lastThoughtMessageId);
+    return markedElements;
+  }
+
   private pushAssistant(record: SDKAssistantMessage & MessageRecord): string {
     const thinkingSeconds = secondsSince(
       this.previousTimestampMs,
@@ -366,7 +400,15 @@ export class MessageFormatter {
     registerToolCalls(record.message, this.formatState);
     this.openSlots.push(
       ...assistantSlots(
-        assistantElements(record.message, { cwd: undefined, thinkingSeconds }),
+        this.withContinuedThinking(
+          withoutBlankText(
+            assistantElements(record.message, {
+              cwd: undefined,
+              thinkingTime: { kind: "thought", seconds: thinkingSeconds },
+            }),
+          ),
+          record.parent_tool_use_id ?? "",
+        ),
         this.nextBlockId++,
         this.options,
       ),
@@ -425,15 +467,21 @@ export class MessageFormatter {
     if (pendingSlot?.kind === "pendingCall") {
       // Joined as data: a clause, or on a decline the call with its result
       // once, at the declined level, in its message's block.
-      const output = elementOutput(
+      const shownCall = showAtLevel(
         { ...pendingSlot.element, result },
         "coalesced",
-        this.options.width,
       );
       this.openSlots[pendingIndex] =
-        output.kind === "clause"
-          ? { kind: "clause", clause: output.clause }
-          : heldSlot(output.lines, pendingSlot.blockId);
+        shownCall.level === "coalesced"
+          ? { kind: "clause", clause: shownCall.clause }
+          : heldSlot(
+              formatLines(
+                shownCall.element,
+                shownCall.level,
+                this.options.width,
+              ),
+              pendingSlot.blockId,
+            );
       return;
     }
     const heldIndex = this.openSlots.findIndex(

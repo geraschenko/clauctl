@@ -1,4 +1,4 @@
-export { type EntryRow, entryRow, type ShownElement } from "./entry-row.ts";
+export { type EntryRow, entryRow } from "./entry-row.ts";
 export {
   type EntryRendering,
   entryRowView,

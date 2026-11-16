@@ -4,6 +4,8 @@ import type { Component } from "@earendil-works/pi-tui";
 import { KeybindingsManager, setKeybindings } from "@earendil-works/pi-tui";
 import { CLAUCTL_KEYBINDINGS } from "../keybindings.ts";
 import { CachedLinesComponent } from "./cached-lines.ts";
+import { spacedBlock } from "./spacing.ts";
+import { toolElementWithoutApiMessage } from "../../view/element/index.ts";
 import { ToolExecutionComponent } from "./tool-execution.ts";
 import { UserCommandComponent } from "./user-command.ts";
 import { UserMessageComponent } from "./user-message.ts";
@@ -72,14 +74,18 @@ test("UserMessageComponent caches", () => {
 });
 
 test("UserCommandComponent caches; setOutput and setExpanded recompute", () => {
-  const component = new UserCommandComponent({
-    kind: "slashCommand",
-    command: "/compact",
-    args: "",
-  });
+  const component = new UserCommandComponent(
+    { kind: "slashCommand", command: "/compact", args: "" },
+    "prompt",
+  );
   assertCachedRendering(component, 80);
   const before = component.render(80);
-  component.setOutput("line 1\nline 2\nline 3\nline 4\nline 5");
+  component.setOutput([
+    {
+      kind: "slashCommandOutput",
+      text: "line 1\nline 2\nline 3\nline 4\nline 5",
+    },
+  ]);
   const withOutput = component.render(80);
   assert.notEqual(withOutput, before);
   component.setExpansionLevels({
@@ -95,9 +101,12 @@ test("UserCommandComponent caches; setOutput and setExpanded recompute", () => {
 
 test("ToolExecutionComponent caches; updateResult recomputes", () => {
   const component = new ToolExecutionComponent(
-    "t",
-    { name: "Bash", input: { command: "ls" } },
-    "/repo",
+    toolElementWithoutApiMessage(
+      "t",
+      { name: "Bash", input: { command: "ls" } },
+      "/repo",
+    ),
+    () => "collapsed",
   );
   assertCachedRendering(component, 80);
   const before = component.render(80);
@@ -112,39 +121,53 @@ test("ToolExecutionComponent caches; updateResult recomputes", () => {
   assert.equal(component.render(80), after);
 });
 
-test("ToolExecutionComponent with a subagent child appends live lines", () => {
+/** A subagent transcript showing the prompt "child". */
+function nestedPrompt(): Component {
+  const prompt = new UserMessageComponent(
+    { kind: "prompt", text: "child" },
+    "expanded",
+  );
+  return {
+    render: (width) => spacedBlock(prompt.render(width)),
+    invalidate: () => prompt.invalidate(),
+  };
+}
+
+test("ToolExecutionComponent with a subagent transcript draws it live at expanded", () => {
   const component = new ToolExecutionComponent(
-    "t",
-    { name: "Agent", input: { prompt: "go" } },
-    "/",
+    toolElementWithoutApiMessage(
+      "t",
+      { name: "Agent", input: { prompt: "go" } },
+      "/",
+    ),
+    () => "collapsed",
   );
-  component.addSubagentChild(
-    new UserMessageComponent({ kind: "prompt", text: "child" }, "expanded"),
-  );
+  component.setSubagentTranscript(nestedPrompt());
   const collapsed = component.render(80);
-  assert.ok(collapsed.at(-1)!.includes("ctrl+o to expand"));
-  component.setExpansionLevel("expanded");
+  assert.match(collapsed.join("\n"), /ctrl\+o to expand/);
+  assert.doesNotMatch(collapsed.join("\n"), /child/);
+  component.setLevelOf(() => "expanded");
   const expanded = component.render(80);
   assert.ok(expanded.join("\n").includes("child"));
 });
 
 test("cached local-command and subagent hints follow a rebinding", () => {
-  const command = new UserCommandComponent({
-    kind: "slashCommand",
-    command: "/compact",
-    args: "",
-  });
-  command.setOutput("line 1\nline 2");
+  const command = new UserCommandComponent(
+    { kind: "slashCommand", command: "/compact", args: "" },
+    "prompt",
+  );
+  command.setOutput([{ kind: "slashCommandOutput", text: "line 1\nline 2" }]);
   const agent = new ToolExecutionComponent(
-    "t",
-    { name: "Agent", input: { prompt: "go" } },
-    "/",
+    toolElementWithoutApiMessage(
+      "t",
+      { name: "Agent", input: { prompt: "go" } },
+      "/",
+    ),
+    () => "collapsed",
   );
-  agent.addSubagentChild(
-    new UserMessageComponent({ kind: "prompt", text: "child" }, "expanded"),
-  );
+  agent.setSubagentTranscript(nestedPrompt());
   assert.match(command.render(80).join("\n"), /ctrl\+o to expand/);
-  assert.match(agent.render(80).at(-1)!, /ctrl\+o to expand/);
+  assert.match(agent.render(80).join("\n"), /ctrl\+o to expand/);
   try {
     setKeybindings(
       new KeybindingsManager(CLAUCTL_KEYBINDINGS, {
@@ -152,7 +175,7 @@ test("cached local-command and subagent hints follow a rebinding", () => {
       }),
     );
     assert.match(command.render(80).join("\n"), /ctrl\+e to expand/);
-    assert.match(agent.render(80).at(-1)!, /ctrl\+e to expand/);
+    assert.match(agent.render(80).join("\n"), /ctrl\+e to expand/);
     setKeybindings(
       new KeybindingsManager(CLAUCTL_KEYBINDINGS, { "app.tools.expand": [] }),
     );

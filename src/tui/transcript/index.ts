@@ -5,4 +5,5 @@
  */
 
 export type { Banner } from "./banner.ts";
+export { NO_RESPONSE_REQUESTED } from "./suppress-no-response.ts";
 export { Transcript } from "./transcript.ts";

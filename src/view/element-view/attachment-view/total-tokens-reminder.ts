@@ -1,7 +1,7 @@
 // `total_tokens_reminder`: `{text: "<total_tokens>N tokens left</total_tokens>"}`.
 
 import type { AttachmentView } from "./attachment-view.ts";
-import { wireTextRendering } from "./wire-text-rendering.ts";
+import { attachmentClause, wireTextLines } from "./default-attachment-view.ts";
 import { sourcePrefix, stringField } from "../../payload.ts";
 import { oneLinePrefix } from "../../../core/generated/text.ts";
 
@@ -15,8 +15,9 @@ const TAGS_LENGTH = "<total_tokens></total_tokens>".length;
 
 export const totalTokensReminderView: AttachmentView<TotalTokensReminderPayload> =
   {
+    clause: (_payload, type) => attachmentClause(type),
     render: (payload, wireTexts, level, context) =>
-      wireTextRendering(
+      wireTextLines(
         context.type,
         summary(payload, context.width),
         wireTexts,

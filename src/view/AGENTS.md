@@ -9,12 +9,19 @@
   lines. Code outside src/view imports each directory through its
   `index.ts` (the `view-barrels` rule in `.dependency-cruiser.cjs`).
 - **Element view** (`element-view/`): renders one element (a tool call
-  with its result, an attachment, a text block, a user-turn part) at one
-  `ShownLevel`: `render(input…, level, context)`. Every sink uses element
-  views.
+  with its result, an attachment, a text block, a user-turn part) at the
+  level it shows at. `shownElement` decides that level before anything
+  renders (`elementLevel`, then coalesced only where the view gives a
+  clause); views render exactly the level given: a width-free `clause`
+  for coalesced, `render` over `LinesLevel` for the rest. A sink
+  switches on `shownElement.level`: a coalesced element's clause (held
+  by the `ShownElement`) joins its run; at a lines level
+  `elementView.render` gives the lines and the sink places them (gutter,
+  indentation, a command output's `⤷` via `placedUserTurnPart`). No
+  type wraps the two: `ShownElement` is already that union.
 - **Entry row** (`entry-row/`): one session entry as a sink's row.
   `entryRow` builds the entry's elements once (`entryElements`), takes
-  each one's level once (`elementLevel`), drops the hidden ones, and
+  each one's level once (`shownElements`), drops the hidden ones, and
   adds the entry's marks (`entryMarks`: glyph and size, of the whole
   entry). The sink lays out its rows from the marks, then renders each
   at its width with `entryRowView.render(entryRow, presentationContext)`,
@@ -22,18 +29,14 @@
   (`tree/tree-lines.ts`) and `format entries` use entry rows; the TUI
   transcript and `format messages` render element views directly. The `entry-row-importers` rule in
   `.dependency-cruiser.cjs` keeps this boundary.
-- A `…View`'s `render` returns the rendering of what it views, named
-  for it: element views return `ElementRendering`, the entry row view
-  `EntryRendering`, permission views `PermissionRendering`.
-  `ElementRendering` is a union on the level the view rendered at: the
-  coalesced clause, or finished lines (wrapped or cut to the context's
-  width, styled, markdown rendered, no gutter). `EntryRendering` holds
-  each shown element's `LinesRendering`, in order. A sink only places lines: its gutter, indentation, order,
-  and merging coalesced runs. A sink decides from data (an element's
-  kind), never from a rendered line's shape, which changes with the look.
-  Readers narrow an `ElementRendering` on
-  `level`, never with `"field" in rendering`, so a renamed field updates
-  every reader.
+- A `…View`'s `render` returns the rendering of what it views: element
+  views their finished lines (wrapped or cut to the context's width,
+  styled, markdown rendered, no gutter), the entry row view
+  `EntryRendering` (each shown element's lines, in order), permission
+  views `PermissionRendering`. A sink only places lines and clauses: its
+  gutter, indentation, order, and merging coalesced runs. A sink decides
+  from data (a `ShownElement`'s level, an element's kind), never from a
+  rendered line's shape, which changes with the look.
 - A view family with a registry (`tool-view/`, `attachment-view/`) has one file per view and a `…-view-for.ts` registry,
   the only importer of the views from outside the family. Inside a family, a `-view.ts`
   file produces that family's view.

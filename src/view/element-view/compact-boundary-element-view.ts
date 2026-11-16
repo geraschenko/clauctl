@@ -1,21 +1,14 @@
 import type { CompactBoundaryElement } from "../element/index.ts";
 import { formatTokens, oneLineClip } from "../style/index.ts";
-import type { ShownLevel } from "./expansion-level.ts";
-import {
-  type PresentationContext,
-  singleLineRendering,
-  type ElementRendering,
-} from "./element-rendering.ts";
+import type { PresentationContext } from "./presentation-context.ts";
 
 /** `context compacted (a → b tokens, auto)`, each part where known, as
- *  one line at every level; coalesced declines to one-line. */
-export function renderCompactBoundary(
+ *  one line at every level. */
+export function compactBoundaryLines(
   element: CompactBoundaryElement,
-  level: ShownLevel,
   context: PresentationContext,
-): ElementRendering {
-  const line = oneLineClip(compactBoundaryText(element), context.width);
-  return singleLineRendering(line, level);
+): readonly string[] {
+  return [oneLineClip(compactBoundaryText(element), context.width)];
 }
 
 function compactBoundaryText({

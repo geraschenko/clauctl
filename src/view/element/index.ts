@@ -9,7 +9,9 @@ export {
   type HookOutputElement,
   type InterruptMarkerElement,
   type OtherElement,
+  type AssistantElement,
   type ThinkingElement,
+  type ThinkingTime,
   type ToolElement,
   type ToolResult,
   type ToolResultElement,
@@ -20,9 +22,11 @@ export {
   attachmentElement,
   entryElements,
   type StreamFacts,
+  toolElementWithoutApiMessage,
   UNKNOWN_TOOL_CALL,
   userMessageElements,
 } from "./element-builders.ts";
+export { withoutBlankText } from "./without-blank-text.ts";
 export {
   type AttachmentContent,
   type EntryContent,
@@ -30,21 +34,17 @@ export {
   userContent,
 } from "./entry-content.ts";
 export {
-  type RenderAssistant,
-  type RenderBlock,
-  type StopReason,
-} from "./render-types.ts";
-export {
   beginMessage,
   foldStreamEvent,
-  renderAssistant,
   type StreamingMessage,
+  withoutBlock,
+} from "./streaming-message.ts";
+export {
   userText,
   type UserTurnPart,
   userTurnParts,
   userTurnPartsFromText,
-  withoutBlock,
-} from "./sdk-render.ts";
+} from "./user-turn-parts.ts";
 export { toolResultContentText } from "./tool-result-content-text.ts";
 export {
   toolResultContent,

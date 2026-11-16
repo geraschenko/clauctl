@@ -64,7 +64,7 @@ function rowMessage(
       markdownTheme: undefined,
       hyperlinks: false,
     })
-    .elementRenderings.flatMap((rendering) => rendering.lines);
+    .elementLines.flat();
   return [`${labelPrefix}${first}`, ...rest];
 }
 
@@ -90,6 +90,12 @@ export function treeLines(
   /** Every id → its nearest visible strict ancestor (null = none). */
   const visibleAncestorOf = new Map<TreeNodeStr, TreeNodeStr | null>();
   const visible = new Set<TreeNodeStr>();
+  /** Every id → the last shown thought block's message id on its parent
+   *  chain, through this id (`markContinuedThinking`). */
+  const lastThoughtMessageIdThrough = new Map<
+    TreeNodeStr,
+    string | undefined
+  >();
   const rows: DagRow[] = [];
   for (const [id, parent] of parentMap) {
     let visibleAncestor: TreeNodeStr | null = null;
@@ -110,11 +116,29 @@ export function treeLines(
     });
     const callOf = (toolCallId: string): ToolCall | undefined =>
       toolCalls.get(toolCallId);
+    const lastThoughtMessageId =
+      parent === null ? undefined : lastThoughtMessageIdThrough.get(parent);
     const row =
-      entryRow(entry, thinkingSeconds, callOf, options.levelOf) ??
+      entryRow(
+        entry,
+        thinkingSeconds,
+        callOf,
+        options.levelOf,
+        lastThoughtMessageId,
+      ) ??
       (id === currentLeafId
-        ? entryRow(entry, thinkingSeconds, callOf, LEAF_LEVEL_OF)
+        ? entryRow(
+            entry,
+            thinkingSeconds,
+            callOf,
+            LEAF_LEVEL_OF,
+            lastThoughtMessageId,
+          )
         : undefined);
+    lastThoughtMessageIdThrough.set(
+      id,
+      row === undefined ? lastThoughtMessageId : row.lastThoughtMessageId,
+    );
     if (row === undefined) {
       continue;
     }
