@@ -39,41 +39,37 @@ import type { PresentationPolicy } from "../../view/presentation-policy/index.ts
 import type { UUID } from "node:crypto";
 import { type Component, Container } from "@earendil-works/pi-tui";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { UserTextKind } from "../../core/session/entry-predicates.ts";
 import type { SessionEntry } from "../../core/session/file.ts";
-import type { HookOutput } from "../../core/session/hook-output.ts";
 import { AssistantMessageComponent } from "../components/assistant-message.ts";
+import { ElementComponent } from "../components/element.ts";
 import { PendingBoundaryComponent } from "../components/pending-boundary.ts";
 import { ToolExecutionComponent } from "../components/tool-execution.ts";
-import { isOutputPart, UserTurnComponent } from "../components/user-turn.ts";
 import {
-  attachmentElement,
-  type Element,
-  type UserTurnPart,
-  entryContent,
-  type EntryContent,
+  commandOutputElements,
+  UserTurnComponent,
+} from "../components/user-turn.ts";
+import {
   type AssistantElement,
+  entryApiMessage,
+  isAssistantElement,
+  type Element,
   type ToolElement,
-  type ToolResult,
+  type UserTurnPartElement,
 } from "../../view/element/index.ts";
-import {
-  type ElementKind,
-  elementLevel,
-  type ExpansionLevel,
-  outputText,
+import type {
+  ElementKind,
+  ExpansionLevel,
 } from "../../view/element-view/index.ts";
+import { queuedCommandSourceUuid } from "../../core/session/file.ts";
+import { timestampMs } from "../../core/session/record-time.ts";
 import { bannerComponent, type Banner } from "./banner.ts";
 import { spacedComponent } from "../components/spacing.ts";
-import { CompactSummaryComponent, compactBanner } from "./compact-summary.ts";
 import { keyHint } from "../keybindings.ts";
-import { AttachmentComponent } from "../components/attachment.ts";
 import { type MessageStream, MessageStreams } from "./message-streams.ts";
 import { systemBanner } from "./system-banner.ts";
 import { TranscriptElements } from "./transcript-elements.ts";
 import {
   type AssistantFrame,
-  entryAssistantFrame,
-  entryUserFrame,
   messageAssistantFrame,
   messageUserFrame,
   type UserFrame,
@@ -81,6 +77,7 @@ import {
 import { TranscriptItems, type ItemPart } from "./transcript-items.ts";
 import {
   type AssistantItem,
+  type ElementItem,
   type ToolItem,
   type TranscriptItem,
   type UserTurnItem,
@@ -88,9 +85,19 @@ import {
 import {
   transcriptLevel,
   transcriptShows,
-  userTurnExpansionLevels,
   type TranscriptToggles,
 } from "./transcript-levels.ts";
+
+/** The fields `placeElements` keys and stamps by, from a frame or an
+ *  entry. */
+interface PlacedMessage {
+  readonly uuid: UUID | undefined;
+  readonly parentToolUseId: string | null;
+  readonly timestampMs: number | undefined;
+  /** An assistant message's API message id, which owns its stream
+   *  (`MessageStreams.finalizeBlock`); undefined for any other message. */
+  readonly messageId: string | undefined;
+}
 
 export class Transcript {
   private readonly container: Container;
@@ -108,9 +115,10 @@ export class Transcript {
   );
   /** Every assistant component, for the toggles' `levelOf`. */
   private readonly assistantComponents: AssistantMessageComponent[] = [];
-  /** Uuids whose visible content is on screen: a top-level item, a
-   *  command-output attachment, or hook context under its tool. A prompt's entry keys the run's last
-   *  member; a steer's attachment keys its `source_uuid`. */
+  /** Uuids whose visible content is on screen: a top-level item, output
+   *  attached under its command, or a hook output under its tool. A
+   *  prompt's entry keys the run's last member; a steer's attachment keys
+   *  its `source_uuid`. */
   private readonly renderedUuids = new Set<UUID>();
   /** Replacement lookup for `replaceItem` and the parent lookup of a
    *  command-output entry (`parentUserTurnItem`), whose command may have
@@ -122,7 +130,6 @@ export class Transcript {
     showThinking: false,
     compactSummaryExpanded: false,
   };
-  private readonly compactSummaries: CompactSummaryComponent[] = [];
   /** The last boundary frame's anchor, until the next top-level user
    *  frame (see file comment). */
   private expectedSummaryUuid: UUID | undefined;
@@ -153,9 +160,9 @@ export class Transcript {
    * it owns (API message id) or renders whole; a user message renders as
    * the compact summary its boundary frame announced, else its turn (prompt
    * text, slash command) unless the CLI marked it a replay (command
-   * output), then resolves tool results (unknown toolCallId → dropped;
-   * parent_tool_use_id-routed content renders nested under the owning
-   * component). The CLI never echoes a prompt; the daemon's dequeue echo
+   * output), then resolves tool results (an unknown toolCallId's result
+   * is its own item; parent_tool_use_id-routed content renders nested
+   * under the owning component). The CLI never echoes a prompt; the daemon's dequeue echo
    * is that message. Query-side: the items land in the pending part.
    */
   append(message: SDKMessage): void {
@@ -185,11 +192,13 @@ export class Transcript {
         break;
       case "assistant": {
         const frame = messageAssistantFrame(message);
-        this.appendAssistant(
+        // Its thinking counts from the previous stamp, so its elements
+        // come before its own stamp (`placeElements`).
+        const elements = this.transcriptElements.pendingFrameElements(
+          message.message,
           frame,
-          part,
-          this.transcriptElements.pendingFrameElements(frame),
         );
+        this.placeElements(frame, elements, part, undefined);
         break;
       }
       case "user":
@@ -267,9 +276,6 @@ export class Transcript {
     if (isTopLevel && this.renderedUuids.has(frame.uuid)) {
       return; // the entry rendered this message
     }
-    if (isTopLevel) {
-      this.transcriptElements.stamp(frame.timestampMs);
-    }
     // A top-level item is keyed by the message; a stream's item never is.
     const uuid = isTopLevel ? frame.uuid : undefined;
     const item = this.attachAssistant(
@@ -315,46 +321,40 @@ export class Transcript {
     message: Extract<SDKMessage, { type: "user" }>,
     part: ItemPart,
   ): void {
-    const frame = messageUserFrame(message);
+    const frame = messageUserFrame(message, this.callOf);
     const expectedSummaryUuid = this.expectedSummaryUuid;
     if (frame.parentToolUseId !== null) {
-      this.appendUser(frame, part, undefined);
+      this.appendUser(frame, part);
       return;
     }
     this.expectedSummaryUuid = undefined;
     if (frame.uuid !== undefined && frame.uuid === expectedSummaryUuid) {
-      this.transcriptElements.stamp(frame.timestampMs);
       // The summary's user message carries its text as a plain string.
-      if (typeof message.message.content === "string") {
-        this.renderCompactSummary(message.message.content, frame.uuid, part);
-      }
-      this.rebuild();
+      const text = message.message.content;
+      this.placeElements(
+        { ...frame, messageId: undefined },
+        typeof text === "string" ? [{ kind: "compactSummary", text }] : [],
+        part,
+        undefined,
+      );
       return;
     }
-    this.appendUser(frame, part, this.lastUserTurnItem());
+    this.appendUser(frame, part);
   }
 
-  /** `outputTarget`: see `addUserTurn`. A subagent's user frames (its task
-   *  prompt) are not this conversation's turns; only their tool results
-   *  land here. */
-  private appendUser(
-    frame: UserFrame,
-    part: ItemPart,
-    outputTarget: UserTurnItem | undefined,
-  ): void {
-    if (frame.parentToolUseId === null) {
-      this.transcriptElements.stamp(frame.timestampMs);
-      this.addUserContent(
-        frame.interruptMarker,
-        frame.parts,
-        frame.textKind,
-        frame.uuid,
-        part,
-        outputTarget,
-      );
-    }
-    this.applyToolResults(frame.results);
-    this.rebuild();
+  /** A query user frame has no output target: its command output stands
+   *  alone until its entry resolves (`moveOutputUnderCommand`). A
+   *  subagent's user frames (its task prompt) are not this conversation's
+   *  turns; only their tool results land here. */
+  private appendUser(frame: UserFrame, part: ItemPart): void {
+    this.placeElements(
+      { ...frame, messageId: undefined },
+      frame.parentToolUseId === null
+        ? frame.elements
+        : frame.elements.filter((element) => element.kind === "toolResult"),
+      part,
+      undefined,
+    );
   }
 
   /** Forget the old conversation: it is no longer this surface's
@@ -363,7 +363,6 @@ export class Transcript {
     this.transcriptItems.clear();
     this.messageStreams.clear();
     this.assistantComponents.length = 0;
-    this.compactSummaries.length = 0;
     this.renderedUuids.clear();
     this.itemsByUuid.clear();
     this.expectedSummaryUuid = undefined;
@@ -379,28 +378,45 @@ export class Transcript {
     // they render nothing. commands_changed is a caller side effect.
     // Other subtypes (session_state_changed, hook and task lifecycle, …)
     // are operational chatter with no transcript content.
+    const placedMessage: PlacedMessage = {
+      uuid: message.uuid,
+      parentToolUseId: null,
+      timestampMs: undefined,
+      messageId: undefined,
+    };
     if (message.subtype === "local_command_output") {
-      // Steered `!` output: the CLI's own rendering (embedded ANSI
-      // passes through the ⤷ block), attached to the preceding command.
-      if (this.firstRender(message.uuid)) {
-        this.addUserTurn(
-          [{ kind: "slashCommandOutput", text: message.content }],
-          "injected",
-          message.uuid,
-          part,
-          this.lastUserTurnItem(),
-        );
-      }
+      // A local slash command's output: the CLI's own rendering
+      // (embedded ANSI passes through the ⤷ block). It joins its command once its entry
+      // resolves (`moveOutputUnderCommand`).
+      this.placeElements(
+        placedMessage,
+        [
+          {
+            kind: "userTurnPart",
+            part: { kind: "slashCommandOutput", text: message.content },
+            textKind: "injected",
+          },
+        ],
+        part,
+        undefined,
+      );
     } else if (message.subtype === "compact_boundary") {
       const anchorUuid =
         message.compact_metadata.preserved_messages?.anchor_uuid;
       this.expectedSummaryUuid =
         anchorUuid === message.uuid ? undefined : anchorUuid;
-      this.addCompactBoundary(
-        message.compact_metadata.pre_tokens,
-        message.compact_metadata.post_tokens,
-        message.uuid,
+      this.placeElements(
+        placedMessage,
+        [
+          {
+            kind: "compactBoundary",
+            trigger: message.compact_metadata.trigger,
+            preTokens: message.compact_metadata.pre_tokens,
+            postTokens: message.compact_metadata.post_tokens,
+          },
+        ],
         part,
+        undefined,
       );
     } else {
       const banner = systemBanner(message);
@@ -410,102 +426,156 @@ export class Transcript {
     }
   }
 
-  private addCompactBoundary(
-    preTokens: number | undefined,
-    postTokens: number | undefined,
-    uuid: UUID | undefined,
+  /**
+   * Turns one message's elements (a query frame's or an entry's) into
+   * transcript items, routing each by kind:
+   * - thinking, assistantText, tool: one assistant item (`appendAssistant`),
+   *   which adds a tool item per tool;
+   * - userTurnPart: one user-turn item, or, when all are a command's
+   *   output, under `outputTarget`'s command when it takes them;
+   * - toolResult: onto its tool item; with none, its own item;
+   * - hookOutput: onto its call's tool item; with none, its own item;
+   * - every other kind: its own `ElementItem`.
+   * The uuid check (`renderedUuids`) is made once, before placing, and
+   * gates only what would appear twice: new items and attached output.
+   * Results onto known tools always apply (an entry carries results its
+   * frame lacked). The uuid is claimed when anything is added or
+   * attached. A top-level message stamps its time, after its elements
+   * were built (a pending frame's thinking counts to it).
+   */
+  private placeElements(
+    placedMessage: PlacedMessage,
+    elements: readonly Element[],
     part: ItemPart,
+    outputTarget: UserTurnItem | undefined,
   ): void {
-    if (this.firstRender(uuid)) {
-      this.addPlain(
-        spacedComponent(
-          bannerComponent({ text: compactBanner(preTokens, postTokens) }),
-        ),
-        uuid,
+    const { uuid, parentToolUseId, messageId } = placedMessage;
+    const isTopLevel = parentToolUseId === null;
+    const isFirstArrival = uuid === undefined || !this.renderedUuids.has(uuid);
+    // A top-level item is keyed by the message; a nested one never is.
+    const itemUuid = isTopLevel ? uuid : undefined;
+    const assistantElements: AssistantElement[] = [];
+    const partElements: UserTurnPartElement[] = [];
+    const ownElements: Element[] = [];
+    let isClaimed = false;
+    for (const element of elements) {
+      switch (element.kind) {
+        case "thinking":
+        case "assistantText":
+        case "tool":
+          assistantElements.push(element);
+          break;
+        case "userTurnPart":
+          partElements.push(element);
+          break;
+        case "toolResult": {
+          const tool = this.transcriptItems.tool(element.result.toolUseId);
+          if (tool !== undefined) {
+            tool.updateResult(element.result);
+          } else {
+            ownElements.push(element);
+          }
+          break;
+        }
+        case "hookOutput": {
+          // Only a call hook event's output has a call (CALL_HOOK_EVENTS,
+          // kept by tests/sdk/hook-events/timeline.ts), and only a seen
+          // call has a tool item.
+          const tool =
+            element.call === undefined
+              ? undefined
+              : this.transcriptItems.tool(element.hookOutput.toolUseId);
+          if (tool === undefined) {
+            ownElements.push(element);
+          } else if (isFirstArrival) {
+            tool.addHookOutput(element.hookOutput);
+            isClaimed = true;
+          }
+          break;
+        }
+        case "interruptMarker":
+        case "attachment":
+        case "compactBoundary":
+        case "compactSummary":
+        case "other":
+        case "control":
+          ownElements.push(element);
+          break;
+      }
+    }
+    if (isTopLevel) {
+      this.transcriptElements.stamp(placedMessage.timestampMs);
+    }
+    // An assistant message goes to appendAssistant even with no elements
+    // left (all suppressed): its block must still leave its stream.
+    if (uuid !== undefined && messageId !== undefined) {
+      this.appendAssistant(
+        {
+          uuid,
+          parentToolUseId,
+          timestampMs: placedMessage.timestampMs,
+          messageId,
+        },
         part,
+        assistantElements,
       );
     }
-  }
-
-  /** The interrupt marker as a banner when there is one, else the user
-   *  turn of `parts`; claims `key` (`firstRender`) for a marker always,
-   *  for parts only when there are any. */
-  private addUserContent(
-    marker: string | undefined,
-    parts: readonly UserTurnPart[],
-    textKind: UserTextKind,
-    key: UUID | undefined,
-    part: ItemPart,
-    outputTarget: UserTurnItem | undefined,
-  ): void {
-    if (marker !== undefined) {
-      if (this.firstRender(key)) {
-        this.addPlain(
-          spacedComponent(bannerComponent({ text: marker })),
-          key,
-          part,
-        );
+    if (isFirstArrival) {
+      isClaimed =
+        this.placeUserTurn(partElements, itemUuid, part, outputTarget) ||
+        isClaimed;
+      for (const element of ownElements) {
+        const item: ElementItem = {
+          kind: "element",
+          uuid: itemUuid,
+          component: new ElementComponent(element, this.levelOf),
+        };
+        this.transcriptItems.insert(item, parentToolUseId, part);
+        isClaimed = true;
       }
-    } else if (parts.length > 0 && this.firstRender(key)) {
-      this.addUserTurn(parts, textKind, key, part, outputTarget);
     }
+    if (isClaimed && uuid !== undefined) {
+      this.renderedUuids.add(uuid);
+    }
+    this.rebuild();
   }
 
-  /** Tool results onto their tool components (unknown toolCallId →
-   *  dropped). */
-  private applyToolResults(results: readonly ToolResult[]): void {
-    for (const result of results) {
-      this.transcriptItems.tool(result.toolUseId)?.updateResult(result);
-    }
-  }
-
-  /** One user-turn item for `parts` under `uuid`. Parts that are all
-   *  output (a command's stdout arrives as its own message) attach to
-   *  `outputTarget` when it has a command to hold them, else render as a
-   *  standalone output turn. */
-  private addUserTurn(
-    parts: readonly UserTurnPart[],
-    textKind: UserTextKind,
+  /** One user-turn item for `partElements`; parts that are all a
+   *  command's output go under `outputTarget`'s command when it takes
+   *  them, else stand alone. False when it placed nothing. */
+  private placeUserTurn(
+    partElements: readonly UserTurnPartElement[],
     uuid: UUID | undefined,
     part: ItemPart,
     outputTarget: UserTurnItem | undefined,
-  ): void {
-    if (parts.every(isOutputPart)) {
-      const outputParts = parts
-        .filter(isOutputPart)
-        .filter((outputPart) => outputText(outputPart) !== undefined);
-      if (outputParts.length === 0) {
-        return;
+  ): boolean {
+    if (partElements.length === 0) {
+      return false;
+    }
+    const outputElements = commandOutputElements(partElements);
+    if (outputElements !== undefined) {
+      if (outputElements.length === 0) {
+        return false;
       }
-      if (outputTarget?.component.attachOutput(outputParts) === true) {
-        this.rebuild();
-        return;
+      if (outputTarget?.component.attachOutput(outputElements) === true) {
+        return true;
       }
     }
-    const component = new UserTurnComponent(
-      parts,
-      textKind,
-      userTurnExpansionLevels(this.presentationPolicy, this.transcriptToggles),
-    );
-    const item: UserTurnItem = { kind: "userTurn", uuid, component };
-    this.addItem(item, part);
+    const item: UserTurnItem = {
+      kind: "userTurn",
+      uuid,
+      component: new UserTurnComponent(partElements, this.levelOf),
+    };
+    this.transcriptItems.insert(item, null, part);
     if (uuid !== undefined) {
       this.itemsByUuid.set(uuid, item);
     }
-  }
-
-  /** The output target of a query-side output frame, which carries no
-   *  parent: the last item other than an attachment, when it is a user
-   *  turn. */
-  private lastUserTurnItem(): UserTurnItem | undefined {
-    const last = this.transcriptItems
-      .topLevelItems()
-      .findLast((item) => item.kind !== "attachment");
-    return last?.kind === "userTurn" ? last : undefined;
+    return true;
   }
 
   /** The output target of an entry: the user turn its `parentUuid` names
-   *  (the command it answers), wherever that item now is. */
+   *  (the command it answers, tests/sdk/slash-command-output.test.ts),
+   *  wherever that item now is. */
   private parentUserTurnItem(entry: SessionEntry): UserTurnItem | undefined {
     const parent =
       entry.parentUuid === undefined || entry.parentUuid === null
@@ -514,118 +584,39 @@ export class Transcript {
     return parent?.kind === "userTurn" ? parent : undefined;
   }
 
-  private renderCompactSummary(text: string, uuid: UUID, part: ItemPart): void {
-    if (this.firstRender(uuid)) {
-      const component = new CompactSummaryComponent(text);
-      component.setExpansionLevel(
-        transcriptLevel(
-          { kind: "compactSummary" },
-          this.presentationPolicy,
-          this.transcriptToggles,
-        ),
-      );
-      this.compactSummaries.push(component);
-      this.addPlain(component, uuid, part);
-    }
-  }
+  /** A tool item's call, for elements built outside a tool. */
+  private readonly callOf = (toolCallId: string) =>
+    this.transcriptItems.tool(toolCallId)?.call;
 
   /**
-   * Render one session entry as `append` renders its query message, from
-   * its `entryContent`: a hook context renders under the tool it names
-   * (docs/specs/permission-amend-allow.md, Transcript display), any other
-   * attachment or hook output as its own item at its level; a steered prompt's
-   * `queued_command` attachment is keyed by the prompt's own uuid.
-   * File-side:
-   * the items land in the resolved part, so the caller delivers an entry
-   * only once its uuid resolved (`resolve`, the history rebuild).
+   * Render one session entry as `append` renders its query message, through
+   * `placeElements`: a hook output under the tool it names, a command's
+   * output under the command its `parentUuid` names; a steered prompt's
+   * `queued_command` attachment is keyed by the prompt's own uuid
+   * (`queuedCommandSourceUuid`, kept by tests/sdk/
+   * stream-classification.test.ts). File-side: the items land in the
+   * resolved part, so the caller delivers an entry only once its uuid
+   * resolved (`resolve`, the history rebuild).
    */
   appendEntry(entry: SessionEntry): void {
     this.transcriptElements.trackEntry(entry);
     if (!transcriptShows(entry)) {
       return;
     }
-    const part = "resolved";
-    const content = entryContent(entry);
-    switch (content.kind) {
-      case "compactBoundary":
-        this.addCompactBoundary(
-          content.preTokens,
-          content.postTokens,
-          entry.uuid,
-          part,
-        );
-        return;
-      case "compactSummary":
-        if (entry.uuid !== undefined) {
-          this.renderCompactSummary(content.text, entry.uuid, part);
-        }
-        return;
-      case "attachment": {
-        const element = attachmentElement(
-          content,
-          (id) => this.transcriptItems.tool(id)?.call,
-        );
-        if (
-          element.kind === "hookOutput" &&
-          element.hookOutput.detail.kind === "context"
-        ) {
-          this.attachHookContext(element.hookOutput, entry.uuid);
-          return;
-        }
-        if (!this.firstRender(entry.uuid)) {
-          return;
-        }
-        this.addItem(
-          {
-            kind: "attachment",
-            uuid: entry.uuid,
-            component: new AttachmentComponent(
-              element,
-              this.attachmentLevel(element),
-            ),
-          },
-          part,
-        );
-        return;
-      }
-      case "userTurn":
-      case "toolResults":
-        this.appendUser(
-          entryUserFrame(entry, content),
-          part,
-          this.parentUserTurnItem(entry),
-        );
-        return;
-      case "assistant": {
-        const frame = entryAssistantFrame(entry, content);
-        if (frame !== undefined) {
-          this.appendAssistant(
-            frame,
-            part,
-            this.transcriptElements.entryFrameElements(
-              frame.betaMessage,
-              entry,
-            ),
-          );
-        }
-        return;
-      }
-      case "other":
-        return;
-    }
-  }
-
-  /** The hook's context under the tool it names (dropped when that tool
-   *  is unknown); claims `uuid` (`firstRender`). */
-  private attachHookContext(
-    hookOutput: HookOutput,
-    uuid: UUID | undefined,
-  ): void {
-    const tool = this.transcriptItems.tool(hookOutput.toolUseId);
-    if (tool !== undefined && this.firstRender(uuid)) {
-      tool.addHookOutput(hookOutput);
-      this.rebuild();
-    }
+    const elements = this.transcriptElements.entryElements(entry, this.callOf);
+    const placedMessage: PlacedMessage = {
+      uuid: queuedCommandSourceUuid(entry) ?? entry.uuid,
+      parentToolUseId: null,
+      timestampMs: timestampMs(entry.timestamp),
+      messageId:
+        entry.type === "assistant" ? entryApiMessage(entry)?.id : undefined,
+    };
+    this.placeElements(
+      placedMessage,
+      elements,
+      "resolved",
+      this.parentUserTurnItem(entry),
+    );
   }
 
   /**
@@ -660,68 +651,117 @@ export class Transcript {
 
   /** Re-render `item`, the frame's rendering of `entry`'s uuid, from the
    *  entry: what the file records can differ from what the stream carried.
-   *  No-op for an assistant item whose entry is not an assistant message. */
+   *  An entry that is a command's output moves under its command
+   *  (`moveOutputUnderCommand`), whatever item the frame rendered. Else a
+   *  user turn's entry (a dequeue echo's merged text, a steer's
+   *  attachment) replaces the turn's parts when it has any, and an
+   *  assistant entry replaces the assistant elements (a frame carries
+   *  `stop_reason: null`, its entry the final value). An entry's results
+   *  go onto their tools. */
   private replaceItem(
     item: AssistantItem | UserTurnItem,
     entry: SessionEntry,
   ): void {
-    const content = entryContent(entry);
-    if (item.kind === "userTurn") {
-      this.replaceUserTurn(item, content);
-    } else if (content.kind === "assistant") {
-      // An assistant frame carries `stop_reason: null`; its entry the
-      // final value.
-      const elements = this.transcriptElements.entryFrameElements(
-        content.betaMessage,
-        entry,
-      );
-      item.component.updateContent(elements);
-      for (const element of elements) {
-        if (element.kind === "tool" && element.apiMessageFacts !== undefined) {
-          this.transcriptItems
-            .tool(element.toolCallId)
-            ?.updateApiMessageFacts(element.apiMessageFacts);
+    const elements = this.transcriptElements.entryElements(entry, this.callOf);
+    this.transcriptElements.stamp(timestampMs(entry.timestamp));
+    const partElements = elements.filter(
+      (element) => element.kind === "userTurnPart",
+    );
+    if (!this.moveOutputUnderCommand(item, partElements, entry)) {
+      switch (item.kind) {
+        case "userTurn":
+          if (partElements.length > 0) {
+            item.component.updateContent(partElements);
+          }
+          break;
+        case "assistant": {
+          const assistantElements = elements.filter(isAssistantElement);
+          if (assistantElements.length > 0) {
+            item.component.updateContent(assistantElements);
+          }
+          break;
         }
       }
-      this.rebuild();
     }
-  }
-
-  /** A user turn's entry is the file's record of the dequeue echo (a merged
-   *  run's joined text, a steer's attachment) and carries the tool results
-   *  only the file has. */
-  private replaceUserTurn(item: UserTurnItem, content: EntryContent): void {
-    if (content.kind === "userTurn" && content.parts.length > 0) {
-      item.component.updateContent(content.parts);
-    }
-    if (content.kind === "userTurn" || content.kind === "toolResults") {
-      this.applyToolResults(content.results);
+    for (const element of elements) {
+      switch (element.kind) {
+        case "toolResult":
+          this.transcriptItems
+            .tool(element.result.toolUseId)
+            ?.updateResult(element.result);
+          break;
+        case "tool":
+          if (element.apiMessageFacts !== undefined) {
+            this.transcriptItems
+              .tool(element.toolCallId)
+              ?.updateApiMessageFacts(element.apiMessageFacts);
+          }
+          break;
+        case "thinking":
+        case "assistantText":
+        case "hookOutput":
+        case "userTurnPart":
+        case "interruptMarker":
+        case "attachment":
+        case "compactBoundary":
+        case "compactSummary":
+        case "other":
+        case "control":
+          break;
+      }
     }
     this.rebuild();
   }
 
-  /** True when `uuid`'s content is not yet on screen, claiming it; an
-   *  absent uuid has nothing to claim and always renders. */
-  private firstRender(uuid: UUID | undefined): boolean {
-    if (uuid === undefined) {
-      return true;
-    }
-    if (this.renderedUuids.has(uuid)) {
+  /** A query output frame's item, once its entry names its command
+   *  (`parentUuid`), moves under that command when it takes the output;
+   *  true when moved. The live frame shares its entry's uuid, so `resolve`
+   *  finds the item; it is an assistant frame for a local slash command
+   *  (tests/sdk/slash-command-output.test.ts). */
+  private moveOutputUnderCommand(
+    item: AssistantItem | UserTurnItem,
+    partElements: readonly UserTurnPartElement[],
+    entry: SessionEntry,
+  ): boolean {
+    const outputElements = commandOutputElements(partElements);
+    const command = this.parentUserTurnItem(entry);
+    if (
+      outputElements === undefined ||
+      outputElements.length === 0 ||
+      command === undefined ||
+      command === item ||
+      !command.component.attachOutput(outputElements)
+    ) {
       return false;
     }
-    this.renderedUuids.add(uuid);
+    this.removeItem(item);
     return true;
+  }
+
+  /** Take an item off the transcript, with what tracks it. */
+  private removeItem(item: AssistantItem | UserTurnItem): void {
+    switch (item.kind) {
+      case "assistant": {
+        const componentIndex = this.assistantComponents.indexOf(item.component);
+        if (componentIndex !== -1) {
+          this.assistantComponents.splice(componentIndex, 1);
+        }
+        break;
+      }
+      case "userTurn":
+        break;
+    }
+    this.transcriptItems.remove(item);
+    if (item.uuid !== undefined) {
+      this.itemsByUuid.delete(item.uuid);
+    }
   }
 
   /** Drop a closed stream's component and item. The banners the item
    *  held back resolve once it is gone (`TranscriptItems`: the pending
    *  part never starts with an unkeyed item). */
   private discardStream(stream: MessageStream): void {
-    const componentIndex = this.assistantComponents.indexOf(stream.component);
-    if (componentIndex !== -1) {
-      this.assistantComponents.splice(componentIndex, 1);
-    }
-    this.transcriptItems.remove(stream.item);
+    this.removeItem(stream.item);
     this.rebuild();
   }
 
@@ -737,17 +777,6 @@ export class Transcript {
       toolsExpanded: expanded,
     };
     this.applyLevelOf();
-    this.applyAttachmentLevels();
-    const turnExpansionLevels = userTurnExpansionLevels(
-      this.presentationPolicy,
-      this.transcriptToggles,
-    );
-    for (const item of this.transcriptItems.topLevelItems()) {
-      if (item.kind === "userTurn") {
-        item.component.setExpansionLevels(turnExpansionLevels);
-      }
-    }
-    this.rebuild();
   }
 
   setCompactSummaryExpanded(expanded: boolean): void {
@@ -756,22 +785,11 @@ export class Transcript {
       compactSummaryExpanded: expanded,
     };
     this.applyLevelOf();
-    const level = transcriptLevel(
-      { kind: "compactSummary" },
-      this.presentationPolicy,
-      this.transcriptToggles,
-    );
-    for (const component of this.compactSummaries) {
-      component.setExpansionLevel(level);
-    }
-    this.rebuild();
   }
 
   setShowThinking(show: boolean): void {
     this.transcriptToggles = { ...this.transcriptToggles, showThinking: show };
     this.applyLevelOf(); // read-only tools coalesce only with thinking hidden
-    this.applyAttachmentLevels();
-    this.rebuild();
   }
 
   /** The level of each element kind under the policy and toggles: one
@@ -782,18 +800,8 @@ export class Transcript {
       transcriptLevel(elementKind, presentationPolicy, transcriptToggles);
   }
 
-  private attachmentLevel(element: Element): ExpansionLevel {
-    return elementLevel(element, (elementKind) =>
-      transcriptLevel(
-        elementKind,
-        this.presentationPolicy,
-        this.transcriptToggles,
-      ),
-    );
-  }
-
-  /** The toggles' new `levelOf`, handed to every assistant and tool
-   *  component. */
+  /** The toggles' new `levelOf`, handed to every component that levels
+   *  its elements. */
   private applyLevelOf(): void {
     this.levelOf = this.transcriptLevelOf();
     for (const component of this.assistantComponents) {
@@ -802,16 +810,19 @@ export class Transcript {
     for (const tool of this.transcriptItems.tools()) {
       tool.setLevelOf(this.levelOf);
     }
-  }
-
-  private applyAttachmentLevels(): void {
-    for (const item of this.transcriptItems.topLevelItems()) {
-      if (item.kind === "attachment") {
-        item.component.setExpansionLevel(
-          this.attachmentLevel(item.component.element),
-        );
+    for (const item of this.transcriptItems.allItems()) {
+      switch (item.kind) {
+        case "userTurn":
+        case "element":
+          item.component.setLevelOf(this.levelOf);
+          break;
+        case "assistant":
+        case "tool":
+        case "plain":
+          break;
       }
     }
+    this.rebuild();
   }
 
   /** A notice in transcript order (also the caller's banner surface, so

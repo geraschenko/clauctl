@@ -7,8 +7,7 @@
 
 import type { WebSearchOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import type { WebSearchInput } from "./generated.ts";
-import { stringArg } from "./args.ts";
-import { isRecord } from "../../../core/generated/util.ts";
+import { isRecord, stringField } from "../../../core/generated/util.ts";
 import { defaultToolView } from "./default-tool-view.ts";
 import {
   renderOneLine,
@@ -61,7 +60,7 @@ export const webSearchView: ToolLayoutView<WebSearchInput> = {
   clause: (_args, toolName, result) =>
     toolClause(toolName, result, usedToolPhrases(toolName)),
   render(args, level, context, result) {
-    const query = stringArg(args, "query");
+    const query = stringField(args, "query");
     const header =
       query === undefined
         ? { name: "Web Search" }

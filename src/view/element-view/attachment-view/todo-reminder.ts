@@ -1,9 +1,8 @@
 // `todo_reminder` / `task_reminder`: `{content: [...], itemCount: N}`.
 
-import { isRecord } from "../../../core/generated/util.ts";
+import { isRecord, numberField } from "../../../core/generated/util.ts";
 import type { AttachmentView } from "./attachment-view.ts";
 import { attachmentClause, wireTextLines } from "./default-attachment-view.ts";
-import { numberField } from "../../payload.ts";
 
 interface TodoReminderPayload {
   content?: unknown;

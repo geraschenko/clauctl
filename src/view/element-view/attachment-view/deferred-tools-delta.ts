@@ -1,8 +1,8 @@
 // `deferred_tools_delta`: `{addedNames[], removedNames[], …}`.
 
+import { stringList } from "../../../core/generated/util.ts";
 import type { AttachmentView } from "./attachment-view.ts";
 import { attachmentClause, wireTextLines } from "./default-attachment-view.ts";
-import { stringList } from "../../payload.ts";
 
 interface DeferredToolsDeltaPayload {
   addedNames?: unknown;

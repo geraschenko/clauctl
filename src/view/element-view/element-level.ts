@@ -1,12 +1,13 @@
+import type { HookOutput } from "../../core/session/hook-output.ts";
 import type { Element } from "../element/index.ts";
 import { abnormalStopReason } from "./abnormal-stop.ts";
 import { type ElementKind, userTurnPartElementKind } from "./element-kind.ts";
-import type { ExpansionLevel } from "./expansion-level.ts";
+import { EXPANSION_LEVELS, type ExpansionLevel } from "./expansion-level.ts";
 import { isAllowFeedback } from "./hook-output-block.ts";
 
 /** The element's level: `levelOf` of its policy key (elementKind), except
  *  that a hook output of a hidden call is hidden with it. A call absorbing
- *  allow feedback rises to at least collapsed (hidden stays hidden), as
+ *  allow feedback or a hook output whose own level isn't hidden rises to at least collapsed (hidden stays hidden), as
  *  does an element whose message stopped abnormally. Its result is
  *  `levelOf`'s (the call's, for a hidden call's hook output) or collapsed,
  *  so a `levelOf` with a narrower `Level` keeps it. */
@@ -23,9 +24,28 @@ export function elementLevel<Level extends ExpansionLevel>(
     }
   }
   const level = levelOf(elementKind(element));
-  return level !== "hidden" && risesToCollapsed(element)
+  return level !== "hidden" && risesToCollapsed(element, levelOf)
     ? atLeastCollapsed(level)
     : level;
+}
+
+/** An attached hook output's level: hidden with a hidden call; allow
+ *  feedback at its own level (the user's typed text shows in full);
+ *  otherwise the lower of its own level and `callLevel`, the level the
+ *  call shows at (risen, in the TUI). */
+export function attachedHookOutputLevel<Level extends ExpansionLevel>(
+  hookOutput: HookOutput,
+  callLevel: Level,
+  levelOf: (elementKind: ElementKind) => Level,
+): Level {
+  if (callLevel === "hidden") {
+    return callLevel;
+  }
+  const ownLevel = levelOf(hookOutputKind(hookOutput));
+  return isAllowFeedback(hookOutput) ||
+    EXPANSION_LEVELS.indexOf(ownLevel) <= EXPANSION_LEVELS.indexOf(callLevel)
+    ? ownLevel
+    : callLevel;
 }
 
 /** The element's policy key (a call or result: its call's `tool(name)`;
@@ -57,17 +77,25 @@ export function elementKind(element: Element): ElementKind {
     case "attachment":
       return { kind: "attachment", type: element.type };
     case "hookOutput":
-      return isAllowFeedback(element.hookOutput)
-        ? { kind: "allowFeedback" }
-        : {
-            kind: "hook",
-            event: element.hookOutput.hookEvent,
-            output: element.hookOutput.detail.kind,
-          };
+      return hookOutputKind(element.hookOutput);
   }
 }
 
-function risesToCollapsed(element: Element): boolean {
+/** A hook output's policy key: `allowFeedback` or `hook(event, output)`. */
+function hookOutputKind(hookOutput: HookOutput): ElementKind {
+  return isAllowFeedback(hookOutput)
+    ? { kind: "allowFeedback" }
+    : {
+        kind: "hook",
+        event: hookOutput.hookEvent,
+        output: hookOutput.detail.kind,
+      };
+}
+
+function risesToCollapsed<Level extends ExpansionLevel>(
+  element: Element,
+  levelOf: (elementKind: ElementKind) => Level,
+): boolean {
   switch (element.kind) {
     case "thinking":
     case "assistantText":
@@ -75,7 +103,11 @@ function risesToCollapsed(element: Element): boolean {
     case "tool":
       return (
         abnormalStopReason(element.apiMessageFacts) !== undefined ||
-        element.hookOutputs.some(isAllowFeedback)
+        element.hookOutputs.some(
+          (hookOutput) =>
+            isAllowFeedback(hookOutput) ||
+            levelOf(hookOutputKind(hookOutput)) !== "hidden",
+        )
       );
     case "hookOutput":
     case "toolResult":

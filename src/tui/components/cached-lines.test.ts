@@ -66,34 +66,41 @@ test("base: key elements compare with Object.is, not deep equality", () => {
 test("UserMessageComponent caches", () => {
   assertCachedRendering(
     new UserMessageComponent(
-      { kind: "prompt", text: "hello there" },
-      "expanded",
+      {
+        kind: "userTurnPart",
+        part: { kind: "prompt", text: "hello there" },
+        textKind: "prompt",
+      },
+      () => "expanded",
     ),
     80,
   );
 });
 
-test("UserCommandComponent caches; setOutput and setExpanded recompute", () => {
+test("UserCommandComponent caches; setOutput and setLevelOf recompute", () => {
   const component = new UserCommandComponent(
-    { kind: "slashCommand", command: "/compact", args: "" },
-    "prompt",
+    {
+      kind: "userTurnPart",
+      part: { kind: "slashCommand", command: "/compact", args: "" },
+      textKind: "prompt",
+    },
+    () => "collapsed",
   );
   assertCachedRendering(component, 80);
   const before = component.render(80);
   component.setOutput([
     {
-      kind: "slashCommandOutput",
-      text: "line 1\nline 2\nline 3\nline 4\nline 5",
+      kind: "userTurnPart",
+      part: {
+        kind: "slashCommandOutput",
+        text: "line 1\nline 2\nline 3\nline 4\nline 5",
+      },
+      textKind: "prompt",
     },
   ]);
   const withOutput = component.render(80);
   assert.notEqual(withOutput, before);
-  component.setExpansionLevels({
-    slashCommand: "expanded",
-    slashCommandOutput: "expanded",
-    bashInput: "expanded",
-    bashOutput: "expanded",
-  });
+  component.setLevelOf(() => "expanded");
   const expanded = component.render(80);
   assert.notEqual(expanded, withOutput);
   assert.ok(expanded.length > withOutput.length);
@@ -124,8 +131,12 @@ test("ToolExecutionComponent caches; updateResult recomputes", () => {
 /** A subagent transcript showing the prompt "child". */
 function nestedPrompt(): Component {
   const prompt = new UserMessageComponent(
-    { kind: "prompt", text: "child" },
-    "expanded",
+    {
+      kind: "userTurnPart",
+      part: { kind: "prompt", text: "child" },
+      textKind: "prompt",
+    },
+    () => "expanded",
   );
   return {
     render: (width) => spacedBlock(prompt.render(width)),
@@ -153,10 +164,20 @@ test("ToolExecutionComponent with a subagent transcript draws it live at expande
 
 test("cached local-command and subagent hints follow a rebinding", () => {
   const command = new UserCommandComponent(
-    { kind: "slashCommand", command: "/compact", args: "" },
-    "prompt",
+    {
+      kind: "userTurnPart",
+      part: { kind: "slashCommand", command: "/compact", args: "" },
+      textKind: "prompt",
+    },
+    () => "collapsed",
   );
-  command.setOutput([{ kind: "slashCommandOutput", text: "line 1\nline 2" }]);
+  command.setOutput([
+    {
+      kind: "userTurnPart",
+      part: { kind: "slashCommandOutput", text: "line 1\nline 2" },
+      textKind: "prompt",
+    },
+  ]);
   const agent = new ToolExecutionComponent(
     toolElementWithoutApiMessage(
       "t",

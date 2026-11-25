@@ -1,9 +1,8 @@
 // `skill_listing`: `{content, skillCount, isInitial, names[]}`.
 
-import { isRecord } from "../../../core/generated/util.ts";
+import { isRecord, numberField } from "../../../core/generated/util.ts";
 import type { AttachmentView } from "./attachment-view.ts";
 import { attachmentClause, wireTextLines } from "./default-attachment-view.ts";
-import { numberField } from "../../payload.ts";
 
 interface SkillListingPayload {
   skillCount?: number;

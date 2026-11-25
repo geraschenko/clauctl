@@ -48,15 +48,19 @@ function askText(
   options: MessageFormatOptions,
 ): string {
   const [header, ...body] = formatLines(
-    toolElementWithoutApiMessage(
-      request.toolUseId,
-      { name: request.toolName, input: request.input },
-      // The request carries no cwd, so paths are only `~`-abbreviated.
-      undefined,
-    ),
-    // Entries are formatted one-entry-per-line, so always use the
-    // collapsed version.
-    "collapsed",
+    {
+      element: toolElementWithoutApiMessage(
+        request.toolUseId,
+        { name: request.toolName, input: request.input },
+        // The request carries no cwd, so paths are only `~`-abbreviated.
+        undefined,
+      ),
+      // Entries are formatted one-entry-per-line, so always use the
+      // collapsed version.
+      level: "collapsed",
+      // A pending request's call has no hook outputs yet.
+      hookOutputs: [],
+    },
     options.width,
   );
   const suffix = taskId === undefined ? "" : ` (task ${taskId})`;

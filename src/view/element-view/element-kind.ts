@@ -20,7 +20,7 @@ export type ElementKind =
   | { readonly kind: "thinkingRedacted" }
   | { readonly kind: "compactSummary" }
   | { readonly kind: "compactBoundary" }
-  /** EntryContent's `other`: system entries besides the boundary,
+  /** An `other` element: system entries besides the boundary,
    *  unclassified entries. */
   | { readonly kind: "other" }
   /** Text of a user turn that is not a human prompt (isMeta text, task

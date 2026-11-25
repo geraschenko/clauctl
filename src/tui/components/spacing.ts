@@ -1,7 +1,9 @@
 // Spacing between transcript blocks: a block shown at collapsed or above
 // carries a blank line above and below (`spacedBlock`); placers only join
 // blocks (`joinBlocks`), so one-line and coalesced neighbours sit on
-// consecutive lines.
+// consecutive lines. The level alone decides: no element kind is spaced
+// at one-line; a kind that should stand apart takes collapsed in the
+// presentation policy.
 
 import type { Component } from "@earendil-works/pi-tui";
 

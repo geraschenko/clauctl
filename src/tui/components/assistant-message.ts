@@ -16,7 +16,7 @@ import type { MarkdownTheme } from "@earendil-works/pi-tui";
 import { withPromptZone } from "./prompt-zone.ts";
 import { joinBlocks, spacedBlock } from "./spacing.ts";
 import { CachedLinesComponent, Memo } from "./cached-lines.ts";
-import type { AssistantElement, Element } from "../../view/element/index.ts";
+import type { AssistantElement } from "../../view/element/index.ts";
 import {
   ANSI_STYLE,
   ASSISTANT_GLYPH,
@@ -27,7 +27,7 @@ import {
   type ElementKind,
   elementView,
   type ExpansionLevel,
-  type LinesLevel,
+  type LinesShownElement,
   type ShownElement,
   shownElements,
   markContinuedThinkingShown,
@@ -120,11 +120,7 @@ export class AssistantMessageComponent extends CachedLinesComponent {
           case "one-line":
             return [
               {
-                lines: this.elementLines(
-                  shownElement.element,
-                  "one-line",
-                  width,
-                ),
+                lines: this.elementLines(shownElement, width),
                 isSpaced: false,
               },
             ];
@@ -132,13 +128,7 @@ export class AssistantMessageComponent extends CachedLinesComponent {
           case "expanded":
             return [
               {
-                lines: spacedBlock(
-                  this.elementLines(
-                    shownElement.element,
-                    shownElement.level,
-                    width,
-                  ),
-                ),
+                lines: spacedBlock(this.elementLines(shownElement, width)),
                 isSpaced: true,
               },
             ];
@@ -186,12 +176,12 @@ export class AssistantMessageComponent extends CachedLinesComponent {
   /** An element's lines behind the output pad; `●` overlays the pad's
    *  first two columns on assistant text above one-line. */
   private elementLines(
-    element: Element,
-    level: LinesLevel,
+    shownElement: LinesShownElement,
     width: number,
   ): string[] {
+    const { element, level } = shownElement;
     const pad = this.outputPad;
-    const lines = elementView.render(element, level, {
+    const lines = elementView.render(shownElement, {
       style: ANSI_STYLE,
       width: width - pad,
       markdownTheme: this.markdownTheme,

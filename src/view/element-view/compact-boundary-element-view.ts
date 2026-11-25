@@ -3,12 +3,14 @@ import { formatTokens, oneLineClip } from "../style/index.ts";
 import type { PresentationContext } from "./presentation-context.ts";
 
 /** `context compacted (a → b tokens, auto)`, each part where known, as
- *  one line at every level. */
+ *  one dim line at every level. */
 export function compactBoundaryLines(
   element: CompactBoundaryElement,
   context: PresentationContext,
 ): readonly string[] {
-  return [oneLineClip(compactBoundaryText(element), context.width)];
+  return [
+    context.style.dim(oneLineClip(compactBoundaryText(element), context.width)),
+  ];
 }
 
 function compactBoundaryText({

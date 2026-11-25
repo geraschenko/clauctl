@@ -20,10 +20,16 @@ import {
   USER_GLYPH,
 } from "../../view/style/index.ts";
 import {
-  userTurnPartView,
+  type ElementKind,
+  elementLevel,
+  elementView,
   type ExpansionLevel,
+  showAtLevel,
 } from "../../view/element-view/index.ts";
-import type { UserTurnPart } from "../../view/element/index.ts";
+import type {
+  UserTurnPart,
+  UserTurnPartElement,
+} from "../../view/element/index.ts";
 import { withPromptZone } from "./prompt-zone.ts";
 
 /** The parts a prompt band shows: a user's words. */
@@ -31,6 +37,11 @@ export type PromptPart = Extract<
   UserTurnPart,
   { kind: "prompt" | "contextTag" }
 >;
+
+/** A part a prompt band shows, as its element. */
+export type PromptPartElement = UserTurnPartElement & {
+  readonly part: PromptPart;
+};
 
 /** Gutter width: `❯ ` on the first line, 2 spaces on continuations. */
 export const USER_GUTTER_WIDTH = 2;
@@ -53,39 +64,43 @@ export function bandLines(lines: readonly string[]): string[] {
 }
 
 export class UserMessageComponent extends CachedLinesComponent {
-  private readonly promptPart: PromptPart;
-  private expansionLevel: ExpansionLevel;
+  private readonly promptElement: PromptPartElement;
+  private levelOf: (elementKind: ElementKind) => ExpansionLevel;
 
-  constructor(promptPart: PromptPart, level: ExpansionLevel) {
+  constructor(
+    promptElement: PromptPartElement,
+    levelOf: (elementKind: ElementKind) => ExpansionLevel,
+  ) {
     super();
-    this.promptPart = promptPart;
-    this.expansionLevel = level;
+    this.promptElement = promptElement;
+    this.levelOf = levelOf;
   }
 
-  setExpansionLevel(level: ExpansionLevel): void {
-    this.expansionLevel = level;
+  setLevelOf(levelOf: (elementKind: ElementKind) => ExpansionLevel): void {
+    this.levelOf = levelOf;
   }
 
   protected cacheKey(): readonly unknown[] {
-    return [this.expansionLevel];
+    return [this.levelOf];
   }
 
   protected computeLines(width: number): string[] {
-    if (this.expansionLevel === "hidden") {
+    const level = elementLevel(this.promptElement, this.levelOf);
+    if (level === "hidden") {
       return [];
     }
-    // No expand hint: claude shows none on a prompt.
-    // A prompt gives no clause, so coalesced shows it at one-line.
-    const lines = userTurnPartView.render(
-      this.promptPart,
-      this.expansionLevel === "coalesced" ? "one-line" : this.expansionLevel,
-      {
-        style: ANSI_STYLE,
-        width: width - USER_GUTTER_WIDTH,
-        markdownTheme: MARKDOWN_THEME,
-        hyperlinks: false,
-      },
-    );
+    const shown = showAtLevel(this.promptElement, level);
+    // No expand hint: claude shows none on a prompt. A prompt gives no
+    // clause, so coalesced shows it at one-line (`showAtLevel`).
+    const lines =
+      shown.level === "coalesced"
+        ? []
+        : elementView.render(shown, {
+            style: ANSI_STYLE,
+            width: width - USER_GUTTER_WIDTH,
+            markdownTheme: MARKDOWN_THEME,
+            hyperlinks: false,
+          });
     const promptLines = lines.length === 0 ? [""] : lines;
     return withPromptZone(bandLines(promptLines));
   }

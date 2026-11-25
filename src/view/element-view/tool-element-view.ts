@@ -16,10 +16,17 @@ import {
 } from "../style/index.ts";
 import { stopMarkColumns, stopMarkOf } from "./abnormal-stop.ts";
 import type { LinesLevel } from "./expansion-level.ts";
-import { hookOutputLines } from "./hook-output-block.ts";
+import { hookOutputElementLines } from "./hook-output-element-view.ts";
 import { type ToolViewContext, toolViewFor } from "./tool-view/index.ts";
 import type { CoalescedClause } from "./coalesced-clause.ts";
 import type { PresentationContext } from "./presentation-context.ts";
+import type { LinesShownElement } from "./shown-element.ts";
+
+/** A shown tool call: its level and its hook outputs' levels. */
+type ShownToolElement = Extract<
+  LinesShownElement,
+  { readonly element: ToolElement }
+>;
 
 function toolViewContextOf(
   element: ToolElement | ToolResultElement,
@@ -45,12 +52,12 @@ export function toolElementClause(
 }
 
 /** The call's lines, then its result's paragraphs behind one ⤷, then
- *  its hook outputs behind a grey ⤷ each. */
+ *  its shown hook outputs behind a grey ⤷ each, at their levels. */
 export function toolElementLines(
-  element: ToolElement,
-  level: LinesLevel,
+  shownTool: ShownToolElement,
   presentationContext: PresentationContext,
 ): readonly string[] {
+  const { element, level } = shownTool;
   const context = toolViewContextOf(element, presentationContext);
   const { style } = context;
   const view = toolViewFor(element.call.name);
@@ -62,6 +69,15 @@ export function toolElementLines(
     element.result,
   );
   const callLines = withStopMarkLine(call.lines, stopMark);
+  const hookLines = shownTool.hookOutputs.flatMap(({ hookOutput, level }) =>
+    behindResultGutter(
+      hookOutputElementLines(hookOutput, level, {
+        ...context,
+        width: context.width - RESULT_GUTTER_WIDTH,
+      }),
+      resultGlyph(style, false),
+    ),
+  );
   if (level === "one-line") {
     return [
       hinted(
@@ -70,6 +86,7 @@ export function toolElementLines(
         context,
         true,
       )[0] ?? "",
+      ...hookLines,
     ];
   }
   const result =
@@ -96,16 +113,6 @@ export function toolElementLines(
         context.sinkShowsMoreBelow === true),
     context,
     !lastBlockIsConversation,
-  );
-  const hookLines = element.hookOutputs.flatMap((hookOutput) =>
-    behindResultGutter(
-      hookOutputLines(
-        hookOutput,
-        style,
-        context.width - RESULT_GUTTER_WIDTH,
-      ).map((line) => style.grey(line)),
-      resultGlyph(style, false),
-    ),
   );
   return [...shownLines, ...hookLines];
 }

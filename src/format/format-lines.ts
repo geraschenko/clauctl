@@ -1,7 +1,6 @@
-import type { Element } from "../view/element/index.ts";
 import {
   elementView,
-  type LinesLevel,
+  type LinesShownElement,
   placedUserTurnPart,
   type PresentationContext,
 } from "../view/element-view/index.ts";
@@ -11,8 +10,7 @@ import { PLAIN_STYLE } from "../view/style/index.ts";
  *  `width` columns, markdown raw, no links or hint; a command's output
  *  behind its `⤷`. */
 export function formatLines(
-  element: Element,
-  level: LinesLevel,
+  shownElement: LinesShownElement,
   width: number,
 ): readonly string[] {
   const presentationContext: PresentationContext = {
@@ -23,7 +21,11 @@ export function formatLines(
   };
   // placedUserTurnPart renders through elementView.render too; it adds
   // only the ⤷ placement.
-  return element.kind === "userTurnPart"
-    ? placedUserTurnPart(element, level, presentationContext)
-    : elementView.render(element, level, presentationContext);
+  return shownElement.element.kind === "userTurnPart"
+    ? placedUserTurnPart(
+        shownElement.element,
+        shownElement.level,
+        presentationContext,
+      )
+    : elementView.render(shownElement, presentationContext);
 }

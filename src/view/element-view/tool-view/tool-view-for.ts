@@ -26,7 +26,7 @@ const toolLayoutViews: {
 
 /** The single type-erasure point: views are written against their generated
  *  input types, callers hold runtime args as unknown. Views treat args
- *  defensively (args.ts stringArg) — the wire payload is untrusted, so the
+ *  defensively (`stringField`) — the wire payload is untrusted, so the
  *  lookup is by own property (a tool named `constructor` is unknown, not
  *  a function). */
 export function toolViewFor(name: string): ToolView<unknown> {

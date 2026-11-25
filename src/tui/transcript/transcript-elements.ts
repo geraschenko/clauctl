@@ -1,5 +1,6 @@
 import type { BetaMessage } from "@anthropic-ai/sdk/resources/beta/messages/messages.mjs";
 import type { SessionEntry } from "../../core/session/file.ts";
+import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import {
   entryThinkingSeconds,
   trackTimestamps,
@@ -7,6 +8,9 @@ import {
 import {
   type AssistantElement,
   assistantElements,
+  type Element,
+  entryElements,
+  isAssistantElement,
   type StreamingMessage,
   withoutBlankText,
 } from "../../view/element/index.ts";
@@ -45,25 +49,41 @@ export class TranscriptElements {
 
   /** A query frame's elements (thinking seconds since the last stamp;
    *  none nested). */
-  pendingFrameElements(frame: AssistantFrame): readonly AssistantElement[] {
-    return this.finalizedElements(
-      frame.betaMessage,
-      frame.parentToolUseId === null
-        ? this.timeTracker.secondsSincePrevious(frame.timestampMs)
-        : undefined,
+  pendingFrameElements(
+    betaMessage: BetaMessage,
+    frame: AssistantFrame,
+  ): readonly AssistantElement[] {
+    return withoutBlankText(
+      suppressNoResponse(
+        assistantElements(betaMessage, {
+          cwd: this.cwd,
+          thinkingTime: {
+            kind: "thought",
+            seconds:
+              frame.parentToolUseId === null
+                ? this.timeTracker.secondsSincePrevious(frame.timestampMs)
+                : undefined,
+          },
+        }),
+      ),
     );
   }
 
-  /** An entry's assistant message's elements (thinking seconds since its
-   *  parent entry; none when the parent was never seen). */
-  entryFrameElements(
-    betaMessage: BetaMessage,
+  /** An entry's elements (`entryElements`, thinking seconds since its
+   *  parent entry, none when the parent was never seen), shown as its
+   *  frame is: a "No response requested." message and blank text go. */
+  entryElements(
     entry: SessionEntry,
-  ): readonly AssistantElement[] {
-    return this.finalizedElements(
-      betaMessage,
+    callOf: (toolCallId: string) => ToolCall | undefined,
+  ): readonly Element[] {
+    const elements = entryElements(
+      entry,
       entryThinkingSeconds(entry, (uuid) => this.timestampMsByUuid.get(uuid)),
+      callOf,
     );
+    return elements.every(isAssistantElement)
+      ? withoutBlankText(suppressNoResponse(elements))
+      : elements;
   }
 
   /** A stream's elements: its thinking is still going. */
@@ -79,19 +99,5 @@ export class TranscriptElements {
   clear(): void {
     this.timeTracker = new TimeTracker();
     this.timestampMsByUuid.clear();
-  }
-
-  private finalizedElements(
-    betaMessage: BetaMessage,
-    thinkingSeconds: number | undefined,
-  ): readonly AssistantElement[] {
-    return withoutBlankText(
-      suppressNoResponse(
-        assistantElements(betaMessage, {
-          cwd: this.cwd,
-          thinkingTime: { kind: "thought", seconds: thinkingSeconds },
-        }),
-      ),
-    );
   }
 }

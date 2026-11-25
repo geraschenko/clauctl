@@ -69,13 +69,15 @@ export const DEFAULT_SOURCE: PolicySource = [
   plain({ kind: "thinkingRedacted" }, "coalesced"),
   plain({ kind: "interrupt" }, "one-line"),
   plain({ kind: "control" }, "one-line"),
+  // Entries clauctl has no view for (turn_duration, …) show nothing.
+  plain({ kind: "other" }, "hidden"),
   { pattern: { match: "attachment", type: undefined }, level: "hidden" },
   tool("Edit", "expanded"),
   tool("Write", "collapsed"),
   ...[...READ_ONLY_TOOLS].map((name) => tool(name, "coalesced")),
   // User-typed text shows in full, as prompts do.
   plain({ kind: "allowFeedback" }, "expanded"),
-  anyEventHook("context", "hidden"),
+  anyEventHook("context", "one-line"),
   anyEventHook("stdout", "hidden"),
   // message, error, blocked, stopped: collapsed by `*`.
 ];

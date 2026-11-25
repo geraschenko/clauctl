@@ -7,7 +7,7 @@ import {
   runSegments,
   type ShownElement,
   shownElement,
-  showAtLevel,
+  shownTool,
 } from "../view/element-view/index.ts";
 import { policyLevel } from "../view/presentation-policy/index.ts";
 import { formatLines } from "./format-lines.ts";
@@ -84,13 +84,15 @@ export function releaseSlots(slots: readonly RunSlot[]): SlotRelease {
  *  lines slots with one blockId and speaker print as one block. */
 export function slotBlocks(
   slots: readonly RunSlot[],
-  width: number,
+  options: MessageFormatOptions,
 ): FormatBlock[] {
   const settled = slots.map((slot): ClauseSlot | HeldLinesSlot => {
     if (slot.kind !== "pendingCall") {
       return slot;
     }
-    const shownCall = showAtLevel(slot.element, "coalesced");
+    const shownCall = shownTool(slot.element, "coalesced", (kind) =>
+      policyLevel(options.presentationPolicy, kind),
+    );
     switch (shownCall.level) {
       case "coalesced":
         return { kind: "clause", clause: shownCall.clause };
@@ -100,9 +102,7 @@ export function slotBlocks(
         return {
           kind: "lines",
           speaker: "assistant",
-          body: formatLines(shownCall.element, shownCall.level, width).join(
-            "\n",
-          ),
+          body: formatLines(shownCall, options.width).join("\n"),
           blockId: slot.blockId,
           awaitedResultCallId: undefined,
         };
@@ -179,11 +179,7 @@ export function assistantSlots(
       case "one-line":
       case "collapsed":
       case "expanded": {
-        const lines = formatLines(
-          element,
-          shownMessageElement.level,
-          options.width,
-        );
+        const lines = formatLines(shownMessageElement, options.width);
         return lines.length === 0
           ? []
           : [

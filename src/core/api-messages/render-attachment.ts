@@ -6,7 +6,7 @@
  * the CLI's and untrusted.
  */
 
-import { isRecord } from "../generated/util.ts";
+import { isRecord, stringField } from "../generated/util.ts";
 import type { SessionEntry } from "../session/file.ts";
 
 /** Where an attachment's wire text came from: the entry's persisted
@@ -81,11 +81,6 @@ const EXTERNAL_STATE_TYPES: ReadonlySet<string> = new Set([
   "deferred_tools_delta",
 ]);
 
-function text(payload: unknown, field: string): string | undefined {
-  const value = isRecord(payload) ? payload[field] : undefined;
-  return typeof value === "string" ? value : undefined;
-}
-
 /** The `rendered` snapshot's texts when it validates as the CLI requires
  *  (non-empty; every item's content a string or text blocks only). */
 function snapshotTexts(rendered: unknown): string[] | undefined {
@@ -124,7 +119,7 @@ export function renderAttachmentEntry(
   entry: SessionEntry,
 ): AttachmentRendering | undefined {
   const payload = isRecord(entry.attachment) ? entry.attachment : {};
-  const type = text(payload, "type") ?? "";
+  const type = stringField(payload, "type") ?? "";
   const snapshot = snapshotTexts(entry.rendered);
   if (snapshot !== undefined) {
     return {
@@ -141,10 +136,10 @@ export function renderAttachmentEntry(
     return undefined;
   }
   const guess =
-    text(payload, "text") ??
-    text(payload, "content") ??
-    text(payload, "prompt") ??
-    text(payload, "message") ??
+    stringField(payload, "text") ??
+    stringField(payload, "content") ??
+    stringField(payload, "prompt") ??
+    stringField(payload, "message") ??
     JSON.stringify(payload);
   return {
     texts: [guess],

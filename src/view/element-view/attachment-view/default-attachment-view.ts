@@ -1,8 +1,8 @@
 /** The view of an attachment type without its own, and the lines and
  *  clause every attachment view builds on. */
 
+import { stringField } from "../../../core/generated/util.ts";
 import { oneLinePrefix } from "../../../core/generated/text.ts";
-import { stringField } from "../../payload.ts";
 import {
   blockTextLines,
   clipToWidth,

@@ -73,6 +73,14 @@ export class TranscriptItems {
     return [...this.resolvedItems, ...this.pendingItems];
   }
 
+  /** Every item, top-level and nested under subagent tools. */
+  allItems(): readonly TranscriptItem[] {
+    return [
+      ...this.topLevelItems(),
+      ...[...this.nestedItemsByToolUseId.values()].flat(),
+    ];
+  }
+
   /** Among the tool `parentToolUseId`'s nested items when it names a
    *  known tool (the first gives the tool its subagent transcript), else
    *  top-level: a keyed item into `part` (the only case `part` decides),

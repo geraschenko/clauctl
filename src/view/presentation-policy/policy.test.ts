@@ -204,13 +204,13 @@ test("hook specificity: more fixed parameters win; equals, the last rule", () =>
   );
 });
 
-test("default levels: messages and errors collapsed, contexts and stdout hidden, allow feedback expanded; conversation hides them all", () => {
+test("default levels: messages and errors collapsed, contexts one-line, stdout hidden, allow feedback expanded; conversation hides them all", () => {
   const level = (policy: PresentationPolicy, output: HookOutputKind) =>
     policyLevel(policy, { kind: "hook", event: "PostToolUse", output });
   for (const output of ["message", "error", "blocked", "stopped"] as const) {
     assert.equal(level(DEFAULT_POLICY, output), "collapsed");
   }
-  assert.equal(level(DEFAULT_POLICY, "context"), "hidden");
+  assert.equal(level(DEFAULT_POLICY, "context"), "one-line");
   assert.equal(level(DEFAULT_POLICY, "stdout"), "hidden");
   assert.equal(
     policyLevel(DEFAULT_POLICY, { kind: "allowFeedback" }),

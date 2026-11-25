@@ -17,6 +17,9 @@ import type {
 import { ANSI_STYLE, PLAIN_STYLE } from "../style/index.ts";
 import { coalescedLine } from "./coalesced-line.ts";
 import { elementView } from "./element-view.ts";
+import type { ElementKind } from "./element-kind.ts";
+import type { ExpansionLevel, LinesLevel } from "./expansion-level.ts";
+import { showAtLevel, shownTool } from "./show-at-level.ts";
 import type { CoalescedClause } from "./coalesced-clause.ts";
 import type { PresentationContext } from "./presentation-context.ts";
 import { markContinuedThinking } from "./continued-thinking.ts";
@@ -68,7 +71,7 @@ test("thinking's summary line gives the message's tokens and the block's whole s
     message: ApiMessageFacts,
     thinkingSeconds?: number,
   ): string | undefined =>
-    elementView.render(
+    renderAt(
       thinking("hmm", message, thinkingSeconds),
       "collapsed",
       CONTEXT,
@@ -90,7 +93,7 @@ test("one-line thinking is its summary in parentheses, then its text on one line
     message: ApiMessageFacts,
     thinkingSeconds?: number,
   ): string | undefined =>
-    elementView.render(thinking(text, message, thinkingSeconds), "one-line", {
+    renderAt(thinking(text, message, thinkingSeconds), "one-line", {
       ...CONTEXT,
       width: 30,
     })[0];
@@ -111,11 +114,7 @@ test("one-line thinking is its summary in parentheses, then its text on one line
 test("redacted thinking shows that its text is redacted, on one line at every lines level", () => {
   for (const level of ["one-line", "collapsed", "expanded"] as const) {
     assert.deepEqual(
-      elementView.render(
-        thinking("", apiMessageFacts("m", 10)),
-        level,
-        CONTEXT,
-      ),
+      renderAt(thinking("", apiMessageFacts("m", 10)), level, CONTEXT),
       ["Thought for 10 tokens (text redacted)"],
     );
   }
@@ -131,19 +130,17 @@ test("still-thinking (a stream's block): Thinking in a run, a Thinking… header
   const clause = clauseOf(stillThinking("hmm"));
   assert.equal(clause.pending, true);
   assert.equal(coalescedLine([clause], PLAIN_STYLE), "Thinking");
-  assert.deepEqual(
-    elementView.render(stillThinking("hmm"), "collapsed", CONTEXT),
-    ["Thinking…", "hmm"],
-  );
-  assert.deepEqual(
-    elementView.render(stillThinking("hmm"), "one-line", CONTEXT),
-    ["(Thinking…) hmm"],
-  );
-  assert.deepEqual(
-    elementView.render(stillThinking(""), "collapsed", CONTEXT),
-    ["Thinking…"],
-  );
-  assert.deepEqual(elementView.render(stillThinking(""), "one-line", CONTEXT), [
+  assert.deepEqual(renderAt(stillThinking("hmm"), "collapsed", CONTEXT), [
+    "Thinking…",
+    "hmm",
+  ]);
+  assert.deepEqual(renderAt(stillThinking("hmm"), "one-line", CONTEXT), [
+    "(Thinking…) hmm",
+  ]);
+  assert.deepEqual(renderAt(stillThinking(""), "collapsed", CONTEXT), [
+    "Thinking…",
+  ]);
+  assert.deepEqual(renderAt(stillThinking(""), "one-line", CONTEXT), [
     "(Thinking…)",
   ]);
 });
@@ -153,28 +150,21 @@ test("a continued thinking block shows its text without a summary line", () => {
     ...thinking(text, apiMessageFacts("m", 10), 4),
     thinkingTime: { kind: "thought-continued" },
   });
-  assert.deepEqual(
-    elementView.render(continued("more"), "collapsed", CONTEXT),
-    ["more"],
-  );
-  assert.deepEqual(elementView.render(continued("more"), "one-line", CONTEXT), [
+  assert.deepEqual(renderAt(continued("more"), "collapsed", CONTEXT), ["more"]);
+  assert.deepEqual(renderAt(continued("more"), "one-line", CONTEXT), [
     "(Thought) more",
   ]);
-  assert.deepEqual(elementView.render(continued(" "), "collapsed", CONTEXT), [
+  assert.deepEqual(renderAt(continued(" "), "collapsed", CONTEXT), [
     "(text redacted)",
   ]);
-  assert.deepEqual(elementView.render(continued(" "), "one-line", CONTEXT), [
+  assert.deepEqual(renderAt(continued(" "), "one-line", CONTEXT), [
     "Thought (text redacted)",
   ]);
 });
 
 test("whitespace-only thinking is redacted", () => {
   assert.deepEqual(
-    elementView.render(
-      thinking(" \n", apiMessageFacts("m", 10)),
-      "collapsed",
-      CONTEXT,
-    ),
+    renderAt(thinking(" \n", apiMessageFacts("m", 10)), "collapsed", CONTEXT),
     ["Thought for 10 tokens (text redacted)"],
   );
 });
@@ -209,20 +199,20 @@ test("an abnormal stop begins the first line; text without a summary line gets t
     text: "partial answer",
     apiMessageFacts: apiMessageFacts("m", undefined, "max_tokens"),
   } as const;
-  assert.deepEqual(elementView.render(text, "collapsed", CONTEXT), [
+  assert.deepEqual(renderAt(text, "collapsed", CONTEXT), [
     "[max_tokens]",
     "partial answer",
   ]);
-  assert.deepEqual(elementView.render(text, "one-line", CONTEXT), [
+  assert.deepEqual(renderAt(text, "one-line", CONTEXT), [
     "[max_tokens] partial answer",
   ]);
   // Above one-line the mark has its own line: the text keeps the width.
-  assert.deepEqual(
-    elementView.render(text, "collapsed", { ...CONTEXT, width: 14 }),
-    ["[max_tokens]", "partial answer"],
-  );
+  assert.deepEqual(renderAt(text, "collapsed", { ...CONTEXT, width: 14 }), [
+    "[max_tokens]",
+    "partial answer",
+  ]);
   assert.equal(
-    elementView.render(
+    renderAt(
       thinking("x", apiMessageFacts("m", 3, "refusal")),
       "collapsed",
       CONTEXT,
@@ -230,7 +220,7 @@ test("an abnormal stop begins the first line; text without a summary line gets t
     "[refusal] Thought for 3 tokens",
   );
   assert.deepEqual(
-    elementView.render(
+    renderAt(
       { ...text, apiMessageFacts: apiMessageFacts("m", undefined) },
       "collapsed",
       CONTEXT,
@@ -263,7 +253,7 @@ test("a result takes one ⤷: its later paragraphs hang beneath the first", () =
     },
     hookOutputs: [],
   } as const;
-  assert.deepEqual(elementView.render(read, "expanded", CONTEXT), [
+  assert.deepEqual(renderAt(read, "expanded", CONTEXT), [
     "Read(/a.ts)",
     "⤷  Read 2 lines",
     "   1   one",
@@ -299,17 +289,41 @@ test("a tool's hook outputs follow its result; allow feedback is never cut", () 
     },
     hookOutputs: [feedback, other],
   } as const;
+  assert.deepEqual(renderAt(read, "collapsed", { ...CONTEXT, width: 20 }), [
+    "Read(/a.ts)",
+    "⤷  x",
+    "⤷  thanks for all",
+    "   the help with",
+    "   this one",
+    "⤷  PostToolUse:Read:",
+    "   lint: ok",
+  ]);
+});
+
+test("a tool's hook outputs render at their shown levels, under a one-line call too", () => {
+  const lint: HookOutput = {
+    hookName: "PostToolUse:Read",
+    hookEvent: "PostToolUse",
+    toolUseId: "t1",
+    detail: { kind: "context", content: ["lint: ok\nno warnings"] },
+  };
+  const read = {
+    kind: "tool",
+    toolCallId: "t1",
+    apiMessageFacts: undefined,
+    call: { name: "Read", input: { file_path: "/a.ts" } },
+    cwd: undefined,
+    hookOutputs: [lint],
+  } as const;
+  const contextOneLine = (elementKind: ElementKind): ExpansionLevel =>
+    elementKind.kind === "hook" ? "one-line" : "collapsed";
   assert.deepEqual(
-    elementView.render(read, "collapsed", { ...CONTEXT, width: 20 }),
-    [
-      "Read(/a.ts)",
-      "⤷  x",
-      "⤷  thanks for all",
-      "   the help with",
-      "   this one",
-      "⤷  PostToolUse:Read:",
-      "   lint: ok",
-    ],
+    elementView.render(shownTool(read, "collapsed", contextOneLine), CONTEXT),
+    ["Read(/a.ts)", "⤷  PostToolUse:Read: lint: ok no warnings"],
+  );
+  assert.deepEqual(
+    elementView.render(shownTool(read, "one-line", contextOneLine), CONTEXT),
+    ["Read(/a.ts)", "⤷  PostToolUse:Read: lint: ok no warnings"],
   );
 });
 
@@ -333,17 +347,16 @@ const stopError: HookOutputElement = {
 };
 
 test("a hook output's one-line cuts its unstyled text; its lines style each stderr line", () => {
-  assert.deepEqual(
-    elementView.render(stopError, "one-line", { ...CONTEXT, width: 12 }),
-    ["Stop error …"],
-  );
+  assert.deepEqual(renderAt(stopError, "one-line", { ...CONTEXT, width: 12 }), [
+    "Stop error …",
+  ]);
   const ansi: PresentationContext = { ...HINTED, style: ANSI_STYLE };
   // Cut: the next level shows more.
   assert.match(
-    elementView.render(stopError, "one-line", { ...ansi, width: 12 })[0] ?? "",
+    renderAt(stopError, "one-line", { ...ansi, width: 12 })[0] ?? "",
     /\[more\]$/,
   );
-  assert.deepEqual(elementView.render(stopError, "collapsed", ansi), [
+  assert.deepEqual(renderAt(stopError, "collapsed", ansi), [
     ANSI_STYLE.grey(
       `Stop error (exit 1): ${ANSI_STYLE.error("first problem")}`,
     ),
@@ -360,12 +373,12 @@ test("a collapsed hook output shows five lines then counts the rest; expanded sh
       detail: { kind: "message", content: sevenLines.join("\n") },
     },
   };
-  assert.deepEqual(elementView.render(longMessage, "collapsed", HINTED), [
+  assert.deepEqual(renderAt(longMessage, "collapsed", HINTED), [
     "Stop: line 0",
     ...sevenLines.slice(1, 5),
     "… +2 lines [more]",
   ]);
-  assert.equal(elementView.render(longMessage, "expanded", CONTEXT).length, 7);
+  assert.equal(renderAt(longMessage, "expanded", CONTEXT).length, 7);
 });
 
 test("a hook message's line carries its label; coalesced, a clause by event and output", () => {
@@ -376,7 +389,7 @@ test("a hook message's line carries its label; coalesced, a clause by event and 
       detail: { kind: "message", content: "remember tests" },
     },
   };
-  assert.deepEqual(elementView.render(message, "expanded", CONTEXT), [
+  assert.deepEqual(renderAt(message, "expanded", CONTEXT), [
     "Stop: remember tests",
   ]);
   assert.equal(clauseOf(message).phrase(2, PLAIN_STYLE), "2×Stop message");
@@ -392,7 +405,7 @@ test("a hook output's one-line: each output under its hook name, allow feedback 
     },
   });
   const oneLine = (output: HookOutputDetail): string | undefined =>
-    elementView.render(withOutput(output), "one-line", CONTEXT)[0];
+    renderAt(withOutput(output), "one-line", CONTEXT)[0];
   assert.equal(
     oneLine({
       kind: "stdout",
@@ -451,14 +464,12 @@ test("a result apart from its call: its paragraphs, without the call", () => {
       toolUseResult: undefined,
     },
   } as const;
-  assert.deepEqual(elementView.render(result, "collapsed", CONTEXT), [
-    "2 lines",
-  ]);
-  assert.deepEqual(elementView.render(result, "expanded", CONTEXT), ["a", "b"]);
+  assert.deepEqual(renderAt(result, "collapsed", CONTEXT), ["2 lines"]);
+  assert.deepEqual(renderAt(result, "expanded", CONTEXT), ["a", "b"]);
 });
 
 test("a tool's call line carries its message's stop mark, printed first and never cut", () => {
-  const lines = elementView.render(
+  const lines = renderAt(
     {
       kind: "tool",
       toolCallId: "t1",
@@ -485,7 +496,7 @@ test("compaction: tokens and trigger where known", () => {
       preTokens,
       postTokens,
     };
-    return elementView.render(boundary, "collapsed", CONTEXT)[0];
+    return renderAt(boundary, "collapsed", CONTEXT)[0];
   };
   assert.equal(
     line("auto", 123_456, 9_876),
@@ -501,7 +512,7 @@ test("compaction: tokens and trigger where known", () => {
 
 test("a control is one line", () => {
   assert.deepEqual(
-    elementView.render(
+    renderAt(
       {
         kind: "control",
         control: { kind: "model_changed", from: "a", to: "b" },
@@ -516,14 +527,12 @@ test("a control is one line", () => {
 test("an entry with only a summary is its one line at every level", () => {
   const other = { kind: "other", summary: "system: hook ran" } as const;
   for (const level of ["one-line", "collapsed", "expanded"] as const) {
-    assert.deepEqual(elementView.render(other, level, HINTED), [
-      "system: hook ran",
-    ]);
+    assert.deepEqual(renderAt(other, level, HINTED), ["system: hook ran"]);
   }
 });
 
 test("a malformed hook output's first line begins with a warning naming what it lacks", () => {
-  const lines = elementView.render(
+  const lines = renderAt(
     {
       kind: "attachment",
       type: "hook_system_message",
@@ -554,24 +563,21 @@ test("a sink that draws more below a call puts the expand hint on its last line,
     sinkShowsMoreBelow: true,
   };
   for (const level of ["one-line", "collapsed"] as const) {
-    assert.doesNotMatch(
-      elementView.render(call, level, HINTED).join("\n"),
-      /\[more\]/,
-    );
+    assert.doesNotMatch(renderAt(call, level, HINTED).join("\n"), /\[more\]/);
     assert.match(
-      elementView.render(call, level, sinkShowsMoreBelow).at(-1) ?? "",
+      renderAt(call, level, sinkShowsMoreBelow).at(-1) ?? "",
       /\[more\]$/,
     );
   }
   assert.doesNotMatch(
-    elementView.render(call, "expanded", sinkShowsMoreBelow).join("\n"),
+    renderAt(call, "expanded", sinkShowsMoreBelow).join("\n"),
     /\[more\]/,
   );
 });
 
 test("one-line assistant text is cut to the width with an ellipsis", () => {
   assert.deepEqual(
-    elementView.render(
+    renderAt(
       {
         kind: "assistantText",
         text: "x".repeat(150),
@@ -582,4 +588,50 @@ test("one-line assistant text is cut to the width with an ellipsis", () => {
     ),
     [`${"x".repeat(CONTEXT.width - 1)}…`],
   );
+});
+
+/** The element's lines at `level`, each attached hook output at its
+ *  call's level (no policy hides or lowers one). */
+function renderAt(
+  element: Element,
+  level: LinesLevel,
+  presentationContext: PresentationContext,
+): readonly string[] {
+  return elementView.render(
+    element.kind === "tool"
+      ? shownTool(element, level, () => "expanded")
+      : showAtLevel(element, level),
+    presentationContext,
+  );
+}
+
+test("a boundary and an interrupt marker render dim under a styled sink", () => {
+  const ansi: PresentationContext = { ...CONTEXT, style: ANSI_STYLE };
+  const boundary: CompactBoundaryElement = {
+    kind: "compactBoundary",
+    trigger: "auto",
+    preTokens: 2000,
+    postTokens: undefined,
+  };
+  const marker: Element = {
+    kind: "interruptMarker",
+    text: "[Request interrupted by user]",
+  };
+  for (const element of [boundary, marker]) {
+    const plain = renderAt(element, "collapsed", CONTEXT);
+    assert.deepEqual(renderAt(element, "collapsed", ansi), [
+      ANSI_STYLE.dim(plain[0] ?? ""),
+    ]);
+  }
+});
+
+test("a compact summary renders as markdown: one-line its text, expanded every line", () => {
+  const summary: Element = {
+    kind: "compactSummary",
+    text: "# Summary\nWe set up the build.",
+  };
+  assert.deepEqual(renderAt(summary, "one-line", CONTEXT), [
+    "# Summary We set up the build.",
+  ]);
+  assert.ok(renderAt(summary, "expanded", CONTEXT).length >= 2);
 });

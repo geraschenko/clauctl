@@ -7,6 +7,7 @@
  * `EntryFormatter` tracks; canonicalization happens upstream.
  */
 
+import { stringField } from "../core/generated/util.ts";
 import type { SessionEntry } from "../core/session/file.ts";
 import { formatSize, padEndCodePoints } from "../core/generated/text.ts";
 import { displayUuid } from "../core/uuid.ts";
@@ -58,11 +59,6 @@ const MIN_SUMMARY_CHARS = 16;
  *  apply. */
 const EVERY_ELEMENT_LEVEL = (): ExpansionLevel => "one-line";
 
-function stringField(entry: SessionEntry, key: string): string {
-  const value = entry[key];
-  return typeof value === "string" ? value : "";
-}
-
 /** Formats a stream of canonical entries, one line each. */
 export class EntryFormatter {
   private readonly options: EntryFormatOptions;
@@ -110,7 +106,7 @@ function formatEntryLine(
   const columns: string[] = [];
   if (options.timestamps) {
     columns.push(
-      stringField(entry, "timestamp").padEnd(TIMESTAMP_COLUMN_WIDTH),
+      (stringField(entry, "timestamp") ?? "").padEnd(TIMESTAMP_COLUMN_WIDTH),
     );
   }
   columns.push(

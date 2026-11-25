@@ -59,6 +59,7 @@ function assistantEntry(
     parentUuid,
     type: "assistant",
     message: {
+      usage: {},
       role: "assistant",
       id: `msg-${entryUuid}`,
       content: [{ type: "text", text }],
@@ -440,6 +441,7 @@ function toolSession(): SnapshotDocument {
     parentUuid: uuid(1),
     type: "assistant",
     message: {
+      usage: {},
       id: "msg_106",
       role: "assistant",
       content: [{ type: "tool_use", id: "toolu_01", name: "Bash", input: {} }],
@@ -467,6 +469,38 @@ function toolSession(): SnapshotDocument {
     leaf: { uuid: uuid(4) },
   };
 }
+
+/** toolSession with a two-line PostToolUse context on its call. */
+function hookContextSession(): SnapshotDocument {
+  const session = toolSession();
+  const hookContext: SessionEntry = {
+    uuid: uuid(5),
+    parentUuid: uuid(3),
+    type: "attachment",
+    attachment: {
+      type: "hook_additional_context",
+      content: ["lint passed\nno warnings"],
+      hookName: "PostToolUse:Bash",
+      hookEvent: "PostToolUse",
+      toolUseID: "toolu_01",
+    },
+  } as unknown as SessionEntry;
+  return { entries: [...session.entries, hookContext], leaf: session.leaf };
+}
+
+test("a call's hook row shows at most at its call row's level; a hidden call hides it", () => {
+  const capped = render(hookContextSession(), {
+    show: ["*=one-line", "hook:*:context=expanded"],
+    bodies: true,
+  });
+  assert.match(capped, /00000005 PostToolUse:Bash: lint passed no warnings$/mu);
+  assert.doesNotMatch(capped, /^ +no warnings$/mu, "no expanded body");
+  const callHidden = render(hookContextSession(), {
+    show: ["*=one-line", "tool:*=hidden", "hook:*:context=expanded"],
+    bodies: true,
+  });
+  assert.doesNotMatch(callHidden, /00000005/u);
+});
 
 test("conversation hides tool traffic and re-attaches visible descendants", () => {
   assert.equal(
@@ -719,6 +753,7 @@ test("summary: tool calls carry the tool header", () => {
     type: "assistant",
     cwd: "/repo",
     message: {
+      usage: {},
       id: "msg_107",
       role: "assistant",
       content: [{ type: "tool_use", id: "t1", name, input }],
@@ -751,6 +786,7 @@ test("summary: assistant parts, abnormal stop_reason, no content", () => {
     summaryOf({
       type: "assistant",
       message: {
+        usage: {},
         role: "assistant",
         id: "msg_1",
         content: [
@@ -767,6 +803,7 @@ test("summary: assistant parts, abnormal stop_reason, no content", () => {
     summaryOf({
       type: "assistant",
       message: {
+        usage: {},
         role: "assistant",
         id: "msg_2",
         content: [],
@@ -778,7 +815,13 @@ test("summary: assistant parts, abnormal stop_reason, no content", () => {
   assert.equal(
     summaryOf({
       type: "assistant",
-      message: { role: "assistant", id: "msg_3", content: [] },
+      message: {
+        stop_reason: null,
+        usage: {},
+        role: "assistant",
+        id: "msg_3",
+        content: [],
+      },
     }),
     // An empty message renders its empty text: the row is the uuid alone.
     "●  00000001",
@@ -791,7 +834,13 @@ test("summary: assistant parts, abnormal stop_reason, no content", () => {
           {
             uuid: uuid(1),
             type: "assistant",
-            message: { role: "assistant", id: "msg_4", content: [] },
+            message: {
+              stop_reason: null,
+              usage: {},
+              role: "assistant",
+              id: "msg_4",
+              content: [],
+            },
           },
         ],
         leaf: null,
@@ -970,6 +1019,7 @@ function askSession(): SnapshotDocument {
         parentUuid: uuid(1),
         type: "assistant",
         message: {
+          usage: {},
           role: "assistant",
           id: "msg_5",
           content: [
@@ -1004,6 +1054,7 @@ function askSession(): SnapshotDocument {
         parentUuid: uuid(4),
         type: "assistant",
         message: {
+          usage: {},
           role: "assistant",
           id: "msg_6",
           content: [
@@ -1089,6 +1140,7 @@ test("--show conversation: summaries from shown elements, prompt and text bodies
     parentUuid: uuid(1),
     type: "assistant",
     message: {
+      usage: {},
       role: "assistant",
       id: "msg_7",
       content: [
@@ -1126,6 +1178,7 @@ test("a thought's seconds run from its parent entry's timestamp", () => {
         type: "assistant",
         timestamp: "2026-11-15T10:00:12.500Z",
         message: {
+          usage: {},
           role: "assistant",
           id: "m1",
           content: [{ type: "thinking", thinking: "hmm" }],
@@ -1152,6 +1205,7 @@ test("a message's thinking amounts show once down each parent chain", () => {
     type: "assistant",
     timestamp: `2026-11-15T10:00:${String(12 * n).padStart(2, "0")}.000Z`,
     message: {
+      usage: {},
       role: "assistant",
       id: messageId,
       content: [{ type: "thinking", thinking: `t${n}` }],
@@ -1181,6 +1235,7 @@ test("a hidden row passes the thinking amounts on to the leaf it follows", () =>
     type: "assistant",
     timestamp: `2026-11-15T10:00:${String(12 * n).padStart(2, "0")}.000Z`,
     message: {
+      usage: {},
       role: "assistant",
       id: "m1",
       content: [{ type: "thinking", thinking: `t${n}` }],
@@ -1199,4 +1254,29 @@ test("a hidden row passes the thinking amounts on to the leaf it follows", () =>
   const output = render(input, { show: USER_ONLY });
   assert.doesNotMatch(output, /t2/);
   assert.match(output, /00000003 \(Thought for 12s\) t3/);
+});
+
+test("a user entry with text and a result shows both", () => {
+  const session = toolSession();
+  const mixed: SessionEntry = {
+    uuid: uuid(3),
+    parentUuid: uuid(2),
+    type: "user",
+    message: {
+      role: "user",
+      content: [
+        { type: "text", text: "also check the logs" },
+        { type: "tool_result", tool_use_id: "toolu_01", content: "ok" },
+      ],
+    },
+  };
+  const output = render(
+    {
+      entries: [session.entries[0]!, session.entries[1]!, mixed],
+      leaf: { uuid: uuid(3) },
+    },
+    { show: ALL, bodies: true },
+  );
+  assert.match(output, /00000003 also check the logs/u);
+  assert.match(output, /Bash → ok/u);
 });

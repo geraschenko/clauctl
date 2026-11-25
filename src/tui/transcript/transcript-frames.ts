@@ -1,51 +1,51 @@
 /**
- * The transcript's input from either source: a query frame (SDK message)
- * or a session entry, built into one frame shape so `Transcript` renders
- * both alike.
+ * The transcript's query frames (SDK messages) as frame data: the fields
+ * `Transcript` keys and places by, and a user frame's elements. A session
+ * entry's frame fields come from the entry, its elements from
+ * `TranscriptElements.entryElements`.
  */
 
 import type { UUID } from "node:crypto";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import {
-  queuedCommandSourceUuid,
-  type SessionEntry,
-} from "../../core/session/file.ts";
-import {
   interruptMarkerText,
   frameTextKind,
-  type UserTextKind,
 } from "../../core/session/entry-predicates.ts";
-import type { BetaMessage } from "@anthropic-ai/sdk/resources/beta/messages/messages.mjs";
-import type { EntryContent, ToolResult } from "../../view/element/index.ts";
+import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import {
-  userTurnParts,
-  type UserTurnPart,
+  type InterruptMarkerElement,
+  type ToolResultElement,
   toolResultsOfContent,
+  UNKNOWN_TOOL_CALL,
+  userMessageElements,
+  userTurnParts,
+  type UserTurnPartElement,
 } from "../../view/element/index.ts";
 import { timestampMs } from "../../core/session/record-time.ts";
 
-/** An assistant message as either source delivers it: a query frame or a
- *  session entry. */
+/** An assistant query frame. */
 export interface AssistantFrame {
   readonly uuid: UUID;
   readonly parentToolUseId: string | null;
   /** undefined: arrival time (`TimeTracker`). */
   readonly timestampMs: number | undefined;
-  /** As the API sent it; its `id` owns the stream
-   *  (`StreamingComponent.streamingMessage.partial.id`). */
-  readonly betaMessage: BetaMessage;
+  /** The API message's id: it owns the stream
+   *  (`MessageStreams.finalizeBlock`). */
+  readonly messageId: string;
 }
 
-/** A user message's turn and tool results, as either source delivers it. */
+/** What a user message builds (`userMessageElements`, then its results). */
+export type UserFrameElement =
+  InterruptMarkerElement | UserTurnPartElement | ToolResultElement;
+
+/** A user query frame. */
 export interface UserFrame {
   readonly uuid: UUID | undefined;
   readonly parentToolUseId: string | null;
   readonly timestampMs: number | undefined;
-  readonly interruptMarker: string | undefined;
-  /** Who wrote its text: its text parts take that kind's level. */
-  readonly textKind: UserTextKind;
-  readonly parts: readonly UserTurnPart[];
-  readonly results: readonly ToolResult[];
+  /** Its turn (the interrupt marker alone, else the parts), then its
+   *  results; a replay's turn is empty. */
+  readonly elements: readonly UserFrameElement[];
 }
 
 /** The SDK types omit `timestamp`, which assistant frames and the
@@ -61,62 +61,42 @@ export function messageAssistantFrame(
     uuid: message.uuid,
     parentToolUseId: message.parent_tool_use_id,
     timestampMs: messageTimestampMs(message),
-    betaMessage: message.message,
-  };
-}
-
-/** Undefined for a uuid-less entry, which nothing can key. */
-export function entryAssistantFrame(
-  entry: SessionEntry,
-  content: Extract<EntryContent, { kind: "assistant" }>,
-): AssistantFrame | undefined {
-  if (entry.uuid === undefined) {
-    return undefined;
-  }
-  return {
-    uuid: entry.uuid,
-    parentToolUseId: null,
-    timestampMs: timestampMs(entry.timestamp),
-    betaMessage: content.betaMessage,
+    messageId: message.message.id,
   };
 }
 
 /** A replay (command output the CLI marked `isReplay`) contributes only
- *  its tool results. */
+ *  its tool results. Its results' calls come from `callOf`, else
+ *  `UNKNOWN_TOOL_CALL`. */
 export function messageUserFrame(
   message: Extract<SDKMessage, { type: "user" }>,
+  callOf: (toolCallId: string) => ToolCall | undefined,
 ): UserFrame {
   // The CLI writes `isReplay: false` on frames the SDK type declares
   // without the field.
   const isReplay = (message as { isReplay?: boolean }).isReplay === true;
+  const results = toolResultsOfContent(
+    message.message.content,
+    message.tool_use_result,
+  );
   return {
     uuid: message.uuid,
     parentToolUseId: message.parent_tool_use_id,
     timestampMs: messageTimestampMs(message),
-    interruptMarker: isReplay ? undefined : interruptMarkerText(message),
-    textKind: frameTextKind(message),
-    parts: isReplay ? [] : userTurnParts(message.message.content),
-    results: toolResultsOfContent(
-      message.message.content,
-      message.tool_use_result,
-    ),
-  };
-}
-
-/** The user frame of an entry `entryContent` classified as a user turn or
- *  tool results. */
-export function entryUserFrame(
-  entry: SessionEntry,
-  content: Extract<EntryContent, { kind: "userTurn" | "toolResults" }>,
-): UserFrame {
-  const isTurn = content.kind === "userTurn";
-  return {
-    uuid: queuedCommandSourceUuid(entry) ?? entry.uuid,
-    parentToolUseId: null,
-    timestampMs: timestampMs(entry.timestamp),
-    interruptMarker: isTurn ? content.interruptMarker : undefined,
-    textKind: isTurn ? content.textKind : "injected",
-    parts: isTurn ? content.parts : [],
-    results: content.results,
+    elements: [
+      ...(isReplay
+        ? []
+        : userMessageElements(
+            userTurnParts(message.message.content),
+            interruptMarkerText(message),
+            frameTextKind(message),
+          )),
+      ...results.map((result): ToolResultElement => ({
+        kind: "toolResult",
+        call: callOf(result.toolUseId) ?? UNKNOWN_TOOL_CALL,
+        cwd: undefined,
+        result,
+      })),
+    ],
   };
 }

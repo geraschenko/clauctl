@@ -10,16 +10,6 @@ import { isAbsolute, normalize, resolve } from "node:path";
 import { oneLine, truncateText } from "../../../core/generated/text.ts";
 import { isRecord } from "../../../core/generated/util.ts";
 
-/** Defensive string-field read: generated types describe the schema, but a
- *  wire payload can take any shape, and views must never crash on one. */
-export function stringArg(args: unknown, key: string): string | undefined {
-  if (typeof args !== "object" || args === null) {
-    return undefined;
-  }
-  const value = (args as Record<string, unknown>)[key];
-  return typeof value === "string" ? value : undefined;
-}
-
 /** claude's header-path display: cwd-relative inside the cwd, ~-abbreviated
  *  under the home directory, absolute otherwise. Relative paths are
  *  displayed normalized ("./lines.txt" → "lines.txt", write-preview

@@ -5,10 +5,7 @@ export {
 } from "./attachment-view/index.ts";
 export { plainTextView, type TextKind, type TextView } from "./text-view.ts";
 export { outputText } from "./part-text.ts";
-export {
-  userTurnPartView,
-  type UserTurnPartView,
-} from "./user-turn-part-view.ts";
+export { type UserTurnPartView } from "./user-turn-part-view.ts";
 export { placedUserTurnPart } from "./placed-user-turn-part.ts";
 export {
   EXPANSION_LEVELS,
@@ -27,7 +24,6 @@ export {
   collapsedOutputSummary,
   formatToolArguments,
   PREFERRED_ARG_KEYS,
-  stringArg,
   type ToolInputMap,
   type ToolName,
   type ToolView,
@@ -36,13 +32,18 @@ export {
 } from "./tool-view/index.ts";
 export { type CoalescedRun, coalescedLine } from "./coalesced-line.ts";
 export { type RunSegment, runSegments } from "./run-segments.ts";
-export { elementLevel } from "./element-level.ts";
+export { attachedHookOutputLevel, elementLevel } from "./element-level.ts";
+export type {
+  LinesShownElement,
+  ShownElement,
+  ShownHookOutput,
+} from "./shown-element.ts";
 export {
-  type ShownElement,
   shownElement,
   showAtLevel,
   shownElements,
-} from "./shown-element.ts";
+  shownTool,
+} from "./show-at-level.ts";
 export {
   type ElementView,
   elementView,

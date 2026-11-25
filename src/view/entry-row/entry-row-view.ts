@@ -4,6 +4,7 @@ import {
   elementView,
   placedUserTurnPart,
   type PresentationContext,
+  type LinesShownElement,
   type ShownElement,
 } from "../element-view/index.ts";
 import type { EntryRow } from "./entry-row.ts";
@@ -34,11 +35,24 @@ export const entryRowView: EntryRowView = {
 /** A row has no run to merge into, so a coalesced element shows
  *  one-line; command output sits behind its `⤷` above one-line. */
 function shownElementLines(
-  { element, level }: ShownElement,
+  shownElement: ShownElement,
   presentationContext: PresentationContext,
 ): readonly string[] {
-  const linesLevel = level === "coalesced" ? "one-line" : level;
-  return element.kind === "userTurnPart" && linesLevel !== "one-line"
-    ? placedUserTurnPart(element, linesLevel, presentationContext)
-    : elementView.render(element, linesLevel, presentationContext);
+  const linesShownElement = linesShownElementOf(shownElement);
+  const { element, level } = linesShownElement;
+  return element.kind === "userTurnPart" && level !== "one-line"
+    ? placedUserTurnPart(element, level, presentationContext)
+    : elementView.render(linesShownElement, presentationContext);
+}
+
+/** The shown element at one-line when coalesced. A coalesced tool shows
+ *  no hook outputs: a shown one raises its tool to collapsed. */
+function linesShownElementOf(shownElement: ShownElement): LinesShownElement {
+  if (shownElement.level !== "coalesced") {
+    return shownElement;
+  }
+  const { element } = shownElement;
+  return element.kind === "tool"
+    ? { element, level: "one-line", hookOutputs: [] }
+    : { element, level: "one-line" };
 }

@@ -5,27 +5,20 @@
 // requested line range (a decided divergence from claude, which shows the
 // bare path — docs/specs/tui-rendering-parity.md).
 
+import { numberField, stringField } from "../../../core/generated/util.ts";
 import type { FileReadOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import type { ReadInput } from "./generated.ts";
-import { abbreviatePath, stringArg } from "./args.ts";
+import { abbreviatePath } from "./args.ts";
 import { defaultToolView } from "./default-tool-view.ts";
 import { renderOneLine, toolClause, withHeader } from "./shared-renderings.ts";
 import type { ToolLayoutView, ToolPhrases } from "./tool-view.ts";
 import { toolResultContentText } from "../../element/index.ts";
 
-function numberArg(args: unknown, key: string): number | undefined {
-  if (typeof args !== "object" || args === null) {
-    return undefined;
-  }
-  const value = (args as Record<string, unknown>)[key];
-  return typeof value === "number" ? value : undefined;
-}
-
 /** `:<offset>-<offset+limit-1>` (1-based, inclusive end), `:<offset>-`
  *  without a limit, `:1-<limit>` without an offset, "" with neither. */
 function lineRangeSuffix(args: unknown): string {
-  const offset = numberArg(args, "offset");
-  const limit = numberArg(args, "limit");
+  const offset = numberField(args, "offset");
+  const limit = numberField(args, "limit");
   if (offset === undefined && limit === undefined) {
     return "";
   }
@@ -50,7 +43,7 @@ export const readView: ToolLayoutView<ReadInput> = {
   clause: (_args, toolName, result) =>
     toolClause(toolName, result, readPhrases),
   render(args, level, context, result) {
-    const path = stringArg(args, "file_path");
+    const path = stringField(args, "file_path");
     const header =
       path === undefined
         ? {}
@@ -96,7 +89,7 @@ export const readView: ToolLayoutView<ReadInput> = {
         };
   },
   link(args) {
-    return stringArg(args, "file_path");
+    return stringField(args, "file_path");
   },
 };
 

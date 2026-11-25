@@ -4,7 +4,8 @@
  *  at each rebuild). */
 
 import type { Element } from "../element/index.ts";
-import { type ShownElement, showAtLevel } from "./shown-element.ts";
+import { showAtLevel } from "./show-at-level.ts";
+import type { ShownElement } from "./shown-element.ts";
 
 /** `element` as shown after the shown elements before it, the last shown
  *  thought block among them being `lastThoughtMessageId`'s: a thought
@@ -48,9 +49,10 @@ export function markContinuedThinkingShown(
       lastThoughtMessageIdSoFar,
     );
     lastThoughtMessageIdSoFar = marked.lastThoughtMessageId;
-    return marked.element === shownElement.element
-      ? shownElement
-      : showAtLevel(marked.element, shownElement.level);
+    return marked.element.kind === "thinking" &&
+      marked.element !== shownElement.element
+      ? showAtLevel(marked.element, shownElement.level)
+      : shownElement;
   });
   return {
     shownElements: markedShownElements,

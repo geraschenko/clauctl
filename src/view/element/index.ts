@@ -16,10 +16,11 @@ export {
   type ToolResult,
   type ToolResultElement,
   type UserTurnPartElement,
+  isAssistantElement,
 } from "./element.ts";
 export {
+  apiMessageFactsOf,
   assistantElements,
-  attachmentElement,
   entryElements,
   type StreamFacts,
   toolElementWithoutApiMessage,
@@ -27,12 +28,7 @@ export {
   userMessageElements,
 } from "./element-builders.ts";
 export { withoutBlankText } from "./without-blank-text.ts";
-export {
-  type AttachmentContent,
-  type EntryContent,
-  entryContent,
-  userContent,
-} from "./entry-content.ts";
+export { entryApiMessage, userContent } from "./entry-readers.ts";
 export {
   beginMessage,
   foldStreamEvent,

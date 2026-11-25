@@ -160,17 +160,23 @@ function hasNoOutputDetails(usage: Record<string, unknown>): boolean {
   return (usage.output_tokens_details ?? null) === null;
 }
 
-test("every assistant entry carries a string message id, an interrupted one included", async () => {
+test("every assistant entry carries a string message id, a content block array, a usage record and a string or null stop_reason, an interrupted one included", async () => {
   const { entries, interruptedId } = await capture;
-  const assistantEntries = entries.filter(
-    (entry) => entry.type === "assistant",
+  const messages = entries
+    .filter((entry) => entry.type === "assistant")
+    .map((entry) => (isRecord(entry.message) ? entry.message : {}));
+  assert.ok(
+    messages.some((message) => message.id === interruptedId),
+    "no interrupted entry",
   );
-  const messageIds = assistantEntries.map((entry) =>
-    isRecord(entry.message) ? entry.message.id : undefined,
-  );
-  assert.ok(messageIds.includes(interruptedId), "no interrupted entry");
-  for (const messageId of messageIds) {
-    assert.equal(typeof messageId, "string");
+  for (const message of messages) {
+    assert.equal(typeof message.id, "string");
+    assert.ok(Array.isArray(message.content), "content is not an array");
+    assert.ok(isRecord(message.usage), "usage is not a record");
+    assert.ok(
+      typeof message.stop_reason === "string" || message.stop_reason === null,
+      "stop_reason is neither a string nor null",
+    );
   }
 });
 

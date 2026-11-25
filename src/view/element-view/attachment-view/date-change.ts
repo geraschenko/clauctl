@@ -1,8 +1,8 @@
 // `date_change`: `{newDate}`.
 
+import { stringField } from "../../../core/generated/util.ts";
 import type { AttachmentView } from "./attachment-view.ts";
 import { attachmentClause, wireTextLines } from "./default-attachment-view.ts";
-import { stringField } from "../../payload.ts";
 import { oneLinePrefix } from "../../../core/generated/text.ts";
 
 interface DateChangePayload {

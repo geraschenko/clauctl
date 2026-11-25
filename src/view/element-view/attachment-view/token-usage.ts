@@ -1,9 +1,9 @@
 // `token_usage`: `{used, total, remaining}` — the wire text without its
 // `<system-reminder>` wrapper.
 
+import { numberField } from "../../../core/generated/util.ts";
 import type { AttachmentView } from "./attachment-view.ts";
 import { attachmentClause, wireTextLines } from "./default-attachment-view.ts";
-import { numberField } from "../../payload.ts";
 
 interface TokenUsagePayload {
   used?: number;

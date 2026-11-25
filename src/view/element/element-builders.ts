@@ -1,8 +1,22 @@
 /** Elements from SDK messages and session entries. */
 
 import type { BetaMessage } from "@anthropic-ai/sdk/resources/beta/messages/messages.mjs";
-import type { UserTextKind } from "../../core/session/entry-predicates.ts";
-import type { SessionEntry } from "../../core/session/file.ts";
+import { extractTextContent } from "../../core/generated/text.ts";
+import { isRecord } from "../../core/generated/util.ts";
+import { renderAttachmentEntry } from "../../core/api-messages/render-attachment.ts";
+import {
+  hasText,
+  interruptMarkerText,
+  isPromptEntry,
+  toolResultOnly,
+  type UserTextKind,
+} from "../../core/session/entry-predicates.ts";
+import {
+  compactionMetadata,
+  messageContent,
+  queuedCommandPrompt,
+  type SessionEntry,
+} from "../../core/session/file.ts";
 import {
   hookOutputOf,
   type MalformedHookOutput,
@@ -21,8 +35,13 @@ import type {
   ToolResultElement,
   UserTurnPartElement,
 } from "./element.ts";
-import { type AttachmentContent, entryContent } from "./entry-content.ts";
-import type { UserTurnPart } from "./user-turn-parts.ts";
+import { entryApiMessage, otherSummary, userContent } from "./entry-readers.ts";
+import { toolResultsOfContent } from "./tool-results-of-content.ts";
+import {
+  type UserTurnPart,
+  userTurnParts,
+  userTurnPartsFromText,
+} from "./user-turn-parts.ts";
 
 /** The call a result renders through when its call is unknown (a stream
  *  joined mid-turn, a resumed session's earlier calls). */
@@ -41,7 +60,7 @@ export interface StreamFacts {
   readonly thinkingTime: ThinkingTime;
 }
 
-function apiMessageFactsOf(message: BetaMessage): ApiMessageFacts {
+export function apiMessageFactsOf(message: BetaMessage): ApiMessageFacts {
   return {
     id: message.id,
     usage: message.usage,
@@ -135,22 +154,28 @@ export function toolElementWithoutApiMessage(
   };
 }
 
-/** The attachment's element: a hook output with its call, else the
+/** The attachment entry's element: a hook output with its call, else the
  *  attachment itself (with why, when it is a malformed hook output). */
-export function attachmentElement(
-  content: AttachmentContent,
+function attachmentElement(
+  entry: SessionEntry,
   callOf: (toolCallId: string) => ToolCall | undefined,
 ): HookOutputElement | AttachmentElement {
+  const payload: unknown = entry.attachment;
+  const wireTexts = renderAttachmentEntry(entry)?.texts;
   const attachment = (
     malformedHookOutput: MalformedHookOutput | undefined,
   ): AttachmentElement => ({
     kind: "attachment",
-    type: content.type,
-    payload: content.payload,
-    wireTexts: content.wireTexts,
+    // The entry's type when the payload names none (a malformed entry).
+    type:
+      isRecord(payload) && typeof payload.type === "string"
+        ? payload.type
+        : "attachment",
+    payload,
+    wireTexts,
     malformedHookOutput,
   });
-  return hookOutputOf(content.payload).match(
+  return hookOutputOf(payload).match(
     (hookOutput): HookOutputElement | AttachmentElement =>
       hookOutput === undefined
         ? attachment(undefined)
@@ -158,7 +183,7 @@ export function attachmentElement(
             kind: "hookOutput",
             hookOutput,
             call: callOf(hookOutput.toolUseId),
-            wireTexts: content.wireTexts,
+            wireTexts,
           },
     attachment,
   );
@@ -176,82 +201,100 @@ export function userMessageElements(
     : parts.map((part) => ({ kind: "userTurnPart", part, textKind }));
 }
 
-/** The entry's elements, never none: an entry without any gets an empty
- *  element of its default kind (an empty AssistantTextElement; a
- *  ToolResultElement of UNKNOWN_TOOL_CALL for id-less results; an empty
- *  prompt part with the turn's textKind). Its cwd is the entry's. */
+/** The entry's elements, in order; empty when it has none (a sink
+ *  that needs a row gives it `entryPlaceholder`). By entry type, then the
+ *  type's own discriminant: a system entry is a compact boundary, a local
+ *  command or other; a user entry a compact summary, a prompt
+ *  (isPromptEntry), results or text; an attachment a steer's prompt
+ *  (its queued_command) or an attachment; an assistant entry its
+ *  message's elements. Anything else, or a malformed entry, is other. A
+ *  user entry gives its turn's elements, then a toolResult per result.
+ *  Its cwd is the entry's. */
 export function entryElements(
   entry: SessionEntry,
   thinkingSeconds: number | undefined,
   callOf: (toolCallId: string) => ToolCall | undefined,
-): readonly [Element, ...Element[]] {
+): readonly Element[] {
   const cwd = typeof entry.cwd === "string" ? entry.cwd : undefined;
-  const content = entryContent(entry);
-  switch (content.kind) {
-    case "compactBoundary":
-      return [
-        {
-          kind: "compactBoundary",
-          trigger: content.trigger,
-          preTokens: content.preTokens,
-          postTokens: content.postTokens,
-        },
-      ];
-    case "compactSummary":
-      return [{ kind: "compactSummary", text: content.text }];
-    case "userTurn":
-      return orDefault(
-        userMessageElements(
-          content.parts,
-          content.interruptMarker,
-          content.textKind,
-        ),
-        {
-          kind: "userTurnPart",
-          part: { kind: "prompt", text: "" },
-          textKind: content.textKind,
-        },
-      );
-    case "assistant":
-      return orDefault<Element>(
-        assistantElements(content.betaMessage, {
-          cwd,
-          thinkingTime: { kind: "thought", seconds: thinkingSeconds },
-        }),
-        {
-          kind: "assistantText",
-          text: "",
-          apiMessageFacts: apiMessageFactsOf(content.betaMessage),
-        },
-      );
-    case "toolResults":
-      return orDefault(
-        content.results.map((result): ToolResultElement => ({
+  const content = entry.type === "user" ? userContent(entry) : undefined;
+  const resultElements = (): ToolResultElement[] =>
+    content === undefined
+      ? []
+      : toolResultsOfContent(content, entry.toolUseResult).map((result) => ({
           kind: "toolResult",
           call: callOf(result.toolUseId) ?? UNKNOWN_TOOL_CALL,
           cwd,
           result,
-        })),
-        {
-          kind: "toolResult",
-          call: UNKNOWN_TOOL_CALL,
-          cwd,
-          result: {
-            toolUseId: "",
-            content: "",
-            isError: false,
-            toolUseResult: undefined,
+        }));
+  const userTurnElements = (
+    parts: readonly UserTurnPart[],
+    textKind: UserTextKind,
+  ): Element[] => [
+    ...userMessageElements(parts, interruptMarkerText(entry), textKind),
+    ...resultElements(),
+  ];
+  const otherElements = (): Element[] => [
+    { kind: "other", summary: otherSummary(entry) },
+  ];
+  // A steer's attachment is the prompt verbatim; a `/command` is never
+  // steered (tests/sdk/steer-slash-command.test.ts), so no expansion.
+  const steeredPrompt = queuedCommandPrompt(entry);
+  switch (entry.type) {
+    case "system":
+      if (entry.subtype === "compact_boundary") {
+        const { trigger, preTokens, postTokens } = compactionMetadata(entry);
+        return [{ kind: "compactBoundary", trigger, preTokens, postTokens }];
+      }
+      if (
+        entry.subtype === "local_command" &&
+        typeof entry.content === "string"
+      ) {
+        return userMessageElements(
+          userTurnPartsFromText(entry.content),
+          interruptMarkerText(entry),
+          "injected",
+        );
+      }
+      return otherElements();
+    case "user":
+      if (entry.isCompactSummary === true) {
+        return [
+          {
+            kind: "compactSummary",
+            text: extractTextContent(messageContent(entry)),
           },
-        },
-      );
+        ];
+      }
+      if (isPromptEntry(entry)) {
+        return userTurnElements(
+          content === undefined ? [] : userTurnParts(content),
+          "prompt",
+        );
+      }
+      if (content === undefined) {
+        return otherElements();
+      }
+      if (toolResultOnly(entry)) {
+        return resultElements();
+      }
+      return hasText(entry)
+        ? userTurnElements(userTurnParts(content), "injected")
+        : otherElements();
     case "attachment":
-      return [attachmentElement(content, callOf)];
-    case "other":
-      return [{ kind: "other", summary: content.summary }];
+      return steeredPrompt !== undefined
+        ? userTurnElements([{ kind: "prompt", text: steeredPrompt }], "prompt")
+        : [attachmentElement(entry, callOf)];
+    case "assistant": {
+      const betaMessage = entryApiMessage(entry);
+      return betaMessage === undefined
+        ? otherElements()
+        : assistantElements(betaMessage, {
+            cwd,
+            thinkingTime: { kind: "thought", seconds: thinkingSeconds },
+          });
+    }
+    case undefined:
+    default:
+      return otherElements();
   }
-}
-
-function orDefault<E>(elements: readonly E[], empty: E): readonly [E, ...E[]] {
-  const [first, ...rest] = elements;
-  return first === undefined ? [empty] : [first, ...rest];
 }

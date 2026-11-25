@@ -38,9 +38,12 @@ import {
 } from "./message-run.ts";
 import {
   markContinuedThinking,
-  showAtLevel,
+  shownTool,
 } from "../view/element-view/index.ts";
-import { DEFAULT_POLICY } from "../view/presentation-policy/index.ts";
+import {
+  DEFAULT_POLICY,
+  policyLevel,
+} from "../view/presentation-policy/index.ts";
 import { runLine } from "./run-line.ts";
 import {
   controlSpeaker,
@@ -94,9 +97,7 @@ function shownLines(element: Element, options: MessageFormatOptions): string[] {
     case "one-line":
     case "collapsed":
     case "expanded":
-      return [
-        ...formatLines(element, shownMessageElement.level, options.width),
-      ];
+      return [...formatLines(shownMessageElement, options.width)];
   }
 }
 
@@ -367,7 +368,7 @@ export class MessageFormatter {
   }
 
   private printSlots(slots: readonly RunSlot[]): string {
-    return slotBlocks(slots, this.options.width)
+    return slotBlocks(slots, this.options)
       .map((block) => this.block(block))
       .join("");
   }
@@ -467,19 +468,16 @@ export class MessageFormatter {
     if (pendingSlot?.kind === "pendingCall") {
       // Joined as data: a clause, or on a decline the call with its result
       // once, at the declined level, in its message's block.
-      const shownCall = showAtLevel(
+      const shownCall = shownTool(
         { ...pendingSlot.element, result },
         "coalesced",
+        (kind) => policyLevel(this.options.presentationPolicy, kind),
       );
       this.openSlots[pendingIndex] =
         shownCall.level === "coalesced"
           ? { kind: "clause", clause: shownCall.clause }
           : heldSlot(
-              formatLines(
-                shownCall.element,
-                shownCall.level,
-                this.options.width,
-              ),
+              formatLines(shownCall, this.options.width),
               pendingSlot.blockId,
             );
       return;

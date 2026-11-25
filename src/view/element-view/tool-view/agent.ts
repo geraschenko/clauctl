@@ -4,9 +4,9 @@
 // prompt expanded. The minute-range duration format is unobserved in captures;
 // "Nm Ss" is our reading of it.
 
+import { stringField } from "../../../core/generated/util.ts";
 import type { AgentOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import type { AgentInput } from "./generated.ts";
-import { stringArg } from "./args.ts";
 import { defaultToolView } from "./default-tool-view.ts";
 import {
   renderOneLine,
@@ -81,8 +81,8 @@ export const agentView: ToolLayoutView<AgentInput> = {
     toolClause(toolName, result, agentPhrases),
   render(args, level, context, result) {
     const arg = [
-      stringArg(args, "subagent_type"),
-      stringArg(args, "description"),
+      stringField(args, "subagent_type"),
+      stringField(args, "description"),
     ]
       .filter((part) => part !== undefined)
       .join(" — ");
@@ -101,7 +101,7 @@ export const agentView: ToolLayoutView<AgentInput> = {
         ? rendering
         : withOutcome(rendering, doneSummary(totals));
     }
-    const prompt = stringArg(args, "prompt") ?? "";
+    const prompt = stringField(args, "prompt") ?? "";
     const summary: ToolBlock[] =
       totals === undefined
         ? []

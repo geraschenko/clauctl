@@ -69,6 +69,27 @@ export interface ApiMessageFacts {
 export type AssistantElement =
   ThinkingElement | AssistantTextElement | ToolElement;
 
+export function isAssistantElement(
+  element: Element,
+): element is AssistantElement {
+  switch (element.kind) {
+    case "thinking":
+    case "assistantText":
+    case "tool":
+      return true;
+    case "toolResult":
+    case "hookOutput":
+    case "userTurnPart":
+    case "interruptMarker":
+    case "attachment":
+    case "compactBoundary":
+    case "compactSummary":
+    case "other":
+    case "control":
+      return false;
+  }
+}
+
 export interface ThinkingElement {
   readonly kind: "thinking";
   /** Of a thought block, empty or whitespace-only: redacted, no text to

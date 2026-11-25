@@ -2,10 +2,9 @@
 // last two path segments (`memory/MEMORY.md`), which tells a user
 // CLAUDE.md from a project one.
 
-import { isRecord } from "../../../core/generated/util.ts";
+import { isRecord, stringField } from "../../../core/generated/util.ts";
 import type { AttachmentView } from "./attachment-view.ts";
 import { attachmentClause, wireTextLines } from "./default-attachment-view.ts";
-import { stringField } from "../../payload.ts";
 import { oneLinePrefix } from "../../../core/generated/text.ts";
 
 interface InstructionsPayload {

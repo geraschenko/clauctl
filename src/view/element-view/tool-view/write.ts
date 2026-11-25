@@ -8,10 +8,11 @@
 // Colors approximate claude's: bold count and dim line numbers per the
 // Edit view's conventions.
 
+import { stringField } from "../../../core/generated/util.ts";
 import { normalize, relative, resolve } from "node:path";
 import type { FileWriteOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import type { WriteInput } from "./generated.ts";
-import { abbreviatePath, stringArg } from "./args.ts";
+import { abbreviatePath } from "./args.ts";
 import { defaultToolView } from "./default-tool-view.ts";
 import { renderOneLine, toolClause, withHeader } from "./shared-renderings.ts";
 import type { ToolBlock, ToolLayoutView, ToolPhrases } from "./tool-view.ts";
@@ -37,7 +38,7 @@ export const writeView: ToolLayoutView<WriteInput> = {
   clause: (_args, toolName, result) =>
     toolClause(toolName, result, writePhrases),
   render(args, level, context, result) {
-    const filePath = stringArg(args, "file_path");
+    const filePath = stringField(args, "file_path");
     const header =
       filePath === undefined
         ? {}
@@ -94,7 +95,7 @@ export const writeView: ToolLayoutView<WriteInput> = {
     };
   },
   link(args) {
-    return stringArg(args, "file_path");
+    return stringField(args, "file_path");
   },
 };
 

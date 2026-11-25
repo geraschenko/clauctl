@@ -21,7 +21,7 @@ export function itemClauses(
       return undefined;
     case "assistant":
     case "tool":
-    case "attachment":
+    case "element":
       return item.component.coalescedClauses();
   }
 }

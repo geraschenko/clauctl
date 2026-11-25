@@ -2,17 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stripAnsi } from "../../core/generated/text.ts";
 import type { ExpansionLevel } from "../../view/element-view/index.ts";
-import { AttachmentComponent } from "../components/attachment.ts";
+import { ElementComponent } from "../components/element.ts";
 import { coalescedRunsComponent } from "./coalesced-runs.ts";
-import type { AttachmentItem, PlainItem } from "./transcript-item.ts";
+import type { ElementItem, PlainItem } from "./transcript-item.ts";
 
 /** A token_usage attachment at `level`: a clause at coalesced, its
  *  lines above. */
-function attachmentItem(level: ExpansionLevel): AttachmentItem {
+function attachmentItem(level: ExpansionLevel): ElementItem {
   return {
-    kind: "attachment",
+    kind: "element",
     uuid: undefined,
-    component: new AttachmentComponent(
+    component: new ElementComponent(
       {
         kind: "attachment",
         type: "token_usage",
@@ -20,7 +20,7 @@ function attachmentItem(level: ExpansionLevel): AttachmentItem {
         wireTexts: ["Token usage: 1/2; 1 remaining"],
         malformedHookOutput: undefined,
       },
-      level,
+      () => level,
     ),
   };
 }
@@ -43,7 +43,7 @@ test("a run of items with clauses draws one line; the grouping is fixed when bui
   const parts = [[attachmentItem("coalesced"), second]];
   const runs = coalescedRunsComponent(parts, () => undefined);
   assert.equal(plainText(runs.render(80)), "2×token_usage");
-  second.component.setExpansionLevel("one-line");
+  second.component.setLevelOf(() => "one-line");
   second.component.invalidate();
   assert.equal(plainText(runs.render(80)), "2×token_usage");
   assert.equal(

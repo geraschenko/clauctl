@@ -1,3 +1,4 @@
+import type { HookOutput } from "../../core/session/hook-output.ts";
 import type { HookOutputElement } from "../element/index.ts";
 import {
   oneLineClip,
@@ -43,11 +44,10 @@ export function hookOutputElementClause({
  *  COLLAPSED_LINE_COUNT; expanded: its lines (hookOutputLines); allow feedback as
  *  typed and never cut, stderr lines (and a blocking error) in `style.error`. */
 export function hookOutputElementLines(
-  element: HookOutputElement,
+  hookOutput: HookOutput,
   level: LinesLevel,
   context: PresentationContext,
 ): readonly string[] {
-  const { hookOutput } = element;
   const { style } = context;
   const width = Math.max(1, context.width);
   switch (level) {

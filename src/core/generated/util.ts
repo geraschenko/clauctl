@@ -20,6 +20,27 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Defensive string-field read of an untrusted payload. */
+export function stringField(payload: unknown, key: string): string | undefined {
+  const value = isRecord(payload) ? payload[key] : undefined;
+  return typeof value === "string" ? value : undefined;
+}
+
+/** Defensive number-field read of an untrusted payload. */
+export function numberField(payload: unknown, key: string): number | undefined {
+  const value = isRecord(payload) ? payload[key] : undefined;
+  return typeof value === "number" ? value : undefined;
+}
+
+/** Defensive string-list read of an untrusted payload: non-string items are
+ *  dropped, anything but an array reads as empty. */
+export function stringList(payload: unknown, key: string): string[] {
+  const value = isRecord(payload) ? payload[key] : undefined;
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
+}
+
 export function oneOf<T extends string>(
   value: string,
   allowed: readonly T[],

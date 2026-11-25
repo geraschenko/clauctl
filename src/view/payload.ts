@@ -7,33 +7,6 @@
 
 import { isRecord } from "../core/generated/util.ts";
 
-/** Defensive string-field read of an untrusted payload. */
-export function stringField(payload: unknown, key: string): string | undefined {
-  if (!isRecord(payload)) {
-    return undefined;
-  }
-  const value = payload[key];
-  return typeof value === "string" ? value : undefined;
-}
-
-/** Defensive number-field read of an untrusted payload. */
-export function numberField(payload: unknown, key: string): number | undefined {
-  if (!isRecord(payload)) {
-    return undefined;
-  }
-  const value = payload[key];
-  return typeof value === "number" ? value : undefined;
-}
-
-/** Defensive string-list read of an untrusted payload: non-string items are
- *  dropped, anything but an array reads as empty. */
-export function stringList(payload: unknown, key: string): string[] {
-  const value = isRecord(payload) ? payload[key] : undefined;
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
-}
-
 /** The prefix of `text` a summary needs before any per-character work:
  *  at least `maxChars + 1` code points (astral characters are two UTF-16
  *  units) with a split surrogate pair at the cut dropped. Whitespace runs

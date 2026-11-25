@@ -3,7 +3,7 @@
 
 import type { SessionEntry } from "../../core/session/file.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
-import { entryElements } from "../element/index.ts";
+import { type Element, entryElements } from "../element/index.ts";
 import {
   type ElementKind,
   type ExpansionLevel,
@@ -13,6 +13,7 @@ import {
   shownElements,
 } from "../element-view/index.ts";
 import { type EntryMarks, entryMarks } from "./entry-marks.ts";
+import { entryPlaceholder } from "./entry-placeholder.ts";
 
 /** What a sink needs to place an entry's row before rendering it at the
  *  row's width: a row shows at least one element. */
@@ -30,17 +31,19 @@ export function entryRow(
   levelOf: (elementKind: ElementKind) => ExpansionLevel,
   lastThoughtMessageId: string | undefined,
 ): EntryRow | undefined {
-  const elements = entryElements(entry, thinkingSeconds, callOf);
+  const [first, ...rest] = entryElements(entry, thinkingSeconds, callOf);
+  const elements: readonly [Element, ...Element[]] =
+    first === undefined ? [entryPlaceholder(entry)] : [first, ...rest];
   const marked = markContinuedThinkingShown(
     shownElements(elements, levelOf),
     lastThoughtMessageId,
   );
-  const [first, ...rest] = marked.shownElements;
-  return first === undefined
+  const [firstShown, ...restShown] = marked.shownElements;
+  return firstShown === undefined
     ? undefined
     : {
         ...entryMarks(entry, elements),
-        shownElements: [first, ...rest],
+        shownElements: [firstShown, ...restShown],
         lastThoughtMessageId: marked.lastThoughtMessageId,
       };
 }

@@ -2,9 +2,9 @@
 // `compact_file_reference`, `nested_memory`, `already_read_file`,
 // `directory`): summarized by their path.
 
+import { stringField } from "../../../core/generated/util.ts";
 import type { AttachmentView } from "./attachment-view.ts";
 import { attachmentClause, wireTextLines } from "./default-attachment-view.ts";
-import { stringField } from "../../payload.ts";
 import { oneLinePrefix } from "../../../core/generated/text.ts";
 
 interface FileAttachmentPayload {

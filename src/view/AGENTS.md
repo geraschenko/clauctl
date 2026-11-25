@@ -12,8 +12,9 @@
   with its result, an attachment, a text block, a user-turn part) at the
   level it shows at. `shownElement` decides that level before anything
   renders (`elementLevel`, then coalesced only where the view gives a
-  clause); views render exactly the level given: a width-free `clause`
-  for coalesced, `render` over `LinesLevel` for the rest. A sink
+  clause; a tool's attached hook outputs at their levels travel in its
+  `ShownElement`); views render exactly the level given: a width-free `clause`
+  for coalesced, `render` of a `LinesShownElement` for the rest. A sink
   switches on `shownElement.level`: a coalesced element's clause (held
   by the `ShownElement`) joins its run; at a lines level
   `elementView.render` gives the lines and the sink places them (gutter,

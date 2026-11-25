@@ -92,7 +92,7 @@ export class MessageStreams {
     const stream = this.streamsByKey.get(frame.parentToolUseId ?? "");
     if (
       stream === undefined ||
-      stream.streamingMessage.partial.id !== frame.betaMessage.id
+      stream.streamingMessage.partial.id !== frame.messageId
     ) {
       return undefined;
     }

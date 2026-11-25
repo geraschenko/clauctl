@@ -25,8 +25,10 @@ import {
 } from "../../core/tree/nodes.ts";
 import { displayUuid } from "../../core/uuid.ts";
 import {
+  attachedHookOutputLevel,
   type ElementKind,
   type ExpansionLevel,
+  showAtLevel,
 } from "../element-view/index.ts";
 import { type EntryRow, entryRow, entryRowView } from "../entry-row/index.ts";
 import type { Style } from "../style/index.ts";
@@ -70,8 +72,9 @@ function rowMessage(
 
 /** The one rendering shared by `format tree` and `/tree`: the rows of
  *  `parentMap` with a shown element (`entryRow` at `levelOf`), in parentMap
- *  order, hidden rows' children re-attached to their nearest visible
- *  ancestor; the active chain = currentLeafId → root over that visible
+ *  order, a call's hook rows at most at its row's level
+ *  (attachedHookOutputLevel), hidden rows' children re-attached to their
+ *  nearest visible ancestor; the active chain = currentLeafId → root over that visible
  *  relation (currentLeafId always has a row; no chain when it is null or
  *  unknown to the tree).
  *  Labels: the 8-char uuid prefix (`~`-prefixed on relinked ids) unless
@@ -96,6 +99,9 @@ export function treeLines(
     TreeNodeStr,
     string | undefined
   >();
+  /** Every shown call row's level (coalesced as one-line, as its row
+   *  shows it); a call's row precedes its hook rows. */
+  const callLevelByToolUseId = new Map<string, ExpansionLevel>();
   const rows: DagRow[] = [];
   for (const [id, parent] of parentMap) {
     let visibleAncestor: TreeNodeStr | null = null;
@@ -118,14 +124,21 @@ export function treeLines(
       toolCalls.get(toolCallId);
     const lastThoughtMessageId =
       parent === null ? undefined : lastThoughtMessageIdThrough.get(parent);
+    const shownRow = entryRow(
+      entry,
+      thinkingSeconds,
+      callOf,
+      options.levelOf,
+      lastThoughtMessageId,
+    );
     const row =
-      entryRow(
-        entry,
-        thinkingSeconds,
-        callOf,
-        options.levelOf,
-        lastThoughtMessageId,
-      ) ??
+      (shownRow === undefined
+        ? undefined
+        : withHookOutputsCapped(
+            shownRow,
+            callLevelByToolUseId,
+            options.levelOf,
+          )) ??
       (id === currentLeafId
         ? entryRow(
             entry,
@@ -143,6 +156,14 @@ export function treeLines(
       continue;
     }
     visible.add(id);
+    for (const { element, level } of row.shownElements) {
+      if (element.kind === "tool") {
+        callLevelByToolUseId.set(
+          element.toolCallId,
+          level === "coalesced" ? "one-line" : level,
+        );
+      }
+    }
     const labelPrefix = options.omitUuids
       ? ""
       : `${ref.viaBoundary === undefined ? "" : "~"}${displayUuid(ref.uuid)} `;
@@ -160,4 +181,34 @@ export function treeLines(
     currentLeafId !== null && visible.has(currentLeafId) ? currentLeafId : null,
     options.width,
   );
+}
+
+/** The row with each hook output of a recorded call row at its
+ *  `attachedHookOutputLevel` under that row's level; an output whose call
+ *  has no recorded row keeps `elementLevel`'s. Undefined when no element
+ *  stays shown. */
+function withHookOutputsCapped(
+  row: EntryRow,
+  callLevelByToolUseId: ReadonlyMap<string, ExpansionLevel>,
+  levelOf: (elementKind: ElementKind) => ExpansionLevel,
+): EntryRow | undefined {
+  const [first, ...rest] = row.shownElements.flatMap((shownElement) => {
+    const { element } = shownElement;
+    const callLevel =
+      element.kind === "hookOutput" && element.call !== undefined
+        ? callLevelByToolUseId.get(element.hookOutput.toolUseId)
+        : undefined;
+    if (element.kind !== "hookOutput" || callLevel === undefined) {
+      return [shownElement];
+    }
+    const level = attachedHookOutputLevel(
+      element.hookOutput,
+      callLevel,
+      levelOf,
+    );
+    return level === "hidden" ? [] : [showAtLevel(element, level)];
+  });
+  return first === undefined
+    ? undefined
+    : { ...row, shownElements: [first, ...rest] };
 }

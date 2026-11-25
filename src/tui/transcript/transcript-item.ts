@@ -1,7 +1,7 @@
 import type { UUID } from "node:crypto";
 import type { Component } from "@earendil-works/pi-tui";
 import type { AssistantMessageComponent } from "../components/assistant-message.ts";
-import type { AttachmentComponent } from "../components/attachment.ts";
+import type { ElementComponent } from "../components/element.ts";
 import type { ToolExecutionComponent } from "../components/tool-execution.ts";
 import type { UserTurnComponent } from "../components/user-turn.ts";
 
@@ -36,14 +36,15 @@ export interface UserTurnItem extends ItemKey {
   component: UserTurnComponent;
 }
 
-/** An attachment entry; renders nothing at hidden. */
-export interface AttachmentItem extends ItemKey {
-  kind: "attachment";
-  component: AttachmentComponent;
+/** One element standing alone (an attachment, an unknown call's result
+ *  or hook output, a marker, a summary); renders nothing at hidden. */
+export interface ElementItem extends ItemKey {
+  kind: "element";
+  component: ElementComponent;
 }
 
 export type TranscriptItem =
-  AssistantItem | ToolItem | PlainItem | UserTurnItem | AttachmentItem;
+  AssistantItem | ToolItem | PlainItem | UserTurnItem | ElementItem;
 
 /** A stream's item: the only unkeyed assistant item there is (subagent
  *  streams are nested, not items). */

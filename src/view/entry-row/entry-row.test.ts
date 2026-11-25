@@ -90,6 +90,7 @@ function assistantEntry(
   return {
     type: "assistant",
     message: {
+      usage: {},
       role: "assistant",
       id: "msg_1",
       content,
@@ -284,11 +285,12 @@ test("assistant: thinking, tool headers, text, stop reason, sizes", () => {
     0,
   ]);
   assert.deepEqual(viewOf(assistantEntry([])), ["●", "", 0]);
-  // A string content is both the summary and the size.
+  // The CLI files content as blocks (tests/sdk/api-message-facts.test.ts):
+  // a string content is malformed, an `other` row.
   assert.deepEqual(viewOf(assistantEntry("plain\ntext")), [
-    "●",
-    "plain text",
-    10,
+    "·",
+    "assistant",
+    0,
   ]);
   // Header parts use the tool's display name and the entry's cwd.
   assert.deepEqual(
@@ -470,7 +472,7 @@ test("a call.s results and hook outputs follow its tool kind; a hook output also
   );
 });
 
-test("by default, a hook message shows and a hook context is hidden", () => {
+test("by default, a hook message and a hook context show", () => {
   const byDefault = (elementKind: ElementKind): ExpansionLevel =>
     policyLevel(DEFAULT_POLICY, elementKind);
   const hookEntry = (attachment: Record<string, unknown>): SessionEntry =>
@@ -495,7 +497,7 @@ test("by default, a hook message shows and a hook context is hidden", () => {
       hookEntry({ type: "hook_additional_context", content: ["note"] }),
       byDefault,
     ),
-    undefined,
+    "Stop: note",
   );
 });
 

@@ -1,8 +1,9 @@
 // `total_tokens_reminder`: `{text: "<total_tokens>N tokens left</total_tokens>"}`.
 
+import { stringField } from "../../../core/generated/util.ts";
 import type { AttachmentView } from "./attachment-view.ts";
 import { attachmentClause, wireTextLines } from "./default-attachment-view.ts";
-import { sourcePrefix, stringField } from "../../payload.ts";
+import { sourcePrefix } from "../../payload.ts";
 import { oneLinePrefix } from "../../../core/generated/text.ts";
 
 interface TotalTokensReminderPayload {

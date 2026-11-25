@@ -6,5 +6,5 @@ export {
   type ToolViewContext,
 } from "./tool-view.ts";
 export { toolViewFor } from "./tool-view-for.ts";
-export { formatToolArguments, PREFERRED_ARG_KEYS, stringArg } from "./args.ts";
+export { formatToolArguments, PREFERRED_ARG_KEYS } from "./args.ts";
 export { type ToolInputMap, type ToolName } from "./generated.ts";

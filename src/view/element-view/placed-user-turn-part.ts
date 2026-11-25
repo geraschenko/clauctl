@@ -24,7 +24,7 @@ export function placedUserTurnPart(
     case "slashCommand":
     case "bashInput":
     case "contextTag":
-      return elementView.render(element, level, presentationContext);
+      return elementView.render({ element, level }, presentationContext);
     case "slashCommandOutput":
     case "bashOutput":
       return placedOutput(element, level, presentationContext);
@@ -37,10 +37,13 @@ function placedOutput(
   level: LinesLevel,
   presentationContext: PresentationContext,
 ): readonly string[] {
-  const lines = elementView.render(element, level, {
-    ...presentationContext,
-    width: presentationContext.width - RESULT_GUTTER_WIDTH,
-  });
+  const lines = elementView.render(
+    { element, level },
+    {
+      ...presentationContext,
+      width: presentationContext.width - RESULT_GUTTER_WIDTH,
+    },
+  );
   const glyph = resultGlyph(presentationContext.style, false);
   switch (level) {
     case "one-line":

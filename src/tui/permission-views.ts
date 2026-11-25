@@ -8,9 +8,9 @@
  * generic view: `Name(headerArg)` then one `key: value` line per input key.
  */
 
+import { stringField } from "../core/generated/util.ts";
 import { basename } from "node:path";
 import {
-  stringArg,
   type ToolInputMap,
   type ToolName,
   toolViewFor,
@@ -62,18 +62,18 @@ export const permissionViews: {
   // the title carries it here so the body is the command alone.
   Bash: {
     render(args) {
-      const description = stringArg(args, "description");
+      const description = stringField(args, "description");
       return {
         title:
           description === undefined ? "Bash command" : `Bash: ${description}`,
         question: PROCEED,
-        body: [stringArg(args, "command") ?? ""],
+        body: [stringField(args, "command") ?? ""],
       };
     },
   },
   Edit: {
     render(args, { style }) {
-      const file = basename(stringArg(args, "file_path") ?? "");
+      const file = basename(stringField(args, "file_path") ?? "");
       return {
         title: "Edit file",
         question: `Do you want to make this edit to ${file}?`,
@@ -83,10 +83,10 @@ export const permissionViews: {
         body: [
           file,
           DASHED_RULE,
-          ...lines(stringArg(args, "old_string") ?? "").map((line) =>
+          ...lines(stringField(args, "old_string") ?? "").map((line) =>
             style.error(`-${line}`),
           ),
-          ...lines(stringArg(args, "new_string") ?? "").map((line) =>
+          ...lines(stringField(args, "new_string") ?? "").map((line) =>
             style.success(`+${line}`),
           ),
           DASHED_RULE,
@@ -96,8 +96,8 @@ export const permissionViews: {
   },
   Write: {
     render(args, { style }) {
-      const file = basename(stringArg(args, "file_path") ?? "");
-      const content = lines(stringArg(args, "content") ?? "");
+      const file = basename(stringField(args, "file_path") ?? "");
+      const content = lines(stringField(args, "content") ?? "");
       const width = String(content.length).length;
       return {
         title: "Create file",
@@ -118,13 +118,13 @@ export const permissionViews: {
     render: (args) => ({
       title: "Read file",
       question: PROCEED,
-      body: [`Read(${stringArg(args, "file_path") ?? ""})`],
+      body: [`Read(${stringField(args, "file_path") ?? ""})`],
     }),
   },
   // Decided divergence: the url is the title (claude: a `url:` body line).
   WebFetch: {
     render(args) {
-      const url = stringArg(args, "url") ?? "";
+      const url = stringField(args, "url") ?? "";
       let host = url;
       try {
         host = new URL(url).hostname;
@@ -135,7 +135,7 @@ export const permissionViews: {
         title: `Fetch: ${url}`,
         question: "Do you want to allow Claude to fetch this content?",
         body: [
-          `prompt: ${stringArg(args, "prompt") ?? ""}`,
+          `prompt: ${stringField(args, "prompt") ?? ""}`,
           `Claude wants to fetch content from ${host}`,
         ],
       };
@@ -149,7 +149,7 @@ export const permissionViews: {
       body: [
         "Here is Claude's plan:",
         DASHED_RULE,
-        { markdown: stringArg(args, "plan") ?? "" },
+        { markdown: stringField(args, "plan") ?? "" },
         DASHED_RULE,
       ],
     }),

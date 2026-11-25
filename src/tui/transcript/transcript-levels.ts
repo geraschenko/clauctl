@@ -4,7 +4,6 @@
  */
 
 import type { SessionEntry } from "../../core/session/file.ts";
-import type { UserTurnExpansionLevels } from "../components/user-turn.ts";
 import type {
   ElementKind,
   ExpansionLevel,
@@ -62,40 +61,6 @@ export function transcriptLevel(
     case "other":
       return level;
   }
-}
-
-export function userTurnExpansionLevels(
-  presentationPolicy: PresentationPolicy,
-  toggles: TranscriptToggles,
-): UserTurnExpansionLevels {
-  return {
-    prompt: transcriptLevel({ kind: "prompt" }, presentationPolicy, toggles),
-    injected: transcriptLevel(
-      { kind: "injected" },
-      presentationPolicy,
-      toggles,
-    ),
-    slashCommand: transcriptLevel(
-      { kind: "slashCommand" },
-      presentationPolicy,
-      toggles,
-    ),
-    slashCommandOutput: transcriptLevel(
-      { kind: "slashCommandOutput" },
-      presentationPolicy,
-      toggles,
-    ),
-    bashInput: transcriptLevel(
-      { kind: "bashInput" },
-      presentationPolicy,
-      toggles,
-    ),
-    bashOutput: transcriptLevel(
-      { kind: "bashOutput" },
-      presentationPolicy,
-      toggles,
-    ),
-  };
 }
 
 /** False for isMeta and isSidechain entries. */

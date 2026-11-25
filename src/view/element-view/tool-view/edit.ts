@@ -5,10 +5,11 @@
 // structured result's structuredPatch (formats captured in scripts/tui-parity/out/
 // edit.claude.txt and session-44a0b993.claude.txt).
 
+import { stringField } from "../../../core/generated/util.ts";
 import type { FileEditOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import type { Style } from "../../style/index.ts";
 import type { EditInput } from "./generated.ts";
-import { abbreviatePath, stringArg } from "./args.ts";
+import { abbreviatePath } from "./args.ts";
 import { defaultToolView } from "./default-tool-view.ts";
 import {
   renderOneLine,
@@ -158,7 +159,7 @@ export const editView: ToolLayoutView<EditInput> = {
   clause: (_args, toolName, result) =>
     toolClause(toolName, result, editPhrases),
   render(args, level, context, result) {
-    const path = stringArg(args, "file_path");
+    const path = stringField(args, "file_path");
     const arg =
       path === undefined ? {} : { arg: abbreviatePath(path, context.cwd) };
     const changed = changedHunks(result);
@@ -213,7 +214,7 @@ export const editView: ToolLayoutView<EditInput> = {
       : { level, header, body: [outcome], nextLevelShowsMore: true };
   },
   link(args) {
-    return stringArg(args, "file_path");
+    return stringField(args, "file_path");
   },
 };
 

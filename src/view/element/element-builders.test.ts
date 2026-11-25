@@ -4,9 +4,7 @@ import type { BetaMessage } from "@anthropic-ai/sdk/resources/beta/messages/mess
 import type { SessionEntry } from "../../core/session/file.ts";
 import {
   assistantElements,
-  attachmentElement,
   entryElements,
-  UNKNOWN_TOOL_CALL,
   userMessageElements,
 } from "./element-builders.ts";
 
@@ -115,46 +113,42 @@ test("userMessageElements: otherwise its parts with the text kind", () => {
   );
 });
 
-test("attachmentElement: a hook output with the call it names; any other attachment as itself, a malformed one with why", () => {
+test("entryElements: an attachment's hook output with the call it names; any other attachment as itself, a malformed one with why", () => {
   const call = { name: "Bash", input: { command: "ls" } };
   const callOf = (toolCallId: string) =>
     toolCallId === "t1" ? call : undefined;
-  const hookAttachment = {
-    kind: "attachment",
+  const payload = {
     type: "hook_system_message",
-    payload: {
-      type: "hook_system_message",
-      hookName: "PostToolUse:Bash",
-      hookEvent: "PostToolUse",
-      toolUseID: "t1",
-      content: "listed",
-    },
-    wireTexts: undefined,
-  } as const;
-  assert.deepEqual(attachmentElement(hookAttachment, callOf), {
-    kind: "hookOutput",
-    hookOutput: {
-      hookName: "PostToolUse:Bash",
-      hookEvent: "PostToolUse",
-      toolUseId: "t1",
-      detail: { kind: "message", content: "listed" },
-    },
-    call,
-    wireTexts: undefined,
-  });
-  const malformed = {
-    ...hookAttachment,
-    payload: { ...hookAttachment.payload, content: 3 },
+    hookName: "PostToolUse:Bash",
+    hookEvent: "PostToolUse",
+    toolUseID: "t1",
+    content: "listed",
   };
-  assert.deepEqual(attachmentElement(malformed, callOf), {
-    kind: "attachment",
+  const [hookOutput] = entryElements(
+    { type: "attachment", attachment: payload },
+    undefined,
+    callOf,
+  );
+  assert.ok(hookOutput?.kind === "hookOutput");
+  assert.deepEqual(hookOutput.hookOutput, {
+    hookName: "PostToolUse:Bash",
+    hookEvent: "PostToolUse",
+    toolUseId: "t1",
+    detail: { kind: "message", content: "listed" },
+  });
+  assert.equal(hookOutput.call, call);
+  const malformedPayload = { ...payload, content: 3 };
+  const [malformed] = entryElements(
+    { type: "attachment", attachment: malformedPayload },
+    undefined,
+    callOf,
+  );
+  assert.ok(malformed?.kind === "attachment");
+  assert.equal(malformed.type, "hook_system_message");
+  assert.equal(malformed.payload, malformedPayload);
+  assert.deepEqual(malformed.malformedHookOutput, {
     type: "hook_system_message",
-    payload: malformed.payload,
-    wireTexts: undefined,
-    malformedHookOutput: {
-      type: "hook_system_message",
-      reason: "content: string",
-    },
+    reason: "content: string",
   });
 });
 
@@ -179,19 +173,15 @@ test("entryElements: an assistant entry's blocks with the entry's cwd and second
   assert.equal(tool.cwd, "/repo");
 });
 
-test("entryElements: an assistant entry with no elements is an empty text with the stop", () => {
+test("entryElements: an assistant entry with no elements gives none", () => {
   const entry: SessionEntry = {
     type: "assistant",
     message: betaMessage([], "max_tokens"),
   };
-  const elements = entryElements(entry, undefined, NO_CALLS);
-  assert.equal(elements.length, 1);
-  assert.ok(elements[0].kind === "assistantText");
-  assert.equal(elements[0].text, "");
-  assert.equal(elements[0].apiMessageFacts.stopReason, "max_tokens");
+  assert.deepEqual(entryElements(entry, undefined, NO_CALLS), []);
 });
 
-test("entryElements: tool results through their calls; id-less ones as an unknown call's empty result", () => {
+test("entryElements: tool results through their calls; id-less ones give none", () => {
   const call = { name: "Bash", input: { command: "ls" } };
   const resultEntry = (content: unknown[]): SessionEntry => ({
     type: "user",
@@ -207,17 +197,17 @@ test("entryElements: tool results through their calls; id-less ones as an unknow
   assert.equal(element.call, call);
   assert.equal(element.cwd, "/repo");
   assert.equal(element.result.toolUseId, "t1");
-  const [idless] = entryElements(
-    resultEntry([{ type: "tool_result", content: "lost" }]),
-    undefined,
-    NO_CALLS,
+  assert.deepEqual(
+    entryElements(
+      resultEntry([{ type: "tool_result", content: "lost" }]),
+      undefined,
+      NO_CALLS,
+    ),
+    [],
   );
-  assert.ok(idless.kind === "toolResult");
-  assert.equal(idless.call, UNKNOWN_TOOL_CALL);
-  assert.equal(idless.result.content, "");
 });
 
-test("entryElements: a user turn's parts; an interrupt as its marker; no parts as an empty prompt", () => {
+test("entryElements: a user turn's parts; an interrupt as its marker; no parts gives none", () => {
   const userEntry = (content: unknown): SessionEntry => ({
     type: "user",
     message: { role: "user", content },
@@ -243,14 +233,32 @@ test("entryElements: a user turn's parts; an interrupt as its marker; no parts a
       undefined,
       NO_CALLS,
     ),
-    [
-      {
-        kind: "userTurnPart",
-        part: { kind: "prompt", text: "" },
-        textKind: "injected",
-      },
-    ],
+    [],
   );
+});
+
+test("entryElements: a user entry's text, then its results", () => {
+  const call = { name: "Bash", input: { command: "ls" } };
+  const elements = entryElements(
+    {
+      type: "user",
+      message: {
+        role: "user",
+        content: [
+          { type: "text", text: "and also this" },
+          { type: "tool_result", tool_use_id: "t1", content: "ok" },
+        ],
+      },
+    },
+    undefined,
+    (id) => (id === "t1" ? call : undefined),
+  );
+  assert.deepEqual(
+    elements.map((element) => element.kind),
+    ["userTurnPart", "toolResult"],
+  );
+  assert.ok(elements[1]?.kind === "toolResult");
+  assert.equal(elements[1].call, call);
 });
 
 test("entryElements: a compaction boundary with its trigger; other entries as their one element", () => {

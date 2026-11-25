@@ -178,8 +178,7 @@ export class ToolExecutionComponent extends CachedLinesComponent {
       return [];
     }
     const lines = elementView.render(
-      this.toolElement,
-      shownToolElement.level,
+      shownToolElement,
       this.presentationContext(width),
     );
     const result = this.toolElement.result;

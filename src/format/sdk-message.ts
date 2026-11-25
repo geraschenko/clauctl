@@ -32,8 +32,8 @@ import {
 } from "../view/element/index.ts";
 import {
   type ElementKind,
-  elementLevel,
   type LinesLevel,
+  shownElement,
 } from "../view/element-view/index.ts";
 import {
   type PresentationPolicy,
@@ -96,10 +96,9 @@ function eventsLines(
   element: Element,
   options: MessageFormatOptions,
 ): string[] {
-  const level = elementLevel(element, (kind) =>
-    eventsLevel(options.presentationPolicy, kind),
-  );
-  return [...formatLines(element, level, options.width)];
+  const levelOf = (kind: ElementKind): LinesLevel =>
+    eventsLevel(options.presentationPolicy, kind);
+  return [...formatLines(shownElement(element, levelOf), options.width)];
 }
 
 /** `== user ==` over the user's text, then each result apart from its

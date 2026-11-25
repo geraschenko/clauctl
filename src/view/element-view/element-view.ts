@@ -18,7 +18,7 @@ import {
   hookOutputElementClause,
   hookOutputElementLines,
 } from "./hook-output-element-view.ts";
-import { markdownTextView, plainTextView } from "./text-view.ts";
+import { markdownTextView } from "./text-view.ts";
 import { thinkingClause, thinkingLines } from "./thinking-element-view.ts";
 import {
   toolElementClause,
@@ -28,6 +28,7 @@ import {
 import { userTurnPartView } from "./user-turn-part-view.ts";
 import type { CoalescedClause } from "./coalesced-clause.ts";
 import type { PresentationContext } from "./presentation-context.ts";
+import type { LinesShownElement } from "./shown-element.ts";
 
 /** The elements whose views are not a tool's. */
 export type TextElement = Exclude<Element, ToolElement | ToolResultElement>;
@@ -36,12 +37,12 @@ export interface ElementView {
   /** The element's clause in a coalesced run; undefined when it gives
    *  none (text, user-turn parts, controls, boundaries, a failed call). */
   clause(element: Element): CoalescedClause | undefined;
-  /** The element's lines at `level`, wrapped or cut to the context's
-   *  width, the stop mark on the summary line, the context's expand hint
-   *  at the end of the last line when the next level shows more. */
+  /** The element's lines at its shown level, wrapped or cut to the
+   *  context's width, the stop mark on the summary line, the context's
+   *  expand hint at the end of the last line when the next level shows
+   *  more; a tool's shown hook outputs under it. */
   render(
-    element: Element,
-    level: LinesLevel,
+    shownElement: LinesShownElement,
     presentationContext: PresentationContext,
   ): readonly string[];
 }
@@ -72,14 +73,15 @@ function clause(element: Element): CoalescedClause | undefined {
 }
 
 function render(
-  element: Element,
-  level: LinesLevel,
+  shownElement: LinesShownElement,
   presentationContext: PresentationContext,
 ): readonly string[] {
+  if ("hookOutputs" in shownElement) {
+    return toolElementLines(shownElement, presentationContext);
+  }
+  const { element, level } = shownElement;
   const { style, width } = presentationContext;
   switch (element.kind) {
-    case "tool":
-      return toolElementLines(element, level, presentationContext);
     case "toolResult":
       return toolResultElementLines(element, level, presentationContext);
     case "thinking": {
@@ -125,11 +127,15 @@ function render(
         width,
       );
     case "hookOutput":
-      return hookOutputElementLines(element, level, presentationContext);
+      return hookOutputElementLines(
+        element.hookOutput,
+        level,
+        presentationContext,
+      );
     case "compactSummary":
-      return plainTextView.render(element.text, level, presentationContext);
+      return markdownTextView.render(element.text, level, presentationContext);
     case "interruptMarker":
-      return [oneLineClip(element.text, width)];
+      return [style.dim(oneLineClip(element.text, width))];
     case "compactBoundary":
       return compactBoundaryLines(element, presentationContext);
     case "control":

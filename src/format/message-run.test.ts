@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { showAtLevel } from "../view/element-view/index.ts";
+import { shownTool } from "../view/element-view/index.ts";
+import { DEFAULT_MESSAGE_FORMAT_OPTIONS } from "./messages.ts";
+import type { MessageFormatOptions } from "./types.ts";
 import {
   type ToolElement,
   toolElementWithoutApiMessage,
@@ -13,6 +15,11 @@ import {
   type RunSlot,
   slotBlocks,
 } from "./message-run.ts";
+
+const OPTIONS: MessageFormatOptions = {
+  ...DEFAULT_MESSAGE_FORMAT_OPTIONS,
+  width: 100,
+};
 
 function readCall(toolCallId: string, filePath: string): ToolElement {
   return toolElementWithoutApiMessage(
@@ -31,7 +38,7 @@ function pending(toolCallId: string, blockId = 0): PendingCallSlot {
 }
 
 function settled(toolCallId: string): ClauseSlot {
-  const shownCall = showAtLevel(
+  const shownCall = shownTool(
     {
       ...readCall(toolCallId, `${toolCallId}.ts`),
       result: {
@@ -42,8 +49,9 @@ function settled(toolCallId: string): ClauseSlot {
       },
     },
     "coalesced",
+    () => "coalesced",
   );
-  assert.equal(shownCall.level, "coalesced");
+  assert.ok(shownCall.level === "coalesced");
   return { kind: "clause", clause: shownCall.clause };
 }
 
@@ -91,7 +99,7 @@ test("releaseSlots: while a call is pending, lines awaiting a result hold too", 
 
 test("slotBlocks: a run's clauses print one run line; a pending call its pending clause", () => {
   assert.deepEqual(
-    slotBlocks([settled("a"), settled("b"), pending("c")], 100),
+    slotBlocks([settled("a"), settled("b"), pending("c")], OPTIONS),
     [{ speaker: "assistant", body: "[Read 2 files, reading 1 file]" }],
   );
 });
@@ -106,7 +114,7 @@ test("slotBlocks: lines slots of one block print together, a run splits them", (
         lines("z", 0),
         lines("w", 1),
       ],
-      100,
+      OPTIONS,
     ),
     [
       { speaker: "assistant", body: "x\ny" },
@@ -131,7 +139,7 @@ test("slotBlocks: a pending call that declines prints its lines in its message's
     },
     blockId: 0,
   };
-  assert.deepEqual(slotBlocks([lines("x", 0), declining], 100), [
+  assert.deepEqual(slotBlocks([lines("x", 0), declining], OPTIONS), [
     { speaker: "assistant", body: "x\nRead(a.ts)\n✗  boom" },
   ]);
 });

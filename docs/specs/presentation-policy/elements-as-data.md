@@ -825,6 +825,11 @@ results (step 3).
    pi lineage); render-types.ts goes with its last readers, and
    `TextViewContext.thinkingSeconds` and the seconds phrase with
    `hiddenThinkingLabel`.
+6. Formatted messages on elements (own spec; Anton, 2026-11-25).
+   `format messages` and the formatted messages leg of `tail` and
+   `prompt` render a session's elements, and `MessageProjector`,
+   `projectEntries`, `MessageRecord` and `MessageFormatter` go
+   (WORK LOG, step 6).
 
 Alongside the steps, before steps 4–5 settle hook contexts:
 docs/specs/hook-events.md (phase A, the hook-event SDK suite; phase B,
@@ -1428,32 +1433,72 @@ so the spec can say where it moves:
         `assistantRenderableElements` and the entry views gone; the tree
         and `format entries` render `entryRow`s. Reviewed with Anton
         2026-11-15 (step-4b.md WORK LOG, Tensions).
-- [ ] Step 5: TUI components on elements.
-  - [ ] Write step 5's spec (elements-as-data/); derisk, approval.
+- [x] Step 5: TUI components on elements.
+  - [x] Write step 5's spec (elements-as-data/); derisk, approval.
         Split into 5a and 5b (Anton, 2026-11-15); overview
         elements-as-data/step-5.md holds the decisions so far and a
         defect 5b fixes (`entryElements` drops a user turn's results).
-  - [ ] Implement it: render-types.ts gone, and EntryContent with it:
+  - [x] Implement it (5a and 5b, done 2026-11-26): render-types.ts gone, and EntryContent with it:
         the TUI routes on elements (`entryElements`), so an entry's only
         parsed form is its elements (Anton, 2026-11-15, step 4b's
         review: as clean an architecture as possible at the end).
-  - [ ] The TUI hands `ThinkingElement.thinkingSeconds` the per-record
+  - [x] The TUI hands `ThinkingElement.thinkingSeconds` the per-record
         figure (today it computes its own: transcript.ts
         `setThinkingSeconds`); `displayThinkingSeconds`' 1s minimum goes
         with its last reader, so a duration flooring to 0 shows nowhere.
-  - [ ] Remove `TextViewContext.thinkingSeconds` and the seconds phrase
+        Done in 5a (`ThinkingTime`, step-5a.md).
+  - [x] Remove `TextViewContext.thinkingSeconds` and the seconds phrase
         (`thinkingPhrase`) with their last reader,
         `hiddenThinkingLabel`; `CoalescedClause`'s doc names thinking's
-        amount as tokens.
-  - [ ] Delete docs/follow-ups/scrubbed-thinking.md (answered by D4/D9;
-        Anton).
-  - [ ] Rename src/tui/transcript/transcript.ts's generic and adjective
+        amount as tokens. Done in 5a.
+  - [x] Delete docs/follow-ups/scrubbed-thinking.md (answered by D4/D9;
+        Anton). Deleted 2026-11-25.
+  - [x] Done by 5a's D2 (`transcriptItems`, `messageStreams`, …).
+        Rename src/tui/transcript/transcript.ts's generic and adjective
         names (Anton, 2026-10-31, review of steps 1-2): `state:
         StreamingMessage` → `streamingMessage`, `items: TranscriptItems`
         → `transcriptItems`, `streaming: Map<string, StreamingComponent>`
         → a name for its key (`streamingComponentsByParentToolUseId`),
         `live: StreamingComponent | undefined` → `streamingComponent`;
         and any others the rewrite touches.
+- [ ] Step 6: formatted messages on elements (Anton, 2026-11-25, in
+      5b's derisk). Own spec, after 5b.
+  - Why: `tail` and `prompt` ignore the SDK stream and emit from
+    entries alone, since stream merging (one code path for live and
+    historical output; the file lags the stream by a few hundred ms).
+    `MessageProjector` (src/core/session/messages.ts) rebuilds SDK-shaped
+    message records from entries so that `MessageFormatter` (built for
+    the SDK stream) could render them unchanged. So `--type messages`
+    no longer forwards SDK messages: its records are reconstructed, and
+    the reconstruction drops whatever doesn't fit a message (every
+    attachment, hence every hook output). An entry's only parsed form
+    should be its elements (step 5's success criterion 1).
+  - Wanted: formatted messages render a session's elements, built by
+    `entryElements`; hook outputs attach to their tools in the
+    withholding pass, with 5b's attached-output level rule.
+    `MessageProjector`, `projectEntries`, `MessageRecord`,
+    `ControlRecord`'s projection and `MessageFormatter` go. The real SDK
+    stream is `--type events` filtered to `sdkEvent`; there is no
+    separate formatting path for it, so `format messages` stops reading
+    SDK message records (`FormatInput`'s `messages` variant, and
+    sdk-message.ts's builders if nothing else reads them).
+  - Spacing as in the TUI (Anton, 2026-11-26; step-5.md's Spacing):
+    `MessageFormatter.chunk` puts a blank line before every block (a
+    message, a run line, a held-lines group) at any level, and joins one
+    message's elements with no blank line at any level. Wanted: each
+    shown element its own block, spaced (`spacedBlock`) at collapsed or
+    above, joined by `joinBlocks`; both move from
+    src/tui/components/spacing.ts to src/view/style/. Streamed output
+    stays byte-equal to whole output, so the formatter carries whether
+    its output ends blank. Speaker headers are spaced (proposal).
+  - Source: live output renders from the session state as things
+    resolve, so it can show what the entry stream lacks. Output from a
+    file shows only what the file records; that a live view shows more
+    than a replay of the same session is accepted (Anton, 2026-11-25:
+    sometimes the user wants information only available live).
+  - Open for the derisk: what `--type messages --json` emits once the
+    projector is gone, and who reads it. docs/session-views.md and
+    docs/stream-merging.md are the background.
 - [ ] Critical review (spec skill's review.md)
 
 ## Tensions

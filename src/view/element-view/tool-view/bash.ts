@@ -9,8 +9,8 @@
 // read-only-looking commands, we deliberately don't (spec-approved
 // divergence).
 
+import { stringField } from "../../../core/generated/util.ts";
 import type { BashInput } from "./generated.ts";
-import { stringArg } from "./args.ts";
 import { defaultToolView } from "./default-tool-view.ts";
 import {
   renderOneLine,
@@ -34,8 +34,8 @@ export const bashView: ToolLayoutView<BashInput> = {
   clause: (_args, toolName, result) =>
     toolClause(toolName, result, bashPhrases),
   render(args, level, context, result) {
-    const description = stringArg(args, "description");
-    const command = stringArg(args, "command");
+    const description = stringField(args, "description");
+    const command = stringField(args, "command");
     const isEmptyOutput =
       result !== undefined &&
       !result.isError &&

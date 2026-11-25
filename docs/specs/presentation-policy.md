@@ -470,12 +470,14 @@ written when the stage starts.
       phases 4a/4b; toggles moved to stage 5, settings to 6).
       - [x] 4a (format runs), implemented and reviewed.
       - [ ] Elements as data (presentation-policy/elements-as-data.md),
-      which precedes 4b: steps 1–4 and 5a done and reviewed
-      (2026-11-24); 5b next, then the spec's critical review.
+      which precedes 4b: steps 1–5 done and reviewed (2026-11-26);
+      step 6 (formatted messages on elements) next, then the spec's
+      critical review.
       - [ ] 4b (tree fold rows): spec after elements as data.
 - Plan (Anton, 2026-11-24): 5b (task ad62d95a), then a release with an
-  SDK bump (c7cb3661), then 4b (44cd6613), stage 5 (906c1b15) and stage 6
-  (9e6d7238). After this spec: self-updating, and `/tree` navigation
+  SDK bump (c7cb3661), then elements-as-data step 6 (formatted messages
+  on elements, cfa683f4; Anton, 2026-11-25: the release first), 4b
+  (44cd6613), stage 5 (906c1b15) and stage 6 (9e6d7238). After this spec: self-updating, and `/tree` navigation
   (expanding single messages, rotating between views of the tree,
   rewinding while taking a set of messages along). The task edges hold
   only real requirements; this order lives here.
