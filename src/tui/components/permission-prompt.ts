@@ -23,11 +23,14 @@ import {
   type PermissionRow,
 } from "../permission-dialog.ts";
 import { keyHints } from "../keybindings.ts";
-import { DASHED_RULE } from "../permission-views.ts";
+import type { PermissionBodyLine } from "../permission-views.ts";
 import { theme } from "../theme.ts";
 import { MARKDOWN_THEME, markdownLines } from "../../view/style/index.ts";
 
-const BODY_INDENT = "   ";
+/** claude 2.1.332 indents the dialog body 1, like the title and question,
+ *  with no blank lines around it: the views' `╌` frame sets it off
+ *  (scripts/tui-parity/out/<scenario>.dialog.claude.txt). */
+const BODY_INDENT = " ";
 
 /** What the permission prompt can do beyond rendering its dialog. */
 export interface PermissionPromptActions {
@@ -156,19 +159,7 @@ export class PermissionPromptComponent extends Container implements Focusable {
         " ",
         " ",
       ),
-      "",
-      ...dialog.body.flatMap((line) =>
-        typeof line !== "string"
-          ? markdownLines(
-              line.markdown,
-              width - BODY_INDENT.length,
-              MARKDOWN_THEME,
-            ).map((rendered) => `${BODY_INDENT}${rendered}`)
-          : line === DASHED_RULE
-            ? [theme.fg("dim", DASHED_RULE.repeat(width))]
-            : wrapIndented(line, width, BODY_INDENT, BODY_INDENT),
-      ),
-      "",
+      ...dialog.body.flatMap((line) => bodyLineRows(line, width)),
       ...wrapIndented(dialog.question, width, " ", " "),
     ];
     if (this.amendInput !== undefined) {
@@ -215,6 +206,25 @@ export class PermissionPromptComponent extends Container implements Focusable {
       lines.push("", theme.fg("dim", ` ${rowsHint}`));
     }
     return lines;
+  }
+}
+
+/** One body line's rows at `width`. */
+function bodyLineRows(line: PermissionBodyLine, width: number): string[] {
+  if (typeof line === "string") {
+    return line === ""
+      ? [""]
+      : wrapIndented(line, width, BODY_INDENT, BODY_INDENT);
+  }
+  switch (line.kind) {
+    case "markdown":
+      return markdownLines(
+        line.markdown,
+        width - BODY_INDENT.length,
+        MARKDOWN_THEME,
+      ).map((rendered) => `${BODY_INDENT}${rendered}`);
+    case "rule":
+      return [theme.fg("dim", "╌".repeat(width))];
   }
 }
 

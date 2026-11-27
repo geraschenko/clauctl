@@ -55,10 +55,10 @@ parse and validate subcommand arguments — "don't expose" ≠ "don't use".
 > site, so the gap is intentional and obvious, never an oversight.
 
 The subcommand set is not enumerated here: it is `sdkRoutes` in
-`src/core/sdk-commands.ts` (each method under its kebab-case name), and
-`src/core/sdk-commands.test.ts` asserts the invariant against the pinned
+`src/commands/sdk-commands.ts` (each method under its kebab-case name), and
+`src/commands/sdk-commands.test.ts` asserts the invariant against the pinned
 `sdk.d.ts` — every `Query` method has a subcommand or is named in the
-exclusion comment at the daemon mapping site (`src/core/sdk-passthrough.ts`).
+exclusion comment at the daemon mapping site (`src/core/protocol-server/sdk-passthrough.ts`).
 Two mapping-site notes stand: the deprecated `setMaxThinkingTokens` is kept
 because it is the only _runtime_ thinking-level control, which DECISION-5
 requires us to change mid-session and persist; `usage_EXPERIMENTAL_…` is

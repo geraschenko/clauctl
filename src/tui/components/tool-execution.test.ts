@@ -323,7 +323,7 @@ test("header path stays plain without hyperlink capability", () => {
   assert.ok(!line.includes("\u001b]8;"));
 });
 
-test("header path stays plain when the arg wraps or truncates", () => {
+test("a wrapped and cut header path links on every line, within the width", () => {
   const longPath = `/repo/${"deeply/".repeat(20)}file.ts`;
   const component = new ToolExecutionComponent(
     toolElementWithoutApiMessage(
@@ -333,8 +333,18 @@ test("header path stays plain when the arg wraps or truncates", () => {
     ),
     () => "collapsed",
   );
-  const lines = withHyperlinks(true, () => component.render(40));
-  assert.ok(!lines.join("\n").includes("\u001b]8;"));
+  const [first, second] = withHyperlinks(true, () =>
+    blockLines(component, 40),
+  ) as [string, string];
+  const open = `\u001b]8;;${pathToFileURL(longPath).href}\u001b\\`;
+  // The expand hint's cut of the second line (pi-tui's truncateToWidth)
+  // closes the span it cuts into.
+  const close = "\u001b]8;;\u001b\\";
+  for (const line of [first, second]) {
+    assert.ok(line.includes(open), JSON.stringify(line));
+    assert.ok(line.indexOf(close) > line.indexOf(open), JSON.stringify(line));
+    assert.ok(visibleWidth(line) <= 40, JSON.stringify(line));
+  }
 });
 
 test("header path stays plain for control-byte or relative paths", () => {

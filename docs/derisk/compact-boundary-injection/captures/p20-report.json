@@ -1,5 +1,5 @@
 {
-  "sdkVersion": "0.3.280",
+  "sdkVersion": "0.3.332",
   "cases": {
     "p20-kill0": {
       "resultSubtype": "success",
@@ -9,28 +9,37 @@
         "eye-drops-whole": {
           "matches": false,
           "mismatches": [
-            "unexpectedly present: P20-TEXT-MARKER"
+            "unexpectedly present: P20-TEXT-MARKER",
+            "unexpectedly present: P20-A-CMD",
+            "unexpectedly present: P20-B-CMD"
           ]
         },
         "drops-calls-keeps-text": {
-          "matches": true,
-          "mismatches": []
+          "matches": false,
+          "mismatches": [
+            "unexpectedly present: P20-A-CMD",
+            "unexpectedly present: P20-B-CMD"
+          ]
         },
         "kept-healed": {
           "matches": false,
           "mismatches": [
-            "missing: P20-A-CMD",
-            "missing: P20-B-CMD",
             "missing: Tool result missing"
           ]
+        },
+        "kept-healed-unknown": {
+          "matches": true,
+          "mismatches": []
         }
       },
       "matching": [
-        "drops-calls-keeps-text"
+        "kept-healed-unknown"
       ],
       "requestMessages": [
         "user: \"Announce, then run both marker commands, then say done. (tag: NONCE-P20Q)\"",
-        "assistant: [{\"type\":\"text\",\"text\":\"Running both: P20-TEXT-MARKER\"}]",
+        "assistant: [{\"type\":\"text\",\"text\":\"Running both: P20-TEXT-MARKER\"},{\"type\":\"tool_use\",\"id\":\"toolu_synthP20A00000000000001\",\"name\":\"Bash\",\"input\":{\"comm",
+        "user: [{\"type\":\"tool_result\",\"content\":\"[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknow",
+        "assistant: [{\"type\":\"text\",\"text\":\"No response requested.\"}]",
         "user: [{\"type\":\"text\",\"text\":\"<system-reminder>\\n# Environment\\nYou have been invoked in the following environment: \\n - Primary working directory"
       ]
     },
@@ -61,17 +70,23 @@
           ]
         },
         "kept-healed-interrupt": {
+          "matches": false,
+          "mismatches": [
+            "missing: [Request interrupted by user for tool us"
+          ]
+        },
+        "kept-healed-unknown": {
           "matches": true,
           "mismatches": []
         }
       },
       "matching": [
-        "kept-healed-interrupt"
+        "kept-healed-unknown"
       ],
       "requestMessages": [
         "user: \"Announce, then run both marker commands, then say done. (tag: NONCE-P20Q)\"",
         "assistant: [{\"type\":\"text\",\"text\":\"Running both: P20-TEXT-MARKER\"},{\"type\":\"tool_use\",\"id\":\"toolu_synthP20A00000000000001\",\"name\":\"Bash\",\"input\":{\"comm",
-        "user: [{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_synthP20A00000000000001\",\"content\":\"P20-A-RESULT\"},{\"type\":\"tool_result\",\"content\":\"[Request int",
+        "user: [{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_synthP20A00000000000001\",\"content\":\"P20-A-RESULT\"},{\"type\":\"tool_result\",\"content\":\"[Tool call i",
         "assistant: [{\"type\":\"text\",\"text\":\"No response requested.\"}]",
         "user: [{\"type\":\"text\",\"text\":\"<system-reminder>\\n# Environment\\nYou have been invoked in the following environment: \\n - Primary working directory"
       ]
@@ -108,6 +123,34 @@
         "assistant: [{\"type\":\"text\",\"text\":\"Running both: P20-TEXT-MARKER\"},{\"type\":\"tool_use\",\"id\":\"toolu_synthP20A00000000000001\",\"name\":\"Bash\",\"input\":{\"comm",
         "user: [{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_synthP20A00000000000001\",\"content\":\"P20-A-RESULT\"},{\"type\":\"text\",\"text\":\"Carry on. (tag: P20-US",
         "assistant: [{\"type\":\"text\",\"text\":\"Carrying on. P20-DONE2-TEXT\"}]",
+        "user: [{\"type\":\"text\",\"text\":\"<system-reminder>\\n# Environment\\nYou have been invoked in the following environment: \\n - Primary working directory"
+      ]
+    },
+    "p20-kill1-trailing-system": {
+      "resultSubtype": "success",
+      "error": null,
+      "stderr": null,
+      "verdicts": {
+        "kept-healed-unknown": {
+          "matches": true,
+          "mismatches": []
+        },
+        "tail-heal-only": {
+          "matches": false,
+          "mismatches": [
+            "unexpectedly present: P20-B-CMD",
+            "unexpectedly present: [Tool call interrupted: the session ende"
+          ]
+        }
+      },
+      "matching": [
+        "kept-healed-unknown"
+      ],
+      "requestMessages": [
+        "user: \"Announce, then run both marker commands, then say done. (tag: NONCE-P20Q)\"",
+        "assistant: [{\"type\":\"text\",\"text\":\"Running both: P20-TEXT-MARKER\"},{\"type\":\"tool_use\",\"id\":\"toolu_synthP20A00000000000001\",\"name\":\"Bash\",\"input\":{\"comm",
+        "user: [{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_synthP20A00000000000001\",\"content\":\"P20-A-RESULT\"},{\"type\":\"tool_result\",\"content\":\"[Tool call i",
+        "assistant: [{\"type\":\"text\",\"text\":\"No response requested.\"}]",
         "user: [{\"type\":\"text\",\"text\":\"<system-reminder>\\n# Environment\\nYou have been invoked in the following environment: \\n - Primary working directory"
       ]
     },

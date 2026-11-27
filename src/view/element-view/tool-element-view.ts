@@ -60,13 +60,17 @@ export function toolElementLines(
   const { element, level } = shownTool;
   const context = toolViewContextOf(element, presentationContext);
   const { style } = context;
+  const shownResult =
+    element.result === undefined
+      ? undefined
+      : preStyledResult(element.result, style);
   const view = toolViewFor(element.call.name);
   const stopMark = stopMarkOf(element.apiMessageFacts, style);
   const call = view.render(
     element.call.input,
     level,
     { ...context, width: context.width - stopMarkColumns(stopMark) },
-    element.result,
+    shownResult,
   );
   const callLines = withStopMarkLine(call.lines, stopMark);
   const hookLines = shownTool.hookOutputs.flatMap(({ hookOutput, level }) =>
@@ -90,9 +94,9 @@ export function toolElementLines(
     ];
   }
   const result =
-    element.result === undefined
+    shownResult === undefined
       ? undefined
-      : view.renderResult(element.call.input, element.result, level, {
+      : view.renderResult(element.call.input, shownResult, level, {
           ...context,
           width: context.width - RESULT_GUTTER_WIDTH,
         });
@@ -131,7 +135,7 @@ export function toolResultElementLines(
       element.call.input,
       level,
       context,
-      element.result,
+      preStyledResult(element.result, context.style),
     );
     return hinted(call.lines, call.nextLevelShowsMore, context, true);
   }
@@ -147,7 +151,7 @@ function resultParagraphsLines(
 ): readonly string[] {
   const result = toolViewFor(element.call.name).renderResult(
     element.call.input,
-    element.result,
+    preStyledResult(element.result, context.style),
     level,
     { ...context, width: context.width - RESULT_GUTTER_WIDTH },
   );
@@ -160,6 +164,25 @@ function resultParagraphsLines(
     context,
     true,
   );
+}
+
+/** The result as its tool view sees it: its text blocks through
+ *  `style.preStyled`, since a tool's output can carry its own SGR codes
+ *  (a command run with color). Other blocks, and `toolUseResult`, which
+ *  views read for fields, not for shown text, stay as sent. */
+function preStyledResult(result: ToolResult, style: Style): ToolResult {
+  const { content } = result;
+  return {
+    ...result,
+    content:
+      typeof content === "string"
+        ? style.preStyled(content)
+        : content.map((block) =>
+            block.type === "text"
+              ? { ...block, text: style.preStyled(block.text) }
+              : block,
+          ),
+  };
 }
 
 /** A result paragraph's glyph: `✗` for an error result below expanded

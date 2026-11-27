@@ -5,8 +5,7 @@
 // abort, so a removed task never leaves an ask behind
 // (docs/specs/permission-prompt.md, "Stopping a task under a pending ask").
 // Two stop paths: `interrupt()` with the main loop idle, and the main agent's
-// own TaskStop. Observed first with SDK 0.3.280 / claude 2.1.280
-// (docs/derisk/permission-prompt/FINDINGS.md).
+// own TaskStop. Evidence: docs/derisk/permission-prompt/FINDINGS.md.
 
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";

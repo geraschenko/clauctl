@@ -54,8 +54,8 @@ local session files.
   file only, and a subagent uuid observed there would never meet its
   entry. Viewing subagent activity means reading the `subagents/` files,
   not filtering the main file; tracking subagent state means a merge per
-  subagent file, routed by `parent_tool_use_id`, in the same shape as the
-  main one.
+  subagent file, routed by `agent_id` ("Provenance fields" below), in the
+  same shape as the main one.
 - **`/btw` (side question)** — the CLI forks the current context
   in-process (`forkOrigin: "btw"`, query source `side_question`), answers
   in the fork, and discards it; nothing enters the main conversation. In the
@@ -74,10 +74,64 @@ The agent-state fold skips every query message with a string
 (`fold-sdk-message.ts`): none of their ids can meet an entry in the main
 file, and their usage describes the subagent's context. Showing subagent
 activity means one more `SessionModel` per subagent, with the subagent's
-SDK messages (routed by `parent_tool_use_id`) feeding its query stream
-and a separate file follower over `subagents/agent-<id>.jsonl` feeding
-its file stream — the same merge shape as the main session, not a filter
-over the main file.
+SDK messages (routed by `agent_id`; see "Provenance fields" below)
+feeding its query stream and a separate file follower over
+`subagents/agent-<id>.jsonl` feeding its file stream — the same merge
+shape as the main session, not a filter over the main file.
+
+## Provenance fields (SDK 0.3.332, 2026-11-26)
+
+Source: `sdk.d.ts` 0.3.332 (claude 2.1.332); not yet pinned live.
+
+- **`agent_id`** on `assistant` and `user` messages: "the `task_id` of
+  its task events, unchanged when the subagent is resumed. Absent on
+  main-thread messages." `user` messages also carry `subagent_type` and
+  `task_description`. `stream_event` frames do **not** carry `agent_id`,
+  only `parent_tool_use_id`; neither do `tool_progress` frames, which
+  carry `task_id` instead.
+- **`run_id`** on `task_started`, `task_updated`, `task_progress`,
+  `task_notification` and `background_tasks_changed` entries: one run of
+  a task. A SendMessage resume keeps the `task_id` and gets a new
+  `run_id`; a task's run ids sort in the order the runs opened, so a
+  frame naming an older run than the one shown is late.
+- **`parent_task_id`** on `task_started` and `background_tasks_changed`
+  entries: the `task_id` of the subagent whose agent launched this task.
+  Absent when the main thread launched it (or the launcher has no task
+  id, or is no longer tracked); a resumed subagent keeps its original
+  parent. An unknown id is to be treated as no parent.
+- **`subagent_type`** on `task_started`, `task_progress`,
+  `tool_progress` and `background_tasks_changed` entries.
+
+What they change:
+
+- **Routing key: `agent_id`, not `parent_tool_use_id`.** Today the fold
+  routes subagent frames to their task by `parent_tool_use_id` ==
+  `TaskState.toolUseId` (`with-unresolved-tools.ts`), and
+  `isSubagentTraffic` tests for a string `parent_tool_use_id`. Plan: key
+  both on `agent_id` == `TaskState.taskId`, once a live test in
+  `tests/sdk/` pins that every subagent `assistant`/`user` message
+  carries `agent_id` and that it equals `task_started.task_id`
+  (foreground, background, nested and SendMessage-resumed agents).
+  `agent_id` names the subagent itself, where `parent_tool_use_id` names
+  the Agent call that spawned it: a background subagent outlives its
+  call's `tool_result`, a resume runs under the same task with no new
+  call, and a fork or nested agent's call belongs to another agent. With
+  `agent_id`, none of these needs a call-to-task lookup. A
+  subagent's `stream_event`s still route by `parent_tool_use_id`, through
+  the task whose `toolUseId` it is.
+- **`parent_tool_use_id` stays the link** from a subagent's stream to the
+  Agent tool call that spawned it: what the TUI nests activity under
+  ("Where nested activity belongs").
+- **Nesting is read, not inferred:** `TaskState.parentTaskId` comes from
+  `task_started.parent_task_id` ("Nested tasks").
+- **Runs are identified:** `run_id` separates a resumed subagent's runs
+  on task frames. `assistant`/`user` messages carry no `run_id`, so a
+  message belongs to its task's latest run at arrival. That addresses
+  the clumping concern in "Where nested activity belongs": a resumed
+  run's activity can be placed at its own `task_started`.
+- **Messaging a subagent is still impossible.** `agent_id` is
+  output-side provenance only: no input field or `Query` method takes it,
+  so "Steering a subagent through the SDK input: refuted" stands.
 
 ## Facts and hypotheses from the permission-prompt derisk (2026-09-29)
 
@@ -177,10 +231,9 @@ claude's own TUI draws the nesting (`└` under the launching agent). Every
 `task_started`, nested or not, arrives as a top-level system message, so
 `AgentState.tasks` stays a flat list. For display, add
 `TaskState.parentTaskId?: string`, absent when the main agent launched the
-task. The fold sets it at `task_started`: the parent is the live task whose
-`unresolvedToolUses` holds the new task's `toolUseId`, because the spawning
-Agent frame's `parent_tool_use_id` is the parent's Agent call. A SendMessage
-resume keeps the original parent. The view builds the tree from that
+task. The fold copies it from `task_started.parent_task_id` (SDK 0.3.332;
+the CLI keeps the original parent across a SendMessage resume), treating
+an id with no known task as no parent. The view builds the tree from that
 pointer. Display questions:
 
 - A background child can outlive its parent (case 8a: the parent ends

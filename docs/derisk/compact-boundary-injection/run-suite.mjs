@@ -8,8 +8,8 @@
 // LIVE: about 75 haiku calls plus p6's sonnet calls, roughly $1 and 20
 // minutes; needs a valid ~/.claude access token (>15 min left). Run only
 // with approval, as a step of skills/update-claude-agent-sdk (wrapped by
-// tests/sdk/compact-boundary-suite.test.ts). Outputs land in captures/
-// (untracked); p0b also refreshes its native-compact reference captures.
+// tests/sdk/compact-boundary-suite.test.ts). It rewrites the checked-in
+// captures/; p0b also refreshes its native-compact reference captures.
 //
 // A failure is a finding, not noise: triage it against FINDINGS.md before
 // touching an assertion. A p4 "fixture setup failed" message is the one
@@ -25,7 +25,7 @@ const PROBES = [
   "p11a-partial-textsplit", "p11b-partial-fork", "p12-consecutive-users",
   "p13-fork-plain-resume", "p14-duplicate-uuid", "p15a-stacked-invalid-tail",
   "p16-cut-discriminator", "p17-call-without-result", "p18-parallel-ordering",
-  "p19-thinking-exclusion", "p20-eye-battery",
+  "p19-thinking-exclusion", "p20-eye-battery", "p21-rewind-past-compaction",
 ];
 // A hung CLI (auth prompt, stalled stream) must not stall the whole suite.
 const PROBE_TIMEOUT_MS = 10 * 60 * 1000;

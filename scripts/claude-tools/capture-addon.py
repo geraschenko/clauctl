@@ -1,12 +1,17 @@
 """mitmdump addon that captures claude's tool schemas from /messages requests.
 
-Accumulates a union of tool schemas by exact tool name across every /messages
-POST, and parses the deferred-tool roster from <system-reminder> blocks in
-user message content. If a later request carries a different schema for an
-already-seen tool, that is schema drift, recorded in the output as
-`drift_detected` (capture.ts fails hard on it). Post-processing (validation,
-filtering, provenance) lives in capture.ts — this addon records the raw
-capture faithfully.
+Records, per source, every tool definition the source's /messages POSTs
+carried and the deferred-tool roster parsed from their messages. A source is
+one capture phase (the PHASE_HEADER, which capture.ts sets on every run
+through ANTHROPIC_CUSTOM_HEADERS) and thread (main, or a subagent): each
+source sees its own copies of tools (the permission mode changes Bash's
+description; Agent lists other agent types in a subagent), so copies are
+compared only within a source. A tool whose definition (`defer_loading`
+included) changes between requests of one source is schema drift, and so is
+a built-in tool joining a source's roster after its first request; both set
+`drift_detected` (capture.ts fails hard on it). Merging sources, picking the
+stored copy, and the cross-mode and cross-thread checks live in tool-schemas.ts:
+this addon records the raw capture faithfully.
 
 Usage (spawned by capture.ts):
   mitmdump -s capture-addon.py --set output_path=/tmp/raw-tools.json
@@ -19,6 +24,12 @@ import mitmproxy.addonmanager
 from mitmproxy import ctx
 from mitmproxy import http
 
+# Mirrored by capture.ts's PHASE_HEADER.
+PHASE_HEADER = "x-clauctl-capture-phase"
+# claude sets it on a subagent's API requests, not the main thread's (the
+# request-header set of claude 2.1.332).
+AGENT_ID_HEADER = "x-claude-code-agent-id"
+
 
 def parse_deferred_roster(text: str) -> list[str] | None:
   """Extract deferred tool names from claude's roster message.
@@ -27,8 +38,10 @@ def parse_deferred_roster(text: str) -> list[str] | None:
   <system-reminder> wrapper); since 2.1.280 that message also carries the
   environment block and other ":"-terminated intros ahead of it, so the
   anchor is the roster's own intro sentence (mentions "deferred tools",
-  ends in ":"), then one tool name per line, then a blank line before
-  unrelated content.
+  ends in ":"), then one tool per line, then a blank line before
+  unrelated content. A line is a bare name or, since 2.1.332, a name
+  followed by ": " and a usage hint (e.g. "McpTaskCheck: When the user
+  asks how a background MCP task is going, ...").
   """
   if "ToolSearch" not in text:
     return None
@@ -45,18 +58,32 @@ def parse_deferred_roster(text: str) -> list[str] | None:
     return None
   names = []
   for line in lines[intro + 1 :]:
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", line.strip()):
+    entry = re.fullmatch(r"([A-Za-z0-9_-]+)(?:: .*)?", line.strip())
+    if entry is None:
       break
-    names.append(line.strip())
+    names.append(entry.group(1))
   return sorted(names) if names else None
+
+
+class Source:
+  """What one thread of one phase sent: each tool's definition as first
+  sent, its deferred-tool roster as first sent, and the models of its
+  requests that carried tools (side requests run on other models with an
+  empty or absent tools array)."""
+
+  def __init__(self):
+    self.tools: dict[str, dict] = {}
+    self.roster: list[str] | None = None
+    self.models: set[str] = set()
 
 
 class CaptureToolSchemas:
   def __init__(self):
-    self.tools: dict[str, dict] = {}
     self.request_count = 0
     self.drift_detected = False
-    self.roster: list[str] | None = None
+    # Keyed by (phase, thread): phase None for a request without the
+    # PHASE_HEADER, thread "main" or "subagent".
+    self.sources: dict[tuple[str | None, str], Source] = {}
 
   def load(self, loader: mitmproxy.addonmanager.Loader):
     loader.add_option(
@@ -74,10 +101,15 @@ class CaptureToolSchemas:
     except (json.JSONDecodeError, ValueError):
       return
     self.request_count += 1
-    self._scan_roster(body)
-    self._accumulate_tools(body)
+    phase = flow.request.headers.get(PHASE_HEADER)
+    thread = "subagent" if AGENT_ID_HEADER in flow.request.headers else "main"
+    source = self.sources.setdefault((phase, thread), Source())
+    label = f"({phase}, {thread})"
+    self._scan_roster(body, source, label)
+    self._accumulate_tools(body, source, label)
+    self._write_output()
 
-  def _scan_roster(self, body: dict):
+  def _scan_roster(self, body: dict, source: Source, label: str):
     for msg in body.get("messages", []):
       content = msg.get("content")
       if not isinstance(content, list):
@@ -88,59 +120,72 @@ class CaptureToolSchemas:
         parsed = parse_deferred_roster(block.get("text", ""))
         if parsed is None:
           continue
-        if self.roster is None:
-          self.roster = parsed
-          ctx.log.info(f"Deferred roster ({len(parsed)}): {', '.join(parsed)}")
+        if source.roster is None:
+          source.roster = parsed
+          ctx.log.info(f"Deferred roster {label} ({len(parsed)}): {', '.join(parsed)}")
           continue
-        gained = set(parsed) - set(self.roster)
+        gained = set(parsed) - set(source.roster)
         # Account-level mcp__ connectors load asynchronously and can
         # join the roster mid-capture; they are filtered from the
         # output, so their arrival is noise, not a missed capture.
         gained_builtin = {n for n in gained if not n.startswith("mcp__")}
         if gained_builtin:
-          # A grown built-in roster would mean the phase-1 capture
-          # missed names; treat like drift so the run is redone,
+          # A grown built-in roster would mean the first request's
+          # roster missed names; treat like drift so the run is redone,
           # not merged.
           ctx.log.error(
-            f"FATAL: roster gained built-in tools between requests: "
+            f"FATAL: roster {label} gained built-in tools between requests: "
             f"{sorted(gained_builtin)}"
           )
           self.drift_detected = True
         elif gained:
-          ctx.log.info(f"Ignoring mcp__ roster growth: {sorted(gained)}")
+          ctx.log.info(f"Ignoring mcp__ roster growth {label}: {sorted(gained)}")
 
-  def _accumulate_tools(self, body: dict):
+  def _accumulate_tools(self, body: dict, source: Source, label: str):
     tools = body.get("tools")
     if not isinstance(tools, list):
       return
+    if tools and isinstance(body.get("model"), str):
+      source.models.add(body["model"])
     new_count = 0
     for tool in tools:
       name = tool.get("name")
       if not name:
         continue
-      if name in self.tools:
-        existing = json.dumps(self.tools[name], sort_keys=True)
-        incoming = json.dumps(tool, sort_keys=True)
-        if existing != incoming:
-          ctx.log.error(
-            f"SCHEMA DRIFT for '{name}'!\n"
-            f"  Existing: {existing[:300]}\n"
-            f"  Incoming: {incoming[:300]}"
-          )
-          self.drift_detected = True
-      else:
-        self.tools[name] = tool
+      known = source.tools.get(name)
+      if known is None:
+        source.tools[name] = tool
         new_count += 1
-    self._write_output()
+        continue
+      existing = json.dumps(known, sort_keys=True)
+      incoming = json.dumps(tool, sort_keys=True)
+      if existing != incoming:
+        ctx.log.error(
+          f"SCHEMA DRIFT for '{name}' {label}!\n"
+          f"  Existing: {existing[:300]}\n"
+          f"  Incoming: {incoming[:300]}"
+        )
+        self.drift_detected = True
     ctx.log.info(
-      f"Request {self.request_count}: +{new_count} new (total={len(self.tools)})"
+      f"Request {self.request_count} {label}: +{new_count} new "
+      f"(total={len(source.tools)})"
     )
 
   def _write_output(self):
     output = {
-      "tools": sorted(self.tools.values(), key=lambda t: t.get("name", "")),
-      "deferred_tool_roster": self.roster,
       "drift_detected": self.drift_detected,
+      "sources": [
+        {
+          "phase": phase,
+          "thread": thread,
+          "tools": [source.tools[name] for name in sorted(source.tools)],
+          "deferred_tool_roster": source.roster,
+          "models": sorted(source.models),
+        }
+        for (phase, thread), source in sorted(
+          self.sources.items(), key=lambda item: (item[0][0] or "", item[0][1])
+        )
+      ],
     }
     with open(ctx.options.output_path, "w") as f:
       json.dump(output, f, indent=2)

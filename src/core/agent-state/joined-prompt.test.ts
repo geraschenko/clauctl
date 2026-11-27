@@ -40,7 +40,7 @@ test("all-string content joins with newlines under the last member's identity", 
   assert.equal(joined?.message.content, "one\ntwo");
 });
 
-test("mixed content becomes one block array: strings lifted, arrays spliced", () => {
+test("mixed content becomes one block array: strings lifted, arrays spliced, a non-last array's text ending in a newline", () => {
   const joined = joinedPrompt([
     prompt("one"),
     prompt([image, { type: "text", text: "two" }]),
@@ -49,7 +49,19 @@ test("mixed content becomes one block array: strings lifted, arrays spliced", ()
   assert.deepEqual(joined?.message.content, [
     { type: "text", text: "one" },
     image,
-    { type: "text", text: "two" },
+    { type: "text", text: "two\n" },
     { type: "text", text: "three" },
+  ]);
+});
+
+test("a run's last array keeps its text as is", () => {
+  const joined = joinedPrompt([
+    prompt("one"),
+    prompt([image, { type: "text", text: "two" }]),
+  ]);
+  assert.deepEqual(joined?.message.content, [
+    { type: "text", text: "one" },
+    image,
+    { type: "text", text: "two" },
   ]);
 });

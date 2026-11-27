@@ -332,14 +332,22 @@ export interface CapturedApiMessages {
    *  attachments first, then the CLI's request-time reminders. */
   promptTurnLeadingBlocks: ApiContentBlock[];
   /** Mid-conversation system only (hence also the mode): the trailing
-   *  system message's single text — persisted trailing attachments
-   *  joined by "\n\n", then request-time text. */
-  systemTail: string | undefined;
+   *  system message. */
+  systemTail: CapturedSystemTail | undefined;
+}
+/** The trailing system message: one text, then the CLI's `tool_removal`
+ *  blocks for loaded tools the resumed CLI no longer has. */
+export interface CapturedSystemTail {
+  /** Persisted trailing attachments joined by "\n\n", then request-time
+   *  text. */
+  text: string;
+  /** Request-time: they follow the resumed CLI's tool set. */
+  toolRemovals: ApiContentBlock[];
 }
 /** Cuts the captured body at the block carrying `nonce`; string content
  *  is one text block. Throws unless the body ends with a user message
  *  holding the nonce exactly once, optionally followed by one system
- *  message with one text block. */
+ *  message: one text block, then only `tool_removal` blocks. */
 // tests/sdk/capture-inference-request.ts (capture utility)
 export function splitPromptTurn(body: unknown, nonce: string): CapturedApiMessages;
 
@@ -375,7 +383,12 @@ export interface ApiComparison {
   /** Differences no tolerance covers. */
   failing: JsonDifference[];
   /** What the prefix match left over: the CLI's request-time content. */
-  requestTime: { promptTurnBlocks: ApiContentBlock[]; systemText: string | undefined };
+  requestTime: {
+    promptTurnBlocks: ApiContentBlock[];
+    systemText: string | undefined;
+    /** The system tail's `tool_removal` blocks, all request-time. */
+    systemToolRemovals: ApiContentBlock[];
+  };
 }
 /** Strict positional comparison after normalization. The captured list
  *  is `apiMessages`, then — when the conversion ends with a user message
@@ -522,7 +535,20 @@ never runs the conversion.
   (observed 2026-09-29 by the first `attachment after tool_result`
   fixture). Request-time; the conversion does not model it, and the
   fixtures are settled. `--check` on an unsettled prefix reports it as
-  failing (`warnIfUnsettled` flags the prefix first).
+  failing (`warnIfUnsettled` flags the prefix first). A context ending
+  in an unanswered prompt gets the assistant `No response requested.`
+  alone, and `warnIfUnsettled` does not flag it (2.1.332 `--check` on
+  the p7 compact-boundary-injection session, 2026-11-26).
+- Tools loaded mid-session (ToolSearch `tool_reference` results) under
+  mid-conversation system: the CLI adds request-time content the
+  conversion does not model: one `Tool loaded.` text block per loaded
+  tool after the user message's tool_results, `tool_addition` blocks
+  (full tool definitions) after the system text announcing them, and
+  `tool_removal` blocks for tools the resumed CLI lacks. The capture
+  utility carries `tool_removal` blocks as request-time
+  (`CapturedSystemTail`); the other two fail `--check` (2.1.332, a
+  claude-tools capture session recorded with MCP connectors; the strings
+  are in the 2.1.280 binary too).
 
 - Chain input (from `get-context`): the context tree over a chain has
   the chain as its leaf context (criterion 1 test).
@@ -599,7 +625,7 @@ or, where no settled fixture reaches the rule, a unit test, marked so.
 | retired types render nothing                                                 | `RENDERS_NOTHING`       | `todo_reminder`                                                                                                                          |
 | thinking-only assistant dropped; adjacent users then merged                  | `fixUpTail`             | `thinking-only assistant dropped` (attachment user merges into the prompt turn)                                                          |
 | same-`message.id` assistants regrouped, across tool-result users and systems | `pushAssistant`         | unit test (`parallel tool calls`) + real-session run 7b3418a6 (WORK LOG 2026-09-29)                                                      |
-| `tool_use` stripped to wire fields                                           | `contentBlocks`         | `tool call` (persisted `caller` absent on the wire)                                                                                      |
+| `tool_use` sent as persisted (since 2.1.332)                                 | `contentBlocks`         | `tool call` (persisted `caller` on the wire)                                                                                             |
 | foreign-model thinking dropped                                               | `pushAssistant`         | `foreign thinking` (opus assistant before the haiku tail: thinking gone, text kept)                                                      |
 | mid-conversation system: a human-turn steer is a bare pending user text      | `pushAttachment`        | unit test (`human-turn steer`) + real-session run 7b3418a6 (WORK LOG 2026-09-29)                                                         |
 | branch: only the leaf chain is sent                                          | `leafContext`           | `branch` (fixture `parentIndex` forks off the reply; the sibling turn is absent)                                                         |
@@ -957,8 +983,9 @@ undefined`) and `assistantThinkingOnlyView` in `entryViewFor`;
   local-command outputs _pending_ until the next assistant, tool-result
   user or the end (the CLI moves attachments before them), which
   replaces the earlier block-index slot bookkeeping.
-- **`tool_use` blocks keep only `type/id/name/input`** (`xAt`
-  @201,276,416 drops the file's `caller` annotation).
+- **`tool_use` blocks go out as persisted**, `caller` included, since
+  2.1.332 (earlier CLIs kept only `type/id/name/input`; the
+  `tool call` fixture observed the change, sdk-updates/sdk-0.3.332.md).
 - **`[No message content]` is not produced**: the CLI's filler for a
   last assistant emptied by the trailing-thinking strip is unreachable
   once all-thinking assistants are dropped first, as the CLI does. An

@@ -165,7 +165,7 @@ export class ProtocolClient {
   }
 
   /** request() plus how many subscription events were queued before the
-   *  response line — the snapshot handoff point (spec Data flow 6): a
+   *  response line — the snapshot handoff point (docs/specs/session-tracker.md, "Data flow", Clients): a
    *  subscriber that fetched a snapshot after subscribing knows the first
    *  `eventsBefore` queued events are in the snapshot and later ones are
    *  not. Zero when not subscribed. */

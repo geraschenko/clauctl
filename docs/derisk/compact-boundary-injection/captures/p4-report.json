@@ -1,16 +1,16 @@
 {
   "versions": {
-    "sdk": "0.3.280"
+    "sdk": "0.3.332"
   },
   "q7": {
     "probeUsage": {
       "input": 10,
-      "cacheCreate": 0,
-      "cacheRead": 23892
+      "cacheCreate": 3547,
+      "cacheRead": 12441
     },
     "compactSubtype": "success",
     "compactReqScope": {
-      "nMessages": 3,
+      "nMessages": 5,
       "hasSynthSummary": true,
       "hasRed": true,
       "hasU1": false,
@@ -18,28 +18,29 @@
     },
     "newBoundaryMetadata": {
       "trigger": "manual",
-      "preTokens": 23947,
-      "durationMs": 24118,
+      "preTokens": 16043,
+      "preCompactOrganizations": [
+        "c28d9b80-450a-4c88-a599-0bf26bd4100f"
+      ],
+      "durationMs": 13366,
       "preservedSegment": {
-        "headUuid": "64e534c4-25e4-42e6-97cb-f6ecaa81b71a",
-        "anchorUuid": "ad2e078e-1170-4acc-8e1f-3bc1c7ee4f80",
-        "tailUuid": "da0ba507-87f5-450b-a414-dc302f076c23"
+        "headUuid": "98802bfd-938f-4507-812a-ad0f36c832fe",
+        "anchorUuid": "2f08fcb6-c4f3-489a-9e6d-4439c9196aa2",
+        "tailUuid": "17bb7ad2-5a93-4728-b5ca-ce215dd7534d"
       },
       "preservedMessages": {
-        "anchorUuid": "ad2e078e-1170-4acc-8e1f-3bc1c7ee4f80",
+        "anchorUuid": "2f08fcb6-c4f3-489a-9e6d-4439c9196aa2",
         "uuids": [
-          "64e534c4-25e4-42e6-97cb-f6ecaa81b71a",
-          "8cd2c121-d6de-456d-9152-2aa2c20dd2ed",
-          "da0ba507-87f5-450b-a414-dc302f076c23"
+          "98802bfd-938f-4507-812a-ad0f36c832fe",
+          "17bb7ad2-5a93-4728-b5ca-ce215dd7534d"
         ],
         "allUuids": [
-          "64e534c4-25e4-42e6-97cb-f6ecaa81b71a",
-          "8cd2c121-d6de-456d-9152-2aa2c20dd2ed",
-          "da0ba507-87f5-450b-a414-dc302f076c23"
+          "98802bfd-938f-4507-812a-ad0f36c832fe",
+          "17bb7ad2-5a93-4728-b5ca-ce215dd7534d"
         ]
       },
-      "postTokens": 1841,
-      "cumulativeDroppedTokens": 61106
+      "postTokens": 4610,
+      "cumulativeDroppedTokens": 50433
     },
     "postProbe": {
       "nMessages": 3,
@@ -72,7 +73,7 @@
     "contentAfterOnChain": "V1"
   },
   "q9": {
-    "resultToLeafOnDiskMs": 0,
+    "resultToLeafOnDiskMs": 1,
     "fileGrewAfterLeaf": false,
     "bytesAfterLeaf": 0,
     "sentinelSurvivedClose": true,

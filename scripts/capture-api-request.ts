@@ -145,12 +145,13 @@ async function main(): Promise<void> {
     0,
     capture.promptTurnLeadingBlocks.length - promptTurnBlocks.length,
   );
+  const capturedTailText = capture.systemTail?.text;
   const persistedTail =
     systemText === undefined
-      ? capture.systemTail
-      : systemText === capture.systemTail
+      ? capturedTailText
+      : systemText === capturedTailText
         ? undefined
-        : capture.systemTail?.slice(0, -(systemText.length + "\n\n".length));
+        : capturedTailText?.slice(0, -(systemText.length + "\n\n".length));
   const checkDir = path.join(
     "/tmp",
     `capture-api-request-${resumableSession.sessionId}`,
@@ -199,7 +200,7 @@ async function main(): Promise<void> {
     );
   }
   console.log(
-    `${capture.apiMessages.length} captured API messages, ${conversion.messages.length} synthesized; ${comparison.tolerated.length} tolerated, ${comparison.failing.length} failing; request-time: ${comparison.requestTime.promptTurnBlocks.length} prompt-turn blocks${comparison.requestTime.systemText === undefined ? "" : ", system text"}`,
+    `${capture.apiMessages.length} captured API messages, ${conversion.messages.length} synthesized; ${comparison.tolerated.length} tolerated, ${comparison.failing.length} failing; request-time: ${comparison.requestTime.promptTurnBlocks.length} prompt-turn blocks${comparison.requestTime.systemText === undefined ? "" : ", system text"}${comparison.requestTime.systemToolRemovals.length === 0 ? "" : `, ${comparison.requestTime.systemToolRemovals.length} tool removals`}`,
   );
   if (comparison.failing.length > 0) {
     process.exit(1);

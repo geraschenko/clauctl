@@ -1,4 +1,5 @@
-// DECISION-4 coverage invariant (docs/specs/lifecycle-and-sdk-commands.md):
+// Coverage invariant (docs/specs/lifecycle-and-sdk-commands.md, "SDK
+// passthrough"):
 // every method of the SDK's `Query` interface is a passthrough subcommand,
 // or is named in the daemon mapping site's exclusion comment
 // (sdk-passthrough.ts). Parsed from sdk.d.ts because Query is an interface:

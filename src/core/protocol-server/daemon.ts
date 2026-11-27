@@ -192,14 +192,12 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
   // The AgentState seed's settings tier: what the NEXT query would use, for
   // observers of a cold agent (init is only authoritative once a child
   // spawns). Model and effort are display prediction only — the child
-  // resolves its own cascade. Permission mode is also forwarded to the
-  // child: the SDK spawns `--permission-mode default` whenever
-  // permissionMode is unset (its `resolvePermissionModeInCli` switch is
-  // private), which would override permissions.defaultMode from every
-  // settings file. tests/sdk/permission-mode.test.ts asserts both that
-  // the SDK still forces the flag and that the explicit value reaches the
-  // CLI; while the former passes, this merge stays.
+  // resolves its own cascade, permission mode included: with
+  // permissionMode unset the CLI picks the starting mode as native claude
+  // does (tests/sdk/permission-mode.test.ts).
   const settings = await settingsSeed(record.persistedOptions, record.cwd);
+  const seedPermissionMode =
+    record.persistedOptions.permissionMode ?? settings.permissionMode;
 
   // The query session is chosen here, not by claude: a fresh spawn names
   // its session (`Options.sessionId`) so the hub can announce it before the
@@ -230,15 +228,15 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
     seed: {
       ...initialAgentState(),
       // model and permissionMode report what the NEXT query will use:
-      // explicit persisted options win, then the settings cascade; a
-      // file-derived permissionMode would predict nothing (mode entries
-      // record a past run's choice, not the next run's default), so the
-      // fallback is the literal default.
+      // explicit persisted options win, then the settings cascade. With
+      // neither, the CLI's choice depends on its environment (provider,
+      // telemetry, auto-mode availability), so the mode stays unknown until
+      // init reports it; a file-derived mode would predict nothing either
+      // (mode entries record a past run's choice).
       model: record.persistedOptions.model ?? settings.model,
-      permissionMode:
-        record.persistedOptions.permissionMode ??
-        settings.permissionMode ??
-        "default",
+      ...(seedPermissionMode !== undefined && {
+        permissionMode: seedPermissionMode,
+      }),
       // Same precedence for effort: an explicit spawn --effort wins.
       effortLevel: record.persistedOptions.effort ?? settings.effortLevel,
       cwd: record.cwd,
@@ -265,10 +263,6 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
   const permissionBroker = new PermissionBroker(events);
   const buildOptions = (resume: string | undefined): Options => ({
     ...record.persistedOptions,
-    ...(record.persistedOptions.permissionMode === undefined &&
-      settings.permissionMode !== undefined && {
-        permissionMode: settings.permissionMode,
-      }),
     ...invariantOptions(),
     cwd: record.cwd,
     env: childEnv(record.persistedOptions.env, agentId),

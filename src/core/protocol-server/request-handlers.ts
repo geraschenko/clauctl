@@ -105,7 +105,8 @@ function parseEntryPayload(value: unknown): EntryPayload {
   return value as EntryPayload;
 }
 
-/** Requests served from the tracker (spec, Data flow 4/5): settle outside
+/** Requests served from the tracker (get-entries, get-context, set-context;
+ *  docs/specs/session-tracker.md, "Data flow"): settle outside
  *  the gate, acquire, and re-check — a switch or set-context that landed
  *  while waiting for the gate may have unsettled the state again. */
 async function acquireSettled(
@@ -168,12 +169,12 @@ export function createRequestHandler(
   };
 
   const controlApplied = async (
-    record: ProtocolRequestRecord,
+    mutation: SdkControlMutation,
   ): Promise<void> => {
-    // The rest-over-a-union needs the cast; the payload is the request as
-    // received, minus the transport id.
-    const { id: _id, ...request } = record as SdkControlMutation & {
-      id: string;
+    // The rest-over-a-union needs the cast; the payload is the mutation as
+    // applied, minus the transport id the request record carried.
+    const { id: _id, ...request } = mutation as SdkControlMutation & {
+      id?: string;
     };
     events.emit({
       kind: "controlApplied",
@@ -198,22 +199,25 @@ export function createRequestHandler(
     request: ProtocolRequestRecord,
     connection: ProtocolConnection,
   ): Promise<unknown> => {
-    // The Query passthrough (DECISION-4), delegated to sdk-passthrough.ts:
-    // mutations emit controlApplied and persist per DECISION-5; reads emit
-    // nothing.
+    // The Query passthrough, delegated to sdk-passthrough.ts: mutations emit
+    // controlApplied and are merged into the persisted options
+    // (persistedOptionsAfter); reads emit nothing.
     if (isControlMutation(request)) {
       const releaseQuery = acquireQuery();
       const run = async (): Promise<unknown> => {
-        const data = await applyMutation(deps.getQuery(), request);
-        await controlApplied(request);
-        const persisted = await persistedOptionsAfter(
+        const { response, appliedMutation } = await applyMutation(
+          deps.getQuery(),
           request,
+        );
+        await controlApplied(appliedMutation);
+        const persisted = await persistedOptionsAfter(
+          appliedMutation,
           deps.getPersistedOptions(),
         );
         if (persisted !== undefined) {
           deps.setPersistedOptions(persisted);
         }
-        return data;
+        return response;
       };
       // Run after the previous mutation regardless of its outcome; a failed
       // mutation rejects its own requester without poisoning the chain.
@@ -285,7 +289,7 @@ export function createRequestHandler(
         try {
           const receipt = await deps.getQuery().interrupt();
           events.emit({ kind: "interruptSent" });
-          // The SDK (0.3.250 through 0.3.280, tests/sdk/interrupt-queue.test.ts)
+          // The SDK (0.3.250 through 0.3.332, tests/sdk/interrupt-queue.test.ts)
           // returns the still-queued receipt when the bundled CLI advertises
           // interrupt_receipt_v1; preserve the Query passthrough.
           return receipt;

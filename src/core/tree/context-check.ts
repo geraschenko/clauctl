@@ -10,14 +10,15 @@ import type { UUID } from "node:crypto";
 import { entriesByUuid, hasUuid, type SessionEntry } from "../session/file.ts";
 import { buildTree } from "./build-tree.ts";
 import { toContextTree } from "./context-tree.ts";
-import { compactBoundaryOf, loadedContext } from "./loader.ts";
+import { compactBoundaryOf, loadedContext, opensTurn } from "./loader.ts";
 import { ToolGroup } from "./tool-group.ts";
 import { formatTreeNodeRef, parseTreeNodeRef } from "./nodes.ts";
 
 /** Lengths of the settled prefixes of `entries`: nothing in the prefix
  *  awaits a later entry — no tool call awaits its result (a group's calls
- *  stop waiting when the group ends; the loader judges them dead from
- *  then on) and no boundary awaits its anchor. Elsewhere the prefix is a
+ *  stop waiting when a later response or turn opener follows it; the
+ *  loader judges them dead from then on) and no boundary awaits its
+ *  anchor. Elsewhere the prefix is a
  *  mid-write state whose loaded context legitimately differs from the
  *  whole file's. */
 export function* settledPrefixLengths(
@@ -28,7 +29,10 @@ export function* settledPrefixLengths(
   for (const [index, entry] of entries.entries()) {
     if (hasUuid(entry)) {
       pendingAnchors.delete(entry.uuid);
-      if (group?.push(entry) === undefined) {
+      if (
+        group?.push(entry) === undefined &&
+        (entry.type === "assistant" || opensTurn(entry))
+      ) {
         group = entry.type === "assistant" ? new ToolGroup(entry) : undefined;
       }
       if (entry.subtype === "compact_boundary") {

@@ -1,39 +1,68 @@
 /**
  * Captures the bundled claude's tool schemas by running it through an
  * mitmdump forward proxy (capture-addon.py) and recording the `tools` array
- * of its /messages requests. Two-phase flow:
+ * of its /messages requests. Phases (tool-schemas.ts's CapturePhase):
  *
- *  1. A trivial prompt captures the immediately-loaded tools plus the
- *     deferred-tool roster from the system-reminder in the request.
- *  2. A prompt instructing claude to run `select:` ToolSearch queries for
+ *  1. `auto-mode-roster`: a trivial prompt captures the
+ *     immediately-loaded tools plus the deferred-tool roster from the
+ *     request; then a prompt running `select:` ToolSearch queries for
  *     every deferred tool makes the API include their schemas in the next
  *     request's tools array.
+ *  2. `default-mode-roster`: the ToolSearch prompt again, in the default
+ *     mode, for the copies whose description depends on the mode (Bash).
+ *  3. `general-purpose-agent` and `web-fetch-agent`, in `auto` mode: spawn a
+ *     general-purpose agent and the web-fetch agent, for the tools only
+ *     subagents get (SubagentHandback, and WebFetch below) and the
+ *     subagents' copies of shared tools.
+ *
+ * tool-schemas.json holds one definition per tool (tool-schemas.ts's
+ * CapturedTool): the wire definition without `defer_loading`, from the main
+ * thread in `auto` mode when it carried the tool, else from the first subagent
+ * that did. Each other thread and mode whose copy describes the tool
+ * differently is a `descriptionVariants` entry (Bash in the default mode); a
+ * copy differing in anything else, such as its input_schema, fails the capture.
+ * Deferral is per thread: `capturedIn` lists each thread whose `auto`-mode
+ * requests carried the tool and whether it was deferred there; the capture
+ * fails if the main thread's tools or deferral differ between the modes. The
+ * script prints each thread and mode's tools and which descriptions differ.
+ *
+ * Every run, subagents included, uses CAPTURE_MODEL (Opus 5.5): tool
+ * descriptions depend on the model, and tool-schemas.json records which
+ * model's they are.
+ *
+ * Every run pins CLAUDE_CODE_WEB_FETCH_AGENT=1, the roster that the rollout
+ * of gate tengu_clever_orbit heads to: WebFetch is absent from the main
+ * thread and carried only by the web-fetch agent. No flag-off phase checks
+ * the main thread's WebFetch: its input_schema (all generated.ts uses) is
+ * the same context-free schema in both threads, and only its description,
+ * which nothing in clauctl reads, is computed per thread
+ * (docs/derisk/tool-roster/FINDINGS.md).
  *
  * A forward proxy (HTTPS_PROXY) is required — pointing ANTHROPIC_BASE_URL at
  * a reverse proxy changes claude's tool surface (no deferred roster).
  *
  * Uses the parity harness's isolated CLAUDE_CONFIG_DIR (OAuth credentials —
  * verified to survive the MITM). Writes scripts/claude-tools/tool-schemas.json
- * (checked in): the built-in tools only — account-level `mcp__*` tools are
- * filtered out so the file is a function of the claude version, not of the
- * capturing account — stamped with the claude/SDK versions for
+ * (checked in): the built-in tools only (tool-schemas.ts's assembleTools),
+ * stamped with the claude/SDK versions for
  * `generate.ts --check` — then regenerates src/view/element-view/tool-view/generated.ts,
  * so a single run leaves both files consistent.
  *
  * The built-in roster is NOT a pure function of the binary version: tools
- * carry `isEnabled()` predicates that consult server-fetched feature gates
- * (statsig `tengu_*` gates), and gate state depends on the capturing
- * account's experiment-group membership. Some tools exist in the binary but
- * are only enabled for accounts in the right experiment group, so rerunning
- * capture can change the results — gaining or losing tools — even when the
- * claude version has not changed. A diff in tool-schemas.json without an
- * SDK bump means the gate state changed, not the pin.
+ * carry `isEnabled()` predicates that consult the entrypoint, the
+ * environment and server-fetched GrowthBook `tengu_*` gates, whose values
+ * depend on the capturing account's experiment groups. Rerunning capture
+ * can gain or lose tools without a version change. After writing, the
+ * capture prints its roster drift (roster-drift.ts) against the previous
+ * tool-schemas.json and the SDK's BUILTIN_TOOL_NAMES; tools a capture
+ * session never has are listed there (docs/derisk/tool-roster/FINDINGS.md).
  *
  * Entry point: node scripts/claude-tools/capture.ts
  * Requires mitmdump on PATH (or $MITMDUMP).
  */
 
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { join, dirname } from "node:path";
@@ -51,6 +80,17 @@ import {
   workdirBase,
 } from "../tui-parity/capture.ts";
 import { regenerate } from "./generate.ts";
+import { rosterDrift, rosterDriftReport } from "./roster-drift.ts";
+import {
+  assembleTools,
+  CAPTURE_MODEL,
+  PHASE_PERMISSION_MODE,
+  PHASE_SUBAGENT,
+  isBuiltIn,
+  type CapturePhase,
+  type RawCapture,
+  type ToolSchemas,
+} from "./tool-schemas.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -60,32 +100,6 @@ export const toolSchemasPath = join(scriptDir, "tool-schemas.json");
 
 const PROXY_PORT = 18877;
 const READY_TIMEOUT_MS = 15_000;
-
-/** The raw JSON capture-addon.py writes. */
-interface RawCapture {
-  tools: {
-    name: string;
-    /** Absent on server-side tools (`type: "<name>_<date>"`, e.g. advisor),
-     *  whose inputs the API defines, not the CLI. */
-    input_schema?: Record<string, unknown>;
-    defer_loading?: boolean;
-  }[];
-  deferred_tool_roster: string[] | null;
-  drift_detected: boolean;
-}
-
-export interface ToolSchemas {
-  /** Version of the bundled claude binary the schemas were captured from. */
-  claudeVersion: string;
-  /** @anthropic-ai/claude-agent-sdk version bundling that binary; what
-   *  `generate.ts --check` compares against (a local file read). */
-  sdkVersion: string;
-  tools: {
-    name: string;
-    input_schema: Record<string, unknown>;
-    defer_loading?: boolean;
-  }[];
-}
 
 /** Polls until the proxy accepts TCP connections (mitmdump has no
  *  observable ready signal; backoff-polling is the sanctioned fallback). */
@@ -129,55 +143,90 @@ function scrubbedEnv(): NodeJS.ProcessEnv {
   );
 }
 
-/** One SDK turn configured like the daemon's claude child (its invariant
- *  options and a canUseTool), so the tool surface is the one clauctl
- *  agents get: print mode (`claude -p`) omits AskUserQuestion. Only
- *  ToolSearch may run. */
-async function runClaude(prompt: string, maxTurns: number): Promise<void> {
+/** Marks each run's requests with its phase for capture-addon.py (its
+ *  PHASE_HEADER). */
+const PHASE_HEADER = "x-clauctl-capture-phase";
+
+/** One SDK session of the capture: its phase decides its permission mode
+ *  and which tools may run. */
+interface CaptureRun {
+  readonly phase: CapturePhase;
+  readonly prompt: string;
+  readonly maxTurns: number;
+}
+
+/** The tools a phase's runs let run. canUseTool denies the rest when
+ *  asked; in `auto` mode the classifier decides first, so the prompts,
+ *  not canUseTool, keep the model to these. */
+function allowedTools(phase: CapturePhase): readonly string[] {
+  return PHASE_SUBAGENT[phase] === undefined
+    ? ["ToolSearch"]
+    : ["Agent", "SubagentHandback", "ToolSearch", "WebFetch"];
+}
+
+/** One SDK session configured like the daemon's claude child (its
+ *  invariant options and a canUseTool), so the tool surface is the one
+ *  clauctl agents get: print mode (`claude -p`) omits AskUserQuestion.
+ *  Throws if the session reports another permission mode than its
+ *  phase's. */
+async function runClaude(run: CaptureRun): Promise<void> {
   const workdir = join(workdirBase, "claude-tools");
   await mkdir(workdir, { recursive: true });
+  const allowed = allowedTools(run.phase);
+  const permissionMode = PHASE_PERMISSION_MODE[run.phase];
   const turn = query({
-    prompt,
+    prompt: run.prompt,
     options: {
       ...invariantOptions(),
       cwd: workdir,
-      maxTurns,
+      maxTurns: run.maxTurns,
+      model: CAPTURE_MODEL,
+      permissionMode,
       env: {
         ...scrubbedEnv(),
         ...claudeEnv,
         DISABLE_AUTOUPDATER: "1",
+        // The roster the rollout of gate tengu_clever_orbit heads to, in
+        // every run so all sources of the main thread agree: WebFetch
+        // moves off the main thread (and off subagents that can spawn
+        // agents) into the web-fetch agent; see the file comment.
+        CLAUDE_CODE_WEB_FETCH_AGENT: "1",
+        // claude sends these headers on every API request, its
+        // subagents' included.
+        ANTHROPIC_CUSTOM_HEADERS: `${PHASE_HEADER}: ${run.phase}`,
         HTTPS_PROXY: `http://127.0.0.1:${PROXY_PORT}`,
         NODE_TLS_REJECT_UNAUTHORIZED: "0",
       },
       canUseTool: (toolName, input) =>
         Promise.resolve(
-          toolName === "ToolSearch"
+          allowed.includes(toolName)
             ? { behavior: "allow", updatedInput: input }
             : {
                 behavior: "deny",
-                message: "tool-schema capture runs no tools",
+                message: `tool-schema capture runs only ${allowed.join(", ")}`,
               },
         ),
     },
   });
-  for await (const message of turn) {
-    if (message.type === "result") {
-      console.log(`claude: ${message.subtype}`);
-      break;
+  try {
+    for await (const message of turn) {
+      if (message.type === "system" && message.subtype === "init") {
+        console.log(`claude: permission mode ${message.permissionMode}`);
+        if (message.permissionMode !== permissionMode) {
+          throw new Error(
+            `phase ${run.phase} asked for ${permissionMode} mode, ` +
+              `the session started in ${message.permissionMode}`,
+          );
+        }
+      }
+      if (message.type === "result") {
+        console.log(`claude: ${message.subtype}`);
+        break;
+      }
     }
+  } finally {
+    turn.close();
   }
-  turn.close();
-}
-
-function isBuiltIn(name: string): boolean {
-  return !name.startsWith("mcp__");
-}
-
-/** A CLI-defined built-in with a schema to generate a type from. */
-function isTypedBuiltIn(
-  tool: RawCapture["tools"][number],
-): tool is ToolSchemas["tools"][number] {
-  return isBuiltIn(tool.name) && tool.input_schema !== undefined;
 }
 
 /** ToolSearch prompt loading every deferred built-in tool's schema. */
@@ -192,6 +241,21 @@ function toolSearchPrompt(names: string[]): string {
     'Do NOT invoke any of the loaded tools. When all queries are done, respond with "done".'
   );
 }
+
+/** Prompts spawning each subagent phase's subagent, which stops at its
+ *  first chance. `model "opus"` keeps the subagent on CAPTURE_MODEL: the
+ *  web-fetch agent's definition would otherwise pick haiku for
+ *  subscribers (FINDINGS, "WebFetch"). */
+const SUBAGENT_PROMPTS = {
+  "general-purpose-agent":
+    'Call the Agent tool exactly once, with subagent_type "general-purpose", model "opus", ' +
+    'description "handback probe" and prompt "Report the single word done to your caller. Use no other tool." ' +
+    'When it returns, respond with "done".',
+  "web-fetch-agent":
+    'Call the Agent tool exactly once, with subagent_type "web-fetch", model "opus", ' +
+    'description "fetch example.com" and prompt "Fetch https://example.com and report its title in one line." ' +
+    'When it returns, respond with "done".',
+} as const satisfies Partial<Record<CapturePhase, string>>;
 
 async function readRawCapture(path: string): Promise<RawCapture> {
   const raw = JSON.parse(await readFile(path, "utf8")) as RawCapture;
@@ -232,6 +296,15 @@ async function sdkVersion(): Promise<string> {
   return packageJson.version;
 }
 
+/** The checked-in capture's tool names; undefined before the first. */
+async function previousToolNames(): Promise<string[] | undefined> {
+  if (!existsSync(toolSchemasPath)) return undefined;
+  const previous = JSON.parse(
+    await readFile(toolSchemasPath, "utf8"),
+  ) as ToolSchemas;
+  return previous.tools.map((tool) => tool.name);
+}
+
 async function main(): Promise<void> {
   await ensureClaudeConfigDir();
   const rawPath = join(workdirBase, "claude-tools", "raw-capture.json");
@@ -261,46 +334,72 @@ async function main(): Promise<void> {
   try {
     await awaitProxyReady(PROXY_PORT);
 
-    console.log("phase 1: discovery prompt");
-    await runClaude("Respond with just the word hello.", 1);
-    const discovery = await readRawCapture(rawPath);
-    if (discovery.deferred_tool_roster === null) {
-      throw new Error("no deferred-tool roster captured in phase 1");
+    console.log("phase auto-mode-roster: discovery prompt");
+    await runClaude({
+      phase: "auto-mode-roster",
+      prompt: "Respond with just the word hello.",
+      maxTurns: 1,
+    });
+    const discovery = (await readRawCapture(rawPath)).sources.find(
+      ({ phase, thread }) => phase === "auto-mode-roster" && thread === "main",
+    );
+    if (discovery?.deferred_tool_roster == null) {
+      throw new Error(
+        "no deferred-tool roster captured by the discovery prompt",
+      );
     }
     const captured = new Set(discovery.tools.map((tool) => tool.name));
     const toLoad = discovery.deferred_tool_roster
       .filter(isBuiltIn)
       .filter((name) => !captured.has(name));
+    // The default-mode run loads the same tools, so that every main-thread
+    // tool has a copy in each mode; it needs no discovery prompt of its
+    // own, as its first request carries the up-front tools.
+    const rosterPrompt =
+      toLoad.length > 0
+        ? toolSearchPrompt(toLoad)
+        : "Respond with just the word hello.";
+    for (const phase of ["auto-mode-roster", "default-mode-roster"] as const) {
+      console.log(`phase ${phase}: loading ${toLoad.length} deferred tools`);
+      await runClaude({ phase, prompt: rosterPrompt, maxTurns: 5 });
+    }
 
-    if (toLoad.length > 0) {
-      console.log(`phase 2: loading ${toLoad.length} deferred tools`);
-      await runClaude(toolSearchPrompt(toLoad), 5);
+    for (const phase of ["general-purpose-agent", "web-fetch-agent"] as const) {
+      console.log(`phase ${phase}: spawning a subagent`);
+      await runClaude({ phase, prompt: SUBAGENT_PROMPTS[phase], maxTurns: 2 });
     }
   } finally {
     mitmdump.kill("SIGTERM");
     await mitmdumpExit;
   }
 
-  const capture = await readRawCapture(rawPath);
-  const capturedNames = new Set(capture.tools.map((tool) => tool.name));
-  const missing = (capture.deferred_tool_roster ?? [])
-    .filter(isBuiltIn)
-    .filter((name) => !capturedNames.has(name));
-  if (missing.length > 0) {
-    throw new Error(
-      `roster tools never captured (ToolSearch loading failed?): ${missing.join(", ")}`,
-    );
-  }
-
+  const { tools, report } = assembleTools(await readRawCapture(rawPath));
+  console.log(
+    ["threads and modes:", ...report.map((line) => `  ${line}`)].join("\n"),
+  );
   const output: ToolSchemas = {
     claudeVersion: await claudeVersion(),
     sdkVersion: await sdkVersion(),
-    tools: capture.tools.filter(isTypedBuiltIn),
+    model: CAPTURE_MODEL,
+    tools,
   };
+  const previous = await previousToolNames();
   await writeFile(toolSchemasPath, JSON.stringify(output, null, 2) + "\n");
   console.log(
     `wrote ${toolSchemasPath}: ${output.tools.length} tools ` +
-      `(claude ${output.claudeVersion}, sdk ${output.sdkVersion})`,
+      `(claude ${output.claudeVersion}, sdk ${output.sdkVersion}, ${output.model})`,
+  );
+  const driftReport = rosterDriftReport(
+    rosterDrift(
+      output.tools.map((tool) => tool.name),
+      previous,
+      await readFile(resolveBundledClaude()),
+    ),
+  );
+  console.log(
+    driftReport.length === 0
+      ? "roster drift: none"
+      : ["roster drift:", ...driftReport.map((line) => `  ${line}`)].join("\n"),
   );
   await regenerate();
 }

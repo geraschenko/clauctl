@@ -1,6 +1,7 @@
 /**
  * The daemon side of the SDK passthrough: the mapping from wire-level control
- * requests to `Query` method calls, plus the DECISION-5 persistence rules.
+ * requests to `Query` method calls, plus how each mutation is merged into the
+ * persisted spawn options so a respawn resumes in the current state.
  * Everything that must change when the SDK's `Query` control interface changes
  * is confined to three files — protocol/messages.ts (wire types and their type
  * guards), this file (daemon dispatch), and sdk-commands.ts (CLI) — so
@@ -23,17 +24,40 @@ const EFFORT_LEVELS: ReadonlySet<string> = new Set([
   "max",
 ]);
 
-/**
- * Applies a mutation to the live Query (DECISION-4 passthrough); returns the
- * method's result (undefined for void methods).
- */
+/** What applying a mutation produced: the method's result (undefined for
+ *  void methods), and the mutation as the CLI applied it, which is what
+ *  observers fold and persistedOptionsAfter records. */
+export interface MutationOutcome {
+  response: unknown;
+  appliedMutation: SdkControlMutation;
+}
+
+/** Applies a mutation to the live Query. */
 export async function applyMutation(
   query: Query,
   mutation: SdkControlMutation,
+): Promise<MutationOutcome> {
+  if (mutation.type === "set-permission-mode") {
+    // The CLI answers with the mode in effect, which can differ from the
+    // one asked for; the SDK's doc says to record it, not the argument.
+    const response = await query.setPermissionMode(mutation.mode);
+    return {
+      response,
+      appliedMutation: { ...mutation, mode: response?.mode ?? mutation.mode },
+    };
+  }
+  return {
+    response: await queryResponse(query, mutation),
+    appliedMutation: mutation,
+  };
+}
+
+/** The response of a mutation the CLI applies exactly as asked. */
+async function queryResponse(
+  query: Query,
+  mutation: Exclude<SdkControlMutation, { type: "set-permission-mode" }>,
 ): Promise<unknown> {
   switch (mutation.type) {
-    case "set-permission-mode":
-      return await query.setPermissionMode(mutation.mode);
     case "set-mcp-permission-mode-override":
       return await query.setMcpPermissionModeOverride(
         mutation.serverName,
@@ -97,6 +121,12 @@ export async function applyMutation(
         ...(mutation.holdOnCacheImpact !== undefined && {
           holdOnCacheImpact: mutation.holdOnCacheImpact,
         }),
+        ...(mutation.addPlugins !== undefined && {
+          addPlugins: mutation.addPlugins,
+        }),
+        ...(mutation.refuseIfBusy !== undefined && {
+          refuseIfBusy: mutation.refuseIfBusy,
+        }),
       });
     case "reload-skills":
       return await query.reloadSkills();
@@ -106,9 +136,13 @@ export async function applyMutation(
 }
 
 /**
- * DECISION-5 persist-on-mutation: the persisted options after `mutation`, or
- * undefined when the mutation persists nothing. The args of each mutating call
- * are the record; nothing is ever read back from the SDK.
+ * The persisted options after `mutation` (as applied: see MutationOutcome),
+ * or undefined when the mutation has no `Options` equivalent. Merging each
+ * mutation into agent.json as it happens lets a respawn come up in the
+ * current state rather than the spawn defaults; the applied mutation is the
+ * record, and the session is never read back. Merge map:
+ * docs/specs/lifecycle-and-sdk-commands.md, "Runtime control → Options field
+ * merge map".
  */
 export async function persistedOptionsAfter(
   mutation: SdkControlMutation,
@@ -153,6 +187,15 @@ export async function persistedOptionsAfter(
       // The settings file it writes is the record: the CLI reads it back
       // through the settings cascade on every respawn.
       return undefined;
+    case "reload-plugins":
+      // Added plugins join the launch set. A held reload persists them too:
+      // a respawn starts a new prompt cache, so the hold no longer applies.
+      return mutation.addPlugins === undefined
+        ? undefined
+        : {
+            ...current,
+            plugins: [...(current.plugins ?? []), ...mutation.addPlugins],
+          };
     case "set-mcp-permission-mode-override":
     case "toggle-mcp-server":
     case "reconnect-mcp-server":
@@ -160,7 +203,6 @@ export async function persistedOptionsAfter(
     case "background-tasks":
     case "rewind-files":
     case "seed-read-state":
-    case "reload-plugins":
     case "reload-skills":
     case "reload-output-styles":
       return undefined;
@@ -206,7 +248,7 @@ export async function runRead(
       });
     case "read-mcp-resource":
       return await query.readMcpResource(read.serverName, read.uri);
-    // Coverage invariant (DECISION-4): between applyMutation and runRead,
+    // Coverage invariant (sdk-commands.test.ts): between applyMutation and runRead,
     // every Query method is reachable except close (the daemon's teardown owns
     // the connection lifecycle), streamInput (the daemon's TurnQueue IS the
     // input stream), and reinitialize (a transport-gap recovery tool for
@@ -216,7 +258,7 @@ export async function runRead(
 }
 
 /**
- * DECISION-5 cumulative shallow-merge for apply-flag-settings: `null` clears a
+ * Cumulative shallow-merge for apply-flag-settings: `null` clears a
  * key, everything else replaces it. If the persisted settings is a path string
  * (spawned via `--settings <file>`), the first apply reads and parses that
  * file, then merges; from then on the merged object is what persists.

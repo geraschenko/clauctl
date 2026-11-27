@@ -1,13 +1,11 @@
-// SDK expectation: `query()` with `permissionMode` unset spawns the CLI with
-// `--permission-mode default`, overriding `permissions.defaultMode` from
-// every settings file. Inside the SDK the flag is
-// `permissionMode ?? (internal.resolvePermissionModeInCli ? undefined : "default")`
-// and the internal flag is never set for public callers. daemon.ts's
-// buildOptions therefore forwards the settings-cascade mode explicitly.
+// SDK expectation: `query()` with `permissionMode` unset passes no
+// `--permission-mode`, so the CLI resolves `permissions.defaultMode` from
+// settings itself, as `claude -p` does. daemon.ts relies on it: it leaves
+// the mode unset, as native claude does.
 //
-// Both cases use a scratch config whose defaultMode differs from the CLI
-// default; a config that leaves defaultMode unset cannot distinguish a
-// forced "default" from a resolved one.
+// Both cases use a scratch config whose defaultMode differs from every CLI
+// default; a config that leaves defaultMode unset cannot tell a resolved
+// mode from a forced one.
 
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -50,14 +48,14 @@ async function initPermissionMode(
   throw new Error("query ended without an init message");
 }
 
-test("workaround required: unset permissionMode forces default over settings", async () => {
+test("unset permissionMode: the CLI resolves settings' defaultMode", async () => {
   assert.equal(
     await initPermissionMode("permission-mode-unset", undefined),
-    "default",
+    "acceptEdits",
   );
 });
 
-test("workaround works: explicit permissionMode reaches the CLI", async () => {
+test("explicit permissionMode reaches the CLI", async () => {
   assert.equal(
     await initPermissionMode("permission-mode-explicit", "acceptEdits"),
     "acceptEdits",

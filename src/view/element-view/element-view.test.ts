@@ -300,6 +300,54 @@ test("a tool's hook outputs follow its result; allow feedback is never cut", () 
   ]);
 });
 
+test("a tool result's and a hook output's own styling shows under ANSI_STYLE only", () => {
+  const green = "\u001b[32mok\u001b[39m";
+  const lint: HookOutput = {
+    hookName: "PostToolUse:Bash",
+    hookEvent: "PostToolUse",
+    toolUseId: "t1",
+    detail: { kind: "message", content: `lint ${green}` },
+  };
+  const bash = {
+    kind: "tool",
+    toolCallId: "t1",
+    apiMessageFacts: undefined,
+    call: { name: "Bash", input: { command: "make" } },
+    cwd: undefined,
+    result: {
+      toolUseId: "t1",
+      content: [{ type: "text", text: `build ${green}` }],
+      isError: false,
+      toolUseResult: undefined,
+    },
+    hookOutputs: [lint],
+  } as const;
+  for (const level of ["collapsed", "expanded"] as const) {
+    const plain = renderAt(bash, level, CONTEXT);
+    assert.ok(
+      plain.every((line) => !line.includes("\u001b")),
+      `${level}: ${JSON.stringify(plain)}`,
+    );
+    assert.ok(
+      plain.some((line) => line.includes("build ok")),
+      level,
+    );
+    assert.ok(
+      plain.some((line) => line.includes("lint ok")),
+      level,
+    );
+    const ansi = renderAt(bash, level, { ...CONTEXT, style: ANSI_STYLE });
+    assert.ok(
+      ansi.some((line) => line.includes(`build ${green}`)),
+      level,
+    );
+    assert.ok(
+      ansi.some((line) => line.includes(`lint ${green}`)),
+      level,
+    );
+  }
+});
+
 test("a tool's hook outputs render at their shown levels, under a one-line call too", () => {
   const lint: HookOutput = {
     hookName: "PostToolUse:Read",

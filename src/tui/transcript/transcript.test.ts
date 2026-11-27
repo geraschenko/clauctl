@@ -1028,13 +1028,13 @@ test("claude chrome: ❯ gutter with styled prompt echo, ● assistant gutter, o
     "● Sure thing",
     "",
   ]);
-  // The user band uses claude's exact colors: bg 237, ❯ gutter 239, text
+  // The user band uses claude's exact colors: bg 237, ❯ gutter 246, text
   // 231, inline code 153; **bold** is SGR 1.
   const rawUserLine = container.render(40)[1]!;
   // eslint-disable-next-line no-control-regex
   assert.match(rawUserLine, /\u001b\[48;5;237m/);
   // eslint-disable-next-line no-control-regex
-  assert.match(rawUserLine, /\u001b\[38;5;239m❯ /);
+  assert.match(rawUserLine, /\u001b\[38;5;246m❯ /);
   // eslint-disable-next-line no-control-regex
   assert.match(rawUserLine, /\u001b\[38;5;231m/);
   // eslint-disable-next-line no-control-regex

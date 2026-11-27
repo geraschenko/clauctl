@@ -7,7 +7,9 @@
 // token stays valid for hours and scratch CLIs don't refresh before expiry,
 // so the real session's refresh-token family is not rotated. Onboarding
 // state is the real ~/.claude.json with its project list cleared. Uses the
-// SDK-bundled `claude` binary.
+// SDK-bundled `claude` binary. The copy lives only as long as the importing
+// process (credential-copies.ts); the rest of the scratch dir stays for
+// inspection.
 //
 // TELEMETRY: probes deliberately put sessions into error-shaped states
 // (crashes between tool call and result, malformed boundary playlists), which
@@ -22,10 +24,22 @@
 // usage, and some rewrite checked-in captures; the gate keeps an unscoped
 // test runner (vitest, `node --test` without a path) from starting them.
 // `npm run test:sdk` sets it; docs/derisk/AGENTS.md says how to run a probe.
+//
+// COLOUR: the CLI's chalk level comes from FORCE_COLOR (and NO_COLOR) before
+// it looks at stdout, which the SDK always pipes; at level > 0 transcript
+// text such as /compact's <local-command-stdout> is wrapped in dim ANSI.
+// `node --test` sets FORCE_COLOR=1 in each test file's process when its own
+// stdout is a colour TTY, so the same binary would write ANSI from a terminal
+// and plain text from a pipe. Deleting both at module scope gives every probe
+// path the piped-stdout default (level 0), which the checked-in literals
+// were generated with (the /compact rows of tests/sdk/hook-events/generated/
+// fail if a colour level leaks in). The Bash tool's child env also depends on them: with
+// FORCE_COLOR unset the CLI adds its own NO_COLOR default.
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeCredentialCopy } from "./credential-copies.ts";
 
 if (process.env.CLAUCTL_LIVE_CLI !== "1") {
   throw new Error(
@@ -36,6 +50,9 @@ if (process.env.CLAUCTL_LIVE_CLI !== "1") {
 
 // See TELEMETRY note above; docs/derisk/AGENTS.md states the policy.
 process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
+// See COLOUR note above.
+delete process.env.FORCE_COLOR;
+delete process.env.NO_COLOR;
 
 export const REPO_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -48,8 +65,7 @@ const CLAUDE_JSON_SOURCE = `${process.env.HOME}/.claude.json`;
 
 // Live checks must exercise the SDK clauctl ships: the installed package has
 // to equal package.json's exact pin (README Hygiene). Derisk reports record
-// which version produced them; check-reports.mjs version-conditions the
-// assertions that carry known drift.
+// which version produced them.
 export function assertVersions(): { sdk: string } {
   const pinned: string = JSON.parse(
     fs.readFileSync(path.join(REPO_DIR, "package.json"), "utf8"),
@@ -100,9 +116,7 @@ export function makeConfigDir(
         `refusing to run (a scratch-CLI refresh could rotate the real session's tokens)`,
     );
   }
-  fs.writeFileSync(`${dir}/.credentials.json`, JSON.stringify(creds), {
-    mode: 0o600,
-  });
+  writeCredentialCopy(`${dir}/.credentials.json`, creds);
   // .claude.json carries onboarding state; without it the CLI may block on
   // first-run prompts. Projects are cleared so no real trust state leaks in.
   const cj = JSON.parse(fs.readFileSync(CLAUDE_JSON_SOURCE, "utf8"));

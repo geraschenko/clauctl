@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PLAIN_STYLE } from "../style/index.ts";
+import { stripAnsi } from "../../core/generated/text.ts";
+import { ANSI_STYLE, PLAIN_STYLE } from "../style/index.ts";
 import { userTurnPartView } from "./user-turn-part-view.ts";
 import type { PresentationContext } from "./presentation-context.ts";
 
@@ -65,5 +66,28 @@ test("userTurnPartView: short commands are one line at every level, output colla
       CONTEXT,
     ),
     ["(no output)"],
+  );
+});
+
+test("userTurnPartView: a command output's own styling shows under ANSI_STYLE only", () => {
+  const styled = "\u001b[2mCompacted PreCompact [hook] completed\u001b[22m";
+  const part = { kind: "slashCommandOutput", text: styled } as const;
+  for (const level of ["one-line", "collapsed", "expanded"] as const) {
+    assert.deepEqual(
+      userTurnPartView.render(part, level, { ...CONTEXT, style: ANSI_STYLE }),
+      [styled],
+      level,
+    );
+    assert.deepEqual(
+      userTurnPartView.render(part, level, CONTEXT),
+      ["Compacted PreCompact [hook] completed"],
+      level,
+    );
+  }
+  assert.deepEqual(
+    userTurnPartView
+      .render(part, "one-line", { ...CONTEXT, style: ANSI_STYLE, width: 12 })
+      .map(stripAnsi),
+    userTurnPartView.render(part, "one-line", { ...CONTEXT, width: 12 }),
   );
 });

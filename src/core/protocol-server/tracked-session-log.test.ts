@@ -134,7 +134,7 @@ function harness(t: TestContext): {
   };
 }
 
-// Data flow 1 then 3: the seed file is announced and scanned at start; a
+// Startup then switch: the seed file is announced and scanned at start; a
 // query message on another file switches the follower there once the old
 // file is settled and quiet, under the gate, announcing and scanning it.
 test("startup scan, then a switch to the query's file", async (t) => {

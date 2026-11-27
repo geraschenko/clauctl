@@ -13,7 +13,7 @@ amend input. Whatever row is focused, Enter in that input sends
 In native claude, Tab on "Yes" runs the tool and the typed text reaches the
 model with the tool's result. We want the same outcome in clauctl.
 
-## Native behaviour (claude 2.1.280; tui-parity `amend-yes`, `amend-no`)
+## Native behaviour (claude 2.1.280, Yes re-read in 2.1.332's binary; tui-parity `amend-yes`, `amend-no`)
 
 - **Tab on Yes, text, Enter:** the tool runs. The user message holding its
   `tool_result` also carries `{type: "text", text}` as a second block.
@@ -259,8 +259,13 @@ registered per tool use).
 The TUI transcript renders every `hook_additional_context` attachment of
 the main session file, ours and user hooks' alike, under the tool its
 `toolUseID` names: what the agent saw. A read-only tool carrying hook
-context does not fold, since the fold would hide it. Native shows our case as a `❯ ok`
-prompt line; we do not match that. A subagent's attachment is only in
+context does not fold, since the fold would hide it. Native shows our
+case as a `❯ ok` prompt line after the tool result (tui-parity
+`amend-yes.keys.claude.txt`). That is a deliberate divergence (Anton,
+2026-11-27; diff-catalog-2.1.332.html, `dialog-amend-keys`): native sends
+the text as a block of the tool_result's user message, which the SDK
+cannot add (re-checked on 2.1.332, IMPLEMENTATION IDEAS), so clauctl delivers it as PostToolUse hook context, and
+rendering it under the tool shows what the model actually receives. A subagent's attachment is only in
 the subagent's file, which the daemon does not follow, and callback hooks
 emit no stream events, so subagent feedback is not shown until subagent
 files are followed (docs/follow-ups/subagent-activity.md). Our feedback
@@ -309,6 +314,41 @@ tests/sdk/steer-slash-trim.test.ts, pins both cases.
       set to a subagent's Agent call;
     - a text starting with `/` (after trimming: a leading space does not
       help) is never steered.
+- **Re-probe on SDK 0.3.332 / claude 2.1.332** (2026-11-27; throwaway
+  free shim probe, one Bash ask allowed through `canUseTool`, Haiku and a
+  mid-conversation-system model). Still no SDK route to native's block:
+  - Native, read from the binary: the tool's user message is
+    `[tool_result, {type: "text", text: <accept feedback>}, …content
+    blocks]`, for a success and for an error result. The feedback comes
+    from the internal allow decision's accept feedback, which only the
+    CLI's own dialog sets.
+  - The CLI parses an SDK host's allow with a schema of `behavior`,
+    `updatedInput`, `updatedPermissions`, `toolUseID` and
+    `decisionClassification` (new: `user_temporary` | `user_permanent` |
+    `user_reject`, telemetry and denial-kind classification only), and
+    drops other keys. Probed: allows with `acceptFeedback` +
+    `contentBlocks`, `message`, and `feedback`; the marker text reached no
+    request.
+  - The `PermissionRequest` hook's allow has the same two fields as
+    before (`updatedInput`, `updatedPermissions`).
+  - Hook `additionalContext` (all prefixed `<Event>[:<Tool>] hook
+    additional context:`). On Haiku, PostToolUse (current) and the new
+    PostToolBatch are folded into the `tool_result` content as a
+    `<system-reminder>`; PreToolUse lands as a separate `<system-reminder>`
+    text block after the `tool_result`, the closest shape to native, but
+    it runs before the ask, so it cannot carry the answer's text. On the
+    mid-conversation-system model all three go to the trailing system
+    message. PostToolBatch fires once per batch, so it would lose the
+    per-tool attribution PostToolUse has.
+  - PostToolUse's new `classifierContext` reaches only the auto-mode
+    classifier, not the model.
+  - The `shouldQuery: false` steer: on Haiku folded into the
+    `tool_result`, on the mid-conversation-system model "The user sent a
+    new message while you were working: …" in the system message; its
+    three problems above stand.
+  - The `amend-yes` native capture on 2.1.332 renders the amendment as
+    a `❯ ok` prompt line (diff-catalog-2.1.332.html, `dialog-amend-keys`).
+  - Conclusion: keep the PostToolUse/PostToolUseFailure hook.
 - amend-allow.test.ts is shaped like interrupt-marker.test.ts. It takes
   the hooks from a `PermissionBroker` rather than copying them, and ends
   each session by closing its input rather than closing the Query at the
@@ -369,6 +409,8 @@ tests/sdk/steer-slash-trim.test.ts, pins both cases.
   - delete docs/follow-ups/permission-amend-allow.md and repoint
     ask-user-question.md's reference.
 - [x] `npm run ready`; report on tg 574c3235.
+- [x] Re-probe on SDK 0.3.332 / claude 2.1.332 (IMPLEMENTATION IDEAS):
+      no SDK route to native's text block; the hook stays.
 
 `PermissionBroker` is exported from protocol-server/index.ts, and its
 constructor takes `Pick<EventHub, "emit">`, so the SDK test builds the

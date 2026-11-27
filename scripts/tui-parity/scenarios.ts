@@ -134,6 +134,15 @@ export const scenarios: Scenario[] = [
     options: { model: "haiku", allowedTools: ["WebSearch"] },
   },
   {
+    name: "web-fetch",
+    description: "WebFetch visible rendering: header URL and result summary",
+    prompts: [
+      "Use the WebFetch tool exactly once to fetch https://example.com and " +
+        "report the page's heading. Reply with one sentence.",
+    ],
+    options: { model: "haiku", allowedTools: ["WebFetch"] },
+  },
+  {
     name: "subagent",
     description: "Task tool with nested subagent output",
     prompts: [

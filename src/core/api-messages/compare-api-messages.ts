@@ -28,9 +28,20 @@ export interface CapturedApiMessages {
    *  attachments first, then the CLI's request-time reminders. */
   promptTurnLeadingBlocks: ApiContentBlock[];
   /** Mid-conversation system only (hence also the mode): the trailing
-   *  system message's single text — persisted trailing attachments joined
-   *  by "\n\n", then request-time text. */
-  systemTail: string | undefined;
+   *  system message. */
+  systemTail: CapturedSystemTail | undefined;
+}
+
+/** The trailing system message: one text, then the CLI's `tool_removal`
+ *  blocks for loaded tools the resumed CLI no longer has (observed on
+ *  2.1.332 by scripts/capture-api-request.ts --check on a session recorded
+ *  with MCP connectors the scratch config lacks). */
+export interface CapturedSystemTail {
+  /** Persisted trailing attachments joined by "\n\n", then request-time
+   *  text. */
+  text: string;
+  /** Request-time: they follow the resumed CLI's tool set. */
+  toolRemovals: ApiContentBlock[];
 }
 
 export interface JsonDifference {
@@ -420,6 +431,8 @@ export interface ApiComparison {
   requestTime: {
     promptTurnBlocks: ApiContentBlock[];
     systemText: string | undefined;
+    /** The system tail's `tool_removal` blocks, all request-time. */
+    systemToolRemovals: ApiContentBlock[];
   };
 }
 
@@ -505,20 +518,21 @@ export function compareApiMessages(
   };
   const requestTime: ApiComparison["requestTime"] = {
     promptTurnBlocks: promptTurn.content,
-    systemText: capture.systemTail,
+    systemText: capture.systemTail?.text,
+    systemToolRemovals: capture.systemTail?.toolRemovals ?? [],
   };
   let tailFailure: JsonDifference | undefined;
   let tailMessage: ApiMessage[] = [];
   if (capture.systemTail !== undefined && trailingSystem !== undefined) {
     const partition = partitionSystemTail(
-      capture.systemTail,
+      capture.systemTail.text,
       trailingSystem,
       contributionTexts(conversion, systemIndex, "external-state"),
     );
     if (partition === undefined) {
       tailFailure = {
         path: `messages[${systemIndex}].content[0]`,
-        captured: capture.systemTail,
+        captured: capture.systemTail.text,
         synthesized: trailingSystem.content,
       };
     } else {

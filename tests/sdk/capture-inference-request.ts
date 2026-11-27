@@ -9,7 +9,10 @@
 
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { isRecord } from "../../src/core/generated/util.ts";
-import type { CapturedApiMessages } from "../../src/core/api-messages/compare-api-messages.ts";
+import type {
+  CapturedApiMessages,
+  CapturedSystemTail,
+} from "../../src/core/api-messages/compare-api-messages.ts";
 import type {
   ApiContentBlock,
   ApiMessage,
@@ -90,21 +93,27 @@ function wireMessages(body: unknown): ApiMessage[] {
 /** Cuts the captured body at the block carrying `nonce`; string content
  *  is one text block. Throws unless the body ends with a user message
  *  holding the nonce exactly once, optionally followed by one system
- *  message with one text block. */
+ *  message: one text block, then only `tool_removal` blocks. */
 export function splitPromptTurn(
   body: unknown,
   nonce: string,
 ): CapturedApiMessages {
   const messages = wireMessages(body);
   let promptTurnIndex = messages.length - 1;
-  let systemTail: string | undefined;
+  let systemTail: CapturedSystemTail | undefined;
   const last = messages.at(-1);
   if (last?.role === "system") {
-    const text = last.content[0]?.text;
-    if (last.content.length !== 1 || typeof text !== "string") {
-      throw new Error("trailing system message is not one text block");
+    const [first, ...toolRemovals] = last.content;
+    const text = first?.type === "text" ? first.text : undefined;
+    if (
+      typeof text !== "string" ||
+      !toolRemovals.every((block) => block.type === "tool_removal")
+    ) {
+      throw new Error(
+        "trailing system message is not one text block then tool_removal blocks",
+      );
     }
-    systemTail = text;
+    systemTail = { text, toolRemovals };
     promptTurnIndex -= 1;
   }
   const promptTurn = messages[promptTurnIndex];

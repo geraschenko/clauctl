@@ -94,29 +94,20 @@ function textBlock(text: string): ApiContentBlock {
 }
 
 /** The entry's message content as blocks: a string becomes one text
- *  block; unknown shapes become no blocks; a tool_use keeps only its wire
- *  fields (the CLI drops its `caller` annotation). */
+ *  block; unknown shapes become no blocks; every block goes out as
+ *  persisted, a tool_use's `caller` annotation included (observed by the
+ *  `tool call` fixture in tests/sdk/api-context.test.ts). */
 function contentBlocks(entry: SessionEntry): ApiContentBlock[] {
   const content = isRecord(entry.message) ? entry.message.content : undefined;
   if (typeof content === "string") {
     return [textBlock(content)];
   }
   return Array.isArray(content)
-    ? content.flatMap((block): ApiContentBlock[] => {
-        if (!isRecord(block) || typeof block.type !== "string") {
-          return [];
-        }
-        return block.type === "tool_use"
-          ? [
-              {
-                type: "tool_use",
-                id: block.id,
-                name: block.name,
-                input: block.input,
-              },
-            ]
-          : [block as ApiContentBlock];
-      })
+    ? content.flatMap((block): ApiContentBlock[] =>
+        isRecord(block) && typeof block.type === "string"
+          ? [block as ApiContentBlock]
+          : [],
+      )
     : [];
 }
 

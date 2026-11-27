@@ -14,7 +14,7 @@ import type { TrackerAnomaly } from "./tracker-anomaly.ts";
 export type MessageDelivery = "turn" | "steer" | "append";
 
 /**
- * The augmented event stream (DECISION-6): every SDK message, plus the events
+ * The augmented event stream: every SDK message, plus the events
  * only the daemon can know about, serialized so an observer can follow what is
  * happening. This is protocol: the daemon's event hub writes exactly this
  * stream to every subscriber and folds its own state over the same stream

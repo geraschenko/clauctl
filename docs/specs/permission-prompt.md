@@ -103,9 +103,10 @@ options and the same consequences.
 ```
 ────────────────────────────────────────  (full-width rule)
  <title>
-
-   <body lines>                            (indented 3)
-
+ <header lines>                            (WebFetch, Edit, Write, plan, other)
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌  (full-width dashed rule)
+ <body lines>                              (the tool input, indented 1)
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
  <question>
  ❯ 1. Yes
    2. <row-2 label>                        (omitted when no suggestions;
@@ -114,20 +115,22 @@ options and the same consequences.
  Esc to cancel · Tab to amend
 ```
 
-Blank lines and the 3-space body indent match claude. No activity spinner
+The frame and the 1-space indent match claude 2.1.332, which has no
+blank lines around the body (the plan dialog's own blank lines, after the
+title and after the frame, match too). No activity spinner
 while an ask is pending (claude shows none; the dialog is the status).
 
 Per tool (title / body / question):
 
-| tool         | title                                                                                                      | body                                                                                                 | question                                                                           |
-| ------------ | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Bash         | `Bash: <description>` (`Bash command` without one; decided: claude puts the description under the command) | command                                                                                              | `Do you want to proceed?`                                                          |
-| Edit         | `Edit file`                                                                                                | basename; `╌` rule; `-` old_string lines then `+` new_string lines; `╌` rule                         | `Do you want to make this edit to <basename>?`                                     |
-| Write        | `Create file`                                                                                              | basename; `╌` rule; line-numbered content; `╌` rule                                                  | `Do you want to create <basename>?`                                                |
-| Read         | `Read file`                                                                                                | `Read(<path>)`                                                                                       | `Do you want to proceed?`                                                          |
-| WebFetch     | `Fetch: <url>` (decided: claude has a `url:` body line)                                                    | `prompt: <prompt>`; `Claude wants to fetch content from <host>`                                      | `Do you want to allow Claude to fetch this content?`                               |
-| ExitPlanMode | `Ready to code?`                                                                                           | `Here is Claude's plan:`; `╌` rule; plan markdown; `╌` rule                                          | `Claude has written up a plan and is ready to execute. Would you like to proceed?` |
-| other        | `displayName ?? toolName`                                                                                  | `Name(headerArg)`; then one `key: value` line per input key in object order, values as one-line JSON | `title ?? "Do you want to proceed?"`                                               |
+| tool         | title                                                                                                      | body                                                                                                                | question                                                                           |
+| ------------ | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Bash         | `Bash: <description>` (`Bash command` without one; decided: claude puts the description under the command) | `╌` rule; command; `╌` rule                                                                                         | `Do you want to proceed?`                                                          |
+| Edit         | `Edit file`                                                                                                | basename; `╌` rule; `-` old_string lines then `+` new_string lines; `╌` rule                                        | `Do you want to make this edit to <basename>?`                                     |
+| Write        | `Create file`                                                                                              | basename; `╌` rule; line-numbered content; `╌` rule                                                                 | `Do you want to create <basename>?`                                                |
+| Read         | `Read file`                                                                                                | `╌` rule; `Read(<path>)`; `╌` rule                                                                                  | `Do you want to proceed?`                                                          |
+| WebFetch     | `Fetch: <url>` (decided: claude has a `url:` body line)                                                    | `Claude wants to fetch content from <host>`; `╌` rule; `prompt: <prompt>`; `╌` rule                                 | `Do you want to allow Claude to fetch this content?`                               |
+| ExitPlanMode | `Ready to code?`                                                                                           | blank; `Here is Claude's plan:`; `╌` rule; plan markdown; `╌` rule; blank                                           | `Claude has written up a plan and is ready to execute. Would you like to proceed?` |
+| other        | `displayName ?? toolName`                                                                                  | `Name(headerArg)`; `╌` rule; one `key: value` line per input key in object order, values as one-line JSON; `╌` rule | `title ?? "Do you want to proceed?"`                                               |
 
 `title` (the SDK's "full permission prompt sentence", unpopulated over
 stdio today) replaces the _question_ line of every dialog, known tools
@@ -436,7 +439,7 @@ export interface PermissionRow {
  *  picker) only supplies a different value of this type. */
 export interface PermissionDialog {
   title: string;
-  body: PermissionBodyLine[]; // string | { markdown: string }
+  body: PermissionBodyLine[]; // string | { kind: "markdown"; markdown } | { kind: "rule" }
   question: string;
   rows: PermissionRow[];
   /** What Esc sends. */
@@ -654,6 +657,7 @@ TUI mounts the dialog from the snapshot with no replay.
 - [x] Live TUI smoke (`/tmp/perm-tui-smoke.mjs`, tmux, isolated config): dialog replaces the editor with claude's row labels (bash-outside capture), `3` → plain deny → `permission denied` banner → editor restored. Two attached TUIs, interrupt while blocked, set-context while blocked, AskUserQuestion: still open (item below).
 - [x] `scripts/tui-parity/dialog-scenarios.ts` + `capture-dialogs.ts` (+ `mcp-greet-server.ts`); 11 scenarios captured against claude 2.1.280, triaged as Group F in `docs/derisk/tui-parity/diff-catalog.md`. Found and fixed: the prompt component did not wrap (pi-tui width crash on a long row-2 label).
 - [x] Group F decisions, round 1 (2026-09-30): blank lines + body indent match; Bash description and WebFetch url move into the title; spinner hidden while blocked; `decisionReason` never shown; `bash-plain` `for:` prefix deferred (claude's heuristic, not on the wire)
+- [x] claude 2.1.332 triage (Anton, 2026-11-27; `diff-catalog-2.1.332.html`, `dialog-body-frame`): the body is framed in `╌` rules at indent 1 with no blank lines around it, reversing round 1's blank lines + indent 3 (Dialog layout)
 - [x] Group F, round 2 (2026-09-30): plan body rendered as markdown, never collapsed; ctrl+g edits `planFilePath` in `$EDITOR` and approval sends the edited plan as `updatedInput`; `shift+tab` feedback hint not replicated; row-wrap / mcp body / `(+N more)` confirmed
 - [x] `FitWidth` clamp around every regular-mode top-level component (+ `tree-selector.ts`'s three unwrapped lines truncated) — pi-tui's width crash cannot reach the screen
 - [x] Footer `N subagents` (was spec'd as `N tasks`)
@@ -671,7 +675,7 @@ TUI mounts the dialog from the snapshot with no replay.
 ## Implementation-Time Decisions
 
 - **Plan editing (ctrl+g).** `app.editor.external` on the ExitPlanMode dialog opens `planFilePath` (claude's own plan file, edited in place as claude does) in `$VISUAL/$EDITOR` with the TUI suspended; on exit 0 the interactive mode keeps the file's text in `planEdits` (by toolUseId) and remounts the dialog through `permissionDialog(request, context, editedPlan)`, whose allow rows then carry `updatedInput = {...input, plan}`. Edits are dropped once no ask is pending. The dialog's hint says `ctrl+g` literally, like `(shift+tab)`.
-- **Body lines are `string | { markdown }`.** ExitPlanMode's plan is a markdown block rendered by pi-tui `Markdown` at `width − 3` under the body indent; claude's collapse is not replicated (the plan is what is being approved).
+- **Body lines are `string | { kind: "markdown" } | { kind: "rule" }`.** ExitPlanMode's plan is a markdown block rendered by pi-tui `Markdown` at `width − 3` under the body indent; claude's collapse is not replicated (the plan is what is being approved).
 - **`FitWidth`** wraps each regular-mode top-level child in `mountParts`: truncates (never wraps, so line counts are preserved) any line wider than the render width. Backstop only; components still wrap at the source.
 - **Footer says `N subagents`** for `tasks.length` (the spec's `N tasks`): the human-facing word. `tasks` can also hold non-subagent task types (`taskType`), which the label glosses over.
 - **SDK 0.3.280 `canUseTool` options `defaultToNo` and `suppressAlwaysAllowRule`** (added after the derisk) ride the wire and are honored as the SDK doc prescribes: no row 2; open on the last row, no digit shortcut. No captured ask sets either yet (the derisk payloads predate 0.3.280), so the sdk live test does not cover them.
@@ -717,8 +721,9 @@ TUI mounts the dialog from the snapshot with no replay.
   body calls `toolViewFor(name).header(input, context)`, so the views take
   the same `{cwd, style}` the tool views take. Tests pass `PLAIN_STYLE`;
   the TUI passes `ANSI_STYLE`.
-- **`DASHED_RULE` sentinel**: a body line equal to `"╌"` is widened by the
-  component to the full width; views stay width-agnostic strings.
+- **`DASHED_RULE` is a typed body line** (`{ kind: "rule" }`), which the
+  component draws as a full-width `╌` rule; views stay width-agnostic, and
+  a tool input that reads `╌` stays text.
 - **Import surfaces**: `entry-view/index.ts` (and `tool-view/index.ts`)
   now export `stringArg`, `ToolInputMap`, `ToolName` for the permission
   views; `protocol-server/index.ts` exports `permissionRequestOf` for the

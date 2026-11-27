@@ -22,11 +22,11 @@ export class ToolGroup {
   private lastRow: UUID;
   /** Tool call id → uuid of the entry that made the call, until answered. */
   private readonly awaitingResult = new Map<string, UUID>();
-  private lastRowIsResult = false;
   private readonly thinkingOnly: UUID[] = [];
   /** The group has presentable content: an assistant member that is
    *  neither thinking-only nor a dead call, or an answered call. */
   private hasSurvivor = false;
+  private acceptsRows = true;
 
   /** Starts the group at its first row, an assistant entry. */
   constructor(entry: UuidEntry) {
@@ -38,16 +38,21 @@ export class ToolGroup {
   /** Appends `entry` when it is the group's next row — a same-id
    *  assistant (id-less assistants are each their own group) or a result
    *  answering one of its calls — and returns the row it parents onto;
-   *  undefined when the entry ends the group instead. */
+   *  undefined when the entry ends the group's rows instead, after which
+   *  every push returns undefined. Whether the group is then dead or still
+   *  the session's healable last response is the caller's judgement
+   *  (opensTurn). */
   push(entry: UuidEntry): UUID | undefined {
     const continues =
-      entry.type === "assistant"
+      this.acceptsRows &&
+      (entry.type === "assistant"
         ? this.apiMessageId !== undefined &&
           apiMessageIdOf(entry) === this.apiMessageId
         : toolResultIdsOf(entry).some((callId) =>
             this.awaitingResult.has(callId),
-          );
+          ));
     if (!continues) {
+      this.acceptsRows = false;
       return undefined;
     }
     this.admit(entry);
@@ -57,7 +62,6 @@ export class ToolGroup {
   }
 
   private admit(entry: UuidEntry): void {
-    this.lastRowIsResult = entry.type !== "assistant";
     if (entry.type === "assistant") {
       if (isToolCallEntry(entry)) {
         for (const callId of toolCallIdsOf(entry)) {
@@ -82,13 +86,13 @@ export class ToolGroup {
     return this.awaitingResult.size > 0;
   }
 
-  /** Uuids the resume sanitizer drops once the group has ended: its
-   *  unanswered call entries — except when the file ends inside the group
-   *  at a tool result (an interrupted turn, p20-kill1), which the CLI heals
-   *  with synthetic error results instead — and thinking-only members when
-   *  nothing survives. */
-  excludedAtEnd(atFileEnd: boolean): UUID[] {
-    const healed = atFileEnd && this.lastRowIsResult;
+  /** Uuids the resume sanitizer drops once the group is judged: its
+   *  unanswered call entries — unless `healed`, the group being the file's
+   *  last response with no turn opener after it (an interrupted turn,
+   *  p20-kill0 and p20-kill1), whose calls the CLI heals with synthetic
+   *  error results instead — and thinking-only members when nothing
+   *  survives. */
+  excludedAtEnd(healed: boolean): UUID[] {
     return [
       ...(healed ? [] : this.awaitingResult.values()),
       ...(this.hasSurvivor ? [] : this.thinkingOnly),

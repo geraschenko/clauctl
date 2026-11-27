@@ -1,12 +1,13 @@
 /**
- * The four-bucket partition of the SDK `Options` type (spec: Phase 1,
- * "Options handling"), and the `claude`-flag → `Options` parser that `spawn`
+ * The four-bucket partition of the SDK `Options` type
+ * (docs/specs/phase-1-lifecycle-core.md, "Options handling"), and the `claude`-flag → `Options` parser that `spawn`
  * uses — the inverse of the SDK's `initialize()` argv builder, pinned to SDK
- * 0.3.280.
+ * 0.3.332 (read from its sdk.mjs; skills/update-claude-agent-sdk re-checks
+ * it on every bump).
  *
  * OPTION_BUCKETS is exhaustive over `keyof Options` via `satisfies`, so an SDK
  * bump that adds or removes a field breaks the build until it is classified —
- * the RISK-6 tripwire. Do not replace PersistedOptions with a hand-written
+ * the guard against SDK drift. Do not replace PersistedOptions with a hand-written
  * interface (that rots silently).
  */
 
@@ -103,6 +104,10 @@ export const OPTION_BUCKETS = {
   // How the plugin list reaches the CLI process (argv vs the initialize
   // request); no session-observable effect, so the SDK default stands.
   pluginDelivery: "invariant",
+  // How serializable mcpServers reach the CLI process: 'initialize' keeps
+  // their env and headers (credentials, often) off the argv, which other
+  // users of the machine can read (see invariantOptions).
+  mcpServersDelivery: "invariant",
   // Stays unset (fail-closed: dialog-gated CLI flows degrade to their
   // no-dialog behavior) until the TUI has an onUserDialog renderer, then
   // declares exactly the kinds it renders.
@@ -133,8 +138,9 @@ export type PersistedOptionKey = {
 export type PersistedOptions = Pick<Options, PersistedOptionKey>;
 
 /**
- * The bucket-3 values the daemon applies on every (re)spawn (DECISION-8,
- * stream-shape invariants). `permissionPromptToolName` stays unset (the SDK
+ * The invariant-bucket values the daemon applies on every (re)spawn
+ * (`persistSession: true` because respawn resumes from the session
+ * transcript, plus stream-shape invariants). `permissionPromptToolName` stays unset (the SDK
  * throws if both it and canUseTool are set); the executable trio and
  * loadTimeoutMs stay unset (SDK-bundled binary, default runtime); debug is
  * left to the SDK's own default (it self-selects a debug file).
@@ -146,15 +152,18 @@ export function invariantOptions(): Pick<
   | "includeHookEvents"
   | "forwardSubagentText"
   | "permissionPrompts"
+  | "mcpServersDelivery"
 > {
   return {
     persistSession: true,
     includePartialMessages: true,
     includeHookEvents: true,
+    // Requires the bundled CLI, which clauctl always runs.
+    mcpServersDelivery: "initialize",
     // The daemon answers asks through canUseTool (permission broker); mode,
     // rules and hooks still decide first, and only a residual ask prompts.
     permissionPrompts: "host",
-    // The augmented stream is the full observable record (DECISION-6): the
+    // The augmented stream is the full observable record: the
     // TUI renders subagent activity nested under its Task/Agent tool, which
     // only exists on the stream when subagent text is forwarded.
     forwardSubagentText: true,
@@ -203,7 +212,8 @@ export async function settingsSeed(
 /** parseClaudeFlags result; `spawn` folds it into the SpawnOptions handoff. */
 export interface ParsedClaudeFlags {
   persistedOptions: PersistedOptions;
-  /** Initial-spawn session wrap (`--resume <session-id>`), bucket-4 exception. */
+  /** Initial-spawn session wrap (`--resume <session-id>`), an exception to the
+   *  respawn bucket. */
   resume?: string;
 }
 
@@ -318,7 +328,7 @@ function splitCommaList(value: string): string[] {
 }
 
 /**
- * Parse `claude`-style flags into the bucket-1 options `spawn` persists (plus
+ * Parse `claude`-style flags into the persist-bucket options `spawn` persists (plus
  * the initial-spawn `resume` wrap). Modeled/merged fields get their first-class
  * `Options` field; any other `--flag [value]` falls through to the `extraArgs`
  * tail, forwarded verbatim (a following token is its value unless it looks

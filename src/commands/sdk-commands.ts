@@ -1,5 +1,5 @@
 /**
- * The full `Query` passthrough (DECISION-4): every Query method as a flat
+ * The full `Query` passthrough: every Query method as a flat
  * kebab-case subcommand — the daemon's mapping site documents the three
  * exclusions — plus `permission-response` (the answer the `canUseTool` callback
  * awaits) and the client-side `resolve-settings`. Turn submission
@@ -12,6 +12,7 @@
 
 import type { UUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   type PermissionResult,
   resolveSettings,
@@ -27,6 +28,7 @@ import {
   restArgs,
   stringArg,
   stringFlag,
+  variadicStringFlag,
   type InferFlags,
 } from "../core/generated/cli.ts";
 import { oneTarget, type CommandContext } from "../core/generated/targets.ts";
@@ -412,6 +414,13 @@ const reloadPluginsFlags = {
   holdOnCacheImpact: booleanFlag(
     "Apply nothing when the reload would change the tool list the prompt cache depends on (response carries held: true)",
   ),
+  addPlugin: variadicStringFlag(
+    "Also load the plugin in this directory, kept across respawn (repeatable)",
+    "dir",
+  ),
+  refuseIfBusy: booleanFlag(
+    "Reload nothing while a turn or background work runs (fails with reload_plugins_busy)",
+  ),
 };
 
 type ReloadPluginsFlags = InferFlags<typeof reloadPluginsFlags>;
@@ -420,9 +429,17 @@ async function reloadPlugins(
   this: CommandContext,
   flags: ReloadPluginsFlags,
 ): Promise<void> {
+  // The SDK requires absolute paths; a relative one names a directory
+  // relative to the caller's shell, not the agent's cwd.
+  const addPlugins = flags.addPlugin?.map((dir) => ({
+    type: "local" as const,
+    path: resolve(dir),
+  }));
   await sendRequest(this, {
     type: "reload-plugins",
     ...(flags.holdOnCacheImpact && { holdOnCacheImpact: true }),
+    ...(addPlugins !== undefined && addPlugins.length > 0 && { addPlugins }),
+    ...(flags.refuseIfBusy && { refuseIfBusy: true }),
   });
 }
 
@@ -725,7 +742,8 @@ async function resolveSettingsCommand(
   this: CommandContext,
   flags: ResolveSettingsFlags,
 ): Promise<void> {
-  // What a spawn at this cwd would see (DECISION-7); no daemon involved.
+  // What a spawn at this cwd would see (spawned agents inherit the user's
+  // and project settings, like `claude` on the CLI); no daemon involved.
   const resolved = await resolveSettings({
     ...(flags.cwd !== undefined && { cwd: flags.cwd }),
   });

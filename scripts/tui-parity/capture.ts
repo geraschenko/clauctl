@@ -39,6 +39,7 @@ import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { writeCredentialCopy } from "../../tests/sdk/credential-copies.ts";
 import type { GeneratedSession } from "./generate.ts";
 import { renderSessionFile } from "./render-session.ts";
 
@@ -125,7 +126,8 @@ export const claudeEnv = {
  * stale as soon as the real installation refreshes, and a copy that
  * refreshes on its own invalidates the real installation's refresh token
  * instead. Refusing to run on an already-expired access token keeps the
- * isolated claude from ever being the one to refresh.
+ * isolated claude from ever being the one to refresh. The copy is deleted
+ * when the process ends (tests/sdk/credential-copies.ts).
  *
  * `.claude.json` is seeded ONCE: it drops the user's per-project map — the
  * harness shouldn't inherit per-project MCP servers or history — and marks
@@ -149,7 +151,7 @@ export async function ensureClaudeConfigDir(): Promise<void> {
           "run claude in the real config dir to refresh it before capturing",
       );
     }
-    await copyFile(credentialsSource, credentialsDestination);
+    writeCredentialCopy(credentialsDestination, credentials);
   }
   const configSource = join(homedir(), ".claude.json");
   const configDestination = join(claudeConfigDir, ".claude.json");

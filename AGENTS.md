@@ -4,6 +4,7 @@
 
 - Before handing work over, run `npm run ready` (formats, then runs the presubmit assertions).
 - `npm run test:sdk` runs the live CLI (slow, costly, and it rewrites checked-in captures): run it after bumping the SDK or changing `tests/sdk/`; otherwise `npm run ready` suffices. To run one live file you changed, set the flag yourself: `CLAUCTL_LIVE_CLI=1 node --test tests/sdk/<file>`. The flag guards against accidental live runs, not deliberate ones.
+- `npm test` sets `PI_HYPERLINKS=0`: pi-tui otherwise asks the attached tmux client whether it forwards OSC 8 links, so header rows would render as links in a hyperlink-enabled tmux and not elsewhere. Tests of the linked path set the capability themselves (`withHyperlinks` in `src/tui/components/tool-execution.test.ts`).
 - Format with `npm run fmt` (treefmt). Raw `prettier --write` ignores treefmt's excludes and reformats files the repo leaves alone.
 
 ## Permission policy: never `bypassPermissions`

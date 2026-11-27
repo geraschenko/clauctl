@@ -40,7 +40,7 @@
     "check": "tsc --noEmit",
     "lint": "eslint src tests",
     "depcruise": "dependency-cruise src --include-only \"^src\"",
-    "test": "node --test \"src/**/*.test.ts\"",
+    "test": "PI_HYPERLINKS=0 node --test \"src/**/*.test.ts\"",
     "test:api": "node --test \"src/**/*.apitest.ts\"",
     "test:sdk": "CLAUCTL_LIVE_CLI=1 node --test \"tests/sdk/**/*.test.ts\"",
     "test:sdk:update-hook-literals": "CLAUCTL_LIVE_CLI=1 node tests/sdk/hook-events/update-literals.ts",
@@ -51,7 +51,7 @@
     "release": "scripts/release.sh"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "0.3.280",
+    "@anthropic-ai/claude-agent-sdk": "0.3.332",
     "@earendil-works/pi-coding-agent": "0.99.2",
     "@earendil-works/pi-tui": "0.99.2",
     "@geraschenko/renderdag": "^0.1.1",

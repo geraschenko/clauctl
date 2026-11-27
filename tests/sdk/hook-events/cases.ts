@@ -77,6 +77,7 @@ export const EVENT_COVERAGE: Record<HookEvent, EventCoverage> = {
   FileChanged: trigger("fileChanged"),
   DirectoryAdded: { kind: "unfired", unfired: "addDir" },
   MessageDisplay: COMMON_SESSION,
+  PreSkillShellCommand: trigger("skillShellCommand"),
 };
 
 /** The references the diff cases compare with: each scenario run with
@@ -91,6 +92,9 @@ export interface SuiteCase {
   /** The test file, relative to tests/sdk/hook-events/generated/. */
   file: string;
   title: string;
+  /** Where the scenario is defined, which hooks answer and how, and what
+   *  the test pins; the generator writes it above the test. */
+  description: string;
   scenario: HookScenario;
   /** The value the test compares with its literal. */
   observe(run: HookRun, references: References): unknown;
@@ -118,6 +122,8 @@ export const REFERENCE_CASES: {
   commonSession: {
     file: "references.test.ts",
     title: "common session",
+    description:
+      "commonSessionScenario (scenarios.ts), no hook answering; pins its timelines as REFERENCES.commonSession.",
     scenario: commonSessionScenario(
       "common-session-reference",
       "additional-context",
@@ -128,6 +134,7 @@ export const REFERENCE_CASES: {
   triggers: mapTriggers((key) => ({
     file: "references.test.ts",
     title: `trigger ${TRIGGERS[key].name}`,
+    description: `TRIGGERS.${key} (scenarios.ts), no hook answering; pins its timelines as REFERENCES.triggers.${key}.`,
     scenario: triggerScenario(TRIGGERS[key], "additional-context", []),
     observe: observeTimelines,
   })),
@@ -140,12 +147,14 @@ function commonSessionCases(): SuiteCase[] {
     ...OUTPUT_MODES.map((mode) => ({
       file: "output-kinds.test.ts",
       title: mode,
+      description: `commonSessionScenario (scenarios.ts), every hook answering in hook.ts's ${mode} mode; pins the diff from REFERENCES.commonSession.`,
       scenario: commonSessionScenario(`common-session-${mode}`, mode),
       observe: diff,
     })),
     ...COMMON_SESSION_EVENTS.map((event) => ({
       file: `exit2/${event}.test.ts`,
       title: "exit 2",
+      description: `commonSessionScenario (scenarios.ts), ${event} answering in hook.ts's exit2 mode; pins the diff from REFERENCES.commonSession.`,
       scenario: commonSessionScenario(`exit2-${event}`, "exit2", [event]),
       observe: diff,
     })),
@@ -154,15 +163,17 @@ function commonSessionCases(): SuiteCase[] {
 
 function triggerCases(key: TriggerKey): SuiteCase[] {
   const trigger = TRIGGERS[key];
+  const pinsDeniedToolResult = key === "permissionDenied";
   const diff = (run: HookRun, references: References): unknown => {
     const timelines = timelinesDiff(
       references.triggers[key],
       hookRunTimelines(run),
     );
-    return key === "permissionDenied"
+    return pinsDeniedToolResult
       ? { timelines, deniedToolResult: deniedToolResult(run) }
       : timelines;
   };
+  const pins = `the diff from REFERENCES.triggers.${key}${pinsDeniedToolResult ? " and the denied tool_result" : ""}`;
   return TRIGGER_MODES.flatMap((mode) => {
     // Blocking one event can stop the next from firing, so exit 2 runs
     // once per event.
@@ -176,6 +187,7 @@ function triggerCases(key: TriggerKey): SuiteCase[] {
         answeredEvents === trigger.events
           ? mode
           : `${mode} answering ${answeredEvents.join(", ")}`,
+      description: `TRIGGERS.${key} (scenarios.ts), ${answeredEvents.join(", ")} answering in hook.ts's ${mode} mode; pins ${pins}.`,
       scenario: triggerScenario(trigger, mode, answeredEvents),
       observe: diff,
     }));
@@ -190,18 +202,22 @@ const UNFIRED_TITLES: Record<keyof typeof UNFIRED, string> = {
 };
 
 function unfiredCases(): SuiteCase[] {
-  return (Object.keys(UNFIRED) as (keyof typeof UNFIRED)[]).map((key) => ({
-    file: "unfired.test.ts",
-    title: UNFIRED_TITLES[key],
-    scenario: UNFIRED[key],
-    observe:
-      key === "deniedByCallback" || key === "deniedInDontAsk"
+  return (Object.keys(UNFIRED) as (keyof typeof UNFIRED)[]).map((key) => {
+    const pinsDeniedToolResult =
+      key === "deniedByCallback" || key === "deniedInDontAsk";
+    return {
+      file: "unfired.test.ts",
+      title: UNFIRED_TITLES[key],
+      description: `UNFIRED.${key} (scenarios.ts); pins its timelines${pinsDeniedToolResult ? " and the denied tool_result" : ""}.`,
+      scenario: UNFIRED[key],
+      observe: pinsDeniedToolResult
         ? (run: HookRun): unknown => ({
             timelines: hookRunTimelines(run),
             deniedToolResult: deniedToolResult(run),
           })
         : observeTimelines,
-  }));
+    };
+  });
 }
 
 /** `<file without .test.ts>/<title>`. */

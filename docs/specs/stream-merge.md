@@ -248,8 +248,10 @@ export function observe<Id extends string, S extends StreamName>(
 ): Result<MergeStep<Id, S>, MergeError>;
 
 /** Promise that `id` will never be observed on `streams`. May precede
- *  any observation of `id`. Must not name an already-resolved id (it
- *  would create a node that never resolves; undetectable). */
+ *  any observation of `id`. Must not name an already-resolved id: the
+ *  merge has forgotten it, so this recreates it as an unobserved node.
+ *  That node blocks nothing (it has no edges), but nothing will observe
+ *  it again, so it stays in `nodes` forever; undetectable here. */
 export function excludeFrom<Id extends string, S extends StreamName>(
   state: MergeState<Id, S>, streams: readonly S[], id: Id,
 ): Result<MergeStep<Id, S>, MergeError>;

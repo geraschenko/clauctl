@@ -14,6 +14,7 @@ import type {
   McpServerConfig,
   PermissionMode,
   PermissionResult,
+  SdkPluginConfig,
   Settings,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { SessionEntry } from "../session/file.ts";
@@ -81,7 +82,15 @@ export type SdkControlMutation =
   | { type: "seed-read-state"; path: string; mtime: number }
   // holdOnCacheImpact: apply nothing when the reload would change the tool
   // list the prompt cache depends on; the response then carries `held: true`.
-  | { type: "reload-plugins"; holdOnCacheImpact?: boolean }
+  // addPlugins: load these too (absolute paths), as if given at spawn.
+  // refuseIfBusy: reject with errorCode 'reload_plugins_busy' while a turn
+  // or background work runs.
+  | {
+      type: "reload-plugins";
+      holdOnCacheImpact?: boolean;
+      addPlugins?: SdkPluginConfig[];
+      refuseIfBusy?: boolean;
+    }
   | { type: "reload-skills" }
   | { type: "reload-output-styles" };
 

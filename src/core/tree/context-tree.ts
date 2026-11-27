@@ -22,7 +22,7 @@ import {
   type TreeNodeRef,
   type TreeNodeStr,
 } from "./nodes.ts";
-import { isToolResultEntry } from "./loader.ts";
+import { isToolResultEntry, opensTurn } from "./loader.ts";
 import { ToolGroup } from "./tool-group.ts";
 
 export class ContextTree {
@@ -158,8 +158,9 @@ export class ContextTreeBuilder {
     }
   }
 
-  /** End of input: the open tool group ends at the file's end. The daemon
-   *  never calls it; live, a call awaits its result. */
+  /** End of input: the last tool group, if no turn followed it, is healed
+   *  at the file's end. The daemon never calls it; live, a call awaits its
+   *  result. */
   finish(): void {
     this.finished = true;
     this.endGroup(true);
@@ -194,8 +195,8 @@ export class ContextTreeBuilder {
     return entry;
   }
 
-  private endGroup(atFileEnd: boolean): void {
-    for (const uuid of this.group?.excludedAtEnd(atFileEnd) ?? []) {
+  private endGroup(healed: boolean): void {
+    for (const uuid of this.group?.excludedAtEnd(healed) ?? []) {
       this.excluded.add(uuid);
     }
     this.group = undefined;
@@ -231,7 +232,9 @@ export class ContextTreeBuilder {
       const groupPredecessor = this.group?.push(entry);
       if (groupPredecessor !== undefined) {
         parent = groupPredecessor;
-      } else {
+      } else if (entry.type === "assistant" || opensTurn(entry)) {
+        // A later response or turn makes the group's unanswered calls
+        // dead; until one arrives, the group is the healable last response.
         this.endGroup(false);
         this.group =
           entry.type === "assistant" ? new ToolGroup(entry) : undefined;

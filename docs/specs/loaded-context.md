@@ -90,8 +90,10 @@ child of callA; resultB (written first) is a child of callB; resultA
    in the splice order above; the chain's last element equals the
    file's last user/assistant entry (`.at(-1)` leaf invariant).
 2. Unit tests (node --test) cover: splice position and ordering;
-   result-less tool_use entry dropped (p20-kill0 shape); a half-answered
-   turn kept whole (p20-kill1 shape, 2.1.280); thinking-only turn
+   result-less tool_use entry before a later turn dropped (p20-kill1-later
+   shape); the last response kept whole, answered or not, whatever
+   system rows and turn companions trail it (p20-kill0, p20-kill1 and
+   p20-kill1-trailing-system shapes, 2.1.332); thinking-only turn
    dropped (p19 shape); single-call and interleaved same-id turns pass
    through untouched.
 3. `normalizePreservedUuids` unit tests: completion adds the missing
@@ -303,14 +305,21 @@ not serialize).
   question and unchanged by this spec. Consequence: get-entries
   snapshot.leaf and seed's leaf move off the dangling call for such
   files.
-- **An interrupted trailing turn is healed, not cut** (2.1.280,
-  p20-kill1 / p20-kill1-later): when the chain ends inside an API-message
-  group at a tool result, the group's unanswered call entries stay, and
-  the CLI answers each with a synthetic `is_error` tool_result ("[Request
-  interrupted by user for tool use]") on the wire. That result is no file
+- **An interrupted last response is healed, not cut** (2.1.332,
+  p20-kill0 / p20-kill1 / p20-kill1-trailing-system / p20-kill1-later):
+  when no turn opener (`opensTurn`: a user entry without tool_result
+  that is no turn companion and not flagged `interruptedByShutdown`)
+  follows the chain's last API-message group, the group's unanswered
+  call entries stay, whether the group ends at a call or a tool result
+  and whatever system rows trail it, and the CLI answers each with a synthetic
+  `is_error` tool_result ("[Tool call interrupted: the session ended
+  before this call's result was recorded, so its outcome is unknown. …]")
+  on the wire. That result is no file
   entry, so the presented context holds messages loadedContext cannot
   name; entry granularity reports the call and stops there. The same
-  group followed by a later turn is cut as before.
+  group followed by a later response or turn opener is cut. The CLI's
+  gates on the heal (FINDINGS.md §4) are not modeled: clauctl triggers
+  none of them.
 - **Mixed-content entries** (text + result-less tool_use in ONE entry —
   not a shape the CLI writes, one block per assistant entry): the CLI
   drops the dead block and keeps the text; our entry-granularity model

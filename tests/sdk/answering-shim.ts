@@ -2,7 +2,9 @@
  * The answering shim: a local HTTP stand-in for the Anthropic API that
  * records every request and answers /v1/messages with a synthetic end_turn
  * stream, so nothing reaches the real API
- * (docs/derisk/api-context-view/README.md).
+ * (docs/derisk/api-context-view/README.md). It warns on stderr, once per
+ * process, about each /v1/messages body key or `anthropic-beta` value it
+ * was not reviewed against (KNOWN_BODY_KEYS, KNOWN_BETAS).
  */
 
 import http from "node:http";
@@ -21,6 +23,74 @@ export interface AnsweringShim {
   requests: CapturedRequest[];
   close(): void;
 }
+
+// What claude 2.1.332 sends to the shim, gathered from the shim-run SDK
+// tests (hook-events, amend-allow and the other free tests). Keeper: after
+// an SDK bump, skills/update-claude-agent-sdk/SKILL.md has the updater
+// read the shim's warnings, decide whether the shim must answer each new
+// entry, and add it here.
+const KNOWN_BODY_KEYS: ReadonlySet<string> = new Set([
+  "context_management",
+  "max_tokens",
+  "messages",
+  "metadata",
+  "model",
+  "output_config",
+  // The server-side auto-mode classifier; hook-events' scriptedReply
+  // answers it.
+  "safeguards",
+  "stream",
+  "system",
+  "thinking",
+  "tools",
+]);
+const KNOWN_BETAS: ReadonlySet<string> = new Set([
+  "advanced-tool-use-2025-11-20",
+  "afk-mode-2026-01-31",
+  "claude-code-20250219",
+  "context-management-2025-06-27",
+  // With `safeguards`.
+  "dangerous-tool-use-2026-09-03",
+  "effort-2025-11-24",
+  "extended-cache-ttl-2025-04-11",
+  "fallback-credit-2026-06-01",
+  "interleaved-thinking-2025-05-14",
+  "mid-conversation-tool-changes-2026-07-01",
+  "oauth-2025-04-20",
+  "per-turn-control-2026-07-01",
+  "thinking-display-updates-2026-08-18",
+  "thinking-token-count-2026-05-13",
+]);
+
+/** Labels for the parts of a /v1/messages request outside the
+ *  allowlists. A new body key or beta can announce behaviour the shim must
+ *  answer: the server-side auto-mode classifier came as `safeguards` and a
+ *  beta. */
+function unknownRequestFeatures(
+  headers: http.IncomingHttpHeaders,
+  body: unknown,
+): string[] {
+  const betaHeader = headers["anthropic-beta"];
+  const betas = (Array.isArray(betaHeader) ? betaHeader : [betaHeader ?? ""])
+    .flatMap((value) => value.split(","))
+    .map((beta) => beta.trim())
+    .filter((beta) => beta !== "");
+  const bodyKeys =
+    typeof body === "object" && body !== null && !Array.isArray(body)
+      ? Object.keys(body)
+      : [];
+  return [
+    ...bodyKeys
+      .filter((key) => !KNOWN_BODY_KEYS.has(key))
+      .map((key) => `request body key "${key}"`),
+    ...betas
+      .filter((beta) => !KNOWN_BETAS.has(beta))
+      .map((beta) => `anthropic-beta "${beta}"`),
+  ];
+}
+
+/** Labels already warned about by any shim in this process. */
+const warnedFeatureLabels = new Set<string>();
 
 const REDACTED_HEADERS = new Set(["authorization", "x-api-key", "cookie"]);
 
@@ -171,6 +241,18 @@ export function startAnsweringShim(
       requests.push({ path, headers: recordedHeaders(req.headers), body });
       const isMessages =
         path.startsWith("/v1/messages") && !path.includes("count_tokens");
+      if (isMessages) {
+        for (const label of unknownRequestFeatures(req.headers, body)) {
+          if (warnedFeatureLabels.has(label)) continue;
+          warnedFeatureLabels.add(label);
+          console.warn(
+            `answering shim: the CLI sent an unknown ${label}; check whether ` +
+              "the shim must answer it, then add it to the allowlist in " +
+              "tests/sdk/answering-shim.ts " +
+              "(skills/update-claude-agent-sdk/SKILL.md)",
+          );
+        }
+      }
       const { model = "unknown", stream } = (body ?? {}) as {
         model?: string;
         stream?: boolean;
@@ -190,8 +272,7 @@ export function startAnsweringShim(
           });
           res.end(textStream(model, replied.text));
         } else if ("text" in replied) {
-          // Non-streaming requests: setModel's model validation, the
-          // auto-mode classifier.
+          // Non-streaming requests: setModel's model validation.
           res.writeHead(200, { "content-type": "application/json" });
           res.end(JSON.stringify(textMessage(model, replied.text)));
         } else {

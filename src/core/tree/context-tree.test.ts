@@ -284,6 +284,34 @@ test("criterion 1: contextAt reproduces loadedContext at every settled prefix", 
   assertContextAtMatchesLoader(toolTurnsFixture());
 });
 
+test("criterion 1: a system row after an interrupted group defers its judgement to the next turn opener", () => {
+  const sid = uuid();
+  const u1 = userEntry(null, sid);
+  const callA = callEntry(u1.uuid, sid, "msg_partial", "toolu_A", "T1");
+  const callB = callEntry(callA.uuid, sid, "msg_partial", "toolu_B", "T2");
+  const resultA = resultEntry(callA, sid, "T3");
+  const command = systemEntry(resultA.uuid, sid);
+  const interrupted = [u1, callA, callB, resultA, command];
+  // At the file end the group is the last response: healed, so callB stays.
+  assertContextAtMatchesLoader(interrupted);
+  const byUuid = entriesByUuid(interrupted);
+  assert.ok(
+    !toContextTree(
+      buildTree(interrupted, () => {}),
+      byUuid,
+    ).excluded.has(callB.uuid),
+  );
+  // A later prompt makes callB dead.
+  const continued = [...interrupted, userEntry(command.uuid, sid)];
+  assertContextAtMatchesLoader(continued);
+  assert.ok(
+    toContextTree(
+      buildTree(continued, () => {}),
+      entriesByUuid(continued),
+    ).excluded.has(callB.uuid),
+  );
+});
+
 test("criterion 1 divergences on corrupt files, enumerated", () => {
   const sid = uuid();
   const e1 = userEntry(null, sid);

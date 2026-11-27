@@ -28,17 +28,28 @@ Provenance:
   2.1.280 (one loader drift, p20-kill1 healed) plus a binary diff
   2.1.258 → 2.1.280 of every pipeline stage, names and offsets in
   [README-20260922.md](README-20260922.md).
+- **0.3.332 rerun** (2026-11-26): suite rerun on SDK 0.3.332 / CLI
+  2.1.332 (one loader drift: p20-kill0 healed, and the heal reworded; see
+  "Version drift observed"), then a 2.1.332 binary re-read of the heal's
+  scope and gates and of a native rewind past a compaction, with two new
+  wire cases (p20-kill1-trailing-system, p21).
 
 Evidence classes, strongest first: **wire** = captured outbound API request
 through the recording shim (never model recall alone; relink probes
 additionally assert the `parentUuid` of the first post-resume write —
 p18–p20 assert request captures only); **source** = minified JS read out of the bundled
-binary (offsets in README-20260828.md; behaviors attributed to named
-functions only where the call graph from resume to request was traced);
+binary (behaviors attributed to a code site only where the call graph
+from resume to request was traced). Minified identifiers change with
+every build, so this document locates code sites by stable anchors —
+string literals (telemetry event names, wording) and property names —
+quoted with the version they were read on; find them with
+`LC_ALL=C grep -boaF` (docs/derisk/AGENTS.md). The dated READMEs keep
+the identifiers and offsets of their own builds;
 **probe-indirect** = jsonl/report observations. Upgrade-regression gate on
 every SDK bump: `CLAUCTL_LIVE_CLI=1 node run-suite.mjs` reruns every probe in order (p10+ fail
 their process on violations) and then `check-reports.mjs`, which
-hard-asserts over the full p0b–p20 report set; it is a standing step of
+hard-asserts over the full p0b–p21 report set, pinning the current
+version's behavior only (history: "Version drift observed"); it is a standing step of
 the update-claude-agent-sdk skill (live, about $1).
 
 **Consumer scoping (critical)**: every claim below names the loader it was
@@ -65,7 +76,7 @@ E3 probes matched their pre-registered models, while one p19 case and one
 p20 case falsified every model registered for them; the description below
 incorporates those post-hoc revisions, each confirmed on a rerun.
 
-## The load pipeline (resume consumer, 2.1.250)
+## The load pipeline (resume consumer; traced on 2.1.250, re-read on 2.1.280 and 2.1.332)
 
 Terminology, used consistently below:
 
@@ -117,6 +128,8 @@ Overview — input → output and purpose of each stage:
    presentable contributes nothing to any request. Removes exchanges
    whose result is absent from the loaded context — a result-less
    tool_use is an API 400 — before it would poison every later request.
+   The last API response's unanswered calls are the exception: they are
+   kept and answered with a synthetic error result (§4).
    (A turn reduced to ONLY thinking also vanishes — wire fact, p19;
    whether that drop happens here or in stage 5 is untraced.)
 5. **Request normalization** (EVERY turn, resume or not): surviving
@@ -133,9 +146,8 @@ repair can still fire after stage 4's drops: stage 4 removes calls whose
 result is absent from the loaded context ENTIRELY ("never answered");
 stage 5's repair handles calls whose result exists but lands non-adjacent
 after linearization ("answered but misfiled", p12). A call caught by
-stage 4 never reaches repair (p20-kill1 through 2.1.258: no synthetic
-result; since 2.1.280 stage 4 itself heals the trailing turn's unresolved
-calls, see §4).
+stage 4 never reaches repair (p20-kill1-later: no synthetic result;
+the last response's dead calls are healed by stage 4 itself, see §4).
 
 Outgoing-message STRUCTURE (as opposed to content) matters only
 instrumentally: the model may well be unable to perceive message
@@ -143,11 +155,16 @@ boundaries at all, but positional repair judges on the outgoing
 structure, so structure determines which content is dropped or replaced
 with synthetic errors.
 
-Detail per stage, in order. Steps 1–3 are source-traced (`Ser`/`uye`/`Aer`
-etc.; offsets in README-20260828.md) and each carries at least one wire
-probe.
+Detail per stage, in order. Stages 1–4 are source-traced and each
+carries at least one wire probe; each heading names the stage's anchor in
+2.1.332.
 
-### 1. Relink (`Ser`, runs on the uuid→entry map before anything else)
+### 1. Relink (runs on the uuid→entry map before anything else)
+
+Anchor (2.1.332): the function that emits `"tengu_relink_walk_broken"`
+(twice: once for an invalid `preservedMessages` list, once in its helper
+that resolves a legacy `preservedSegment` by walking `tailUuid` →
+`headUuid`).
 
 - **Last-metadata-boundary-only**: find the last boundary carrying
   `preservedMessages` (or legacy `preservedSegment`) metadata. Relink runs
@@ -156,7 +173,8 @@ probe.
 - **Stale metadata** (a later metadata-less boundary exists): no relink, but
   the pre-last-boundary prune still runs with an empty keep-set — a wipe.
   (Source; the empty-`uuids` trailing-boundary wipe is wire-verified, P10.)
-- **Invalid playlist** (a uuid naming no file entry): telemetry, then return
+- **Invalid playlist** (a uuid naming no file entry): telemetry
+  (`"tengu_relink_walk_broken"`), then return
   with the map UNTOUCHED — no relink, no cut. The walk then follows raw
   parents and stops at the last reachable null-parent boundary. (Wire: p15a —
   a valid earlier boundary was NOT consulted; context = the raw post-boundary
@@ -175,7 +193,8 @@ probe.
   and surviving children of deleted entries repoint to the playlist tail.
   (Wire: p16 — an entry raw-parented on a cut entry appeared after the
   playlist tail; its raw ancestors were absent.)
-  - **"Pre-boundary" means FILE POSITION** (source, 2.1.258 relink `Nns`):
+  - **"Pre-boundary" means FILE POSITION** (source, 2.1.258; same code in
+    2.1.332):
     the uuid→entry map's iteration index is compared with the LAST
     boundary's index (`idx < lastBoundaryIdx && !preserved.has(uuid)`);
     timestamps and `logicalParentUuid` play no part. Since `Map.set` keeps
@@ -205,20 +224,30 @@ API message), attachments]` — live, file chain, and resume walk agree.
     it. Neither variant is modeled by the context tree; old files show
     them as `check-context-at` mismatches.
 
-### 2. Leaf selection + parent walk (`uye`)
+### 2. Leaf selection + parent walk
+
+Anchor (2.1.332): the walk throws `"Cycle detected in parentUuid chain at
+message"` and emits `"tengu_chain_parent_cycle"` and
+`"tengu_chain_timestamp_fallback"`.
 
 Leaf = the last user/assistant entry in the file (trailing
 system/attachment/queue entries are skipped; a leaf-marker entry
 overrides; after a relink the rewritten chain's dangling tip is the
 leaf). Then an ordinary `parentUuid` walk from that leaf over the
 transformed map; boundaries act as chain ends. The walked chain is
-reversed to chronological order before expansion (source: `uye` walks,
-then reverses). A broken parent link falls back to the nearest
+reversed to chronological order before expansion (source: the walk
+collects leaf→root, then reverses). A broken parent link falls back to the nearest
 earlier entry within 5 s with matching `isSidechain` (timestamp repair —
 corrupted files only; no known producer writes dangling parents; recorded as
-a comment divergence in `src/core/tree/loader.ts`).
+a comment divergence in `src/core/tree/loader.ts`). Also not modeled: a
+legacy `preservedSegment` whose `tailUuid` → `headUuid` walk resolves
+relinks natively (p1e "4-segment-only"); `loadedContext` treats it as a
+wipe.
 
-### 3. API-message expansion (`Aer`, after the walk)
+### 3. API-message expansion (after the walk)
+
+Anchor (2.1.332): the pass that emits
+`"tengu_chain_parallel_tr_recovered"`.
 
 Groups by INCOMING API message id. For each on-path assistant
 `message.id`: splice in same-id assistant sibling
@@ -254,8 +283,7 @@ model — run 1 falsified both pre-registered models, confirmed on
 rerun). So thinking can never be presented without a non-thinking
 sibling, while text survives without its thinking fine.
 
-**Splice position** (source-traced in `Aer`, 2.1.250; it fires
-`tengu_chain_parallel_tr_recovered` telemetry): for each group, the
+**Splice position** (source-traced, 2.1.250): for each group, the
 recovered block — missing same-id siblings timestamp-sorted, then
 missing tool_results timestamp-sorted — is inserted immediately after
 the LAST on-path assistant entry sharing the `message.id`; on-path
@@ -268,44 +296,78 @@ continuation parents on the last-written result, the on-path result
 sorts last among the group's results, and the expanded order equals
 plain "calls in write order, then results in write order".
 
-### 4. Resume sanitizers (`eye` and friends)
+### 4. Resume sanitizers
 
-Presented-context rule (wire, p20; the block-level model is POST-HOC —
-p20-kill1's run 1 falsified every pre-registered model, and the model
-held on a confirming rerun): **a tool_use whose result is nowhere in
-the loaded context is removed at BLOCK level** — the rest of its turn
-survives — with NO synthetic repair. An assistant turn left with no
-presentable content disappears entirely (p17's turn was tool_use-only,
-which is why it previously read as a whole-message drop; p20
-discriminated the two, and the earlier "the drop also takes bundled
-text" source reading was WRONG). A turn left with only thinking also
-disappears (p19 excl-text; wire fact — whether that drop mechanically
-happens here or in stage 5 is untraced). Per-shape wire facts, all
-matching the one block-level model:
+Anchor (2.1.332): the resume sanitizer that fills
+`outTrailingUnresolvedToolUseIds`, and whose continuation check returns
+the reasons `"not_continued_rewind_anchor"` and
+`"not_continued_copied_tail"`.
+
+Presented-context rule (wire, p20; source, 2.1.332): **a tool_use whose
+result is nowhere in the loaded context is removed at BLOCK level** —
+the rest of its turn survives — with NO synthetic repair, **except the
+unanswered calls of the chain's last API response, which are kept and
+healed** (below). An assistant turn left with no presentable content
+disappears entirely (p17's turn was tool_use-only, which is why it
+previously read as a whole-message drop; p20 discriminated the two). A
+turn left with only thinking also disappears (p19 excl-text; wire fact —
+whether that drop mechanically happens here or in stage 5 is untraced).
+The block-level model is POST-HOC: p20-kill1's run 1 falsified every
+pre-registered model, and it held on a confirming rerun.
+
+**The heal (source, 2.1.332; wire, p20).** Scope: the unanswered calls of
+the last API response on the chain (the last assistant `message.id`),
+and only if no prompt follows that response. A prompt here is a user
+entry carrying no tool_result that is none of: a turn companion
+(`turnCompanion`, or a string `sourceToolUseID`), a CLI-written meta
+nudge (its continuation and output-limit texts), or a row flagged
+`interruptedByShutdown`. System and attachment rows are skipped, so they
+neither open nor close the scope. Each healed call gets a synthetic
+`is_error` tool_result with `toolDenialKind: "interrupted"`, and the CLI
+appends a "No response requested." assistant turn, preceded, on a file
+ending at a tool result, by a "Continue from where you left off." user
+text (merged into the result message). Wording, by case:
+
+- default: "[Tool call interrupted: the session ended before this call's
+  result was recorded, so its outcome is unknown. Check whether it took
+  effect before relying on it or running it again.]";
+- a copied session: "[Tool call result not in this copy: this session was
+  copied from another session …]", when the session began as a copy
+  (env `CLAUDE_CODE_SESSION_BEGAN_AS_COPY=1` or option
+  `sessionBeganAsCopy`, which give `copiedSessionOwnId`) and the last
+  tool-calling assistant entry's `sessionId` differs from it, or when
+  `forkSession` is set and `CLAUDE_CODE_RESUME_SOURCE_ALIVE` names the
+  parent;
+- with the feature flag `"tengu_foamy_spring"` off (it defaults on):
+  only an interrupted turn ending at a tool result is healed, worded
+  "[Request interrupted by user for tool use]" (the 2.1.280 behavior).
+
+**Heal gates** (source, 2.1.332) — what stops the heal on a file in its
+scope: the chain ending at a rewind anchor (`"not_continued_rewind_anchor"`,
+from a flag-gated `rewound`/`cutUuid` checkpoint row) or at a copied
+tail (`"not_continued_copied_tail"`); the SDK options `replyOnResume`,
+`hostAnswerableToolUseIds` and a deferred tool call; and
+`resumeInterruptedTurn` (env `CLAUDE_CODE_RESUME_INTERRUPTED_TURN`),
+which reruns the interrupted turn instead. clauctl sets none of these
+and writes no checkpoint rows, so `sanitizeForResume`
+(src/core/tree/loader.ts) and `ToolGroup.excludedAtEnd`
+(src/core/tree/tool-group.ts) model the default path only; the
+checkpoint rows are not modeled.
+
+Per-shape wire facts (2.1.332), all matching the one model:
 
 - NO boundary, session killed mid-response (text + 2 calls, zero
-  results), plain --resume → the text is presented alone; both calls
-  absent, no synthetic results (p20-kill0 — falsified both "whole
-  message dropped" and "kept + healed").
-- Same but ONE call has a result → through 2.1.258: text + that call +
-  its real result presented; the unresolved call's block absent, no
-  synthetic heal (the block is gone before `_vt` could heal it;
-  p20-kill1). **Since 2.1.280** (changelog 2.1.274, "corrupted
-  transcripts now self-heal where possible"): both calls kept, the
-  unresolved one answered by a synthetic `is_error` tool_result
-  "[Request interrupted by user for tool use]" (kill0, zero results,
-  still drops). The heal is positional, not group-conditioned (source,
-  README-20260922.md; wire, p20-kill1-later): the resume entry collects
-  the unresolved tool_use ids between the file tail and the last plain
-  user prompt and heals only those, and only when the tail classifies as
-  an interrupted turn (ends at a tool result — kill0, ending at the call,
-  still drops). The same half-answered group followed by a later user
-  turn loses its dead call block-level with no synthetic result, exactly
-  as before 2.1.274 (p20-kill1-later, one run, matched its
-  source-predicted model). Side observation, both versions: on a file ending at a tool
-  result the CLI appends a "Continue from where you left off" user text
-  (merged into the result message) and a "No response requested."
-  assistant turn.
+  results), plain --resume → both calls kept, each healed
+  (p20-kill0 `kept-healed-unknown`).
+- Same but ONE call has a result → text, both calls, the real result,
+  and a heal for the other (p20-kill1 `kept-healed-unknown`).
+- kill1 plus a trailing system row (`local_command`) → healed the same
+  (p20-kill1-trailing-system `kept-healed-unknown`): system rows do not
+  close the scope.
+- The same half-answered group followed by a later user turn and reply →
+  the dead call's block absent, no synthetic result
+  (p20-kill1-later `tail-heal-only`); likewise p17's tool_use-only turn
+  followed by a later turn vanishes.
 - Playlist keeping one call + its result from a text+2-calls turn →
   presented: an assistant message containing JUST that call, then its
   result; the text and the other pair absent (p20-part1).
@@ -315,8 +377,8 @@ matching the one block-level model:
 So this is NOT "include every entry of a turn or lose them all":
 exclusion is per-entry (step 1's cut removes exactly the excluded
 entries), and the sanitizer then removes result-less tool_use blocks
-from whatever remains — since 2.1.280 except those in an interrupted
-trailing turn, which are healed instead.
+from whatever remains, except those of the last response, which are
+healed.
 
 ### 5. Request normalization (every turn, not resume-specific)
 
@@ -348,7 +410,8 @@ Every unqualified "API message" in this section is an OUTGOING one.
   message with both calls followed by one user message with both
   results, identical to the native shape). Whether a PLAIN user text
   entry between same-id entries splits the group remains untested.
-- **Tool-pair repair is POSITIONAL** (`_vt`): a tool_use whose immediately
+- **Tool-pair repair is POSITIONAL** (anchor, 2.1.332: the
+  `"[Tool result missing due to internal error]"` literal): a tool_use whose immediately
   following message carries no matching tool_result gets a synthetic
   `"[Tool result missing due to internal error]"` is_error result; a
   tool_result whose call is not in the immediately preceding assistant
@@ -371,8 +434,8 @@ Every unqualified "API message" in this section is an OUTGOING one.
   This does NOT contradict "call-without-result → call dropped" (ee0d,
   p17, p20): that is the earlier resume-sanitizer stage, which removes
   the call's BLOCK when its result is absent from the loaded context
-  ENTIRELY — the model never sees the call, and `_vt` has nothing left
-  to heal (p20-kill1: no synthetic result). `_vt`'s synthetic heal
+  ENTIRELY — the model never sees the call, and the repair has nothing
+  left to heal (p20-kill1-later: no synthetic result). The repair's synthetic heal
   appears only when the result IS in context but ends up non-adjacent
   across distinct assistant messages: the call is presented with a
   synthetic error result and the real result is dropped (p12).
@@ -384,6 +447,39 @@ Every unqualified "API message" in this section is an OUTGOING one.
   passed back, and thinking blocks are documented as non-portable across
   models — so the strip is plausibly proactive avoidance of a
   signature-verification 400, not a CLI policy preference.
+
+## Rewind past a compaction (2.1.332)
+
+A native rewind to a prompt before the file's last compaction writes the
+new prompt with its PRE-compaction parent and writes no new boundary
+(probe-indirect, session 72283940: two `up_to` compactions, then a prompt
+at line 196 whose parent is a `turn_duration` row (line 129) that the
+second boundary (`207ecccf`, line 151) cuts; the CLI also writes a
+`last-prompt` row with a nil `leafUuid` and `explicit: true`).
+
+- **Resume** applies stage 1 as usual: the cut deletes the rewound
+  prompt's parent, the reattach puts the prompt under the last
+  boundary's preserved tail, and the request is [summary 2, its
+  playlist, rewound prompt, reply] — the earlier summary and the
+  pre-compaction turns are absent (wire: p21 `last-boundary-reattach`;
+  a resume of a copy of session 72283940 presented the same shape).
+- **The rewinding process itself** sent the raw-parent chain: the
+  reply's `cache_read_input_tokens` (21613) equals the prefix the
+  request before the second compaction had cached, while the first
+  request after it read only 10425 and created the rest
+  (probe-indirect, session 72283940).
+
+So native live and native resume disagree on the same file. Which one
+clauctl presents is an open decision (docs/specs/context-tree.md, Edge
+cases): `loadedContext` models resume; the context tree, which follows
+raw parents, shows the live chain, and `check-context-at` reports every
+settled prefix after such a rewind.
+
+The 2.1.332 rewind writer can also mark the rewind with a checkpoint row
+(`rewound`, `cutUuid`) behind a feature flag, which the session log's
+rewind cut consumes and which ends the heal scope of §4
+(`"not_continued_rewind_anchor"`). None of the sessions inspected carry
+one; clauctl does not model it.
 
 ## getSessionMessages (the other tested consumer)
 
@@ -532,7 +628,20 @@ The CLI separately re-injects recent tool calls/results from the summarized
 region as `<system-reminder>` text after a NATIVE compaction; synthetic
 injection doesn't get this unless we add it.
 
-## Version drift observed (2.1.195 → 2.1.250 → 2.1.258 → 2.1.280)
+## Version drift observed (2.1.195 → 2.1.250 → 2.1.258 → 2.1.280 → 2.1.332)
+
+`check-reports.mjs` pins only the current version's behavior; this
+section is where the superseded behaviors live. Per-version outcomes of
+the assertions that have drifted:
+
+| case                                          | 2.1.195                  | 2.1.250                  | 2.1.258                  | 2.1.280                  | 2.1.332                  |
+| --------------------------------------------- | ------------------------ | ------------------------ | ------------------------ | ------------------------ | ------------------------ |
+| p1e variant 1 (boundary without metadata)     | —                        | summary shown, no relink | `error_during_execution` | summary shown, no relink | summary shown, no relink |
+| p4.q7 `/compact` request message count        | 3                        | 3                        | 3                        | 3                        | 5                        |
+| p20-kill0 (zero results, file ends at a call) | `drops-calls-keeps-text` | `drops-calls-keeps-text` | `drops-calls-keeps-text` | `drops-calls-keeps-text` | `kept-healed-unknown`    |
+| p20-kill1 (one of two calls answered)         | `drops-unresolved-block` | `drops-unresolved-block` | `drops-unresolved-block` | `kept-healed-interrupt`  | `kept-healed-unknown`    |
+
+The narrative, per run:
 
 The full round-1 rerun found **zero loader-side drift** — every relink,
 navigation, lifecycle, and sanitization assertion held identically. One
@@ -542,7 +651,6 @@ p4 q7 fixture — 2.1.195 kept from the old summary through the probe turn
 assistant turn's entries, not even the user prompt that elicited them. One
 data point per version on a tiny conversation; the selection rule is
 untraced (could be a threshold change rather than a policy change).
-`check-reports.mjs` carries a version-dependent expectation.
 
 The 2.1.258 suite run (2026-09-01) again found zero loader-side drift, and
 the keep-segment reach on the same fixture flipped back to the 2.1.195
@@ -592,13 +700,42 @@ half-answered group followed by later turns is still cut block-level as
 in 2.1.258. kill1 cannot discriminate the two (its file ends at the
 answered result); the added p20-kill1-later (kill1 + a later user turn
 and reply, one wire call) matched the source-predicted `tail-heal-only`
-model, and `sanitizeForResume` / `ToolGroup.excludedAtEnd` now model the
+model, and `sanitizeForResume` / `ToolGroup.excludedAtEnd` then modeled the
 positional rule (healed only when the file ends inside the group at a
 tool result). Stages
 1–2 are token-identical to 2.1.258; stage 3 changed its splice order
 (equivalent on native shapes) and gained a recovered-tails pass we do not
 model; the >5 MiB two-pass reader now admits same-id siblings, progress
 rows and tails in pass 2 (untested consumer, unchanged status).
+
+The 2.1.332 suite run (2026-11-26): p1e variant 1 kept the 2.1.280 shape;
+the p4 q7 keep-reach produced the old-summary shape (post-compact probe),
+but the `/compact` request itself carried 5 messages, not 3: [old
+summary, Red, the first probe, its reply, the compact instruction]. The
+new boundary preserved 2 entries (2.1.280: 3, the pre-bump capture
+holds no request bodies to compare). The effective-context scoping
+(old summary and Red present, U1/U2 absent) held; what moved is again
+writer keep-reach; `check-reports.mjs` asserts the scoping and pins the
+count at 5. One loader-side
+drift inside the fixture space clauctl writes: **the trailing-turn heal
+now covers a turn cut off before any result** (p20-kill0, previously
+`drops-calls-keeps-text`, now `kept-healed-unknown`), and its synthetic
+result reads "[Tool call interrupted: the session ended before this call's
+result was recorded, so its outcome is unknown. Check whether it took
+effect before relying on it or running it again.]" in kill0 and kill1
+alike (kill1 → `kept-healed-unknown`). kill1-later still cuts
+(`tail-heal-only`), and p17 (a dead call followed by a later turn) still
+drops. The 2.1.332 binary re-read (2026-11-27) traced the heal's scope
+and gates (§4): the scope is the last API response with no prompt after
+it, so system rows and turn companions trailing the group do not close
+it. `sanitizeForResume` already healed that case; the context tree's
+`ToolGroup` judged a group at the first non-continuing entry, so a
+trailing system row made it exclude calls the CLI heals. Both now judge
+by the last response and `opensTurn` (src/core/tree/loader.ts), and the
+added p20-kill1-trailing-system (kill1 + a trailing `local_command`
+row, one wire call) matched `kept-healed-unknown`. The same re-read
+characterized a native rewind past a compaction ("Rewind past a
+compaction"; p21, one wire call, matched `last-boundary-reattach`).
 
 ## Deviations from the approved plans
 
@@ -619,8 +756,9 @@ rows and tails in pass 2 (untested consumer, unchanged status).
   `@internal` format; most behaviors verified by one run each (P7's 12
   cycles and the round-1+round-2 double coverage are the exceptions). Rerun
   the harness on SDK/CLI upgrades.
-- Round-2 source attributions (function names, offsets) are 2.1.250-specific
-  and will not survive a rebuild; the wire probes are the durable evidence.
+- Source attributions are anchored by literals and property names quoted
+  with the version read; identifiers and offsets in the dated READMEs are
+  specific to their builds. The wire probes are the durable evidence.
 - Small fixtures only; organic auto-compaction at real token scale untested.
 - "No state outside the jsonl" (Phase 0b) relied on a config-dir size diff
   taken before the flush-lag issue was understood — weak evidence.

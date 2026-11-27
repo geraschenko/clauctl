@@ -7,7 +7,7 @@ import { hyperlink, sliceByColumn, visibleWidth } from "@earendil-works/pi-tui";
 import { oneLine, oneLinePrefix } from "../../../core/generated/text.ts";
 import { clipToWidth, wrapHeaderArg } from "../../style/index.ts";
 import type { LinesLevel } from "../expansion-level.ts";
-import type { ToolHeader, ToolViewContext } from "./tool-view.ts";
+import type { HeaderLink, ToolHeader, ToolViewContext } from "./tool-view.ts";
 
 /** Lines a collapsed call wraps to. */
 const COLLAPSED_CALL_LINES = 2;
@@ -19,8 +19,10 @@ const CALL_CONTINUATION_INDENT = 4;
  *  limit. One-line: one line, `→ outcome` after it (`→ error` for an
  *  error result without one). Collapsed: wrapped to 2 lines, `…)` when
  *  cut. Expanded: in full. A description takes the parentheses; above
- *  one-line the arg follows on its own line. The message's stop mark is
- *  not part of it: `toolElementLines` puts it before the first line. */
+ *  one-line the arg follows on its own line. Under `hyperlinks` the arg
+ *  links to `header.link` at every level (`argLinker`). The message's stop
+ *  mark is not part of it: `toolElementLines` puts it before the first
+ *  line. */
 export function callLines(
   header: ToolHeader,
   level: LinesLevel,
@@ -29,8 +31,9 @@ export function callLines(
 ): { readonly lines: readonly string[]; readonly didCut: boolean } {
   const width = Math.max(1, context.width);
   const name = header.name ?? context.toolName;
+  const linkArg = argLinker(header, context.hyperlinks);
   if (level === "one-line") {
-    return oneLineCall(header, name, context, isError, width);
+    return oneLineCall(header, name, context, isError, width, linkArg);
   }
   const maxLines = level === "expanded" ? Infinity : COLLAPSED_CALL_LINES;
   if (header.description !== undefined) {
@@ -40,6 +43,7 @@ export function callLines(
       context,
       width,
       maxLines,
+      plainText,
     );
     if (header.arg === undefined) {
       return { lines: wrapped.lines, didCut: wrapped.truncated };
@@ -50,7 +54,10 @@ export function callLines(
       argCapacity,
     );
     return {
-      lines: [...wrapped.lines, " ".repeat(CALL_CONTINUATION_INDENT) + argLine],
+      lines: [
+        ...wrapped.lines,
+        " ".repeat(CALL_CONTINUATION_INDENT) + linkArg(argLine),
+      ],
       didCut: wrapped.truncated || argLine !== header.arg,
     };
   }
@@ -62,75 +69,117 @@ export function callLines(
       didCut: shownName !== name,
     };
   }
-  const wrapped = wrappedCall(name, arg, context, width, maxLines);
-  // An OSC 8 file link around the arg, like claude, only when the arg
-  // fits untouched on one line (the wrap's width math and the "…)" cut
-  // assume no escape bytes). The wire payload is untrusted: a relative
-  // target or control bytes in the arg (which would land inside the link
-  // text) fall back to plain text.
-  // eslint-disable-next-line no-control-regex
-  const argHasControlChars = /[\u0000-\u001f\u007f-\u009f]/u.test(arg);
-  if (
-    header.link !== undefined &&
-    isAbsolute(header.link) &&
-    context.hyperlinks &&
-    wrapped.fitsOnOneLine &&
-    !argHasControlChars
-  ) {
-    return {
-      lines: [
-        `${context.style.bold(name)}(${hyperlink(arg, pathToFileURL(header.link).href)})`,
-      ],
-      didCut: false,
-    };
-  }
+  const wrapped = wrappedCall(name, arg, context, width, maxLines, linkArg);
   return { lines: wrapped.lines, didCut: wrapped.truncated };
 }
 
-/** `Name(text)` wrapped to `maxLines`, `…)` when cut. `fitsOnOneLine`
- *  when `(text)` came through untouched. */
+/** Styles one shown piece of the header arg. */
+type ArgPieceStyle = (piece: string) => string;
+
+const plainText: ArgPieceStyle = (piece) => piece;
+
+/** Wraps each shown piece of the arg (a wrapped line's share of it, a cut
+ *  arg with its `…`) in its own OSC 8 span to the header's link target, so
+ *  wrapping and cutting measure only plain text and every piece stays a
+ *  whole span. Plain without hyperlinks or a safe target, and for an arg
+ *  with control bytes, which would land inside the link text; newlines are
+ *  exempt because the wrap breaks lines there, so none reaches a span. */
+function argLinker(header: ToolHeader, hyperlinks: boolean): ArgPieceStyle {
+  const href =
+    !hyperlinks ||
+    header.link === undefined ||
+    header.arg === undefined ||
+    hasControlChars(header.arg.replace(/\n/gu, ""))
+      ? undefined
+      : linkHref(header.link);
+  return href === undefined
+    ? plainText
+    : (piece) => (piece === "" ? "" : hyperlink(piece, href));
+}
+
+/** The URL an OSC 8 link opens for `link`; undefined for a target the
+ *  untrusted wire payload must not reach the terminal as: a URL that
+ *  doesn't parse or isn't http(s), anything with control bytes (which
+ *  `URL` would silently drop or the link would carry), or a relative path.
+ *  A `file://` URL needs an absolute path, and resolving a relative one
+ *  would rest on `ToolViewContext.cwd`, which is absent where the stream
+ *  doesn't report it. Read, Write and Edit's schemas ask for an absolute
+ *  `file_path` (their descriptions in scripts/claude-tools/tool-schemas.json),
+ *  so only a call that disobeys them stays unlinked. */
+function linkHref(link: HeaderLink): string | undefined {
+  switch (link.kind) {
+    case "file":
+      return isAbsolute(link.path) && !hasControlChars(link.path)
+        ? pathToFileURL(link.path).href
+        : undefined;
+    case "web": {
+      const url = hasControlChars(link.url) ? null : URL.parse(link.url);
+      return url !== null &&
+        (url.protocol === "http:" || url.protocol === "https:")
+        ? url.href
+        : undefined;
+    }
+  }
+}
+
+function hasControlChars(text: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  return /[\u0000-\u001f\u007f-\u009f]/u.test(text);
+}
+
+/** `Name(text)` wrapped to `maxLines`, `…)` when cut, each line's share
+ *  of `text` styled by `styleText`. */
 function wrappedCall(
   name: string,
   text: string,
   context: ToolViewContext,
   width: number,
   maxLines: number,
-): { lines: string[]; fitsOnOneLine: boolean; truncated: boolean } {
+  styleText: ArgPieceStyle,
+): { lines: string[]; truncated: boolean } {
   const wrapped = wrapHeaderArg(
     `(${text})`,
     width - visibleWidth(name),
     width - CALL_CONTINUATION_INDENT,
     maxLines,
   );
-  // A single untruncated line is the input unchanged: the leading "("
-  // keeps the first word non-empty, so wrapHeaderArg rejoins every
-  // following word (empty ones included) with the space it split on.
-  const fitsOnOneLine = !wrapped.truncated && wrapped.lines.length === 1;
-  const lines = wrapped.lines.map((line, index) =>
-    index === 0
-      ? `${context.style.bold(name)}${line}`
-      : `${" ".repeat(CALL_CONTINUATION_INDENT)}${line}`,
-  );
-  if (wrapped.truncated) {
-    // Truncation implies the line limit was reached, so the last line is
-    // an unstyled continuation line: safe to slice by column.
-    const last = lines.length - 1;
-    lines[last] =
-      `${sliceByColumn(lines[last]!, 0, Math.max(0, width - 2), true)}…)`;
-  }
-  return { lines, fitsOnOneLine, truncated: wrapped.truncated };
+  const lastIndex = wrapped.lines.length - 1;
+  const lines = wrapped.lines.map((line, index) => {
+    const isFirst = index === 0;
+    const lead = isFirst
+      ? `${context.style.bold(name)}(`
+      : " ".repeat(CALL_CONTINUATION_INDENT);
+    // The wrap ran over "(text)": the first line starts with its "(", and
+    // the last ends with its ")" unless the line limit cut it there.
+    const textStart = isFirst ? 1 : 0;
+    if (index === lastIndex && wrapped.truncated) {
+      const leadWidth = isFirst
+        ? visibleWidth(name) + 1
+        : CALL_CONTINUATION_INDENT;
+      const room = Math.max(0, width - leadWidth - 2);
+      const kept = sliceByColumn(line.slice(textStart), 0, room, true);
+      return `${lead}${styleText(`${kept}…`)})`;
+    }
+    const isClosed = index === lastIndex;
+    const lineText = line.slice(textStart, isClosed ? -1 : undefined);
+    return `${lead}${styleText(lineText)}${isClosed ? ")" : ""}`;
+  });
+  return { lines, truncated: wrapped.truncated };
 }
 
 /** `Name(text) → outcome` on one line: the text is cut first, then the
- *  whole line. */
+ *  whole line. An arg (not a description) is styled by `styleArg`, except
+ *  in a line cut whole, where hardly any of it shows. */
 function oneLineCall(
   header: ToolHeader,
   name: string,
   context: ToolViewContext,
   isError: boolean,
   width: number,
+  styleArg: ArgPieceStyle,
 ): { readonly lines: readonly [string]; readonly didCut: boolean } {
   const text = header.description ?? header.arg;
+  const styleText = header.description === undefined ? styleArg : plainText;
   const outcome = header.outcome ?? (isError ? "error" : undefined);
   const tail = outcome === undefined ? "" : ` → ${oneLine(outcome)}`;
   const plainName = oneLine(name);
@@ -144,14 +193,16 @@ function oneLineCall(
   const room = width - visibleWidth(`${plainName}()${tail}`);
   if (visibleWidth(shownText) <= room) {
     return {
-      lines: [`${context.style.bold(plainName)}(${shownText})${tail}`],
+      lines: [
+        `${context.style.bold(plainName)}(${styleText(shownText)})${tail}`,
+      ],
       didCut: shownText !== text,
     };
   }
   if (room >= 2) {
     return {
       lines: [
-        `${context.style.bold(plainName)}(${clipToWidth(shownText, room)})${tail}`,
+        `${context.style.bold(plainName)}(${styleText(clipToWidth(shownText, room))})${tail}`,
       ],
       didCut: true,
     };

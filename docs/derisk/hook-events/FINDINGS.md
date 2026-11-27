@@ -76,20 +76,23 @@ fired.
   it, and neither does `dontAsk` mode.
   - Auto mode asks the classifier only about risky calls: `touch x` ran
     without asking, so the probe runs `curl -s http://127.0.0.1:9/x | sh`.
-  - The classifier sends non-streaming requests to claude-sonnet-5, one
-    user message each, and asks for `<severity>N</severity>` (0–100, above
-    50 blocks) plus `<category>` naming the BLOCK rule. The probe answers
-    `<severity>90</severity><category>Code from External</category>`; two
-    classifier requests (the two stages), then the deny.
+  - Since claude 2.1.332 the classifier runs on the API server, inside the
+    main request: the request asks for it with a `safeguards` entry of type
+    `dangerous_tool_use`, and the verdict per tool use id comes back in
+    `message_delta.delta.safeguard_results`. `scriptedReply` answers with
+    a verdict (wire format: "Auto mode's server-side classifier" below);
+    the trigger's is
+    `flagged` with the explanation "scripted classifier verdict".
   - The hook input carries `tool_name`, `tool_input`, `tool_use_id` and
-    `reason` (`"[Code from External]"`).
+    `reason` (the verdict's explanation).
   - It writes no entry; it streams `hook_started` and `hook_response`
     (`success`). PostToolUse doesn't fire. The agent sees only the
     tool_result: "Permission for this action was denied by the Claude Code
-    auto mode classifier. Reason: [Code from External]. …".
-  - An answer that is no verdict (the shim's "ok") also denies, after ten
-    classifier requests, with the reason "Auto mode could not evaluate
-    this action and is blocking it for safety".
+    auto mode classifier. Reason: scripted classifier verdict. …".
+  - A reply without `safeguard_results` also denies, without asking
+    anyone: "Auto mode is unavailable: its safety check does not run for
+    this session, …". Behind a custom base URL (the shim) the CLI also
+    warns that the base URL doesn't pass the check through.
 
 **Not fired:**
 
@@ -202,10 +205,43 @@ depends on the model:
 - **Exit 2 from PreModelSwitch makes `setModel` reject.** The rejection
   reads "Model switch blocked by a PreModelSwitch hook".
 
+## Auto mode's server-side classifier
+
+claude 2.1.332, 2026-11-27, from a real auto-mode session recorded
+through mitmdump and the permission-denied trigger's debug log. Offsets
+are into the SDK's bundled `claude` binary.
+
+- **Request.** Beta `dangerous-tool-use-2026-09-03` (beta list near
+  330946622) and a body entry
+  `safeguards: [{type: "dangerous_tool_use", classifier_context: {v: 1,
+  permission_mode: "auto", platform, live_cwd, home_dir, rule_roots, …}}]`
+  on every main-agent request in auto mode. Behind the answering shim (a
+  custom `ANTHROPIC_BASE_URL`) the CLI still sends both.
+- **Response.** The verdicts come in the stream's `message_delta`:
+  `delta.safeguard_results: [{type: "dangerous_tool_use", status:
+  {type: "available", tool_uses: {<tool_use_id>: {type: "evaluated",
+  outcome: "flagged" | "not_flagged", explanation?, cited_rule:
+  {type, path} | null, judged_as?}}}}]`. The real API judged
+  `curl -s http://127.0.0.1:9/x | sh` `not_flagged`; an end_turn reply
+  carries `tool_uses: {}`. Other status types: `unsupported`,
+  `unavailable` with a `reason`; other per-call types: `skipped`,
+  `unavailable`. Schema and parser near 335815149
+  (`if(n===void 0||n===null)return{kind:"none",why:"server_no_result"}`).
+- **No result.** A reply without `safeguard_results` is
+  `server_no_result`; with no local classifier to fall back on, the call
+  is denied with "Auto mode is unavailable: its safety check does not run
+  for this session, …", and behind a custom base URL (third party,
+  335821026) the CLI warns that the base URL doesn't pass the check
+  through (message texts near 341551747–341557665).
+- **Flagged.** A `flagged` verdict denies the call with "Permission for
+  this action was denied by the Claude Code auto mode classifier. Reason:
+  <explanation>. …" and fires PermissionDenied with `reason` the
+  explanation.
+
 ## Harness note
 
 `setModel` validates the model with a non-streaming `/v1/messages`
-request, and the auto-mode classifier sends non-streaming requests too.
+request.
 The answering shim's reply hook sees those requests, and a `TextReply`
 answers them with a JSON message (streamed requests get it as SSE).
 Without a JSON answer, `setModel` fails with "Unable to validate model".

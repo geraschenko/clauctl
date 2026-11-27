@@ -54,10 +54,14 @@ function dialogOf(scenario: string) {
   return permissionDialog(request, { cwd, style: PLAIN_STYLE });
 }
 
-test("bash: command + description body; addDirectories wins the row-2 label", () => {
+test("bash: description title, framed command; addDirectories wins the row-2 label", () => {
   const dialog = dialogOf("bash-safety-default");
   assert.equal(dialog.title, "Bash: Remove temporary directory");
-  assert.equal(dialog.body[0], "rm -rf /tmp/clauctl-permprobe-victim");
+  assert.deepEqual(dialog.body, [
+    DASHED_RULE,
+    "rm -rf /tmp/clauctl-permprobe-victim",
+    DASHED_RULE,
+  ]);
   assert.equal(dialog.question, "Do you want to proceed?");
   assert.deepEqual(
     dialog.rows.map((row) => row.label),
@@ -91,25 +95,27 @@ test("edit: replacement body between rules; setMode-only → accept-edits label"
   assert.equal(dialog.title, "Edit file");
   assert.equal(dialog.question, "Do you want to make this edit to a.txt?");
   assert.equal(dialog.body[0], "a.txt");
-  assert.equal(dialog.body[1], DASHED_RULE);
+  assert.deepEqual(dialog.body[1], DASHED_RULE);
   assert.match(String(dialog.body[2]), /^-/);
   assert.match(String(dialog.body.at(-2)), /^\+/);
-  assert.equal(dialog.body.at(-1), DASHED_RULE);
+  assert.deepEqual(dialog.body.at(-1), DASHED_RULE);
   assert.equal(
     dialog.rows[1]!.label,
     "Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
   );
 });
 
-test("write: numbered content; read-outside: session path rule label", () => {
+test("write: content in claude's padded line-number cells; read-outside: session path rule label", () => {
   const write = dialogOf("write");
   assert.equal(write.title, "Create file");
   assert.equal(write.question, "Do you want to create b.txt?");
-  assert.match(String(write.body[2]), /^1 /);
+  assert.match(String(write.body[2]), /^ 1 \S/);
   const read = dialogOf("read-outside");
   assert.equal(read.title, "Read file");
   assert.deepEqual(read.body, [
+    DASHED_RULE,
     "Read(/tmp/clauctl-permprobe-outside/secret.txt)",
+    DASHED_RULE,
   ]);
   assert.equal(
     read.rows[1]!.label,
@@ -117,10 +123,15 @@ test("write: numbered content; read-outside: session path rule label", () => {
   );
 });
 
-test("webfetch: host label; mcp: generic dialog with the rule label", () => {
+test("webfetch: host line above the framed prompt; mcp: generic dialog with framed args", () => {
   const fetch = dialogOf("webfetch");
   assert.equal(fetch.title, "Fetch: https://example.com");
-  assert.equal(fetch.body[1], "Claude wants to fetch content from example.com");
+  assert.deepEqual(fetch.body, [
+    "Claude wants to fetch content from example.com",
+    DASHED_RULE,
+    `prompt: ${String(probeRequest("webfetch").request.input.prompt)}`,
+    DASHED_RULE,
+  ]);
   assert.equal(
     fetch.question,
     "Do you want to allow Claude to fetch this content?",
@@ -134,7 +145,9 @@ test("webfetch: host label; mcp: generic dialog with the rule label", () => {
   assert.equal(mcp.title, "Greet");
   assert.deepEqual(mcp.body, [
     'mcp__probe__greet({"name":"Anton"})',
+    DASHED_RULE,
     'name: "Anton"',
+    DASHED_RULE,
   ]);
   assert.equal(
     mcp.rows[1]!.label,
@@ -142,11 +155,17 @@ test("webfetch: host label; mcp: generic dialog with the rule label", () => {
   );
 });
 
-test("plan: ExitPlanMode's three rows, Tab does not amend", () => {
+test("plan: blank-set framed markdown; ExitPlanMode's three rows, Tab does not amend", () => {
   const dialog = dialogOf("plan");
   assert.equal(dialog.title, "Ready to code?");
-  assert.equal(dialog.body[0], "Here is Claude's plan:");
-  assert.equal(typeof dialog.body[2], "object", "the plan is a markdown block");
+  assert.deepEqual(dialog.body, [
+    "",
+    "Here is Claude's plan:",
+    DASHED_RULE,
+    { kind: "markdown", markdown: probeRequest("plan").request.input.plan },
+    DASHED_RULE,
+    "",
+  ]);
   assert.equal(
     dialog.planFilePath,
     probeRequest("plan").request.input.planFilePath,
@@ -206,7 +225,7 @@ test("plan: an edited plan is shown and sent as updatedInput", () => {
     { cwd, style: PLAIN_STYLE },
     "# edited",
   );
-  assert.deepEqual(dialog.body[2], { markdown: "# edited" });
+  assert.deepEqual(dialog.body[3], { kind: "markdown", markdown: "# edited" });
   const approve = dialog.rows[1]!.action;
   assert.equal(approve.kind, "decide");
   assert.deepEqual(

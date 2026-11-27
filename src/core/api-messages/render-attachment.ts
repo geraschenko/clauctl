@@ -23,12 +23,15 @@ export interface AttachmentRendering {
   renderedBy: RenderedBy;
 }
 
-/** Attachment types the CLI renders to nothing, whatever the payload:
- *  its explicit empty cases and its known-but-unhandled list. Transcribed
- *  from docs/derisk/api-context-view/P0-binary-read.md §c; binary anchor
- *  `case"already_read_file"` (loader chunk; the switch that follows lists
- *  them all). Observed: `tests/sdk/api-context.test.ts` "todo_reminder". */
-const RENDERS_NOTHING: ReadonlySet<string> = new Set([
+/** Attachment types the CLI's attachment renderer renders to nothing,
+ *  whatever the payload: the empty entries of its per-type table and of the
+ *  switch after it, and its known-but-unhandled list. Read on 2.1.332
+ *  (docs/derisk/api-context-view/P0-binary-read.md, "2.1.332"); binary
+ *  anchors `already_read_file:()=>[]` (table),
+ *  `case"attention_budget":return[]` (switch),
+ *  `"instruction_files_not_loaded"].includes(` (unhandled list). Observed: `tests/sdk/api-context.test.ts`
+ *  "todo_reminder". */
+const RENDER_SWITCH_EMPTY_TYPES = [
   "already_read_file",
   "command_permissions",
   "batching_reminder_sent",
@@ -72,11 +75,39 @@ const RENDERS_NOTHING: ReadonlySet<string> = new Set([
   "context_tip",
   "todo_reminder",
   "task_reminder",
+  "withheld_memory",
+  "goals",
+  "project_doc_reads",
+  "message_pdf_reads",
+  "advisor_stripped",
+  "progress_reminder_sent",
+  "prompt_as_file",
+  "session_cron_carry",
+  "projects_thread_ask",
+  "audio_transcript",
+  "instruction_files_not_loaded",
+];
+
+/** Attachment types the CLI's message filter drops before rendering.
+ *  The filter also drops four types listed above as render-switch empty.
+ *  Binary anchor `?.type==="tool_results_cut"||`, read on 2.1.332. Observed: `tests/sdk/api-context.test.ts` "credential_org". */
+const MESSAGE_FILTER_DROPPED_TYPES = [
+  "credential_org",
+  "tool_results_cut",
+  "tool_offer_record",
+  "whole_texts_withdrawn",
+];
+
+/** Attachment types that reach the wire as nothing, whatever the payload. */
+const RENDERS_NOTHING: ReadonlySet<string> = new Set([
+  ...RENDER_SWITCH_EMPTY_TYPES,
+  ...MESSAGE_FILTER_DROPPED_TYPES,
 ]);
 
 /** Types the CLI renders from request-time state (the current tool set),
- *  ignoring the snapshot's text. Binary anchor: the `deferred_tools_delta`
- *  case near `case"already_read_file"`. */
+ *  ignoring the snapshot's text. Binary anchor `case"deferred_tools_delta":{`
+ *  (its renderer, which reads the request's surfaced tool names), read on
+ *  2.1.332. */
 const EXTERNAL_STATE_TYPES: ReadonlySet<string> = new Set([
   "deferred_tools_delta",
 ]);
@@ -112,7 +143,7 @@ function snapshotTexts(rendered: unknown): string[] | undefined {
 }
 
 /** A valid snapshot is replayed; a `queued_command` already rendered by
- *  its batch head (binary anchor `renderedByBatchHead`) and the
+ *  its batch head (binary anchor `.renderedByBatchHead)return[]`) and the
  *  RENDERS_NOTHING types render nothing (undefined); anything else is the
  *  fallback guess. */
 export function renderAttachmentEntry(

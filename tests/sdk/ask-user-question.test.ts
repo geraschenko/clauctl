@@ -3,7 +3,7 @@
 // criterion 4). Each case makes haiku raise one AskUserQuestion ask, answers
 // it with a question-dialog.ts decision, and reads back the tool_result.
 // Native claude's Esc and "Chat about this" texts, captured 2026-10-06 with
-// claude 2.1.280, are pinned in src/tui/question-dialog.test.ts; here they
+// claude 2.1.280 and unchanged in 2.1.332, are pinned in src/tui/question-dialog.test.ts; here they
 // must arrive verbatim.
 
 import assert from "node:assert/strict";

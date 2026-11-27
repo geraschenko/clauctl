@@ -890,12 +890,25 @@ test("dequeue ids not present in queuedMessages still observe: the entry may alr
   assert.deepEqual(pending(fileA(state).merge, "query"), [uuidN(99)]);
 });
 
-test("conversation_reset excludes the reset prompt (the last query-pending id awaiting the file) from the old file; its own stamp follows", () => {
+/** A `/clear` reset naming its prompt `uuidN(prompt)`; the reset's own
+ *  stamp is `uuidN(4)`. */
+const clearReset = (prompt: number): AgentEvent =>
+  sdkMessage(
+    "conversation_reset",
+    {
+      new_conversation_id: "x",
+      trigger: "clear",
+      user_message_uuid: uuidN(prompt),
+    },
+    uuidN(4),
+  );
+
+test("conversation_reset excludes the prompt it names from the old file; its own stamp follows", () => {
   const state = run([
     ...withQuerySession,
     queued(1),
     dequeued("turn", [1]),
-    sdkMessage("conversation_reset", { new_conversation_id: "x" }, uuidN(4)),
+    clearReset(1),
   ]);
   assert.deepEqual(fileA(state).merge.nodes, {});
   assert.equal(fileA(state).pendingLeaf, null);
@@ -909,7 +922,7 @@ test("conversation_reset's exclusion resolves in stream order, behind earlier pe
     assistantQuery(3),
     queued(1, {}, uuidN(5)),
     dequeued("turn", [1]),
-    sdkMessage("conversation_reset", { new_conversation_id: "x" }, uuidN(4)),
+    clearReset(1),
   ]);
   assert.deepEqual(pending(fileA(reset).merge, "query"), [
     uuidN(3),
@@ -931,14 +944,34 @@ test("conversation_reset's exclusion resolves in stream order, behind earlier pe
   assert.equal(caughtUp.anomaly, undefined);
 });
 
-test("conversation_reset with nothing pending on query resolves only its own stamp", () => {
-  const state = run([
+test("conversation_reset excludes only the prompt it names: a later pending id still awaits the file", () => {
+  const reset = run([
     ...withQuerySession,
-    sdkMessage("conversation_reset", { new_conversation_id: "x" }, uuidN(4)),
+    queued(1, {}, uuidN(5)),
+    dequeued("turn", [1]),
+    assistantQuery(3),
+    clearReset(1),
   ]);
-  assert.deepEqual(fileA(state).merge.nodes, {});
-  assert.deepEqual(resolvedIds(state), [uuidN(4)]);
-  assert.equal(state.anomaly, undefined);
+  assert.deepEqual(resolvedIds(reset), [uuidN(1)]);
+  assert.deepEqual(pending(fileA(reset).merge, "query"), [uuidN(3), uuidN(4)]);
+  assert.deepEqual(fileA(reset).merge.nodes[uuidN(3)]!.excludedFrom, []);
+  assert.equal(reset.anomaly, undefined);
+});
+
+test("conversation_reset naming no pending prompt resolves only its own stamp", () => {
+  for (const reset of [
+    clearReset(1),
+    sdkMessage(
+      "conversation_reset",
+      { new_conversation_id: "x", trigger: "plan_mode_exit" },
+      uuidN(4),
+    ),
+  ]) {
+    const state = run([...withQuerySession, reset]);
+    assert.deepEqual(fileA(state).merge.nodes, {});
+    assert.deepEqual(resolvedIds(state), [uuidN(4)]);
+    assert.equal(state.anomaly, undefined);
+  }
 });
 
 test("contextChanged is a session node that resolves behind the entry it followed; the tip it carries is folded from that entry", () => {

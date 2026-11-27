@@ -28,14 +28,21 @@ export function foldSdkMessage(
     // The CLI emits this before the new conversation's init. Despite
     // its name, new_conversation_id is not the transcript session_id
     // announced by that init (tests/sdk/clear-session.test.ts, verified
-    // through SDK 0.3.280); the old context's evidence
+    // through SDK 0.3.332); the old context's evidence
     // stays with its file. Queued future turns still belong to the
-    // running process. The reset command's own prompt is filed under the
-    // NEXT session instead, so it is excluded from this file's stream.
+    // running process. A /clear prompt is filed under the NEXT session
+    // instead, so it is excluded from this file's stream; the reset names
+    // it by `user_message_uuid` (tests/sdk/clear-session.test.ts). The
+    // other triggers carry no prompt uuid and exclude nothing.
     const sessionId = message.session_id as UUID;
     const resetSession = state.sessions[sessionId];
-    if (resetSession === undefined) return state;
-    const resetExclusion = excludeResetPrompt(resetSession);
+    if (resetSession === undefined || message.user_message_uuid === undefined) {
+      return state;
+    }
+    const resetExclusion = excludeResetPrompt(
+      resetSession,
+      message.user_message_uuid as UUID,
+    );
     return withAnomalies(
       withSession(state, sessionId, resetExclusion.session),
       resetExclusion.anomalies,

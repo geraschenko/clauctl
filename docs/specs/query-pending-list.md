@@ -376,7 +376,9 @@ Three principles make the rule cheap to keep:
   one shared core join function; steers are never joined. The join has
   two shapes, both pinned by the sdk test: all-string members → `\n`-joined
   string; any block-form member → one block array, strings lifted to text
-  blocks, arrays spliced, no separator.
+  blocks, arrays spliced, and each block-form member but the last ends its
+  last text block with `\n` (since 2.1.332; a string member gets no
+  separator).
 - Settlement: a dequeued prompt is a query-stream observation like any
   other (the CLI simply fails to echo it); `settled()` waits for its entry.
 - Interrupt: unchanged. A plain interrupt drops nothing, and

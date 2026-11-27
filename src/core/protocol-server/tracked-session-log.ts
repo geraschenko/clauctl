@@ -2,7 +2,7 @@
  * The daemon's follow of the session log across files (docs/specs/
  * session-tracker.md, "Tracked log"): owns the current SessionLogFollower +
  * SessionTracker pair, the startup scan, and the switch worker that
- * replaces both when the query moves to another file (Data flow 3) or the
+ * replaces both when the query moves to another file or the
  * follower fails (same-file rescan). Not on the data path itself — it
  * connects follower → tracker.push → hub.emit.
  */
@@ -21,7 +21,7 @@ import { SessionTracker } from "./session-tracker.ts";
 /** Bound on waiting for an announced session's file to appear. */
 const SESSION_FILE_TIMEOUT_MS = 10_000;
 
-/** Quiet window on the old file before a switch (Data flow 3). */
+/** Quiet window on the old file before a switch to the query's file. */
 export const SESSION_FILE_QUIET_MS = 500;
 
 /** A CLI-written log has at most one boundary awaiting its anchor, and only

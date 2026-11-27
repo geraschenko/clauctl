@@ -9,7 +9,7 @@ import { stringField } from "../../../core/generated/util.ts";
 import type { FileEditOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import type { Style } from "../../style/index.ts";
 import type { EditInput } from "./generated.ts";
-import { abbreviatePath } from "./args.ts";
+import { headerPath } from "./args.ts";
 import { defaultToolView } from "./default-tool-view.ts";
 import {
   renderOneLine,
@@ -160,12 +160,17 @@ export const editView: ToolLayoutView<EditInput> = {
     toolClause(toolName, result, editPhrases),
   render(args, level, context, result) {
     const path = stringField(args, "file_path");
-    const arg =
-      path === undefined ? {} : { arg: abbreviatePath(path, context.cwd) };
+    const callHeader =
+      path === undefined
+        ? {}
+        : {
+            arg: headerPath(path, context.cwd),
+            link: { kind: "file" as const, path },
+          };
     const changed = changedHunks(result);
     if (level === "one-line") {
       const rendering = renderOneLine(
-        arg,
+        callHeader,
         result,
         editView.render(args, "collapsed", context, result),
       );
@@ -179,7 +184,7 @@ export const editView: ToolLayoutView<EditInput> = {
     if (changed === undefined) {
       return withHeader(
         defaultToolView.render(args, level, context, result),
-        arg,
+        callHeader,
       );
     }
     const { added, removed } = changed.counts;
@@ -198,7 +203,7 @@ export const editView: ToolLayoutView<EditInput> = {
     }
     const outcome: ToolBlock = { text: parts.join(", "), part: "result" };
     // The diff is expanded only: collapsed is the outcome.
-    const header = { ...arg, outcome: `+${added} -${removed}` };
+    const header = { ...callHeader, outcome: `+${added} -${removed}` };
     return level === "expanded"
       ? {
           level,
@@ -212,9 +217,6 @@ export const editView: ToolLayoutView<EditInput> = {
           ],
         }
       : { level, header, body: [outcome], nextLevelShowsMore: true };
-  },
-  link(args) {
-    return stringField(args, "file_path");
   },
 };
 

@@ -23,8 +23,8 @@ range.
 - `src/core/options.ts` exhaustively classifies `keyof Options`. A new or removed
   option must be deliberately classified; never weaken that compile-time tripwire.
 - The full `Query` control surface is intentionally exposed. Its churn zone is
-  `src/core/protocol.ts`, `src/core/sdk-passthrough.ts`, and
-  `src/core/sdk-commands.ts`. Every new method must be exposed or have an explicit
+  `src/core/protocol/messages.ts`, `src/core/protocol-server/sdk-passthrough.ts`,
+  and `src/commands/sdk-commands.ts`. Every new method must be exposed or have an explicit
   exclusion rationale at the mapping site.
 - Message-shape changes can affect `src/core/agent-state.ts`,
   `src/core/daemon/queue-model.ts`, `src/format/`, and `src/view/`.
@@ -44,6 +44,15 @@ range.
 - For live tests, use a temporary `CLAUDE_CONFIG_DIR` and copy the active config's
   `.credentials.json` into it with mode `0600`. Remove the copy during cleanup and
   never retain it in captures. If it happens to expire, report the auth failure.
+- Live runs execute claude in an environment no user has: the answering
+  shim, the mitmdump proxy, scrubbed env, a fresh config dir with its own
+  cached gates. A capability that disappears or degrades on a bump (a tool
+  missing from the roster, a new denial, error or warning in a regenerated
+  literal, a feature reported "unavailable") is first a suspect in that
+  environment, not new CLI behaviour. Before accepting a regenerated
+  literal or capture that newly contains one, find in the binary what the
+  CLI checked and why our environment failed it; then fix the environment
+  (the shim, the capture's env) rather than bless the degradation.
 - `maxBudgetUsd` is a turn-level stop, not a hard spending cap: the request that
   crosses it is still billed and may overshoot. Reserve approved headroom based on a
   full first-request cost and report actual result costs.
@@ -111,10 +120,16 @@ range.
      `SDKMessage` variants;
    - concrete opportunities to remove a clauctl workaround.
 
-   Do not catalogue unrelated SDK changes. Trace only the items above to project
-   call sites. For opportunities,
+   Trace only the items above to project call sites. For opportunities,
    describe the concrete simplification and ask before broadening the migration
    into an optional refactor.
+
+   Separately, start the update's spec (step 10) now with a "How the SDK is
+   changing" section: the release's themes across declarations and
+   changelog (new capabilities, direction of the defaults), whether or not
+   clauctl uses them, plus the opportunities they open. The user keeps a
+   broad picture of the SDK through it, which is how new features become
+   new clauctl work; per-symbol detail stays out.
 
    Find the installed platform package's `claude`/`claude.exe`, run its offline
    `--version`, and verify it against `manifest.json`. Inspect `--help` or a focused
@@ -125,6 +140,14 @@ range.
 
    - Classify every changed `Options` key in `OPTION_BUCKETS`; update flag parsing,
      persistence, invariant construction, and comments as required.
+   - Re-read the `initialize()` argv builder in the target's `sdk.mjs` (find
+     `"--output-format","stream-json"`) against `parseClaudeFlags` in
+     `src/core/options.ts`: each emitted flag's name and value syntax
+     (`--flag value` or `--flag=value`), and which of the parser's modeled
+     cases, `REJECTED_FLAGS` or the `extraArgs` fallthrough receives it.
+     Then set the file header's "pinned to SDK" version to the target, also
+     when nothing changed: the stamp says which builder the parser was last
+     checked against.
    - Keep the `Query` passthrough complete across wire types, daemon dispatch,
      persistence semantics, CLI commands, and tests.
    - Handle new message variants wherever exhaustive rendering, state folding,
@@ -140,6 +163,10 @@ range.
      (e.g. which decompiled binary a port came from), test fixture data, and
      `docs/derisk/` experiment records alone: they record which version
      something actually ran on.
+   - `tests/sdk/` pins only the current version: when a behaviour drifts,
+     the test asserts the new behaviour, with no version branches, version
+     tables or "since X" notes; the old behaviour goes in the update's spec
+     under Runtime drift.
    - Add or update offline tests for changed project behavior. Do not loosen types,
      cast away a migration error, or remove intentional functionality.
 
@@ -155,26 +182,67 @@ range.
 
    Capture is live (see fixed facts): ask before running it, together with or
    ahead of the step-9 approval, and report that the schema presubmit check
-   cannot pass if it is declined. Review the resulting `tool-schemas.json` and
+   cannot pass if it is declined. Read the roster drift it prints (against the
+   previous capture and the SDK's `BUILTIN_TOOL_NAMES`): find the cause of
+   every line before accepting the capture, in the binary's `isEnabled()`
+   predicates, and record expected absences in
+   `scripts/claude-tools/roster-drift.ts`. A tool that vanished but is still
+   in the binary was turned off by a gate or by the capture's environment,
+   not removed. Review the resulting `tool-schemas.json` and
    `generated.ts` diff: tools without a bespoke view render through the generic
-   fallback in `src/tui/tool-views/tool-view.ts`, so for each new tool decide
+   fallback in `src/view/element-view/tool-view/default-tool-view.ts`, so for each new tool decide
    whether it needs a bespoke view or the fallback suffices, and flag removed or
    changed inputs to views that consume them. Attribute a schema diff to gate
    drift, not the bump, when the tool set changed without a matching
    binary-version change.
 
+   The capture stores each tool's `auto`-mode copy and lists copies whose
+   description differs (other threads, the default mode) as
+   `descriptionVariants`; it fails when a mode or thread changes anything
+   else, such as an input_schema, or when the main thread's tools or
+   deferral depend on the mode. Read the "threads and modes" lines it
+   prints: a variant other than Bash in the default mode is new, so find
+   what its description reads (the binary, following `docs/derisk/AGENTS.md`)
+   and record it in `docs/derisk/tool-roster/FINDINGS.md` ("Bash's
+   description and the permission mode").
+
+   Recheck the compiled-in default of gate `tengu_clever_orbit` (the
+   web-fetch agent's rollout) in the new binary, following
+   `docs/derisk/AGENTS.md` on searching it: find `"tengu_clever_orbit",`
+   and read the gate read's default argument (`!1` is false). The capture
+   pins the web-fetch flag on, but sessions that never fetch gates
+   (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, Anton's) read that
+   default, so it decides when the rollout reaches everyone. When it turns
+   true, or the gate is gone, record it in the update's spec and in
+   `docs/derisk/tool-roster/FINDINGS.md` ("WebFetch"): main-thread
+   WebFetch then disappears from every session.
+
 7. When the bundled claude version changed, re-baseline the TUI parity harness
-   against the existing session corpus:
+   against the existing session corpus, and recapture the permission dialogs:
 
    ```bash
    node scripts/tui-parity/capture.ts --recapture-claude
+   node scripts/tui-parity/capture-dialogs.ts --recapture-claude
    ```
 
-   This is free to repeat. Treat new diffs as rendering obligations (clauctl
+   The first is free to repeat. The second is live (one haiku call per
+   scenario on each side; ask with the step-9 approval): the dialog views in
+   `src/tui/permission-views.ts` and `question-dialog.ts` replicate native
+   dialogs, and `tests/sdk/ask-user-question.test.ts` and
+   `permission-suggestions.test.ts` stamp the version their native texts
+   were observed with. Update those stamps once the recapture confirms
+   the texts. Treat new diffs as rendering obligations (clauctl
    rendering or `normalize()` updates); regenerate scenario sessions only when a
    migration note requires new session content, with the same approval as other
    live runs. If the local corpus is missing, say so instead of silently
    regenerating it.
+
+   If a live pane shows "Not logged in · Please run /login", rerun the
+   capture. In the 0.3.332 bump it happened once (the dialog recapture's
+   `mcp` scenario) while another live run was going, and the rerun
+   passed. Unconfirmed hypothesis: two concurrent runs, each with its own
+   credential copy, and one rotated the shared OAuth refresh token. If it
+   recurs, record whether another live run overlapped it.
 
    When the recapture surfaces new rendering differences (not just the
    previously decided divergences), distill them into a dated catalog
@@ -213,23 +281,25 @@ range.
    npm run test:sdk
    ```
 
-   - `tests/sdk/permission-mode.test.ts` (two haiku calls): the SDK forces
-     `--permission-mode default` when `permissionMode` is unset, and an explicit
-     value reaches the CLI. While the _workaround required_ case passes, the
-     `buildOptions` merge in `src/core/daemon/daemon.ts` stays; if it fails,
-     re-examine the merge rather than the test.
+   - `tests/sdk/permission-mode.test.ts` (two haiku calls): with
+     `permissionMode` unset the CLI resolves settings' `defaultMode` itself,
+     and an explicit value reaches the CLI. The daemon
+     (`src/core/protocol-server/daemon.ts`) relies on the first: if it
+     fails, the SDK forces a mode again and the daemon must pass one.
    - `tests/sdk/compact-boundary-suite.test.ts`: the loader regression
      suite (`docs/derisk/compact-boundary-injection/run-suite.mjs`), because
      the session-loading model behind `src/core/tree/loader.ts` and
      `src/core/daemon/set-context.ts` is empirical and pinned to the bundled
      binary (`docs/derisk/compact-boundary-injection/FINDINGS.md`). About 75
-     haiku calls plus a few sonnet calls (roughly $1, 3–20 minutes); outputs
-     land in the untracked `captures/`. `check-reports.mjs` fails by design on
-     an SDK version it has no writer-drift expectation for (p4.q7):
-     characterize the new behavior and extend its version table; never loosen
-     an assertion to make a bump pass. Any other failure is a loader-model
-     finding — triage it against FINDINGS before changing loader.ts or the
-     assertion. A p4 "fixture setup failed" message is the known model flake;
+     haiku calls plus a few sonnet calls (roughly $1, 3–20 minutes); it
+     rewrites the checked-in `captures/`. `check-reports.mjs` pins only the
+     current version, like `tests/sdk/` (step 5): a failure is a loader-model
+     finding. Characterize the new behavior and triage it against FINDINGS
+     before changing loader.ts; then re-pin the assertion to the new
+     behavior, with no version branches, and record the old behavior in
+     FINDINGS "Version drift" (the probes' history lives there, the spec's
+     Runtime drift links to it). Never loosen an assertion to make a bump
+     pass. A p4 "fixture setup failed" message is the known model flake;
      rerun that probe alone, then check-reports.
 
    - `tests/sdk/api-context.test.ts` (one haiku resume per fixture, no
@@ -248,6 +318,18 @@ range.
      `/tmp/capture-api-request-<id>/` files; (4) record the run in this
      update's spec (step 10). Never widen a tolerance to make a bump pass.
 
+   - Read the answering shim's warnings in the test output
+     (`answering shim: the CLI sent an unknown …`): a request body key or
+     `anthropic-beta` value outside the allowlists in
+     `tests/sdk/answering-shim.ts`. A new one can announce behaviour the
+     shim must now answer (2.1.332's server-side auto-mode classifier came
+     as `safeguards` plus a beta, and auto mode broke silently). For each,
+     find in the binary what it asks of the server, make the shim (or the
+     test's `ShimReply`) answer it if needed, then add it to the allowlist.
+     The free shim suites alone (`tests/sdk/hook-events/generated/`,
+     `amend-allow`, `interrupt-marker`, `steer-slash-trim`,
+     `ask-user-question-shim`) exercise most request shapes.
+
    Add only further cases for changed behavior that clauctl actually depends on:
    Query controls, queueing, tools/MCP, compaction, session rollover, resume,
    set-context, or TUI rendering. A declaration change alone does not require a
@@ -259,10 +341,11 @@ range.
    captures—never credentials, tokens, environment dumps, or private config—and
    remove successful temporary agent state.
 
-10. Finish with the update's spec, `docs/specs/sdk-updates/sdk-<target>.md`
-    (`sdk-0.3.280.md` is the model), containing:
+10. Finish the update's spec, `docs/specs/sdk-updates/sdk-<target>.md`
+    (started in step 4; `sdk-0.3.332.md` is the model), containing:
 
 - old and new exact versions;
+- how the SDK is changing (step 4);
 - notable declaration/runtime changes and their disposition;
 - updated call sites and adopted/deferred opportunities;
 - offline and live tests run (or live tests explicitly not run);

@@ -11,6 +11,9 @@
 //       eye-drops-whole: text + both calls absent (drop takes bundled text).
 //       drops-calls-keeps-text: text present, calls absent.
 //       kept-healed: everything present + synthetic error results.
+//       kept-healed-unknown (post-hoc, 2.1.332): everything kept; both
+//         calls get a synthetic "[Tool call interrupted: …outcome is
+//         unknown…]" error result.
 //   p20-kill1  NO boundary; truncated after resultA (one result landed).
 //     Models:
 //       kept-healed-partial: message kept (not all tool_uses unresolved);
@@ -21,6 +24,8 @@
 //       kept-healed-interrupt (post-hoc, 2.1.280): everything kept; callB
 //         gets a synthetic "[Request interrupted by user for tool use]"
 //         error result.
+//       kept-healed-unknown (post-hoc, 2.1.332): as kept-healed-interrupt,
+//         the heal worded "[Tool call interrupted: …outcome is unknown…]".
 //   p20-kill1-later  (added 2026-09-22) kill1's file continued by a later
 //     user turn (user2, child of resultA) and its reply (done2). The
 //     2.1.280 binary re-read (README-20260922.md) says the heal only
@@ -31,6 +36,12 @@
 //       group-heal: callB kept + "[Request interrupted…]" result.
 //       stage5-heal: callB kept + "Tool result missing" (tool-pair
 //         repair healing downstream instead of the sanitizer dropping).
+//   p20-kill1-trailing-system  (added 2026-11-28) kill1's file followed by
+//     a system local_command row (a /model run after the crash). The
+//     2.1.332 binary scopes the heal to the last response with no turn
+//     opener after it, skipping system rows. Models:
+//       kept-healed-unknown (source-predicted): as kill1.
+//       tail-heal-only: callB absent, no synthetic result.
 //   p20-part1  full file + playlist [user, callA, resultA, done] — keep
 //     one call + its result, drop text and the other pair. Prediction
 //     cut-per-entry: callA+resultA+done present; text, callB, resultB
@@ -46,6 +57,7 @@ import {
 
 const SYNTH_HEAL = "Tool result missing";
 const SYNTH_INTERRUPT = "[Request interrupted by user for tool use]";
+const SYNTH_UNKNOWN = "[Tool call interrupted: the session ended before this call's result was recorded";
 const MARKS = {
   prompt: "NONCE-P20Q", text: "P20-TEXT-MARKER", callA: "P20-A-CMD",
   callB: "P20-B-CMD", resultA: "P20-A-RESULT", resultB: "P20-B-RESULT",
@@ -54,7 +66,7 @@ const MARKS = {
 
 function fixture() {
   const u = Object.fromEntries(
-    ["user", "textE", "callA", "callB", "resultA", "resultB", "done", "user2", "done2"].map((k) => [k, randomUUID()]));
+    ["user", "textE", "callA", "callB", "resultA", "resultB", "done", "user2", "done2", "command"].map((k) => [k, randomUUID()]));
   const MSGP20 = "msg_synthp200001";
   const idA = "toolu_synthP20A00000000000001", idB = "toolu_synthP20B00000000000002";
   const entries = {
@@ -74,6 +86,11 @@ function fixture() {
     user2: userEntry({ uuid: u.user2, parent: u.resultA, content: "Carry on. (tag: P20-USER2-MARKER)" }),
     done2: assistantEntry({ uuid: u.done2, parent: u.user2, messageId: "msg_synthp20done2",
       content: [{ type: "text", text: "Carrying on. P20-DONE2-TEXT" }] }),
+    // kill1-trailing-system only: the row a local command writes, parented
+    // on the last-written result like the CLI's next write.
+    command: { ...userEntry({ uuid: u.command, parent: u.resultA, content: "" }),
+      type: "system", subtype: "local_command", message: undefined, level: "info",
+      content: "<local-command-stdout>Set model to haiku</local-command-stdout>" },
   };
   return { u, entries };
 }
@@ -98,11 +115,12 @@ async function playlistCase(name, keys) {
 const kill0 = await killCase("p20-kill0", ["user", "textE", "callA", "callB"]);
 const kill1 = await killCase("p20-kill1", ["user", "textE", "callA", "callB", "resultA"]);
 const kill1Later = await killCase("p20-kill1-later", ["user", "textE", "callA", "callB", "resultA", "user2", "done2"]);
+const kill1TrailingSystem = await killCase("p20-kill1-trailing-system", ["user", "textE", "callA", "callB", "resultA", "command"]);
 const part1 = await playlistCase("p20-part1", ["user", "callA", "resultA", "done"]);
 const part2 = await playlistCase("p20-part2", ["user", "textE", "callA", "resultA", "done"]);
 
 const violations = [];
-for (const c of [kill0, kill1, kill1Later, part1, part2]) {
+for (const c of [kill0, kill1, kill1Later, kill1TrailingSystem, part1, part2]) {
   if (c.r.error) violations.push(`${c.name} error: ${c.r.error}`);
   if (c.r.resultSubtype !== "success") violations.push(`${c.name} result subtype ${c.r.resultSubtype}`);
   if (!c.r.probeReq) violations.push(`${c.name}: no probe request captured`);
@@ -113,6 +131,12 @@ const judged = {
     "eye-drops-whole": { [MARKS.prompt]: true, [MARKS.text]: false, [MARKS.callA]: false, [MARKS.callB]: false },
     "drops-calls-keeps-text": { [MARKS.prompt]: true, [MARKS.text]: true, [MARKS.callA]: false, [MARKS.callB]: false },
     "kept-healed": { [MARKS.prompt]: true, [MARKS.text]: true, [MARKS.callA]: true, [MARKS.callB]: true, [SYNTH_HEAL]: true },
+    // Added POST-HOC from the 2.1.332 run (2026-11-26): the trailing turn's
+    // calls are kept although none has a result, each healed with a
+    // synthetic `is_error` result in the "outcome is unknown" wording,
+    // followed by a "No response requested." assistant turn.
+    "kept-healed-unknown": { [MARKS.prompt]: true, [MARKS.text]: true, [MARKS.callA]: true, [MARKS.callB]: true,
+      [SYNTH_UNKNOWN]: true, [SYNTH_HEAL]: false, [SYNTH_INTERRUPT]: false },
   }),
   kill1: judge(kill1.r.reqStr, {
     "kept-healed-partial": { [MARKS.text]: true, [MARKS.callA]: true, [MARKS.callB]: true,
@@ -134,6 +158,10 @@ const judged = {
     // "Continue from where you left off" / "No response requested." tail.
     "kept-healed-interrupt": { [MARKS.text]: true, [MARKS.callA]: true, [MARKS.callB]: true,
       [MARKS.resultA]: true, [SYNTH_INTERRUPT]: true, [SYNTH_HEAL]: false },
+    // Added POST-HOC from the 2.1.332 run (2026-11-26): kept-healed-interrupt
+    // with the heal reworded.
+    "kept-healed-unknown": { [MARKS.text]: true, [MARKS.callA]: true, [MARKS.callB]: true,
+      [MARKS.resultA]: true, [SYNTH_UNKNOWN]: true, [SYNTH_INTERRUPT]: false, [SYNTH_HEAL]: false },
   }),
   "kill1-later": judge(kill1Later.r.reqStr, {
     "tail-heal-only": { [MARKS.text]: true, [MARKS.callA]: true, [MARKS.resultA]: true,
@@ -145,6 +173,12 @@ const judged = {
     "stage5-heal": { [MARKS.text]: true, [MARKS.callA]: true, [MARKS.resultA]: true,
       [MARKS.callB]: true, [SYNTH_INTERRUPT]: false, [SYNTH_HEAL]: true,
       [MARKS.user2]: true, [MARKS.done2]: true },
+  }),
+  "kill1-trailing-system": judge(kill1TrailingSystem.r.reqStr, {
+    "kept-healed-unknown": { [MARKS.text]: true, [MARKS.callA]: true, [MARKS.callB]: true,
+      [MARKS.resultA]: true, [SYNTH_UNKNOWN]: true, [SYNTH_INTERRUPT]: false, [SYNTH_HEAL]: false },
+    "tail-heal-only": { [MARKS.text]: true, [MARKS.callA]: true, [MARKS.resultA]: true,
+      [MARKS.callB]: false, [SYNTH_UNKNOWN]: false, [SYNTH_INTERRUPT]: false, [SYNTH_HEAL]: false },
   }),
   part1: judge(part1.r.reqStr, {
     "cut-per-entry": { [MARKS.callA]: true, [MARKS.resultA]: true, [MARKS.done]: true,
@@ -160,13 +194,13 @@ const judged = {
   }),
 };
 for (const [k, { matching }] of Object.entries(judged)) {
-  const c = { kill0, kill1, "kill1-later": kill1Later, part1, part2 }[k];
+  const c = { kill0, kill1, "kill1-later": kill1Later, "kill1-trailing-system": kill1TrailingSystem, part1, part2 }[k];
   if (c.r.probeReq && matching.length === 0) violations.push(`${k}: NO pre-registered prediction matches`);
 }
 
 finishReport("p20", {
   sdkVersion,
-  cases: Object.fromEntries([kill0, kill1, kill1Later, part1, part2].map((c) => {
+  cases: Object.fromEntries([kill0, kill1, kill1Later, kill1TrailingSystem, part1, part2].map((c) => {
     const k = c.name.replace("p20-", "");
     return [c.name, {
       resultSubtype: c.r.resultSubtype, error: c.r.error, stderr: c.r.stderr,

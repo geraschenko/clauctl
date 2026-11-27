@@ -4,6 +4,7 @@
 import { blockTextLines, PLAIN_STYLE } from "../../style/index.ts";
 import type { LinesLevel } from "../expansion-level.ts";
 import type { ToolResult } from "../../element/index.ts";
+import { conversationLines } from "../text-view.ts";
 import { callLines } from "./call-lines.ts";
 import type {
   CallLines,
@@ -59,11 +60,7 @@ function renderCall<A>(
   result: ToolResult | undefined,
 ): CallLines {
   const layoutRendering = view.render(args, level, context, result);
-  const link = view.link?.(args);
-  const header =
-    link === undefined
-      ? layoutRendering.header
-      : { ...layoutRendering.header, link };
+  const { header } = layoutRendering;
   const isError = result?.isError === true;
   if (layoutRendering.level === "one-line") {
     const call = callLines(header, "one-line", context, isError);
@@ -77,11 +74,10 @@ function renderCall<A>(
   const details = layoutRendering.body
     .filter((block) => block.part === "call")
     .map((block) =>
-      blockLinesAt(
-        block,
-        layoutRendering.level,
-        context.width - CALL_DETAIL_INDENT,
-      ),
+      blockLinesAt(block, layoutRendering.level, {
+        ...context,
+        width: context.width - CALL_DETAIL_INDENT,
+      }),
     );
   return {
     lines: [
@@ -131,7 +127,7 @@ function layoutResultParagraphs(
       if (block.part === "call") {
         return [];
       }
-      const laidOut = blockLinesAt(block, layoutRendering.level, context.width);
+      const laidOut = blockLinesAt(block, layoutRendering.level, context);
       didCut ||= laidOut.didCut;
       const lines = laidOut.lines.length === 0 ? [""] : laidOut.lines;
       return [
@@ -141,7 +137,9 @@ function layoutResultParagraphs(
             block.part === "result" && errorText
               ? lines.map((line) => context.style.error(line))
               : lines,
-          ...(block.isConversation && { isConversation: true as const }),
+          ...(block.isConversation === true && {
+            isConversation: true as const,
+          }),
         },
       ];
     },
@@ -156,16 +154,27 @@ function layoutResultParagraphs(
   };
 }
 
-/** A block's lines in `width` columns: cut at collapsed, except a user's
- *  words; wrapped otherwise. */
+/** A block's lines in the context's width: markdown rendered and a
+ *  user's words wrapped (`conversationLines`), neither cut; other text cut
+ *  at collapsed, wrapped at expanded. */
 function blockLinesAt(
   block: ToolBlock,
   level: "collapsed" | "expanded",
-  width: number,
+  context: ToolViewContext,
 ): { readonly lines: readonly string[]; readonly didCut: boolean } {
+  if (block.isMarkdown === true || block.isConversation === true) {
+    return {
+      lines: conversationLines(
+        block.text,
+        block.isMarkdown === true ? "markdown" : "plain",
+        context,
+      ),
+      didCut: false,
+    };
+  }
   return blockTextLines(
     block.text,
-    Math.max(1, width),
-    level === "expanded" || block.isConversation === true ? "wrap" : "truncate",
+    Math.max(1, context.width),
+    level === "expanded" ? "wrap" : "truncate",
   );
 }

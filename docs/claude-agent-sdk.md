@@ -51,15 +51,14 @@ Consequences: whoever holds the SDK connection is the _only_ party talking
 to the agent (hence clauctl's daemon-owns-the-connection architecture), and
 there is no stock `claude` TUI to attach to (hence clauctl's own TUI).
 
-## An unset `permissionMode` overrides the settings files
+## An unset `permissionMode` lets the CLI choose
 
-`query()` with `permissionMode` unset spawns the CLI with
-`--permission-mode default`, overriding `permissions.defaultMode` from every
-settings file: inside the SDK the flag is
-`permissionMode ?? (internal.resolvePermissionModeInCli ? undefined : "default")`
-and the internal switch is never set for public callers. The daemon
-therefore resolves the settings cascade itself and always passes the mode
-explicitly. Pinned by `tests/sdk/permission-mode.test.ts`.
+`query()` with `permissionMode` unset passes no `--permission-mode`, so the
+CLI picks the starting mode as `claude -p` does: `permissions.defaultMode`
+from the settings it loads, else `auto` where available (`default` on
+third-party providers, with telemetry off, or on a fresh install). The
+daemon leaves it unset, as native claude does, and its AgentState seed
+reports no mode until init. Pinned by `tests/sdk/permission-mode.test.ts`.
 
 ## Session ids roll over in place
 
@@ -81,7 +80,9 @@ its `new_conversation_id` is **not** the new transcript id) → `init` with
 the new id → the reset turn's `result`. So a prompt queued behind `/clear`
 is dequeued after the rollover and its entry lands in the new file; the
 reset command's own entry lands in the new file too, although it was
-dequeued from the old session. Pinned by `tests/sdk/clear-session.test.ts`
+dequeued from the old session. For `/clear`, `conversation_reset` names
+that command: `trigger: "clear"` and `user_message_uuid` = the uuid the
+client stamped on the `/clear` message. Pinned by `tests/sdk/clear-session.test.ts`
 (evidence: `derisk/clear-vs-session-experiment/`, exp4). If the
 `new_conversation_id` assertion ever fails, the "wait for `init`" rollover
 detection in the daemon can be revisited.

@@ -5,9 +5,12 @@
 // transcript id (only the following `system/init` is authoritative — if
 // this starts failing, the init workaround in daemon.ts/agent-state can go);
 // every turn opens with a `system/init` right after its lifecycle
-// `started` (the reset turn: `conversation_reset`, then the init), before
-// its `result`; the reset command's own entry and a prompt queued behind it
-// land in the NEW file. Evidence:
+// `started` (the reset turn: `conversation_reset`, then the old session's
+// frames — a `background_tasks_changed` emptying its task set — then the
+// init), before its `result`; the reset command's own entry and a prompt
+// queued behind it land in the NEW file; `conversation_reset` names that command's prompt
+// (`trigger: "clear"`, `user_message_uuid` = the client's stamp), which is
+// how the fold excludes it from the old file. Evidence:
 // docs/derisk/clear-vs-session-experiment/ (exp4). LIVE: haiku, ~3 calls.
 
 import assert from "node:assert/strict";
@@ -27,52 +30,9 @@ import {
   sessionFilePath,
 } from "../../src/core/session/file.ts";
 import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
+import { inputChannel, type CommandLifecycleMessage } from "./stamped-input.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
-
-/** Manually driven streaming input: `push` hands the CLI one message. */
-function inputChannel(): {
-  input: AsyncIterable<SDKUserMessage>;
-  push: (message: SDKUserMessage) => void;
-  end: () => void;
-} {
-  const pending: SDKUserMessage[] = [];
-  let waiting: ((result: IteratorResult<SDKUserMessage>) => void) | null = null;
-  let ended = false;
-  const deliver = (result: IteratorResult<SDKUserMessage>): void => {
-    const resolve = waiting;
-    waiting = null;
-    resolve?.(result);
-  };
-  return {
-    input: {
-      [Symbol.asyncIterator]() {
-        return {
-          next(): Promise<IteratorResult<SDKUserMessage>> {
-            const queued = pending.shift();
-            if (queued !== undefined) {
-              return Promise.resolve({ value: queued, done: false });
-            }
-            if (ended) {
-              return Promise.resolve({ value: undefined, done: true });
-            }
-            return new Promise((resolve) => {
-              waiting = resolve;
-            });
-          },
-        };
-      },
-    },
-    push: (message) => {
-      if (waiting) deliver({ value: message, done: false });
-      else pending.push(message);
-    },
-    end: () => {
-      ended = true;
-      deliver({ value: undefined, done: true });
-    },
-  };
-}
 
 function userMessage(text: string, uuid: UUID): SDKUserMessage {
   return {
@@ -81,13 +41,6 @@ function userMessage(text: string, uuid: UUID): SDKUserMessage {
     message: { role: "user", content: text },
     parent_tool_use_id: null,
   };
-}
-
-/** Emitted per stamped submission but not declared in sdk.d.ts 0.3.280 (only mentioned in interrupt prose). */
-interface CommandLifecycleMessage {
-  type: "command_lifecycle";
-  command_uuid: UUID;
-  state: "queued" | "started" | "completed" | "cancelled";
 }
 
 type StreamMessage = SDKMessage | CommandLifecycleMessage;
@@ -240,13 +193,33 @@ test("conversation_reset.new_conversation_id is not the new transcript id", asyn
   assert.notEqual(reset.new_conversation_id, sessionIds[0]);
 });
 
+test("conversation_reset names the /clear prompt by the client's stamp, not the prompt queued behind it", async () => {
+  const { events, stamped } = await capture;
+  const resets = events.flatMap((message) =>
+    message.type === "conversation_reset" ? [message] : [],
+  );
+  assert.equal(resets.length, 1);
+  assert.equal(resets[0]!.trigger, "clear");
+  assert.equal(resets[0]!.user_message_uuid, stamped.clear);
+});
+
 test("every turn opens with its session's init right after `started`; the reset turn's init names the NEW session", async () => {
   const c = await capture;
   const [oldId, newId] = c.sessionIds as [UUID, UUID];
   assert.ok(isInitOf(turnOpening(c, c.stamped.before)[0]!, oldId));
-  const [reset, init] = turnOpening(c, c.stamped.clear);
+  const [reset, ...afterReset] = turnOpening(c, c.stamped.clear);
   assert.equal(reset?.type, "conversation_reset");
-  assert.ok(isInitOf(init!, newId));
+  const initAt = afterReset.findIndex(
+    (message) => message.type === "system" && message.subtype === "init",
+  );
+  assert.ok(isInitOf(afterReset[initAt]!, newId));
+  // Nothing speaks for the new session before its init does.
+  for (const message of afterReset.slice(0, initAt)) {
+    assert.ok(
+      "session_id" in message && message.session_id === oldId,
+      JSON.stringify(message),
+    );
+  }
   assert.ok(isInitOf(turnOpening(c, c.stamped.behind)[0]!, newId));
   assert.ok(isInitOf(turnOpening(c, c.stamped.after)[0]!, newId));
 });

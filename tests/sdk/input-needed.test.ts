@@ -413,7 +413,7 @@ test("8a. a background nested subagent outlives its parent task, which ends firs
 test("8b. stopping a task ends its nested task", async () => {
   let stopped = false;
   const observed = await observe("nested-stop", {
-    prompt: `Use the Agent tool (foreground) to launch a subagent with these exact instructions: "Use the Agent tool (foreground) to launch a subagent whose only job is to run \`sleep 30\` with the Bash tool." Then reply "ok".`,
+    prompt: `Use the Agent tool (foreground) to launch a subagent with these exact instructions: "Use the Agent tool (foreground) to launch a subagent whose only job is to run \`echo started && sleep 30\` with the Bash tool." Then reply "ok".`,
     answer: allow,
     onMessage: (message, controls, observed) => {
       const [outer, nested] = taskStarts(observed);
@@ -441,10 +441,13 @@ function assertAllResolved(observed: readonly Observation[]): void {
   }
 }
 
+// The long foreground commands (here and in 8b) open with `echo started`:
+// the CLI refuses a foreground Bash whose first command is a sleep of 25s
+// or more (pointing at Monitor), so a bare sleep never runs.
 test("5a. an interrupt while a tool runs yields its tool_result", async () => {
   let interrupted = false;
   const observed = await observe("interrupt-running", {
-    prompt: `Run \`sleep 60\` with the Bash tool (foreground, do NOT set run_in_background), then reply "done".`,
+    prompt: `Run \`echo started && sleep 60\` with the Bash tool (foreground, do NOT set run_in_background), then reply "done".`,
     answer: allow,
     onMessage: (message, controls) => {
       if (!interrupted && message.type === "tool_progress") {

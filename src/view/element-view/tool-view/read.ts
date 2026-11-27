@@ -8,7 +8,7 @@
 import { numberField, stringField } from "../../../core/generated/util.ts";
 import type { FileReadOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import type { ReadInput } from "./generated.ts";
-import { abbreviatePath } from "./args.ts";
+import { headerPath } from "./args.ts";
 import { defaultToolView } from "./default-tool-view.ts";
 import { renderOneLine, toolClause, withHeader } from "./shared-renderings.ts";
 import type { ToolLayoutView, ToolPhrases } from "./tool-view.ts";
@@ -48,7 +48,8 @@ export const readView: ToolLayoutView<ReadInput> = {
       path === undefined
         ? {}
         : {
-            arg: `${abbreviatePath(path, context.cwd)}${lineRangeSuffix(args)}`,
+            arg: `${headerPath(path, context.cwd)}${lineRangeSuffix(args)}`,
+            link: { kind: "file" as const, path },
           };
     if (level === "one-line") {
       return renderOneLine(
@@ -87,9 +88,6 @@ export const readView: ToolLayoutView<ReadInput> = {
               ? [summary]
               : [summary, { text: contents, part: "result" }],
         };
-  },
-  link(args) {
-    return stringField(args, "file_path");
   },
 };
 

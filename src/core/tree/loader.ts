@@ -3,12 +3,15 @@
  * 2 root-to-leaf walk, 3 parallel-tool-group expansion, 4 resume
  * sanitization. (Stage 5, wire normalization, happens per request inside
  * the CLI — out of scope here.) Ported from the decompiled 2.1.258 binary
- * and re-read against 2.1.280 (docs/derisk/compact-boundary-injection/
- * README-20260922.md): stages 1–2 identical, stage 3 order-equivalent on
- * native shapes (a new recovered-tails pass is not modeled). Wire behavior
- * pinned through 2.1.280 by the probe suite (run-suite.mjs +
- * check-reports.mjs); stage 4's heal rule is the 2.1.280 source's,
- * wire-confirmed by p20-kill1 and p20-kill1-later.
+ * and re-read against 2.1.332 (docs/derisk/compact-boundary-injection/
+ * FINDINGS.md, "The load pipeline"): stages 1–2 unchanged except a
+ * segment-walk fallback for boundaries without preservedMessages and the
+ * flag-gated rewind checkpoints, neither modeled (no writer this module
+ * meets produces them); stage 3 order-equivalent on native shapes (a
+ * recovered-tails pass is not modeled); stage 4's heal scope read from the
+ * binary. Wire behavior pinned on 2.1.332 by the probe suite
+ * (run-suite.mjs + check-reports.mjs); stage 4's heal by p20-kill0,
+ * p20-kill1, p20-kill1-later and p20-kill1-trailing-system.
  * "The load pipeline" section of
  * docs/derisk/compact-boundary-injection/FINDINGS.md specifies the stages;
  * probe ids in comments (e.g. P10, p14) cite the same file. This module
@@ -228,6 +231,23 @@ export function isToolResultEntry(entry: SessionEntry): boolean {
   );
 }
 
+/** The entry opens a turn: a user entry that is neither a tool result nor
+ *  one the CLI writes inside a turn (a turn companion, a tool's injected
+ *  message, a shutdown-stamped row). Stage 4 heals only the calls of a
+ *  response no turn opener follows (FINDINGS "The load pipeline", stage 4).
+ *  CLI-written continuation nudges also count as inside the turn natively;
+ *  they are not modeled, since the CLI writes them only after a response
+ *  with no unanswered call. */
+export function opensTurn(entry: SessionEntry): boolean {
+  return (
+    entry.type === "user" &&
+    !isToolResultEntry(entry) &&
+    entry.turnCompanion !== true &&
+    typeof entry.sourceToolUseID !== "string" &&
+    entry.interruptedByShutdown !== true
+  );
+}
+
 /** Every content block is thinking — the shape stage 4 drops when a whole
  *  API-message group reduces to it (p19; see file comment). */
 export function isThinkingOnlyEntry(entry: SessionEntry): boolean {
@@ -350,40 +370,40 @@ export function expandParallelToolGroups(
 
 /** Stage 4, resume sanitization, entry-level, in order: drop tool_use-only
  *  entries none of whose calls has a tool_result anywhere on the expanded
- *  chain (killed turns, p20-kill0, p20-kill1-later; see file comment) —
- *  except in an interrupted trailing turn, an API-message group the chain
- *  ends in at a tool result: its unanswered calls stay, the CLI healing
- *  each with a synthetic error result (p20-kill1; a wire-level message,
- *  not a file entry, so the presented context holds one more message than
- *  the chain); then drop groups reduced to thinking-only entries (p19; see
- *  file comment). Entry-granularity approximation: a mixed text +
- *  dead-tool_use entry is kept whole where the CLI drops just the dead
- *  block (not a shape the CLI writes — one block per assistant entry). */
+ *  chain (a turn cut off before later ones, p20-kill1-later; see file
+ *  comment) — except in the chain's last API response when no turn opener
+ *  follows it (an interrupted trailing turn, whatever system or in-turn
+ *  user rows trail it): its unanswered calls stay, the CLI healing each
+ *  with a synthetic error result (p20-kill0, p20-kill1; a wire-level
+ *  message, not a file entry, so the presented context holds one more
+ *  message than the chain); then drop groups reduced to thinking-only
+ *  entries (p19; see file comment). Entry-granularity approximation: a
+ *  mixed text + dead-tool_use entry is kept whole where the CLI drops just
+ *  the dead block (not a shape the CLI writes — one block per assistant
+ *  entry). */
 function sanitizeForResume(
   chain: TreeNodeRef[],
   byUuid: Map<UUID, SessionEntry>,
 ): TreeNodeRef[] {
   const groupOf = (entry: SessionEntry, entryUuid: UUID): string =>
     apiMessageIdOf(entry) ?? entryUuid;
-  const groupOfCallId = new Map<string, string>();
   const resolvedCallIds = new Set<string>();
+  /** The last API response's group while no turn opener follows it. */
+  let healedGroup: string | undefined;
   for (const ref of chain) {
     const entry = byUuid.get(ref.uuid);
     if (entry === undefined) {
       continue;
     }
-    for (const callId of toolCallIdsOf(entry)) {
-      groupOfCallId.set(callId, groupOf(entry, ref.uuid));
+    if (entry.type === "assistant") {
+      healedGroup = groupOf(entry, ref.uuid);
+    } else if (opensTurn(entry)) {
+      healedGroup = undefined;
     }
     for (const callId of toolResultIdsOf(entry)) {
       resolvedCallIds.add(callId);
     }
   }
-  const tailEntry = byUuid.get(chain.at(-1)?.uuid as UUID);
-  const healedGroup =
-    tailEntry !== undefined && isToolResultEntry(tailEntry)
-      ? groupOfCallId.get(toolResultIdsOf(tailEntry)[0]!)
-      : undefined;
   const isDeadCall = (entry: SessionEntry, entryUuid: UUID): boolean => {
     if (entry.type !== "assistant") {
       return false;

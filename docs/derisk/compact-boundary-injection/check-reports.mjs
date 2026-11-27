@@ -5,10 +5,11 @@
 // rerunning individual probes:
 //   node check-reports.mjs
 // A clean exit means the pinned behaviors still hold on the current SDK/CLI —
-// this is the upgrade-regression gate the FINDINGS header calls for. Reports
-// carry the producing SDK version; assertions with known per-version drift
-// (p1e, p20 kill1) fail on an UNKNOWN version so drift gets characterized
-// and the version table extended, never loosened.
+// this is the upgrade-regression gate the FINDINGS header calls for. Each
+// assertion pins the current SDK's behavior only: when an upgrade changes a
+// pinned behavior, characterize it, re-pin the assertion to the new behavior,
+// and record the old one in FINDINGS "Version drift" (the history lives
+// there, not in per-version branches here).
 //
 // Only run-stable invariants are asserted: fixture uuids (stable across runs)
 // may be compared exactly; uuids minted during a run (leaf markers, the CLI's
@@ -75,11 +76,8 @@ const starts = (u, p) => typeof u === "string" && u.startsWith(p);
   check("p1e empty uuids: summary shown, no relink", r["2-empty-uuids"].resultSubtype === "success"
     && r["2-empty-uuids"].summaryPresent === true && r["2-empty-uuids"].relinked === false);
   const noMeta = r["1-no-metadata"];
-  check("p1e missing compactMetadata (known writer behavior per version)",
-    r.versions.sdk === "0.3.250" ? noMeta.nMessages === 3 && noMeta.summaryPresent && !noMeta.relinked
-    : r.versions.sdk === "0.3.258" ? noMeta.resultSubtype === "error_during_execution" && noMeta.nMessages === 0
-    : r.versions.sdk === "0.3.280" ? noMeta.nMessages === 3 && noMeta.summaryPresent && !noMeta.relinked
-    : false);
+  check("p1e missing compactMetadata: summary shown, no relink",
+    noMeta.resultSubtype === "success" && noMeta.nMessages === 3 && noMeta.summaryPresent && !noMeta.relinked);
 }
 
 // --- p2: option space + branch navigation ---
@@ -149,8 +147,10 @@ const starts = (u, p) => typeof u === "string" && u.startsWith(p);
 {
   const r = load("p4-report");
   check("p4.q7 usage reflects compacted context", r.q7.probeUsage.cacheRead + r.q7.probeUsage.cacheCreate + r.q7.probeUsage.input < 60000);
+  // The compact request's message count follows the writer's keep-reach:
+  // the probe turn is summarized, so it carries 5 messages.
   check("p4.q7 native /compact on injected file succeeds and scopes to effective context",
-    r.q7.compactSubtype === "success" && r.q7.compactReqScope.nMessages === 3
+    r.q7.compactSubtype === "success" && r.q7.compactReqScope.nMessages === 5
     && r.q7.compactReqScope.hasSynthSummary && r.q7.compactReqScope.hasRed
     && !r.q7.compactReqScope.hasU1 && !r.q7.compactReqScope.hasU2);
   // Compaction WRITER keep-reach on this fixture is unstable within a
@@ -300,17 +300,15 @@ const starts = (u, p) => typeof u === "string" && u.startsWith(p);
   const r = load("p20-report");
   const m = (k) => r.cases[`p20-${k}`].matching;
   check("p20 no violations", r.violations.length === 0);
-  check("p20 kill0: unresolved tool_use BLOCKS dropped, bundled text kept",
-    m("kill0").length === 1 && m("kill0")[0] === "drops-calls-keeps-text");
-  // kill1 drifted in 2.1.274 ("corrupted transcripts now self-heal"): the
-  // file's interrupted trailing turn keeps its unanswered call, healed with
-  // an interrupt-shaped error result (see FINDINGS "Version drift").
-  const kill1Expected = r.sdkVersion === "0.3.280" ? "kept-healed-interrupt"
-    : ["0.3.195", "0.3.250", "0.3.258"].includes(r.sdkVersion) ? "drops-unresolved-block" : null;
-  check(`p20 kill1: unanswered call handling matches the pinned model for SDK ${r.sdkVersion}`,
-    m("kill1").length === 1 && m("kill1")[0] === kill1Expected);
+  // The last response's unanswered calls are healed with an "outcome is
+  // unknown" error result, whether none (kill0) or some (kill1) of its calls
+  // were answered, and whatever system rows trail it (kill1-trailing-system).
+  for (const k of ["kill0", "kill1", "kill1-trailing-system"]) {
+    check(`p20 ${k}: unanswered calls of the last response kept, healed`,
+      m(k).length === 1 && m(k)[0] === "kept-healed-unknown");
+  }
   // The heal is positional: the same half-answered group followed by a
-  // later turn is cut as before (2.1.280 source reading, README-20260922.md).
+  // later turn is cut.
   check("p20 kill1-later: unanswered call before a later turn dropped, no heal",
     m("kill1-later").length === 1 && m("kill1-later")[0] === "tail-heal-only");
   check("p20 part1: playlist keeping one call+result presents exactly that",
@@ -319,9 +317,16 @@ const starts = (u, p) => typeof u === "string" && u.startsWith(p);
     m("part2").length === 1 && m("part2")[0] === "cut-per-entry");
 }
 
+// --- p21: a rewind past a compaction resumes on the last boundary's chain ---
+{
+  const r = load("p21-report");
+  check("p21 no violations, matched [last-boundary-reattach]",
+    r.violations.length === 0 && r.matching.length === 1 && r.matching[0] === "last-boundary-reattach");
+}
+
 if (failures.length) {
   console.error(`FAIL — ${failures.length}/${count} assertions failed:`);
   for (const f of failures) console.error("  ✗ " + f);
   process.exit(1);
 }
-console.log(`PASS — ${count} assertions over p0b–p20 reports`);
+console.log(`PASS — ${count} assertions over p0b–p21 reports`);

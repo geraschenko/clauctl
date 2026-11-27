@@ -19,7 +19,8 @@ import type { PresentationContext } from "./presentation-context.ts";
  *  slashCommand, bashInput: the command line (`/name args`, `! cmd`) cut
  *  as a prompt's words are, white under a markdown theme, its markdown
  *  left literal. slashCommandOutput, bashOutput: the
- *  output's text, which its sink places as a result:
+ *  output's text (its own styling through `style.preStyled`), which its
+ *  sink places as a result:
  *  collapsedOutputSummary at collapsed, the full output at expanded; an
  *  empty output is `(no output)`, dim, at every level. */
 export interface UserTurnPartView {
@@ -47,7 +48,7 @@ function render(
   if (line !== undefined) {
     return renderCommandLine(line, level, context);
   }
-  const output = outputText(part) ?? "";
+  const output = context.style.preStyled(outputText(part) ?? "");
   if (output === "") {
     return [context.style.dim(oneLineClip(NO_OUTPUT, width))];
   }
@@ -126,7 +127,7 @@ function promptLines(text: string, context: PresentationContext): string[] {
 }
 
 /** The prompt's columns: under a markdown theme one short of the width
- *  (claude leaves the band's last column empty: 2.1.280 captures). */
+ *  (claude leaves the band's last column empty: 2.1.332 captures). */
 function promptWidth(context: PresentationContext): number {
   return Math.max(
     1,

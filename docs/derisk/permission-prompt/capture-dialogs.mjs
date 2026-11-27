@@ -3,7 +3,7 @@
 // initial argument, polls the viewport until the dialog is up, captures it
 // (plain + ansi), then Escapes and kills the pane. Uses the tui-parity
 // harness's isolated config dir (~/.cache/clauctl-tui-parity/config) and
-// the same seeding rules (credentials copied, .claude.json seeded once,
+// the same seeding rules (credentials copied and deleted on exit, .claude.json seeded once,
 // workdir trust pre-marked). Nothing is approved: every dialog is cancelled.
 
 import { execFile } from "node:child_process";
@@ -14,6 +14,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { writeCredentialCopy } from "../../../tests/sdk/credential-copies.ts";
 
 process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
 const execFileAsync = promisify(execFile);
@@ -30,7 +31,7 @@ function seedConfig(workdirs) {
   fs.mkdirSync(configDir, { recursive: true });
   const creds = JSON.parse(fs.readFileSync(path.join(homedir(), ".claude", ".credentials.json"), "utf8"));
   if ((creds.claudeAiOauth?.expiresAt ?? 0) - Date.now() < 15 * 60 * 1000) throw new Error("access token near expiry; refuse to run");
-  fs.writeFileSync(path.join(configDir, ".credentials.json"), JSON.stringify(creds), { mode: 0o600 });
+  writeCredentialCopy(path.join(configDir, ".credentials.json"), creds);
   const dest = path.join(configDir, ".claude.json");
   if (!fs.existsSync(dest)) {
     const cj = JSON.parse(fs.readFileSync(path.join(homedir(), ".claude.json"), "utf8"));

@@ -481,6 +481,19 @@ rewind-and-append.
   2.1.258 dequeues the prompt after the compaction writes and chains it
   onto them, so the raw parent is correct there and the extra
   placed-since-boundary state would serve only old files.
+- **A native rewind past a compaction (2.1.332).** Rewinding to a prompt
+  before the last compaction writes the new prompt with its
+  pre-compaction parent and no new boundary (session 72283940, rewind
+  under boundary 207ecccf). The live process that rewound sent the
+  earlier summary's chain, as the context tree shows; a resume of the
+  file cuts the parent and reattaches the turn under the last boundary's
+  preserved tail, as `loadedContext` does (FINDINGS "Rewind past a
+  compaction"). `check-context-at` reports every prefix after the
+  rewind. Not decided: which of the two views clauctl presents.
+- **An interrupted last group** keeps its unanswered calls (the CLI heals
+  them) until a later response or turn opener (`opensTurn`) arrives;
+  system rows and in-turn user rows after it don't decide it, as in
+  stage 4 of the loader.
 - **Legacy clauctl boundaries** written with the user/assistant filter have
   gaps (attachments, `turn_duration`) relative to the context tree. Matching
   is strict — they display as forks with `~` rows. Deliberate: not worth

@@ -42,7 +42,7 @@ import { scratchResumableSession } from "./resumable-session.ts";
 const HAIKU = "claude-haiku-4-5-20251001";
 /** A model the CLI turns mid-conversation system on for (docs/specs/api-messages.md, vocabulary). */
 const GATED_MODEL = "claude-fable-5-1";
-const FIXTURE_VERSION = "2.1.280";
+const FIXTURE_VERSION = "2.1.332";
 const SR_OPEN = "<system-reminder>\n";
 
 interface WireTextBlock {
@@ -293,6 +293,12 @@ test("todo_reminder: renders nothing (a RENDERS_NOTHING type)", async () => {
   assert.equal(occurrences(body, marker), 0);
 });
 
+test("credential_org: renders nothing (a RENDERS_NOTHING type the CLI filters out)", async () => {
+  const organizationUuid = randomUUID();
+  const body = await captureWith({ type: "credential_org", organizationUuid });
+  assert.equal(occurrences(body, organizationUuid), 0);
+});
+
 test("total_tokens_reminder: SR user block, text verbatim", async () => {
   const marker = nonce("tokens");
   const body = await captureWith({
@@ -471,11 +477,21 @@ test("mid-conversation system (forced): one system tail block, wrappers stripped
   const bare = nonce("bare");
   const { body, comparison } = await captureFixture(
     [
-      attachmentEntry({ type: "nested_memory", path: "/m/CLAUDE.md" }, [
+      // The CLI's own shape: a nested_memory without `content.content`
+      // doesn't reach the wire.
+      attachmentEntry(
         {
-          content: `${SR_OPEN}Contents of /m/CLAUDE.md:\n\n${wrapped}\n</system-reminder>`,
+          type: "nested_memory",
+          path: "/m/CLAUDE.md",
+          displayPath: "/m/CLAUDE.md",
+          content: { path: "/m/CLAUDE.md", type: "Project", content: wrapped },
         },
-      ]),
+        [
+          {
+            content: `${SR_OPEN}Contents of /m/CLAUDE.md:\n\n${wrapped}\n</system-reminder>`,
+          },
+        ],
+      ),
       attachmentEntry({ type: "total_tokens_reminder", text: "payload" }, [
         { content: `<total_tokens>${bare}</total_tokens>` },
       ]),
@@ -551,9 +567,9 @@ test("thinking-only assistant dropped; the attachment user merges into the promp
   assert.ok(promptTurn.content[0]!.text!.includes(marker));
 });
 
-// Verification table, "`tool_use` stripped to wire fields": the persisted
-// block's `caller` annotation does not go out.
-test("tool call: the tool_use block goes out without its caller annotation", async () => {
+// Verification table, "`tool_use` as persisted": the persisted block goes
+// out whole, its `caller` annotation included.
+test("tool call: the tool_use block goes out as persisted, caller annotation included", async () => {
   const toolUseId = "toolu_fixture_caller";
   const { body } = await captureFixture([
     assistantReply(
@@ -588,6 +604,7 @@ test("tool call: the tool_use block goes out without its caller annotation", asy
       id: toolUseId,
       name: "Read",
       input: { file_path: "/n.txt" },
+      caller: { type: "direct" },
     },
   ]);
 });
@@ -646,7 +663,7 @@ test("branch: the abandoned sibling turn is absent; the leaf chain goes out", as
 // docs/specs/ask-user-question.md, criterion 5: persisted AskUserQuestion
 // exchanges (and an amend feedback deny) go out as converted. The
 // tool_result texts and toolUseResult shapes are as the CLI persisted them
-// in tests/sdk/ask-user-question.test.ts's runs (claude 2.1.280).
+// in tests/sdk/ask-user-question.test.ts's runs.
 const PET_INPUT: AskUserQuestionInput = {
   questions: [
     {

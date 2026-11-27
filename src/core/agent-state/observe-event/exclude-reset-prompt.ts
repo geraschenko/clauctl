@@ -1,16 +1,19 @@
-import { pending } from "../../stream-merge.ts";
+import type { UUID } from "node:crypto";
 import type { SessionState } from "../../protocol/index.ts";
 import { excludeOn, type Observation } from "./observe-on.ts";
 
-/** `conversation_reset`: the last pending query observation not already
- *  excluded from `session` — the reset command's prompt, filed under the
- *  next session — is excluded from this file's `session`. Identity when
- *  nothing is pending. */
-export function excludeResetPrompt(session: SessionState): Observation {
-  const last = pending(session.merge, "query")
-    .filter((id) => !session.merge.nodes[id]!.excludedFrom.includes("session"))
-    .at(-1);
-  return last === undefined
-    ? { session, anomalies: [] }
-    : excludeOn(session, "session", last, "conversation_reset");
+/** `conversation_reset`: the reset command's prompt `promptUuid`, filed
+ *  under the next session, is excluded from this file's `session`.
+ *  Identity unless the merge holds that prompt. The query stream observes
+ *  a prompt when it is sent, before the CLI can reset, so a prompt the
+ *  merge doesn't hold has already resolved (or was never sent through
+ *  this agent). Excluding a resolved id would leave a stray node in the
+ *  state forever (see `excludeFrom`). */
+export function excludeResetPrompt(
+  session: SessionState,
+  promptUuid: UUID,
+): Observation {
+  return Object.hasOwn(session.merge.nodes, promptUuid)
+    ? excludeOn(session, "session", promptUuid, "conversation_reset")
+    : { session, anomalies: [] };
 }

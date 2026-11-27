@@ -31,9 +31,17 @@ export interface ToolHeader {
   /** Short result-derived outcome (Edit's `+3 -1`); absent while
    *  pending. Follows the call at one-line only. */
   readonly outcome?: string;
-  /** An absolute path the arg links to under `hyperlinks`. */
-  readonly link?: string;
+  /** What the arg links to under `hyperlinks`; absent for args that name
+   *  no file or page. */
+  readonly link?: HeaderLink;
 }
+
+/** A header arg's OSC 8 link target: a file by its path, a web page by
+ *  its URL. Both come from the untrusted wire payload, so `callLines`
+ *  links only an absolute path or an http(s) URL. */
+export type HeaderLink =
+  | { readonly kind: "file"; readonly path: string }
+  | { readonly kind: "web"; readonly url: string };
 
 /** One block of a tool layout rendering's body, named for the part it belongs to:
  *  call detail beneath the call line (Bash's command, Agent's prompt), a
@@ -44,6 +52,10 @@ export interface ToolBlock {
   readonly part: "call" | "result" | "resultHang";
   /** A user's words (an AskUserQuestion answer): wrapped, never cut. */
   readonly isConversation?: true;
+  /** Markdown the view has already sized for its level (a subagent's
+   *  report): rendered under the context's markdown theme, not cut by the
+   *  layout. Unlike a user's words, the view may shorten or hide it. */
+  readonly isMarkdown?: true;
 }
 
 /** A tool layout view's rendering at `level`: the header and the body
@@ -75,7 +87,7 @@ export interface ToolViewContext extends PresentationContext {
 }
 
 /** A tool view as the views write it: the call's header and body blocks
- *  (`render`), and the path the call's arg links to. */
+ *  (`render`). */
 export interface ToolLayoutView<A> {
   /** The call's clause: amount 1, pending without a result; undefined on
    *  an error result. */
@@ -93,8 +105,6 @@ export interface ToolLayoutView<A> {
     context: ToolViewContext,
     result?: ToolResult,
   ): ToolLayoutRendering;
-  /** Absolute path the call's arg refers to (an OSC 8 link). */
-  link?(args: A): string | undefined;
   readonly hiddenWhilePending?: true;
 }
 

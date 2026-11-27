@@ -162,11 +162,23 @@ interface ScriptedBlock {
   delta: object;
 }
 
-/** SSE events of an assistant message with `blocks`. */
+/** The server-side auto-mode classifier's verdict on one tool call. */
+export type ClassifierOutcome = "flagged" | "not_flagged";
+
+/** The classifier's verdicts by tool use id, as the API reports them in
+ *  `message_delta.delta.safeguard_results` (pinned by the permission-denied
+ *  trigger; wire format in docs/derisk/hook-events/FINDINGS.md). */
+export type ClassifierVerdicts = ReadonlyMap<string, ClassifierOutcome>;
+
+const CLASSIFIER_SAFEGUARD = "dangerous_tool_use";
+
+/** SSE events of an assistant message with `blocks`; `verdicts`, when
+ *  the request asked for the classifier. */
 export function messageStream(
   model: string,
   blocks: readonly ScriptedBlock[],
   stopReason: "end_turn" | "tool_use",
+  verdicts: ClassifierVerdicts | undefined,
 ): string {
   const events: [string, object][] = [
     [
@@ -192,7 +204,11 @@ export function messageStream(
     [
       "message_delta",
       {
-        delta: { stop_reason: stopReason, stop_sequence: null },
+        delta: {
+          stop_reason: stopReason,
+          stop_sequence: null,
+          ...(verdicts && { safeguard_results: safeguardResults(verdicts) }),
+        },
         usage: { output_tokens: 1 },
       },
     ],
@@ -204,6 +220,30 @@ export function messageStream(
         `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`,
     )
     .join("");
+}
+
+function safeguardResults(verdicts: ClassifierVerdicts): object[] {
+  return [
+    {
+      type: CLASSIFIER_SAFEGUARD,
+      status: {
+        type: "available",
+        tool_uses: Object.fromEntries(
+          [...verdicts].map(([id, outcome]) => [
+            id,
+            {
+              type: "evaluated",
+              outcome,
+              ...(outcome === "flagged" && {
+                explanation: "scripted classifier verdict",
+              }),
+              cited_rule: null,
+            },
+          ]),
+        ),
+      },
+    },
+  ];
 }
 
 export function toolUse(
@@ -227,17 +267,21 @@ export interface ScriptStep {
   after: string;
   /** Parallel tool calls; empty: the shim's "ok"; "error": API_ERROR. */
   calls: readonly ScriptedCall[] | "error";
+  /** The classifier's verdict on every call, when the request asks for
+   *  it (auto mode); absent: not_flagged. */
+  classifierOutcome?: ClassifierOutcome;
 }
 
 interface RequestBody {
   stream?: boolean;
   model?: string;
   messages?: readonly { role: string }[];
+  safeguards?: readonly { type: string }[];
 }
 
-/** The main agent's script. Unmatched requests, a subagent's and the CLI's
- *  own non-streaming ones (setModel, the classifier) get the shim's
- *  default. */
+/** The main agent's script, with the server-side classifier's verdicts
+ *  on its calls. Unmatched requests, a subagent's and the CLI's own
+ *  non-streaming ones (setModel) get the shim's default. */
 export function scriptedReply(steps: readonly ScriptStep[]): ShimReply {
   return (body) => {
     const request = body as RequestBody;
@@ -252,10 +296,17 @@ export function scriptedReply(steps: readonly ScriptStep[]): ShimReply {
     if (step === undefined) return undefined;
     if (step.calls === "error") return API_ERROR;
     if (step.calls.length === 0) return undefined;
+    const asksClassifier = (request.safeguards ?? []).some(
+      ({ type }) => type === CLASSIFIER_SAFEGUARD,
+    );
+    const outcome = step.classifierOutcome ?? "not_flagged";
     return messageStream(
       request.model ?? "unknown",
       step.calls.map(([id, name, input]) => toolUse(id, name, input)),
       "tool_use",
+      asksClassifier
+        ? new Map(step.calls.map(([id]) => [id, outcome]))
+        : undefined,
     );
   };
 }
@@ -354,7 +405,6 @@ export async function runHookScenario(
   ]
     .map((arg) => `'${arg.replaceAll("'", `'\\''`)}'`)
     .join(" ");
-  const paths: RunPaths = { cwd, configDir, hookLog, hookCommand };
   const hooks = Object.fromEntries(
     HOOK_EVENTS.map((event) => [
       event,
@@ -367,6 +417,7 @@ export async function runHookScenario(
     ]),
   );
   const shim = await startAnsweringShim(scenario.reply);
+  const paths: RunPaths = { cwd, configDir, hookLog, hookCommand };
   const runContext: RunContext = {
     cwd,
     waitForHook: (event) => waitForHookCall(hookLog, event),

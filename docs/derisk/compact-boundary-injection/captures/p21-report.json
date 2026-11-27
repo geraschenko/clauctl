@@ -1,0 +1,34 @@
+{
+  "sdkVersion": "0.3.332",
+  "resultSubtype": "success",
+  "error": null,
+  "stderr": null,
+  "requestMessages": [
+    "user: [{\"type\":\"text\",\"text\":\"Earlier: three exchanges. (tag: SYNTH-P21-SUMMARY2)\\n\"},{\"type\":\"text\",\"text\":\"Third question. (tag: P21-U3)\"}]",
+    "assistant: [{\"type\":\"text\",\"text\":\"Third answer. P21-A3\"}]",
+    "user: \"Rewound question. (tag: P21-REWOUND)\"",
+    "assistant: [{\"type\":\"text\",\"text\":\"Rewound answer. P21-REPLY\"}]",
+    "user: [{\"type\":\"text\",\"text\":\"<system-reminder>\\n# Environment\\nYou have been invoked in the following environment: \\n - Primary working directory"
+  ],
+  "verdicts": {
+    "last-boundary-reattach": {
+      "matches": true,
+      "mismatches": []
+    },
+    "raw-parent-chain": {
+      "matches": false,
+      "mismatches": [
+        "missing: SYNTH-P21-SUMMARY1",
+        "missing: P21-U1",
+        "missing: P21-U2",
+        "missing: P21-A2",
+        "unexpectedly present: SYNTH-P21-SUMMARY2",
+        "unexpectedly present: P21-U3"
+      ]
+    }
+  },
+  "matching": [
+    "last-boundary-reattach"
+  ],
+  "violations": []
+}

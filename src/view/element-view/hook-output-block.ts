@@ -9,7 +9,13 @@ import type { HookOutput } from "../../core/session/hook-output.ts";
 import { blockTextLines, type Style } from "../style/index.ts";
 
 /** The output carries the user's typed allow feedback (clauctl's own
- *  hook): user input, shown at least collapsed and never cut. */
+ *  hook): user input, shown at least collapsed and never cut.
+ *  Deliberate divergence: native claude shows the feedback as a `❯` prompt
+ *  after the tool result, because it sends the text as a block of the
+ *  tool_result's user message. The SDK can't add that block, so the
+ *  feedback reaches the model as PostToolUse hook context instead
+ *  (docs/specs/permission-amend-allow.md), and it renders under its tool,
+ *  where the model receives it. */
 export function isAllowFeedback(hookOutput: HookOutput): boolean {
   return (
     hookOutput.detail.kind === "context" &&
@@ -83,7 +89,8 @@ function partLines(
   { label, text, isStderr }: HookOutputPart,
   style: Style,
 ): string[] {
-  return text
+  return style
+    .preStyled(text)
     .split("\n")
     .map(
       (line, index) =>
@@ -92,8 +99,9 @@ function partLines(
     );
 }
 
-/** The output's text, its label first, stderr lines (and a blocking
- *  error) each in `style.error`. */
+/** The output's text, its label first, its own SGR codes through
+ *  `style.preStyled` (a hook's command can color its output), stderr
+ *  lines (and a blocking error) each in `style.error`. */
 export function hookOutputText(hookOutput: HookOutput, style: Style): string {
   return hookOutputParts(hookOutput)
     .flatMap((hookOutputPart) => partLines(hookOutputPart, style))

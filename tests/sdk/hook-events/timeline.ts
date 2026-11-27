@@ -311,6 +311,7 @@ function systemFrameLines(
     case "memory_recall":
     case "elicitation_complete":
     case "mirror_error":
+    case "session_writes_lost":
       return [];
   }
 }

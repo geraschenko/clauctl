@@ -7,8 +7,10 @@ import { defaultToolView } from "./default-tool-view.ts";
 import { editView } from "./edit.ts";
 import type { ToolInputMap, ToolName } from "./generated.ts";
 import { readView } from "./read.ts";
+import { subagentHandbackView } from "./subagenthandback.ts";
 import type { ToolLayoutView, ToolView } from "./tool-view.ts";
 import { toolViewOfLayout } from "./tool-view-of-layout.ts";
+import { webFetchView } from "./webfetch.ts";
 import { webSearchView } from "./websearch.ts";
 import { writeView } from "./write.ts";
 
@@ -20,6 +22,8 @@ const toolLayoutViews: {
   Bash: bashView,
   Edit: editView,
   Read: readView,
+  SubagentHandback: subagentHandbackView,
+  WebFetch: webFetchView,
   WebSearch: webSearchView,
   Write: writeView,
 };

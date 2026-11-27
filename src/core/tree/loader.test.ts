@@ -836,14 +836,16 @@ test("stage 3: single-call and interleaved same-id turns pass through untouched"
 
 // --- loadedContext: stage 4 (resume sanitization) ----------------------------
 
-test("stage 4: a result-less tool_use entry is dropped (p20-kill0, killed turn; see file comment)", () => {
+test("stage 4: a result-less tool_use entry before a later turn is dropped (p20-kill1-later's cut; see file comment)", () => {
   const sid = uuid();
   const u1 = userEntry(null, sid);
   const a1 = assistantEntry(u1.uuid, sid);
   const call = callEntry(a1.uuid, sid, "msg_killed", "toolu_K", "T1");
-  assert.deepEqual(loadedContextUuids([u1, a1, call], failOnInvalid), [
+  const u2 = userEntry(call.uuid, sid);
+  assert.deepEqual(loadedContextUuids([u1, a1, call, u2], failOnInvalid), [
     u1.uuid,
     a1.uuid,
+    u2.uuid,
   ]);
   // Two calls, zero results: both dropped, the text sibling kept.
   const text = {
@@ -856,9 +858,29 @@ test("stage 4: a result-less tool_use entry is dropped (p20-kill0, killed turn; 
   };
   const callA = callEntry(text.uuid, sid, "msg_killed2", "toolu_A", "T1");
   const callB = callEntry(callA.uuid, sid, "msg_killed2", "toolu_B", "T2");
+  const u3 = userEntry(callB.uuid, sid);
+  assert.deepEqual(
+    loadedContextUuids([u1, text, callA, callB, u3], failOnInvalid),
+    [u1.uuid, text.uuid, u3.uuid],
+  );
+});
+
+test("stage 4: a trailing turn cut off before any result keeps its calls (p20-kill0, healed; see file comment)", () => {
+  const sid = uuid();
+  const u1 = userEntry(null, sid);
+  const text = {
+    ...assistantEntry(u1.uuid, sid),
+    message: {
+      role: "assistant",
+      id: "msg_killed",
+      content: [{ type: "text", text: "ok" }],
+    },
+  };
+  const callA = callEntry(text.uuid, sid, "msg_killed", "toolu_A", "T1");
+  const callB = callEntry(callA.uuid, sid, "msg_killed", "toolu_B", "T2");
   assert.deepEqual(
     loadedContextUuids([u1, text, callA, callB], failOnInvalid),
-    [u1.uuid, text.uuid],
+    [u1.uuid, text.uuid, callA.uuid, callB.uuid],
   );
 });
 
@@ -879,19 +901,133 @@ test("stage 4: an interrupted trailing turn keeps its unanswered calls (p20-kill
   );
 });
 
+test("stage 4: the heal covers the last response whatever system and in-turn user rows trail it (p20-kill1-trailing-system; see file comment)", () => {
+  const sid = uuid();
+  const u1 = userEntry(null, sid);
+  const callA = callEntry(u1.uuid, sid, "msg_partial", "toolu_A", "T1");
+  const callB = callEntry(callA.uuid, sid, "msg_partial", "toolu_B", "T2");
+  const resultA = resultEntry(callA, sid, "T3");
+  const healed = [u1.uuid, callA.uuid, callB.uuid, resultA.uuid];
+  const localCommand: SessionEntry = {
+    uuid: uuid(),
+    parentUuid: resultA.uuid,
+    type: "system",
+    subtype: "local_command",
+    sessionId: sid,
+  };
+  assert.deepEqual(
+    loadedContextUuids(
+      [u1, callA, callB, resultA, localCommand],
+      failOnInvalid,
+    ),
+    healed,
+  );
+  const companion = {
+    ...userEntry(resultA.uuid, sid),
+    sourceToolUseID: "toolu_A",
+  };
+  assert.deepEqual(
+    loadedContextUuids([u1, callA, callB, resultA, companion], failOnInvalid),
+    [...healed, companion.uuid],
+  );
+  // A later response supersedes the group: its unanswered call is dead.
+  const a2 = assistantEntry(resultA.uuid, sid);
+  assert.deepEqual(
+    loadedContextUuids([u1, callA, callB, resultA, a2], failOnInvalid),
+    [u1.uuid, callA.uuid, resultA.uuid, a2.uuid],
+  );
+});
+
+test("a rewind past a compaction loads the last boundary's chain, the rewound turn reattached under its preserved tail", () => {
+  // Shaped like a real 2.1.332 session: two compactions, then a rewind to
+  // a prompt before the second. The rewound prompt's parent (a
+  // turn_duration) was cut by boundary 2, so it lands on boundary 2's
+  // preserved tail. A native resume of the real session loaded exactly
+  // this chain, though the live process that rewound had shown summary 1's
+  // (FINDINGS "Rewind past a compaction").
+  const sid = uuid();
+  const u1 = userEntry(null, sid);
+  const a1 = assistantEntry(u1.uuid, sid);
+  const summary1Uuid = uuid();
+  const boundary1 = boundaryEntry({
+    sessionId: sid,
+    uuids: [u1.uuid, a1.uuid],
+    anchor: summary1Uuid,
+  });
+  const summary1 = summaryEntry(boundary1.uuid, sid, summary1Uuid);
+  const u2 = userEntry(a1.uuid, sid);
+  const a2 = assistantEntry(u2.uuid, sid);
+  const duration: SessionEntry & { uuid: UUID } = {
+    uuid: uuid(),
+    parentUuid: a2.uuid,
+    type: "system",
+    subtype: "turn_duration",
+    sessionId: sid,
+  };
+  const u3 = userEntry(duration.uuid, sid);
+  const a3 = assistantEntry(u3.uuid, sid);
+  const summary2Uuid = uuid();
+  const boundary2 = boundaryEntry({
+    sessionId: sid,
+    uuids: [u3.uuid, a3.uuid],
+    anchor: summary2Uuid,
+  });
+  const summary2 = summaryEntry(boundary2.uuid, sid, summary2Uuid);
+  const rewound = userEntry(duration.uuid, sid);
+  const rewoundReply = assistantEntry(rewound.uuid, sid);
+  // The rewind writes a checkpoint naming no leaf (a nil uuid, explicit).
+  const rewindCheckpoint: SessionEntry = {
+    type: "last-prompt",
+    leafUuid: "00000000-0000-0000-0000-000000000000",
+    explicit: true,
+    sessionId: sid,
+  };
+  const modelCommand: SessionEntry & { uuid: UUID } = {
+    uuid: uuid(),
+    parentUuid: rewoundReply.uuid,
+    type: "system",
+    subtype: "local_command",
+    sessionId: sid,
+  };
+  const lastCheckpoint: SessionEntry = {
+    type: "last-prompt",
+    leafUuid: modelCommand.uuid,
+    sessionId: sid,
+  };
+  assert.deepEqual(
+    loadedContext(
+      [
+        ...[u1, a1, boundary1, summary1, u2, a2, duration, u3, a3],
+        ...[boundary2, summary2, rewound, rewindCheckpoint, rewoundReply],
+        ...[modelCommand, lastCheckpoint],
+      ],
+      failOnInvalid,
+    ),
+    [
+      { uuid: summary2Uuid },
+      { uuid: u3.uuid, viaBoundary: boundary2.uuid },
+      { uuid: a3.uuid, viaBoundary: boundary2.uuid },
+      { uuid: rewound.uuid },
+      { uuid: rewoundReply.uuid },
+    ],
+  );
+});
+
 test("stage 4: a thinking-only turn is dropped whole (p19; see file comment), including one reduced by the call drop", () => {
   const sid = uuid();
   const u1 = userEntry(null, sid);
   // Pure thinking-only turn.
   const lone = thinkingEntry(u1.uuid, sid, "msg_lone", "T1");
   assert.deepEqual(loadedContextUuids([u1, lone], failOnInvalid), [u1.uuid]);
-  // thinking + result-less call: the call drop reduces the group to
-  // thinking-only, which then drops too.
+  // thinking + result-less call before a later turn: the call drop
+  // reduces the group to thinking-only, which then drops too.
   const thinking = thinkingEntry(u1.uuid, sid, "msg_reduced", "T1");
   const call = callEntry(thinking.uuid, sid, "msg_reduced", "toolu_R", "T2");
-  assert.deepEqual(loadedContextUuids([u1, thinking, call], failOnInvalid), [
-    u1.uuid,
-  ]);
+  const u2 = userEntry(call.uuid, sid);
+  assert.deepEqual(
+    loadedContextUuids([u1, thinking, call, u2], failOnInvalid),
+    [u1.uuid, u2.uuid],
+  );
   // A thinking sibling of a COMPLETED call stays (the group is not
   // thinking-only).
   const thinking2 = thinkingEntry(u1.uuid, sid, "msg_kept", "T1");

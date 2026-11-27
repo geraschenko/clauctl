@@ -6,9 +6,10 @@
 // a maximal run of consecutive querying members merges into one `\n`-joined
 // user entry whose uuid is the run's LAST member; an append splits runs.
 // A run with a block-form member merges to one block array instead
-// (strings lifted to text blocks, no separator). The CLI dequeues one run
-// per result and re-ranks the queue at each: a higher-priority prompt
-// accepted mid-drain runs before the bucket's remaining runs. Evidence:
+// (strings lifted to text blocks; the `\n` separator ends the earlier
+// member's last text block). The CLI dequeues one run per result and
+// re-ranks the queue at each: a higher-priority prompt accepted mid-drain
+// runs before the bucket's remaining runs. Evidence:
 // docs/derisk/queued-batches/. LIVE: one haiku session, ~11 calls.
 
 import assert from "node:assert/strict";
@@ -29,56 +30,17 @@ import {
   sessionFilePath,
 } from "../../src/core/session/file.ts";
 import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
+import {
+  inputChannel,
+  type CommandLifecycleMessage,
+  isCommandLifecycle,
+} from "./stamped-input.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
 const SLEEP_TURN =
   "Run `sleep 4` as a Bash tool call, then reply with the single word DONE.";
 const TEXT_TURN =
   "Write the numbers 1 through 60 in words, separated by commas, nothing else.";
-
-/** Manually driven streaming input: `push` hands the CLI one message. */
-function inputChannel(): {
-  input: AsyncIterable<SDKUserMessage>;
-  push: (message: SDKUserMessage) => void;
-  end: () => void;
-} {
-  const pending: SDKUserMessage[] = [];
-  let waiting: ((result: IteratorResult<SDKUserMessage>) => void) | null = null;
-  let ended = false;
-  const deliver = (result: IteratorResult<SDKUserMessage>): void => {
-    const resolve = waiting;
-    waiting = null;
-    resolve?.(result);
-  };
-  return {
-    input: {
-      [Symbol.asyncIterator]() {
-        return {
-          next(): Promise<IteratorResult<SDKUserMessage>> {
-            const queued = pending.shift();
-            if (queued !== undefined) {
-              return Promise.resolve({ value: queued, done: false });
-            }
-            if (ended) {
-              return Promise.resolve({ value: undefined, done: true });
-            }
-            return new Promise((resolve) => {
-              waiting = resolve;
-            });
-          },
-        };
-      },
-    },
-    push: (message) => {
-      if (waiting) deliver({ value: message, done: false });
-      else pending.push(message);
-    },
-    end: () => {
-      ended = true;
-      deliver({ value: undefined, done: true });
-    },
-  };
-}
 
 type Placement = Pick<SDKUserMessage, "priority" | "shouldQuery">;
 
@@ -114,20 +76,6 @@ function hasToolUse(message: SDKMessage): boolean {
     message.type === "assistant" &&
     message.message.content.some((block) => block.type === "tool_use")
   );
-}
-
-/** Emitted per stamped submission (docs/derisk/uuid-stamping/) but not
- *  declared in sdk.d.ts 0.3.280 (only mentioned in interrupt prose). */
-interface CommandLifecycleMessage {
-  type: "command_lifecycle";
-  command_uuid: UUID;
-  state: "queued" | "started" | "completed" | "cancelled";
-}
-
-function isCommandLifecycle(
-  frame: SDKMessage | CommandLifecycleMessage,
-): frame is CommandLifecycleMessage {
-  return frame.type === "command_lifecycle";
 }
 
 function isLifecycleCompleted(
@@ -387,7 +335,7 @@ test("an append splits a bucket into runs, and a block-form member makes the run
   assert.equal(userEntryContent(entries, firstQuery), undefined);
   assert.deepEqual(userEntryContent(entries, secondQuery), [
     IMAGE,
-    { type: "text", text: "Reply RHO." },
+    { type: "text", text: "Reply RHO.\n" },
     { type: "text", text: "Reply SIGMA." },
   ]);
   assert.equal(userEntryText(entries, append), "Note the word TAU.");

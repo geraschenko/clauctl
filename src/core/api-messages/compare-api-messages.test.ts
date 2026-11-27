@@ -77,7 +77,10 @@ function capture(
       ...(trailingUser ? messages.at(-1)!.content : []),
       ...requestTimeBlocks,
     ],
-    systemTail,
+    systemTail:
+      systemTail === undefined
+        ? undefined
+        : { text: systemTail, toolRemovals: [] },
   };
 }
 
@@ -90,7 +93,11 @@ test("identical messages: nothing failing; the whole prompt turn is request-time
   assert.deepEqual(comparison, {
     tolerated: [],
     failing: [],
-    requestTime: { promptTurnBlocks: [REMINDER], systemText: undefined },
+    requestTime: {
+      promptTurnBlocks: [REMINDER],
+      systemText: undefined,
+      systemToolRemovals: [],
+    },
   });
 });
 
@@ -112,6 +119,7 @@ test("prefix rule: the trailing user is a block-prefix of the prompt turn; the s
   assert.deepEqual(comparison.requestTime, {
     promptTurnBlocks: [REMINDER],
     systemText: "# Environment",
+    systemToolRemovals: [],
   });
 });
 
@@ -292,7 +300,11 @@ test("external-state-text is attributed by provenance: the same text in another 
   assert.deepEqual(blank, {
     tolerated: [],
     failing: [],
-    requestTime: { promptTurnBlocks: [], systemText: undefined },
+    requestTime: {
+      promptTurnBlocks: [],
+      systemText: undefined,
+      systemToolRemovals: [],
+    },
   });
 });
 

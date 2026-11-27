@@ -243,6 +243,51 @@ Any other type → `$K("normalizeAttachmentForAPI",Error("Unknown attachment typ
 Not an attachment type in 2.1.280: `ide_selection` (only a creation-stage
 producer label @200,698,260; rendered type is `selected_lines_in_ide`).
 
+### 2.1.332 (read 2026-11-27)
+
+The renderer (`i6t`, entered from the replay wrapper @~346,196,000) now
+dispatches through a type-keyed table `Xws` (@346,168,060; consulted via
+`Object.hasOwn(Xws,e.type)` @346,199,748) before a residual `switch(e.type)`
+(@346,199,796). `case"already_read_file"` no longer hits it (its two hits are
+the loader's payload validator @342,120,749 and the TUI renderer
+@365,785,458).
+
+Empty table entries (`name:()=>[]`, anchor `already_read_file:()=>[]`
+@346,187,153): `withheld_memory`, `goals` (`(e)=>[]`), `project_doc_reads`,
+`message_pdf_reads`, `whole_texts_withdrawn`, `prompt_snapshot`,
+`prompt_render_point`, `thinking_stripped`, `advisor_stripped`,
+`thinking_drop`, `tool_results_cut`, `credential_org`, `tool_offer_record`,
+`deferred_tools_record`, `tool_host_result_lines`, `already_read_file`,
+`async_hook_response_batch`, `batching_reminder_sent`,
+`secondary_reminder_sent`, `progress_reminder_sent`, `prompt_as_file`,
+`command_permissions`, `edited_image_file`, `hook_cancelled`,
+`hook_error_during_execution`, `hook_non_blocking_error`,
+`hook_system_message`, `hook_permission_decision`, `hook_deferred_tool`,
+`goal_status`, `session_cron_carry`, `projects_thread_ask`,
+`structured_output`, `max_turns_reached`, `teammate_shutdown_batch`.
+
+Empty switch cases: `case"attention_budget":return[]` @346,208,390,
+`case"context_efficiency":return[]` @346,217,396. Conditional:
+`.renderedByBatchHead)return[]` @346,204,476; `repl_mcp_needs_auth` (no
+servers, or REPL gate off); `teammate_mailbox`/`team_context` (team gate off).
+
+Known-but-unhandled list (returns `undefined`, i.e. not a known type), anchor
+`"instruction_files_not_loaded"].includes(` @346,234,697: the 2.1.280 list
+plus `audio_transcript`, `instruction_files_not_loaded`. (A same-prefix list
+@342,123,357, `Ois`, is a loader-side set, not the renderer's.)
+
+Snapshot replay is skipped (`M_o` @346,190,347) for `poll_events`,
+`project_doc_reads`, `message_pdf_reads`: the CLI re-renders them even when a
+`rendered` snapshot exists, so the latter two reach the wire as nothing
+whatever their snapshot. `deferred_tools_delta` re-renders when the
+request's surfaced tool names differ from the snapshot's (gate `_ta`
+@346,197,565; renderer `case"deferred_tools_delta":{` @346,217,430).
+
+Message filter (`yu`, anchor `?.type==="tool_results_cut"||` @328,812,028)
+drops `thinking_drop`, `tool_results_cut`, `credential_org`,
+`tool_offer_record`, `prompt_snapshot`, `prompt_render_point`,
+`whole_texts_withdrawn`, `deferred_tools_record`.
+
 ## (d) Unresolved
 
 - `WS()`/`e$()`/`L5()` gates on `todo_reminder`/`task_reminder`: the grep

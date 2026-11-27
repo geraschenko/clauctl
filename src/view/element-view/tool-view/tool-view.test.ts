@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { homedir } from "node:os";
 import { stripAnsi } from "../../../core/generated/text.ts";
 import { ANSI_STYLE, PLAIN_STYLE } from "../../style/index.ts";
-import { abbreviatePath } from "./args.ts";
+import { headerPath } from "./args.ts";
 import { collapsedOutputSummary, resultOutcome } from "./shared-renderings.ts";
 import type {
   ResultParagraph,
@@ -130,17 +130,23 @@ function result(
   return { toolUseId: "t", content, isError, toolUseResult };
 }
 
-test("abbreviatePath: cwd-relative, ~-abbreviated, absolute", () => {
-  assert.equal(abbreviatePath("/repo/src/a.ts", "/repo"), "src/a.ts");
+test("headerPath: cwd-relative within two parent steps, else ~ under home, else absolute", () => {
+  const cwd = "/home/u/repo/sub";
+  assert.equal(headerPath("/home/u/repo/sub/src/a.ts", cwd), "src/a.ts");
+  assert.equal(headerPath("/home/u/repo/b.ts", cwd), "../b.ts");
+  assert.equal(headerPath("/home/u/notes.txt", cwd), "../../notes.txt");
+  assert.equal(headerPath("/home/x.txt", cwd), "/home/x.txt");
+  assert.equal(headerPath("/tmp/handoff.md", cwd), "/tmp/handoff.md");
+  assert.equal(headerPath(`${homedir()}/notes.txt`, "/a/b/c"), "~/notes.txt");
   assert.equal(
-    abbreviatePath(`${homedir()}/notes.txt`, "/repo"),
-    "~/notes.txt",
+    headerPath(`${homedir()}extra/notes.txt`, "/a/b/c"),
+    `${homedir()}extra/notes.txt`,
   );
-  assert.equal(abbreviatePath("/etc/hosts", "/repo"), "/etc/hosts");
-  assert.equal(abbreviatePath("/repo/src/a.ts", undefined), "/repo/src/a.ts");
-  // Relative paths display normalized (write-preview capture).
-  assert.equal(abbreviatePath("./lines.txt", "/repo"), "lines.txt");
-  assert.equal(abbreviatePath("./lines.txt", undefined), "lines.txt");
+  assert.equal(headerPath("/repo/src/a.ts", undefined), "/repo/src/a.ts");
+  // Relative paths resolve against the cwd (write-preview capture).
+  assert.equal(headerPath("./lines.txt", "/repo"), "lines.txt");
+  assert.equal(headerPath("../../../x.txt", "/a/b/c/d"), "/a/x.txt");
+  assert.equal(headerPath("./lines.txt", undefined), "lines.txt");
 });
 
 test("toolViewFor: known tools resolve, unknown/legacy tools take the default", () => {
@@ -442,17 +448,10 @@ const fruitWrite = {
   content: "apple\nbanana",
 };
 
-test("writeView: Wrote N lines summary with cwd-relative path", () => {
+test("writeView: Wrote N lines summary, without the header's file name", () => {
   assert.equal(
-    collapsedSummary(
-      writeView,
-      {},
-      result(fruitWrite),
-      context("Write", {
-        cwd: "/home/anton/.cache/clauctl-tui-parity/workdir/readonly-fold",
-      }),
-    ),
-    "Wrote 2 lines to ../../../../fruit.txt",
+    collapsedSummary(writeView, {}, result(fruitWrite), PLAIN),
+    "Wrote 2 lines",
   );
   assert.equal(
     collapsedSummary(
@@ -461,30 +460,17 @@ test("writeView: Wrote N lines summary with cwd-relative path", () => {
       result({ ...fruitWrite, content: "carrot" }),
       PLAIN,
     ),
-    "Wrote 1 line to /home/anton/fruit.txt",
+    "Wrote 1 line",
   );
-  // Trailing newline adds no line; relative filePath stays as recorded.
+  // A trailing newline adds no line.
   assert.equal(
     collapsedSummary(
       writeView,
       {},
-      result({
-        ...fruitWrite,
-        filePath: "fruit.txt",
-        content: "apple\nbanana\n",
-      }),
-      context("Write", { cwd: "/some/cwd" }),
+      result({ ...fruitWrite, content: "apple\nbanana\n" }),
+      PLAIN,
     ),
-    "Wrote 2 lines to fruit.txt",
-  );
-  assert.equal(
-    collapsedSummary(
-      writeView,
-      {},
-      result({ ...fruitWrite, filePath: "./fruit.txt" }),
-      context("Write", { cwd: "/some/cwd" }),
-    ),
-    "Wrote 2 lines to fruit.txt",
+    "Wrote 2 lines",
   );
   // Unexpected shapes fall back to the bare ⤷ summary, not a crash.
   assert.equal(collapsedSummary(writeView, {}, result(undefined), PLAIN), "");
@@ -502,7 +488,7 @@ test("writeView preview: line-numbered content preview", () => {
   // The preview is expanded only: collapsed is the outcome.
   assert.deepEqual(
     paragraphs(writeView, {}, result(fruitWrite), "collapsed", PLAIN),
-    [{ part: "result", lines: ["Wrote 2 lines to /home/anton/fruit.txt"] }],
+    [{ part: "result", lines: ["Wrote 2 lines"] }],
   );
   assert.equal(
     hangingBlock(writeView, {}, result(undefined), PLAIN),

@@ -32,7 +32,8 @@ export interface AgentRecord {
   /** Optional label set at spawn (`--tag`); non-unique, for grouping. */
   tag?: string;
 
-  /** Bucket-1 Options, serializable; mutated in place by the DECISION-5 merge. */
+  /** The persist-bucket Options (options.ts); each runtime control mutation is
+   *  merged in as applied (sdk-passthrough.ts, persistedOptionsAfter). */
   persistedOptions: PersistedOptions;
 
   /** Full history, dedup-on-reannounce. currentSessionId = last entry. */
@@ -41,7 +42,7 @@ export interface AgentRecord {
   daemonPid: number;
   /** child `claude` pid — best-effort, not on the Query surface; never depended on. */
   claudePid?: number;
-  /** claude_code_version from system/init; respawn-across-upgrade diagnostics (RISK-6). */
+  /** claude_code_version from system/init; diagnoses a respawn across a CLI upgrade. */
   claudeCodeVersion?: string;
 
   /** Live attached TUIs; daemon-owned, reset on startup and clean shutdown. */
@@ -96,7 +97,7 @@ export function agentSocketPath(agentDir: string): string {
 }
 
 /**
- * Transient spawn handoff: `spawn` writes the parsed bucket-1 options here and
+ * Transient spawn handoff: `spawn` writes the parsed persist-bucket options (options.ts) here and
  * the daemon folds them into the agent.json it writes (preserving "daemon is
  * the sole agent.json writer"), then removes the file. Its presence also
  * classifies daemon startup: agent.json present → revival (a present spawn
@@ -113,7 +114,8 @@ export interface SpawnOptions {
   /** Optional label set at spawn (`--tag`). */
   tag?: string;
   persistedOptions: PersistedOptions;
-  /** Initial-spawn session wrap (`--resume <session-id>`), bucket-4 exception. */
+  /** Initial-spawn session wrap (`--resume <session-id>`), an exception to the
+   *  respawn bucket (options.ts). */
   resume?: string;
 }
 

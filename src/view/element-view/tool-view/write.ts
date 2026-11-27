@@ -1,6 +1,8 @@
-// claude 2.1.280's Write rendering: success is "Wrote N lines to <path>"
-// (the path cwd-relative, unlike the ~-abbreviated header), with the written
-// content as a line-numbered preview hanging beneath it when expanded
+// claude 2.1.332's Write rendering, except that success is "Wrote N lines"
+// where claude's is "Wrote N lines to <path>": the header already names the
+// file (and links it), so repeating it is clutter (a decided divergence,
+// docs/derisk/tui-parity/diff-catalog-2.1.332.html, write-result-hyperlink).
+// The written content is a line-numbered preview hanging beneath it when expanded
 // (claude truncates its preview at 10 lines; expanded shows every line,
 // collapsed none); a collapsed error is a fixed message (the raw error text
 // is in the generic expanded form). Formats captured
@@ -9,29 +11,25 @@
 // Edit view's conventions.
 
 import { stringField } from "../../../core/generated/util.ts";
-import { normalize, relative, resolve } from "node:path";
 import type { FileWriteOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import type { WriteInput } from "./generated.ts";
-import { abbreviatePath } from "./args.ts";
+import { headerPath } from "./args.ts";
 import { defaultToolView } from "./default-tool-view.ts";
 import { renderOneLine, toolClause, withHeader } from "./shared-renderings.ts";
 import type { ToolBlock, ToolLayoutView, ToolPhrases } from "./tool-view.ts";
 
-/** The SDK's FileWriteOutput filePath/content, validated; undefined on any
- *  unexpected shape — the cast is Partial and the wire payload is
+/** The lines of the SDK's FileWriteOutput content, validated; undefined
+ *  on any unexpected shape — the cast is Partial and the wire payload is
  *  untrusted. */
-function writtenFile(
-  structured: unknown,
-): { filePath: string; lines: string[] } | undefined {
+function writtenLines(structured: unknown): string[] | undefined {
   const output = structured as Partial<FileWriteOutput> | null | undefined;
-  const filePath: unknown = output?.filePath;
   const content: unknown = output?.content;
-  if (typeof filePath !== "string" || typeof content !== "string") {
+  if (typeof content !== "string") {
     return undefined;
   }
   // claude counts newline-terminated lines: a trailing newline adds no
   // empty row ("…line 40\n" is "Wrote 40 lines", write-preview capture).
-  return { filePath, lines: content.replace(/\n$/, "").split("\n") };
+  return content.replace(/\n$/, "").split("\n");
 }
 
 export const writeView: ToolLayoutView<WriteInput> = {
@@ -42,7 +40,10 @@ export const writeView: ToolLayoutView<WriteInput> = {
     const header =
       filePath === undefined
         ? {}
-        : { arg: abbreviatePath(filePath, context.cwd) };
+        : {
+            arg: headerPath(filePath, context.cwd),
+            link: { kind: "file" as const, path: filePath },
+          };
     if (level === "one-line") {
       return renderOneLine(
         header,
@@ -58,34 +59,25 @@ export const writeView: ToolLayoutView<WriteInput> = {
         nextLevelShowsMore: true,
       };
     }
-    const written =
+    const lines =
       result === undefined || result.isError
         ? undefined
-        : writtenFile(result.toolUseResult);
-    if (written === undefined) {
+        : writtenLines(result.toolUseResult);
+    if (lines === undefined) {
       return withHeader(
         defaultToolView.render(args, level, context, result),
         header,
       );
     }
-    const count = written.lines.length;
-    // The CLI records filePath as the call gave it (absolute, "fruit.txt",
-    // "./lines.txt"); resolving against the cwd before relativizing
-    // reproduces claude's display for all three (readonly-fold and
-    // write-preview captures) — bare relative() would wrongly resolve a
-    // relative one against process.cwd().
-    const path =
-      context.cwd === undefined
-        ? normalize(written.filePath)
-        : relative(context.cwd, resolve(context.cwd, written.filePath));
-    const summary = `Wrote ${context.style.bold(String(count))} line${count === 1 ? "" : "s"} to ${path}`;
+    const count = lines.length;
+    const summary = `Wrote ${context.style.bold(String(count))} line${count === 1 ? "" : "s"}`;
     // Number field sized like claude's Edit numbering.
     const numberWidth = 1 + String(count).length;
     const outcome: ToolBlock = { text: summary, part: "result" };
     if (level === "collapsed") {
       return { level, header, body: [outcome], nextLevelShowsMore: true };
     }
-    const preview = written.lines.map((text, index) =>
+    const preview = lines.map((text, index) =>
       `${context.style.dim(String(index + 1).padStart(numberWidth))} ${text}`.trimEnd(),
     );
     return {
@@ -93,9 +85,6 @@ export const writeView: ToolLayoutView<WriteInput> = {
       header,
       body: [outcome, { text: preview.join("\n"), part: "resultHang" }],
     };
-  },
-  link(args) {
-    return stringField(args, "file_path");
   },
 };
 

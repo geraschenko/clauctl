@@ -15,7 +15,11 @@ import type {
  *  (`mcp__*`) stay visible: their activity is meaningful (or their effects
  *  unknowable). WebSearch is excluded despite being conceptually read-only:
  *  a network operation heavy enough that its activity stays visible in every
- *  presentation (claude keeps it visible too). ToolSearch stays despite
+ *  presentation (claude keeps it visible too). WebFetch folds although
+ *  claude keeps it visible (scripts/tui-parity/out/web-fetch.claude.txt):
+ *  a decided divergence, because it is logically read-only (claude's
+ *  main thread, given the web-fetch agent, has no WebFetch to show).
+ *  ToolSearch stays despite
  *  claude hiding its calls entirely — the fold clause is informative. Bash
  *  stays collapsed (a decided divergence from claude, which folds
  *  read-only-looking commands). Update on drift of the

@@ -10,6 +10,7 @@ import { stripAnsi } from "../../core/generated/text.ts";
 import { KEY } from "../../test-support/keys.ts";
 import { CLAUCTL_KEYBINDINGS } from "../keybindings.ts";
 import { feedbackDenial, type PermissionDialog } from "../permission-dialog.ts";
+import { DASHED_RULE } from "../permission-views.ts";
 import { PermissionPromptComponent } from "./permission-prompt.ts";
 
 setKeybindings(new KeybindingsManager(CLAUCTL_KEYBINDINGS, {}));
@@ -65,6 +66,47 @@ test("defaultToNo opens on the last row and ignores digits", () => {
   assert.equal(selectedLine, " ❯ 2. No");
 });
 
+test("the body sits at indent 1 between its rules, no blank lines around it; an empty line is blank", () => {
+  const lines = new PermissionPromptComponent(
+    dialog({ body: ["", "head", DASHED_RULE, "cd /tmp", DASHED_RULE] }),
+    1,
+    {
+      decide: () => {},
+      editText: NO_EDITOR,
+      editPlan: () => {},
+      interrupt: () => {},
+    },
+  )
+    .render(30)
+    .map(stripAnsi);
+  assert.deepEqual(lines.slice(0, 8), [
+    "─".repeat(30),
+    " Bash command",
+    "",
+    " head",
+    "╌".repeat(30),
+    " cd /tmp",
+    "╌".repeat(30),
+    " Do you want to proceed?",
+  ]);
+});
+
+test("a tool input that reads ╌ is text, not a rule", () => {
+  const lines = new PermissionPromptComponent(
+    dialog({ body: [DASHED_RULE, "╌", DASHED_RULE] }),
+    1,
+    {
+      decide: () => {},
+      editText: NO_EDITOR,
+      editPlan: () => {},
+      interrupt: () => {},
+    },
+  )
+    .render(30)
+    .map(stripAnsi);
+  assert.deepEqual(lines.slice(2, 5), ["╌".repeat(30), " ╌", "╌".repeat(30)]);
+});
+
 test("a body line's own newlines stay separate lines, each indented", () => {
   const lines = new PermissionPromptComponent(dialog(), 1, {
     decide: () => {},
@@ -74,11 +116,7 @@ test("a body line's own newlines stay separate lines, each indented", () => {
   })
     .render(40)
     .map(stripAnsi);
-  assert.deepEqual(lines.slice(3, 6), [
-    "   cd /tmp",
-    "   make",
-    "   make install",
-  ]);
+  assert.deepEqual(lines.slice(2, 5), [" cd /tmp", " make", " make install"]);
 });
 
 test("a long body line wraps within the width", () => {

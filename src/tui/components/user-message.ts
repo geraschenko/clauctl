@@ -1,12 +1,12 @@
 // Custom (formerly a verbatim port of pi coding-agent's user-message.ts;
 // taken out of scripts/update-ports.sh when it stopped tracking pi's
-// layout). Renders claude 2.1.280's user-prompt look —
+// layout). Renders claude 2.1.332's user-prompt look —
 //
 //   ❯ prompt text, word-wrapped,
 //     continuation lines indented 2
 //
 // inline markdown styled with its markers consumed (`code`, **bold**,
-// *italic*; block markdown stays verbatim), `❯ ` gutter in dark grey,
+// *italic*; block markdown stays verbatim), `❯ ` gutter in grey,
 // white text, all content cells on claude's background band; no leading
 // blank line (its placer adds the gap, spacing.ts). Colors/formats captured by
 // scripts/tui-parity/ (claude-derived: update against fresh captures on
@@ -47,7 +47,7 @@ export type PromptPartElement = UserTurnPartElement & {
 export const USER_GUTTER_WIDTH = 2;
 
 /** The prompt band's `❯ ` gutter. */
-const userGutter = (text: string): string => `\x1b[38;5;239m${text}\x1b[39m`;
+const userGutter = (text: string): string => `\x1b[38;5;246m${text}\x1b[39m`;
 /** Background band behind user-prompt content cells. */
 const userBg = (text: string): string => `\x1b[48;5;237m${text}\x1b[49m`;
 /** Puts already-styled content lines on the prompt band: `❯ ` gutter on the

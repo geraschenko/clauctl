@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TUI parity diff catalog — claude 2.1.332</title>
+<style>
+  body { background: #16161e; color: #d4d4d4; font-family: system-ui, sans-serif;
+         max-width: 1500px; margin: 0 auto; padding: 1rem 2rem 4rem; }
+  h1 { font-weight: 600; }
+  h2 { margin-top: 3rem; border-bottom: 1px solid #333; padding-bottom: .3rem; font-weight: 600; }
+  h3 { margin-top: 2.2rem; font-family: ui-monospace, monospace; font-weight: 600; }
+  p, li { line-height: 1.45; max-width: 75ch; }
+  table { border-collapse: collapse; margin: 1rem 0; }
+  th, td { border: 1px solid #333; padding: .3rem .7rem; text-align: left; font-size: .85rem; }
+  th { color: #aaa; font-weight: 600; }
+  .badge { display: inline-block; font-size: .75rem; font-family: ui-monospace, monospace;
+           padding: .1rem .5rem; border-radius: 999px; vertical-align: middle; margin-left: .6rem; }
+  .match { background: #1c3a1c; color: #7ec87e; }
+  .differ { background: #3a2c1c; color: #d8a860; }
+  .skip { background: #333; color: #999; }
+  .investigate { background: #1c2c3a; color: #6fb3d8; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; margin: .8rem 0; }
+  .pane { min-width: 0; }
+  .pane .label { font-size: .75rem; font-family: ui-monospace, monospace; color: #888;
+                 text-transform: uppercase; letter-spacing: .08em; margin-bottom: .25rem; }
+  pre { background: #0d0d12; border: 1px solid #2a2a35; border-radius: 6px; padding: .7rem .9rem;
+        overflow-x: auto; font-size: .78rem; line-height: 1.35; margin: 0;
+        font-family: ui-monospace, "Cascadia Code", Menlo, monospace; }
+  .src { color: #666; font-size: .72rem; font-family: ui-monospace, monospace; margin-top: .2rem; }
+  .note { color: #aaa; font-size: .9rem; }
+  .om { color: #666; font-style: italic; }
+  .dim { color: #8a8a8a; }
+</style>
+</head>
+<body>
+
+<h1>TUI parity diff catalog — claude 2.1.332</h1>
+<p>Rendering differences between native claude (v2.1.332, left) and the clauctl
+transcript renderer (right), from the <code>scripts/tui-parity/out/</code>
+regeneration of 2026-11-26 (<code>--recapture-claude</code>: 9 scenarios and
+3 session replays, 0/12 identical). Successor to
+<code>diff-catalog-2.1.280.html</code>. Every hunk not listed here is
+byte-identical to its 2.1.280 capture, so the triage recorded there stands.
+Permission dialogs were recaptured separately on 2026-11-27
+(<code>capture-dialogs.ts --recapture-claude</code>, 23 scenarios); their
+entries are prefixed <code>dialog-</code> and compare against
+<code>diff-catalog.md</code> Group F (claude 2.1.280). The 2.1.280
+<code>*.keys.*</code> captures were overwritten before they could be
+compared, so <code>dialog-amend-keys</code> may predate 2.1.332.
+Every entry is triaged.</p>
+
+<table>
+<tr><th>Entry</th><th>Status</th><th>Proposed triage</th><th>Scenarios</th></tr>
+<tr><td>prompt-gutter-color</td><td>new: <code>❯</code> gutter grey 239 → 246</td><td>match (implemented)</td><td>all</td></tr>
+<tr><td>write-result-hyperlink</td><td>new: the filename in "Wrote N lines to …" is an OSC 8 <code>file://</code> link</td><td>differ (decided 2026-11-27: clauctl's result line drops the filename)</td><td>tools, write-preview</td></tr>
+<tr><td>compaction-row-indent</td><td>clauctl-side change, not SDK drift</td><td>differ (decided 2026-11-27: intended)</td><td>slash-command</td></tr>
+<tr><td>compact-boundary-line</td><td>wording changed</td><td>differ (keep decision)</td><td>slash-command</td></tr>
+<tr><td>compact-command-result</td><td>claude now writes NBSP after <code>⎿</code></td><td>match (keep decision; invisible)</td><td>slash-command</td></tr>
+<tr><td>welcome-banner-compact</td><td>feet row and model label changed</td><td>differ (keep decision)</td><td>all</td></tr>
+<tr><td>code-fence-keep (highlight colour)</td><td>claude keyword colour 34 → 94</td><td>differ (keep decision; clauctl keeps its own theme)</td><td>markdown</td></tr>
+<tr><td>write-preview text colour</td><td>claude's preview lines are no longer white 231</td><td>keep write-success-preview decision</td><td>tools, write-preview</td></tr>
+<tr><td>input-footer</td><td>SGR runs coalesced; login-expiry warning gone (account state)</td><td>differ (keep decision; harness noise)</td><td>all</td></tr>
+<tr><td>dialog-body-frame</td><td>new: body framed by <code>╌</code> rules, indent 3 → 1, blank lines around the body gone</td><td>match (decided 2026-11-27; implemented)</td><td>bash-*, ask-rule, amend-*, webfetch, read-outside, mcp</td></tr>
+<tr><td>dialog-header-order</td><td>new: Bash description and WebFetch's "Claude wants to fetch…" move above the body</td><td>differ (keep dialog-bash-title and dialog-webfetch-title decisions)</td><td>bash-*, ask-rule, amend-*, webfetch</td></tr>
+<tr><td>dialog-ask-rule</td><td>rule line reworded, and it sits below the body frame</td><td>n/a (keep decision: not on the wire)</td><td>ask-rule</td></tr>
+<tr><td>dialog-mcp</td><td>title is now plain <code>Tool use</code>; 2.1.280's "· from the general-purpose agent" came from the model delegating to a background agent</td><td>differ (keep decision)</td><td>mcp</td></tr>
+<tr><td>dialog-amend-keys</td><td>claude shows an amendment as a new <code>❯ ok</code> prompt after the result; clauctl as <code>⤷ ok</code> under the tool plus "permission allowed"</td><td>differ (decided 2026-11-27: deliberate)</td><td>amend-yes</td></tr>
+<tr><td>webfetch-view</td><td>new scenario: <code>Fetch(url)</code> + <code>Received 577 bytes (200 OK)</code>; clauctl folds it into "used WebFetch 1 time" and had no view</td><td>view: match (implemented 2026-11-27); fold: differ (decided 2026-11-27)</td><td>web-fetch</td></tr>
+<tr><td>header-path-display</td><td>clauctl-side: Read/Write/Edit header paths cwd-relative within two <code>../</code> steps, else <code>~</code> under home, else absolute; claude: relative only inside the cwd, <code>~</code> under home</td><td>differ (decided 2026-11-27)</td><td>tools, edit, write-preview, readonly-fold</td></tr>
+<tr><td>webfetch-header-link</td><td>clauctl's header URL (and Read/Write/Edit's path) is an OSC 8 link; claude's header is plain</td><td>differ (Anton: header file names and URLs are links)</td><td>web-fetch, tools, edit</td></tr>
+</table>
+
+<h2>New in 2.1.332 — triaged</h2>
+
+<h3>compaction-row-indent <span class="badge differ">differ (decided)</span></h3>
+<p class="note">Not SDK drift: clauctl's compaction row gained a 2-space
+indent since the 2.1.280 capture (the elements-as-data change, ea57641).
+Claude's row has no indent. Anton (2026-11-27): the indent is
+intended.</p>
+<div class="pair">
+<div class="pane"><div class="label">clauctl 2.1.280 capture</div><pre>
+ context compacted (20k → 1.4k tokens, manual)
+</pre><div class="src">/tmp/tui-parity-out-2.1.280/slash-command.clauctl.txt</div></div>
+<div class="pane"><div class="label">clauctl now</div><pre>
+  context compacted (20k → 1.4k tokens, manual)
+</pre><div class="src">slash-command.clauctl.txt</div></div>
+</div>
+
+
+<h3>dialog-body-frame <span class="badge match">match (implemented)</span></h3>
+<p class="note">Claude now sets the dialog body (Bash command, WebFetch
+url/prompt, <code>Read(path)</code>, MCP arguments) between full-width
+<code>╌</code> rules, indents it 1 instead of 3, and drops the blank lines
+around it. Edit, Write and plan already looked like this in 2.1.280.
+Decided (Anton, 2026-11-27): follow claude, reversing Group F's
+dialog-blank-lines and dialog-body-indent (<code>diff-catalog.md</code>).
+Every clauctl permission view now frames its tool input in <code>╌</code>
+rules (<code>src/tui/permission-views.ts</code>), and the dialog adds no
+blank lines and indents the body 1
+(<code>src/tui/components/permission-prompt.ts</code>); the plan dialog
+keeps claude's blank lines after the title and after the frame. Header
+lines above the frame are clauctl's own where Group F decided so (Bash and
+WebFetch titles, MCP's <code>Name(arg)</code> line). Rules shortened
+here; they span the terminal. The clauctl side was recaptured on
+2026-11-27 after the change (<code>capture-dialogs.ts</code> without
+<code>--recapture-claude</code>): every framed body matches claude's
+<code>╌</code> frame and indent, including Write's dim, padded
+<code> 1 </code> line-number cell; what still differs is the decided
+header lines above the frame (dialog-header-order, dialog-mcp) and Edit's
+unnumbered replacement.</p>
+<div class="pair">
+<div class="pane"><div class="label">claude 2.1.332</div><pre>
+ Read file
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Read(/tmp/clauctl-tui-parity-outside/secret.txt)
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+</pre><div class="src">read-outside.dialog.claude.txt (2.1.280: blank line, body indented 2, blank line)</div></div>
+<div class="pane"><div class="label">clauctl</div><pre>
+ Read file
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Read(/tmp/clauctl-tui-parity-outside/secret.txt)
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+</pre><div class="src">read-outside.dialog.clauctl.txt</div></div>
+</div>
+<div class="pair">
+<div class="pane"><div class="label">claude 2.1.332</div><pre>
+ Tool use
+ probe — Greet Tool: (MCP)
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ name: "Anton"
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ About the probe — Greet Tool:
+ │ Greets a person by name
+
+ Do you want to proceed?
+</pre><div class="src">mcp.dialog.claude.txt (2.1.280: "Tool use · from the general-purpose agent", every body line indented 3 with blank lines between)</div></div>
+<div class="pane"><div class="label">clauctl</div><pre>
+ Greet
+ mcp__probe__greet({"name":"Anton"})
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ name: "Anton"
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+</pre><div class="src">mcp.dialog.clauctl.txt (before: blank line, both lines indented 3, blank line)</div></div>
+</div>
+
+<h3>write-result-hyperlink <span class="badge differ">differ (decided)</span></h3>
+<p class="note">Identical text; claude wraps the filename in
+<code>ESC]8;id=…;file:///…/notes.txt ESC\</code> … <code>ESC]8;;ESC\</code>,
+so terminals that support OSC 8 make it clickable. Decided (Anton,
+2026-11-27): clauctl names the file only in the header, where it is a link
+(webfetch-header-link), and not in the result: "having it in two places is
+clutter". The Write view's result line reads <code>Wrote N lines</code>
+(<code>src/view/element-view/tool-view/write.ts</code>). Read's
+(<code>Read N lines</code>) and Edit's (<code>Added N lines, removed M
+lines</code>) result lines never named the file. The clauctl pane is
+rendered offline from the captured session; <code>tools.clauctl.txt</code>
+predates the change.</p>
+<div class="pair">
+<div class="pane"><div class="label">claude (ansi)</div><pre>
+  ⎿  Wrote 1 line to <u>notes.txt</u>   <span class="dim">(OSC 8 → file:///home/anton/.cache/clauctl-tui-parity/workdir/tools/notes.txt)</span>
+</pre><div class="src">tools.claude.ansi</div></div>
+<div class="pane"><div class="label">clauctl</div><pre>
+▸ Write(notes.txt)
+  ⤷  Wrote 1 line
+</pre><div class="src">sessions/tools.jsonl, rendered offline (before: "Wrote 1 line to notes.txt")</div></div>
+</div>
+
+<h3>dialog-amend-keys <span class="badge differ">differ (deliberate)</span></h3>
+<p class="note">After Tab-amending "Yes" with <code>ok</code>, claude
+shows the amendment as an ordinary user prompt after the tool result;
+clauctl shows it as a <code>⤷</code> line under the tool, then the
+"permission allowed" banner (resolution-banner, a decided divergence of
+its own). Decided (Anton, 2026-11-27): differ deliberately. Claude sends
+the amendment as a text block beside the <code>tool_result</code> in the
+same user message (<code>docs/specs/permission-amend-allow.md</code>,
+Native behaviour; observed on 2.1.280). Re-probed on SDK 0.3.332 / claude
+2.1.332 (2026-11-27, answering shim): native still appends the amendment as
+a text block after the <code>tool_result</code> in the same user message,
+from the internal allow's accept feedback, but the CLI's schema for an SDK
+host's allow keeps only <code>updatedInput</code>,
+<code>updatedPermissions</code>, <code>toolUseID</code> and
+<code>decisionClassification</code>, so extra fields
+(<code>acceptFeedback</code>, <code>contentBlocks</code>,
+<code>message</code>, <code>feedback</code>) never reach a request. No hook
+output reproduces the block either (spec, IMPLEMENTATION IDEAS). The SDK
+still can't add that block, so clauctl hands the amendment to the CLI from its
+own PostToolUse/PostToolUseFailure hook as <code>additionalContext</code>
+(<code>PermissionBroker.feedbackHooks</code>,
+<code>src/core/protocol-server/permission-broker.ts</code>; pinned by
+<code>tests/sdk/amend-allow.test.ts</code>), and the model receives it as
+hook context after the tool result. Rendering it under the tool reflects
+what the model actually receives; the reason is recorded at
+<code>isAllowFeedback</code> (<code>src/view/element-view/hook-output-block.ts</code>)
+and in the spec's Transcript display.</p>
+<div class="pair">
+<div class="pane"><div class="label">claude 2.1.332</div><pre>
+● Bash(echo parity-ask-rule)
+  ⎿  parity-ask-rule
+
+❯ ok
+
+● I'm ready to help. What would you like to do next?
+</pre><div class="src">amend-yes.keys.claude.txt</div></div>
+<div class="pane"><div class="label">clauctl</div><pre>
+▸ Bash(Output the string parity-ask-rule)
+      echo parity-ask-rule
+  ⤷  parity-ask-rule
+  ⤷  ok
+
+ permission allowed
+</pre><div class="src">amend-yes.keys.clauctl.txt</div></div>
+</div>
+
+<h3>webfetch-view <span class="badge match">view: match (implemented)</span> <span class="badge differ">fold: differ (decided)</span></h3>
+<p class="note">The <code>web-fetch</code> scenario (added 2026-11-27)
+fetches https://example.com. Claude shows the call with its tool name
+<code>Fetch</code> and the bare URL, and summarises the result from the
+structured <code>bytes</code>, <code>code</code> and
+<code>codeText</code>, the size bold. clauctl had no WebFetch view (the
+generic one) and folded it as read-only; it now has
+<code>webFetchView</code> (<code>src/view/element-view/tool-view/webfetch.ts</code>),
+and WebFetch stays in <code>READ_ONLY_TOOLS</code> (decided, Anton
+2026-11-27: keep the fold), so by default the call still folds into the
+thinking line and the view shows one level up. What the
+capture can't show was read from the 2.1.332 binary's WebFetch renderer:
+verbose (clauctl: expanded) shows <code>url: "…", prompt: "…"</code> (and
+<code>offset: N</code>) in the parentheses and the processed page text
+under the summary; sizes are <code>N bytes</code> below 1024, then
+<code>KB</code>/<code>MB</code>/<code>GB</code> to one decimal with a
+trailing <code>.0</code> dropped. The remaining lines are the decided
+glyphs (<code>▸</code>, <code>⤷</code>) and ToolSearch's fold clause, as
+in <code>web-search</code>.</p>
+<div class="pair">
+<div class="pane"><div class="label">claude 2.1.332</div><pre>
+● Fetch(https://example.com)
+  ⎿  Received <b>577 bytes</b> (200 OK)
+</pre><div class="src">web-fetch.claude.txt</div></div>
+<div class="pane"><div class="label">clauctl (default, fold kept)</div><pre>
+  Thought for 173 tokens, used ToolSearch 1 time, used WebFetch 1 time
+</pre><div class="src">sessions/web-fetch.jsonl, rendered offline</div><div class="label">clauctl (WebFetch shown collapsed)</div><pre>
+  Thought for 173 tokens, used ToolSearch 1 time
+
+▸ Fetch(https://example.com)
+  ⤷  Received <b>577 bytes</b> (200 OK)
+</pre><div class="src">web-fetch.clauctl.txt (captured while WebFetch was briefly out of READ_ONLY_TOOLS)</div></div>
+</div>
+
+<h3>header-path-display <span class="badge differ">differ (decided)</span></h3>
+<p class="note">Not SDK drift. Anton (2026-11-27): a Read, Write or Edit
+header shows its path relative to the call's cwd when that takes at most
+two <code>../</code> steps, else with the home directory written
+<code>~</code>, else absolute; the link target is always the absolute
+path. Claude shows a path relative only inside the
+cwd, abbreviates one under the home directory to <code>~</code>, and is
+absolute otherwise. <code>headerPath</code>
+(<code>src/view/element-view/tool-view/args.ts</code>); the permission
+dialogs' generic <code>Name(arg)</code> line follows it through
+<code>callArg</code>.</p>
+<div class="pair">
+<div class="pane"><div class="label">before (cwd ~/git/geraschenko/clauctl)</div><pre>
+▸ Read(~/git/geraschenko/skills/docs/actor-pattern.md)
+▸ Read(~/notes.txt)
+▸ Write(/tmp/handoff.md)
+</pre></div>
+<div class="pane"><div class="label">after</div><pre>
+▸ Read(../skills/docs/actor-pattern.md)
+▸ Read(~/notes.txt)
+▸ Write(/tmp/handoff.md)
+</pre></div>
+</div>
+
+<h3>webfetch-header-link <span class="badge differ">differ (decided)</span></h3>
+<p class="note">Anton (2026-11-27): the file names and URLs in tool
+headers are links. Under a hyperlink-capable terminal, the header arg of
+Read, Write and Edit links to its file (<code>file://</code>), and
+WebFetch's to its http(s) URL, at one-line, collapsed and expanded (where
+WebFetch's whole <code>url: "…", prompt: "…"</code> arg is the link);
+claude links neither header. <code>callLines</code>
+(<code>src/view/element-view/tool-view/call-lines.ts</code>) wraps and cuts
+the plain text, then puts each line's share of the arg (a cut one with its
+<code>…</code>) in its own OSC 8 span to the same target, so the width
+math never sees escape bytes and a wrapped arg is one link on every line.
+It links only an absolute path (a <code>file://</code> URL needs one, and
+the schemas ask for one) or a parsed http(s) URL, and no arg with control
+bytes other than the newlines the wrap breaks at. Invisible in these
+captures (the harness tmux advertises no hyperlinks). The result line's
+file name is write-result-hyperlink.</p>
+<div class="pair">
+<div class="pane"><div class="label">before (collapsed, width 40)</div><pre>
+▸ Read(deeply/deeply/deeply/deeply/deepl
+      y/deeply/deeply/deeply/deeply/de…)
+</pre><div class="src">plain: the arg wrapped, so no link</div></div>
+<div class="pane"><div class="label">after</div><pre>
+▸ Read(<u>deeply/deeply/deeply/deeply/deepl</u>
+      <u>y/deeply/deeply/deeply/deeply/de…</u>)
+</pre><div class="src">each underlined run: <code>ESC]8;;file:///repo/deeply/…/file.ts ESC\</code> … <code>ESC]8;;ESC\</code> (tool-execution.test.ts)</div></div>
+</div>
+
+<h2>Changed, triage stands</h2>
+
+<h3>dialog-header-order <span class="badge differ">differ (keep decisions)</span></h3>
+<p class="note">Claude moved the Bash description and WebFetch's "Claude
+wants to fetch content from …" line from below the body to directly under
+the title. clauctl puts the description (Bash) and the url (WebFetch) in
+the title (dialog-bash-title, dialog-webfetch-title), which the move
+doesn't affect.</p>
+<div class="pair">
+<div class="pane"><div class="label">claude 2.1.332</div><pre>
+ Bash command
+ Fetch HTTP headers from example.com to check the status line
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ curl -sI https://example.com
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ This command requires approval
+</pre><div class="src">bash-plain.dialog.claude.txt (2.1.280: blank line, command and description indented 3, blank line)</div></div>
+<div class="pane"><div class="label">clauctl</div><pre>
+ Bash: Check HTTP status of example.com
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ curl -sI https://example.com
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+</pre><div class="src">bash-plain.dialog.ask.json, rendered offline (dialog-body-frame)</div></div>
+</div>
+
+<h3>dialog-ask-rule <span class="badge skip">n/a (keep decision)</span></h3>
+<p class="note">The rule line is reworded and no longer quoted with
+<code>│</code>; clauctl still can't show it, since
+<code>decisionReason</code> doesn't carry the rule.</p>
+<div class="pair">
+<div class="pane"><div class="label">claude 2.1.280</div><pre>
+ │ Permission rule Bash(echo parity-ask-rule) requires confirmation for this command.
+ /permissions to update rules
+</pre><div class="src">/tmp/wf-probe/dialogs-2.1.280/ask-rule.dialog.claude.txt</div></div>
+<div class="pane"><div class="label">claude 2.1.332</div><pre>
+ Rule Bash(echo parity-ask-rule) from user settings says to ask.
+ /permissions to update rules
+</pre><div class="src">ask-rule.dialog.claude.txt</div></div>
+</div>
+
+<h3>dialog-mcp title <span class="badge differ">differ (keep decision)</span></h3>
+<p class="note">The 2.1.280 title "Tool use · from the general-purpose
+agent" was the model's doing: it delegated the call to a background agent.
+In 2.1.332 the model called the tool itself and the title is plain
+<code>Tool use</code>. Group F's dialog-mcp decision stands.</p>
+
+<h3>prompt-gutter-color <span class="badge match">match (implemented)</span></h3>
+<p class="note">The <code>❯ </code> gutter is now 256-colour 246 (was 239).
+<code>src/tui/components/user-message.ts</code> follows; pinned by
+<code>src/tui/transcript/transcript.test.ts</code>. Band width unchanged
+(one column short of the terminal under a markdown theme).</p>
+
+<h3>compact-boundary-line <span class="badge differ">differ (keep decision)</span></h3>
+<div class="pair">
+<div class="pane"><div class="label">claude 2.1.332</div><pre>
+· Conversation compacted (ctrl+o for the summary)
+  Earlier messages are saved in ~/.cache/clauctl-tui-parity/config/projects/-home-anton--cache-clauc
+  tl-tui-parity-workdir-slash-command/&lt;uuid&gt;.jsonl
+</pre><div class="src">slash-command.claude.txt (2.1.280: "· Conversation compacted (ctrl+o for history)")</div></div>
+<div class="pane"><div class="label">clauctl</div><pre>
+  context compacted (20k → 1.4k tokens, manual)
+
+  This session is being continued from a previous conversation that ran out of context. The summary
+  below covers the earlier portion of the conversation.
+</pre><div class="src">slash-command.clauctl.txt</div></div>
+</div>
+
+<h3>compact-command-result <span class="badge match">match (keep decision)</span></h3>
+<p class="note">Claude now writes <code>⎿&nbsp; Compacted</code> (a
+no-break space after the two regular spaces); identical on screen.</p>
+
+<h3>welcome-banner-compact <span class="badge differ">differ (keep decision)</span></h3>
+<div class="pair">
+<div class="pane"><div class="label">claude 2.1.332</div><pre>
+ ▐▛███▛█   Claude Code v2.1.332
+▝▜██████▀  Opus 5.5 · Claude Max
+ ▝▝   ▝▝   ~/.cache/clauctl-tui-parity/workdir/subagent
+</pre><div class="src">subagent.claude.txt (2.1.280: "  ▝▝ ▝▝", "Opus 5.5 (1M context)")</div></div>
+<div class="pane"><div class="label">clauctl</div><pre>
+<span class="om">(absent)</span>
+</pre></div>
+</div>
+
+<h3>code-fence-keep, write-preview colour, input-footer <span class="badge differ">keep decisions</span></h3>
+<ul>
+<li>Claude's syntax-highlight keyword colour moved from SGR 34 to 94;
+clauctl highlights with its own theme, so the decided differ stands.</li>
+<li>Claude's Write preview lines dropped their explicit white (231) for the
+default foreground; text is unchanged.</li>
+<li>Footer: claude coalesces adjacent SGR runs (invisible); the login-expiry
+warning line is gone because the capturing account's state changed, not the
+CLI.</li>
+</ul>
+
+</body>
+</html>

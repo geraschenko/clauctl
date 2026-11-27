@@ -206,7 +206,10 @@ verbatim ports must copy from a git checkout of the pi repo (as
 
 ## Group F — permission dialogs (`capture-dialogs.ts`, claude 2.1.280, 2026-09-30)
 
-Side-by-side panes: diff-catalog.html, "Group F".
+Side-by-side panes: diff-catalog.html, "Group F". claude 2.1.332 changed
+the dialog body's frame; its triage (`dialog-body-frame` and the other
+`dialog-*` entries) is in diff-catalog-2.1.332.html and supersedes
+dialog-blank-lines and dialog-body-indent below.
 
 Captures: `scripts/tui-parity/out/<scenario>.dialog.{claude,clauctl}.txt`,
 ask payloads in `<scenario>.dialog.ask.json`. Transcript chrome above the
@@ -215,8 +218,8 @@ Groups B/E; only the dialog itself is catalogued here.
 
 | id                                        | claude                                                                                                                                         | clauctl                                                                                                           | proposed                                                                                                               |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| dialog-blank-lines                        | blank line after the title, after the body, and after the rows (before the hint)                                                               | none                                                                                                              | match (decided; done)                                                                                                  |
-| dialog-body-indent                        | body indented 3 (numbered Write/Edit content: 2 + right-aligned number)                                                                        | 1                                                                                                                 | match (decided; done)                                                                                                  |
+| dialog-blank-lines                        | blank line after the title, after the body, and after the rows (before the hint)                                                               | none                                                                                                              | superseded: 2.1.332 dropped them (diff-catalog-2.1.332.html, `dialog-body-frame`; matched)                             |
+| dialog-body-indent                        | body indented 3 (numbered Write/Edit content: 2 + right-aligned number)                                                                        | 1                                                                                                                 | superseded: 2.1.332 indents 1 inside `╌` rules (diff-catalog-2.1.332.html, `dialog-body-frame`; matched)               |
 | dialog-row-wrap                           | long row labels truncated with `…` at width (mcp) or wrapped under the label (edit/write)                                                      | wrapped under the label                                                                                           | differ (wrap is lossless)                                                                                              |
 | dialog-shift-tab                          | accept-edits label ends `for this session (shift+tab)` (edit, write)                                                                           | same                                                                                                              | match (key name hard-coded until config-compilation.md passes bindings in)                                             |
 | dialog-bash-plain                         | `Yes, and don’t ask again for: curl *` — claude's own prefix heuristic; the ask's suggestion is `addRules Bash "curl -sI https://example.com"` | `Yes, and don't ask again for curl -sI https://example.com in <cwd>` (wrapped)                                    | deferred (decided): keep `for <ruleContent> in <cwd>`; the prefix heuristic is claude-side                             |

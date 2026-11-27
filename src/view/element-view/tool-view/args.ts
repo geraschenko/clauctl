@@ -6,30 +6,41 @@
  */
 
 import { homedir } from "node:os";
-import { isAbsolute, normalize, resolve } from "node:path";
+import { normalize, relative, resolve, sep } from "node:path";
 import { oneLine, truncateText } from "../../../core/generated/text.ts";
 import { isRecord } from "../../../core/generated/util.ts";
 
-/** claude's header-path display: cwd-relative inside the cwd, ~-abbreviated
- *  under the home directory, absolute otherwise. Relative paths are
- *  displayed normalized ("./lines.txt" → "lines.txt", write-preview
- *  capture); resolving them against the cwd funnels them through the same
- *  rules. */
-export function abbreviatePath(path: string, cwd: string | undefined): string {
-  if (!isAbsolute(path)) {
-    if (cwd === undefined) {
-      return normalize(path);
-    }
-    path = resolve(cwd, path);
+/** Parent steps (`../`) a header path may take before it shows absolute. */
+const MAX_HEADER_PATH_PARENT_STEPS = 2;
+
+/** A file path as tool headers show it: relative to the cwd when that
+ *  takes at most two `../` steps (`src/a.ts`, `../../b.ts`), else `~/…`
+ *  under the home directory, else absolute. claude shows a path relative
+ *  only inside the cwd: a decided divergence (docs/derisk/tui-parity/
+ *  diff-catalog-2.1.332.html, header-path-display). A relative path
+ *  resolves against the cwd first, so `./lines.txt` shows as `lines.txt`
+ *  (write-preview capture); without a cwd a path shows as given,
+ *  normalized. */
+export function headerPath(path: string, cwd: string | undefined): string {
+  if (cwd === undefined) {
+    return normalize(path);
   }
-  if (cwd !== undefined && path.startsWith(`${cwd}/`)) {
-    return path.slice(cwd.length + 1);
+  const absolutePath = resolve(cwd, path);
+  const relativePath = relative(cwd, absolutePath);
+  const segments = relativePath.split(sep);
+  const firstNonParent = segments.findIndex((segment) => segment !== "..");
+  const parentSteps = firstNonParent === -1 ? segments.length : firstNonParent;
+  if (parentSteps > MAX_HEADER_PATH_PARENT_STEPS) {
+    return homeAbbreviated(absolutePath, homedir());
   }
-  const home = homedir();
-  if (path.startsWith(`${home}/`)) {
-    return `~${path.slice(home.length)}`;
-  }
-  return path;
+  return relativePath === "" ? "." : relativePath;
+}
+
+/** `absolutePath` with a leading home directory written `~`. */
+function homeAbbreviated(absolutePath: string, home: string): string {
+  return absolutePath === home || absolutePath.startsWith(`${home}${sep}`)
+    ? `~${absolutePath.slice(home.length)}`
+    : absolutePath;
 }
 
 /** Argument keys that identify a call of a tool without a view, in display
