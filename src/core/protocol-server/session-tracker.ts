@@ -7,7 +7,7 @@
  * property, hence protocol-server/ rather than session/.
  */
 
-import type { UUID } from "node:crypto";
+import type { EntryId } from "../ids.ts";
 import { expectsSdkTwin } from "../agent-state/index.ts";
 import type {
   AgentEvent,
@@ -35,12 +35,12 @@ export class SessionTracker {
   /** Canonical uuids in file order (insertion order) with what serving
    *  needs of each. */
   private readonly entryIndex = new Map<
-    UUID,
+    EntryId,
     { range: ByteRange; twinExpectation: TwinExpectation }
   >();
   /** Entries the builders have not consumed yet: a raw node deferred
    *  behind an absent anchor keeps its entry until placed. */
-  private readonly byUuid = new Map<UUID, SessionEntry>();
+  private readonly byEntryId = new Map<EntryId, SessionEntry>();
   private readonly sessionTree: SessionTreeBuilder;
   private readonly contextTreeBuilder: ContextTreeBuilder;
   /** Index into sessionTree.nodes of the next node to prune the entry of. */
@@ -51,7 +51,7 @@ export class SessionTracker {
     this.sessionTree = new SessionTreeBuilder(onInvalid);
     this.contextTreeBuilder = new ContextTreeBuilder(
       this.sessionTree,
-      this.byUuid,
+      this.byEntryId,
     );
   }
 
@@ -73,10 +73,10 @@ export class SessionTracker {
     const twinExpectation = expectsSdkTwin(entry);
     this.entryIndex.set(entry.uuid, {
       range,
-      twinExpectation: twinExpectation,
+      twinExpectation,
     });
     const awaitingBefore = this.sessionTree.awaitingAnchors;
-    this.byUuid.set(entry.uuid, entry);
+    this.byEntryId.set(entry.uuid, entry);
     this.sessionTree.push(entry);
     this.contextTreeBuilder.push();
     this.pruneConsumed();
@@ -108,7 +108,7 @@ export class SessionTracker {
     return {
       kind: "sessionEntry",
       entry,
-      twinExpectation: twinExpectation,
+      twinExpectation,
       leaf,
       ...(lastAssistant !== undefined && { lastAssistant }),
       awaitingAnchors: this.sessionTree.awaitingAnchors,
@@ -122,41 +122,41 @@ export class SessionTracker {
     for (; this.consumed < nodes.length; this.consumed++) {
       const ref = parseTreeNodeRef(nodes[this.consumed]!);
       if (ref.viaBoundary === undefined) {
-        this.byUuid.delete(ref.uuid);
+        this.byEntryId.delete(ref.entryId);
       }
     }
   }
 
   /** Canonical uuids after `since` in file order (throws when the cursor
    *  is unknown). */
-  uuidsAfter(since: UUID | undefined): readonly UUID[] {
+  entryIdsAfter(since: EntryId | undefined): readonly EntryId[] {
     if (since === undefined) {
       return [...this.entryIndex.keys()];
     }
     if (!this.entryIndex.has(since)) {
       throw new Error(`${this.filePath}: unknown entry uuid ${since}`);
     }
-    const uuids: UUID[] = [];
+    const entryIds: EntryId[] = [];
     let after = false;
-    for (const uuid of this.entryIndex.keys()) {
+    for (const entryId of this.entryIndex.keys()) {
       if (after) {
-        uuids.push(uuid);
-      } else if (uuid === since) {
+        entryIds.push(entryId);
+      } else if (entryId === since) {
         after = true;
       }
     }
-    return uuids;
+    return entryIds;
   }
 
   /** Complete entries for these uuids via readEntriesAt over their
    *  ranges, requested order; throws on an unknown uuid. */
-  payloads(uuids: readonly UUID[]): SessionEntry[] {
+  payloads(entryIds: readonly EntryId[]): SessionEntry[] {
     return readEntriesAt(
       this.filePath,
-      uuids.map((uuid) => {
-        const indexed = this.entryIndex.get(uuid);
+      entryIds.map((entryId) => {
+        const indexed = this.entryIndex.get(entryId);
         if (indexed === undefined) {
-          throw new Error(`${this.filePath}: unknown entry uuid ${uuid}`);
+          throw new Error(`${this.filePath}: unknown entry uuid ${entryId}`);
         }
         return indexed.range;
       }),
@@ -172,7 +172,7 @@ export class SessionTracker {
    *  dedup site's existence/class check and set-context validation's
    *  existence check; entries themselves are read by range. */
   get index(): ReadonlyMap<
-    UUID,
+    EntryId,
     { range: ByteRange; twinExpectation: TwinExpectation }
   > {
     return this.entryIndex;
@@ -190,6 +190,6 @@ export class SessionTracker {
    *  anchor); zero whenever nothing is deferred — the memory criterion's
    *  observable. */
   get residentEntries(): number {
-    return this.byUuid.size;
+    return this.byEntryId.size;
   }
 }

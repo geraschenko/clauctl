@@ -1,3 +1,4 @@
+import { entryIdN, sessionIdN, testEntryId } from "../core/id-fixtures.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -43,7 +44,11 @@ function uuid(): string {
 // The renderers only inspect the fields they read, so minimal stubs suffice
 // (same convention as agent-state.test.ts).
 function entry(fields: Record<string, unknown>): SessionEntry {
-  return { uuid: uuid(), sessionId: "s1", ...fields } as SessionEntry;
+  return {
+    uuid: testEntryId(uuid()),
+    sessionId: sessionIdN(1),
+    ...fields,
+  } as SessionEntry;
 }
 
 function user(content: unknown): SessionEntry {
@@ -655,7 +660,10 @@ function formatRecords(records: readonly unknown[]): string {
 
 const pendingReadRecord = {
   type: "assistant",
-  uuid: "a1",
+  uuid: entryIdN(1),
+  session_id: sessionIdN(1),
+  parent_tool_use_id: null,
+  parent_agent_id: null,
   message: {
     content: [toolUse("r1", "Read", { file_path: "a.ts" })],
     stop_reason: "tool_use",
@@ -665,10 +673,14 @@ const pendingReadRecord = {
 test("a record that prints nothing waits behind a pending call", () => {
   const output = formatRecords([
     pendingReadRecord,
-    { type: "stream_event", uuid: "s1", event: { type: "message_stop" } },
+    {
+      type: "stream_event",
+      uuid: entryIdN(2),
+      event: { type: "message_stop" },
+    },
     {
       type: "user",
-      uuid: "u1",
+      uuid: entryIdN(3),
       message: {
         role: "user",
         content: [{ type: "tool_result", tool_use_id: "r1", content: "ok" }],
@@ -683,7 +695,7 @@ test("a result record flushes a pending call with its pending clause", () => {
   assert.equal(formatter.push(pendingReadRecord as MessageRecord), "");
   const output = formatter.push({
     type: "result",
-    uuid: "r",
+    uuid: entryIdN(4),
     subtype: "error_during_execution",
     num_turns: 1,
     duration_ms: 1000,

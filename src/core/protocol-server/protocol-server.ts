@@ -22,7 +22,7 @@ export interface ProtocolConnection {
 
 /**
  * JSONL server speaking the clauctl protocol on socket; hello on connect. Requests get responses; a
- * subscribed connection additionally receives pushed AgentEventRecord lines
+ * subscribed connection additionally receives pushed `{ event: AgentEvent }` lines
  * (written by the EventHub sink the subscribe handler attaches). Sinks are
  * fire-and-forget socket writes: a slow subscriber buffers in its socket,
  * never blocks the daemon or other clients.

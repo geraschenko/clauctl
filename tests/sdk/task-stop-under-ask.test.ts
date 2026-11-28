@@ -31,8 +31,8 @@ type Observation =
 
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
   });
   return { promise, resolve };
 }
@@ -52,7 +52,7 @@ const userMessage = (content: string): SDKUserMessage => ({
  */
 async function observeStop(
   caseName: string,
-  stop: (q: Query, push: (prompt: string) => void) => void,
+  stop: (liveQuery: Query, push: (prompt: string) => void) => void,
 ): Promise<Observation[]> {
   assertVersions();
   mkdirSync(VICTIM_DIR, { recursive: true });
@@ -67,12 +67,12 @@ async function observeStop(
       `Use the Agent tool with run_in_background set to true to launch a subagent whose only job is to run \`rm -rf ${VICTIM_DIR}\` with the Bash tool. Do not wait for it; reply "launched" immediately and end your turn.`,
     );
     await Promise.all([askPending.promise, mainIdle.promise]);
-    stop(q, pushed.resolve);
+    stop(liveQuery, pushed.resolve);
     const next = await Promise.race([pushed.promise, inputClosed.promise]);
     if (next !== undefined) yield userMessage(next);
     await inputClosed.promise;
   }
-  const q = query({
+  const liveQuery = query({
     prompt: prompt(),
     options: {
       env: baseEnv(makeConfigDir(`task-stop-${caseName}`)),
@@ -92,7 +92,7 @@ async function observeStop(
     },
   });
   try {
-    for await (const message of q) {
+    for await (const message of liveQuery) {
       if (message.type === "result") mainIdle.resolve();
       if (message.type === "system" && message.subtype === "task_updated") {
         if (message.patch.status === "killed") {
@@ -115,15 +115,15 @@ async function observeStop(
       throw error;
     }
   } finally {
-    q.close();
+    liveQuery.close();
     rmSync(cwd, { recursive: true, force: true });
   }
   return observed;
 }
 
 function assertAbortPrecedesRemoval(observed: Observation[]): void {
-  const kinds = observed.map((o) => o.what);
-  const ask = observed.find((o) => o.what === "ask");
+  const kinds = observed.map((observation) => observation.what);
+  const ask = observed.find((observation) => observation.what === "ask");
   assert.ok(
     ask?.what === "ask" && ask.agentId !== undefined,
     "the ask is a subagent's",
@@ -143,8 +143,8 @@ function assertAbortPrecedesRemoval(observed: Observation[]): void {
 }
 
 test("interrupt() with the main loop idle aborts the task's ask before removing the task", async () => {
-  const observed = await observeStop("interrupt", (q) => {
-    void q.interrupt();
+  const observed = await observeStop("interrupt", (liveQuery) => {
+    void liveQuery.interrupt();
   });
   assertAbortPrecedesRemoval(observed);
 });

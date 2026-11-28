@@ -7,7 +7,7 @@
  * keeps everything that is not transcript content: pending/status/queue
  * areas and autocomplete side effects.
  *
- * Each uuid's visible content renders once (`renderedUuids`), whichever
+ * Each uuid's visible content renders once (`renderedNodeIds`), whichever
  * side delivers it first — the query stream's frame or the session file's
  * entry; the loser still does its non-content work (a `user` frame resolves
  * tool results, an `assistant` frame takes its block out of the stream it
@@ -16,7 +16,7 @@
  * not belong to the message arriving. A stream renders a whole response's
  * partials; the CLI files each content block as its own `assistant`
  * message, which renders as its own item ahead of the stream and leaves
- * the partial (`MessageStreams`); `message_stop` drops the stream. `itemsByUuid` lets a resolved entry re-render its frame's
+ * the partial (`MessageStreams`); `message_stop` drops the stream. `itemsByNodeId` lets a resolved entry re-render its frame's
  * item in place (`replaceItem`).
  *
  * The transcript is two item lists, resolved then pending: see
@@ -35,8 +35,8 @@
  * a session load rebuilding per append would be quadratic, hence `batch`.
  */
 
+import { asEntryId, type NodeId } from "../../core/ids.ts";
 import type { PresentationPolicy } from "../../view/presentation-policy/index.ts";
-import type { UUID } from "node:crypto";
 import { type Component, Container } from "@earendil-works/pi-tui";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { SessionEntry } from "../../core/session/file.ts";
@@ -53,21 +53,31 @@ import {
   entryApiMessage,
   isAssistantElement,
   type Element,
+  type NoticeElement,
+  sdkMessageNotices,
   type ToolElement,
+  TranscriptElements,
   type UserTurnPartElement,
+  withoutBlankText,
 } from "../../view/element/index.ts";
+import {
+  type PendingAtSeedResolvedNode,
+  resolvedNodeEntry,
+  type SubscriptionResolvedNode,
+} from "../../core/resolution-buffer/index.ts";
+import { suppressNoResponse } from "./suppress-no-response.ts";
 import type {
   ElementKind,
   ExpansionLevel,
 } from "../../view/element-view/index.ts";
-import { queuedCommandSourceUuid } from "../../core/session/file.ts";
+import { queuedCommandSourceEntryId } from "../../core/session/file.ts";
 import { timestampMs } from "../../core/session/record-time.ts";
+import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import { bannerComponent, type Banner } from "./banner.ts";
 import { spacedComponent } from "../components/spacing.ts";
 import { keyHint } from "../keybindings.ts";
 import { type MessageStream, MessageStreams } from "./message-streams.ts";
-import { systemBanner } from "./system-banner.ts";
-import { TranscriptElements } from "./transcript-elements.ts";
+import { FrameElements } from "./frame-elements.ts";
 import {
   type AssistantFrame,
   messageAssistantFrame,
@@ -91,12 +101,24 @@ import {
 /** The fields `placeElements` keys and stamps by, from a frame or an
  *  entry. */
 interface PlacedMessage {
-  readonly uuid: UUID | undefined;
+  readonly nodeId: NodeId | undefined;
   readonly parentToolUseId: string | null;
   readonly timestampMs: number | undefined;
   /** An assistant message's API message id, which owns its stream
    *  (`MessageStreams.finalizeBlock`); undefined for any other message. */
   readonly messageId: string | undefined;
+}
+
+/** A resolved entry recorded by `Transcript.pushEntry`, with what the
+ *  transcript draws for it. */
+interface PushedEntry {
+  readonly entry: SessionEntry;
+  /** `NodeElements.notices`. */
+  readonly notices: readonly NoticeElement[];
+  /** The entry's elements that the transcript draws. A "No response
+   *  requested." message and blank text are left out, as they are from a
+   *  frame. */
+  readonly elements: readonly Element[];
 }
 
 export class Transcript {
@@ -107,11 +129,16 @@ export class Transcript {
   /** Frames and entries as element data, and what that data needs from
    *  outside one frame: the cwd and each entry's timestamp, for thinking
    *  seconds. It knows nothing of components. */
-  private readonly transcriptElements = new TranscriptElements();
+  private readonly frameElements = new FrameElements();
+  /** The resolved part's elements: each entry's, with the notices between
+   *  them. */
+  private transcriptElements = new TranscriptElements((toolCallId) =>
+    this.callOf(toolCallId),
+  );
   /** The API messages still streaming, each folding its events into the
    *  component of its item until `message_stop`. */
   private readonly messageStreams = new MessageStreams((streamingMessage) =>
-    this.transcriptElements.streamElements(streamingMessage),
+    this.frameElements.streamElements(streamingMessage),
   );
   /** Every assistant component, for the toggles' `levelOf`. */
   private readonly assistantComponents: AssistantMessageComponent[] = [];
@@ -119,12 +146,15 @@ export class Transcript {
    *  attached under its command, or a hook output under its tool. A
    *  prompt's entry keys the run's last member; a steer's attachment keys
    *  its `source_uuid`. */
-  private readonly renderedUuids = new Set<UUID>();
+  private readonly renderedNodeIds = new Set<NodeId>();
   /** Replacement lookup for `replaceItem` and the parent lookup of a
    *  command-output entry (`parentUserTurnItem`), whose command may have
    *  resolved long before — hence a map over both parts, kept for the
    *  conversation's lifetime. */
-  private readonly itemsByUuid = new Map<UUID, AssistantItem | UserTurnItem>();
+  private readonly itemsByNodeId = new Map<
+    NodeId,
+    AssistantItem | UserTurnItem
+  >();
   private transcriptToggles: TranscriptToggles = {
     toolsExpanded: false,
     showThinking: false,
@@ -132,7 +162,7 @@ export class Transcript {
   };
   /** The last boundary frame's anchor, until the next top-level user
    *  frame (see file comment). */
-  private expectedSummaryUuid: UUID | undefined;
+  private expectedSummaryNodeId: NodeId | undefined;
   /** Set inside `batch`: changes skip their rebuild, `batch` does one. */
   private rebuildDeferred = false;
 
@@ -170,8 +200,8 @@ export class Transcript {
   }
 
   /** Run `changes` with one rebuild at the end instead of one per change:
-   *  a rebuild walks every item, so a history replay rebuilding per append
-   *  is quadratic. The container's children are stale until
+   *  a rebuild walks every item, so rendering a display path with a rebuild
+   *  per append is quadratic. The container's children are stale until
    *  `changes` returns. */
   batch(changes: () => void): void {
     this.rebuildDeferred = true;
@@ -184,7 +214,8 @@ export class Transcript {
   }
 
   /** `append` with the part its keyed items join: the pending part for a
-   *  query message, the resolved part for an entry's (`appendEntry`). */
+   *  query message, the resolved part for an entry's (`resolve`,
+   *  `appendResolvedEntry`). */
   private appendMessage(message: SDKMessage, part: ItemPart): void {
     switch (message.type) {
       case "stream_event":
@@ -194,7 +225,7 @@ export class Transcript {
         const frame = messageAssistantFrame(message);
         // Its thinking counts from the previous stamp, so its elements
         // come before its own stamp (`placeElements`).
-        const elements = this.transcriptElements.pendingFrameElements(
+        const elements = this.frameElements.pendingFrameElements(
           message.message,
           frame,
         );
@@ -206,16 +237,14 @@ export class Transcript {
         break;
       case "conversation_reset":
         this.reset();
+        this.addNotices(sdkMessageNotices(message), undefined);
         break;
       case "system":
         this.appendSystem(message, part);
         break;
-      case "result": {
-        if (message.is_error) {
-          this.addBanner({ text: `turn failed: ${message.subtype}` });
-        }
+      case "result":
+        this.addNotices(sdkMessageNotices(message), asEntryId(message.uuid));
         break;
-      }
       // Bookkeeping that carries no transcript content; user-facing text
       // arrives as one of the messages handled above.
       case "tool_progress":
@@ -273,28 +302,28 @@ export class Transcript {
   ): void {
     const ownStream = this.messageStreams.finalizeBlock(frame);
     const isTopLevel = frame.parentToolUseId === null;
-    if (isTopLevel && this.renderedUuids.has(frame.uuid)) {
+    if (isTopLevel && this.renderedNodeIds.has(frame.nodeId)) {
       return; // the entry rendered this message
     }
     // A top-level item is keyed by the message; a stream's item never is.
-    const uuid = isTopLevel ? frame.uuid : undefined;
+    const nodeId = isTopLevel ? frame.nodeId : undefined;
     const item = this.attachAssistant(
       this.newAssistantComponent(elements),
       frame.parentToolUseId,
-      uuid,
+      nodeId,
       part,
       ownStream,
     );
     if (isTopLevel) {
-      this.renderedUuids.add(frame.uuid);
-      this.itemsByUuid.set(frame.uuid, item);
+      this.renderedNodeIds.add(frame.nodeId);
+      this.itemsByNodeId.set(frame.nodeId, item);
     }
     for (const element of elements) {
       if (element.kind === "tool") {
         this.attachToolCall(
           element,
           frame.parentToolUseId,
-          uuid,
+          nodeId,
           part,
           ownStream,
         );
@@ -306,12 +335,12 @@ export class Transcript {
   private attachToolCall(
     toolElement: ToolElement,
     parentToolUseId: string | null,
-    uuid: UUID | undefined,
+    nodeId: NodeId | undefined,
     part: ItemPart,
     stream: MessageStream | undefined,
   ): void {
     const tool = new ToolExecutionComponent(toolElement, this.levelOf);
-    const item: ToolItem = { kind: "tool", uuid, component: tool };
+    const item: ToolItem = { kind: "tool", nodeId, component: tool };
     this.transcriptItems.insert(item, parentToolUseId, part, stream?.item);
   }
 
@@ -322,13 +351,13 @@ export class Transcript {
     part: ItemPart,
   ): void {
     const frame = messageUserFrame(message, this.callOf);
-    const expectedSummaryUuid = this.expectedSummaryUuid;
+    const expectedSummaryNodeId = this.expectedSummaryNodeId;
     if (frame.parentToolUseId !== null) {
       this.appendUser(frame, part);
       return;
     }
-    this.expectedSummaryUuid = undefined;
-    if (frame.uuid !== undefined && frame.uuid === expectedSummaryUuid) {
+    this.expectedSummaryNodeId = undefined;
+    if (frame.nodeId !== undefined && frame.nodeId === expectedSummaryNodeId) {
       // The summary's user message carries its text as a plain string.
       const text = message.message.content;
       this.placeElements(
@@ -363,11 +392,13 @@ export class Transcript {
     this.transcriptItems.clear();
     this.messageStreams.clear();
     this.assistantComponents.length = 0;
-    this.renderedUuids.clear();
-    this.itemsByUuid.clear();
-    this.expectedSummaryUuid = undefined;
-    this.transcriptElements.clear();
-    this.addBanner({ text: "conversation reset" });
+    this.renderedNodeIds.clear();
+    this.itemsByNodeId.clear();
+    this.expectedSummaryNodeId = undefined;
+    this.frameElements.clear();
+    this.transcriptElements = new TranscriptElements((toolCallId) =>
+      this.callOf(toolCallId),
+    );
   }
 
   private appendSystem(
@@ -379,7 +410,7 @@ export class Transcript {
     // Other subtypes (session_state_changed, hook and task lifecycle, …)
     // are operational chatter with no transcript content.
     const placedMessage: PlacedMessage = {
-      uuid: message.uuid,
+      nodeId: asEntryId(message.uuid),
       parentToolUseId: null,
       timestampMs: undefined,
       messageId: undefined,
@@ -401,9 +432,10 @@ export class Transcript {
         undefined,
       );
     } else if (message.subtype === "compact_boundary") {
-      const anchorUuid =
-        message.compact_metadata.preserved_messages?.anchor_uuid;
-      this.expectedSummaryUuid =
+      const anchorUuid = asEntryId(
+        message.compact_metadata.preserved_messages?.anchor_uuid,
+      );
+      this.expectedSummaryNodeId =
         anchorUuid === message.uuid ? undefined : anchorUuid;
       this.placeElements(
         placedMessage,
@@ -419,10 +451,7 @@ export class Transcript {
         undefined,
       );
     } else {
-      const banner = systemBanner(message);
-      if (banner !== undefined) {
-        this.addBanner(banner);
-      }
+      this.addNotices(sdkMessageNotices(message), asEntryId(message.uuid));
     }
   }
 
@@ -436,7 +465,7 @@ export class Transcript {
    * - toolResult: onto its tool item; with none, its own item;
    * - hookOutput: onto its call's tool item; with none, its own item;
    * - every other kind: its own `ElementItem`.
-   * The uuid check (`renderedUuids`) is made once, before placing, and
+   * The uuid check (`renderedNodeIds`) is made once, before placing, and
    * gates only what would appear twice: new items and attached output.
    * Results onto known tools always apply (an entry carries results its
    * frame lacked). The uuid is claimed when anything is added or
@@ -449,11 +478,12 @@ export class Transcript {
     part: ItemPart,
     outputTarget: UserTurnItem | undefined,
   ): void {
-    const { uuid, parentToolUseId, messageId } = placedMessage;
+    const { nodeId, parentToolUseId, messageId } = placedMessage;
     const isTopLevel = parentToolUseId === null;
-    const isFirstArrival = uuid === undefined || !this.renderedUuids.has(uuid);
+    const isFirstArrival =
+      nodeId === undefined || !this.renderedNodeIds.has(nodeId);
     // A top-level item is keyed by the message; a nested one never is.
-    const itemUuid = isTopLevel ? uuid : undefined;
+    const itemNodeId = isTopLevel ? nodeId : undefined;
     const assistantElements: AssistantElement[] = [];
     const partElements: UserTurnPartElement[] = [];
     const ownElements: Element[] = [];
@@ -499,19 +529,20 @@ export class Transcript {
         case "compactSummary":
         case "other":
         case "control":
+        case "notice":
           ownElements.push(element);
           break;
       }
     }
     if (isTopLevel) {
-      this.transcriptElements.stamp(placedMessage.timestampMs);
+      this.frameElements.stamp(placedMessage.timestampMs);
     }
     // An assistant message goes to appendAssistant even with no elements
     // left (all suppressed): its block must still leave its stream.
-    if (uuid !== undefined && messageId !== undefined) {
+    if (nodeId !== undefined && messageId !== undefined) {
       this.appendAssistant(
         {
-          uuid,
+          nodeId,
           parentToolUseId,
           timestampMs: placedMessage.timestampMs,
           messageId,
@@ -522,20 +553,20 @@ export class Transcript {
     }
     if (isFirstArrival) {
       isClaimed =
-        this.placeUserTurn(partElements, itemUuid, part, outputTarget) ||
+        this.placeUserTurn(partElements, itemNodeId, part, outputTarget) ||
         isClaimed;
       for (const element of ownElements) {
         const item: ElementItem = {
           kind: "element",
-          uuid: itemUuid,
+          nodeId: itemNodeId,
           component: new ElementComponent(element, this.levelOf),
         };
         this.transcriptItems.insert(item, parentToolUseId, part);
         isClaimed = true;
       }
     }
-    if (isClaimed && uuid !== undefined) {
-      this.renderedUuids.add(uuid);
+    if (isClaimed && nodeId !== undefined) {
+      this.renderedNodeIds.add(nodeId);
     }
     this.rebuild();
   }
@@ -545,7 +576,7 @@ export class Transcript {
    *  them, else stand alone. False when it placed nothing. */
   private placeUserTurn(
     partElements: readonly UserTurnPartElement[],
-    uuid: UUID | undefined,
+    nodeId: NodeId | undefined,
     part: ItemPart,
     outputTarget: UserTurnItem | undefined,
   ): boolean {
@@ -563,12 +594,12 @@ export class Transcript {
     }
     const item: UserTurnItem = {
       kind: "userTurn",
-      uuid,
+      nodeId,
       component: new UserTurnComponent(partElements, this.levelOf),
     };
     this.transcriptItems.insert(item, null, part);
-    if (uuid !== undefined) {
-      this.itemsByUuid.set(uuid, item);
+    if (nodeId !== undefined) {
+      this.itemsByNodeId.set(nodeId, item);
     }
     return true;
   }
@@ -580,32 +611,93 @@ export class Transcript {
     const parent =
       entry.parentUuid === undefined || entry.parentUuid === null
         ? undefined
-        : this.itemsByUuid.get(entry.parentUuid);
+        : this.itemsByNodeId.get(entry.parentUuid);
     return parent?.kind === "userTurn" ? parent : undefined;
   }
 
   /** A tool item's call, for elements built outside a tool. */
-  private readonly callOf = (toolCallId: string) =>
+  private readonly callOf = (toolCallId: string): ToolCall | undefined =>
     this.transcriptItems.tool(toolCallId)?.call;
 
   /**
-   * Render one session entry as `append` renders its query message, through
-   * `placeElements`: a hook output under the tool it names, a command's
-   * output under the command its `parentUuid` names; a steered prompt's
-   * `queued_command` attachment is keyed by the prompt's own uuid
-   * (`queuedCommandSourceUuid`, kept by tests/sdk/
-   * stream-classification.test.ts). File-side: the items land in the
-   * resolved part, so the caller delivers an entry only once its uuid
-   * resolved (`resolve`, the history rebuild).
+   * Render one resolved session entry as `append` renders its query
+   * message, through `placeElements`: a hook output under the tool it
+   * names, a command's output under the command its `parentUuid` names; a
+   * steered prompt's `queued_command` attachment is keyed by the prompt's
+   * own uuid (`queuedCommandSourceEntryId`, kept by tests/sdk/
+   * stream-classification.test.ts). The entry never pended here: its items
+   * go to the end of the resolved part.
    */
-  appendEntry(entry: SessionEntry): void {
-    this.transcriptElements.trackEntry(entry);
-    if (!transcriptShows(entry)) {
+  appendResolvedEntry(entry: SessionEntry): void {
+    const pushedEntry = this.pushEntry(entry);
+    this.placeNotices(pushedEntry.notices, entry.uuid, undefined);
+    if (transcriptShows(entry)) {
+      this.placeEntryElements(pushedEntry);
+    }
+  }
+
+  /** Records a resolved entry and returns what the transcript draws for
+   *  it. Every resolved entry passes through, shown or not: thinking
+   *  seconds, the cwd and the model and permission-mode notices read them
+   *  all, in order. */
+  private pushEntry(entry: SessionEntry): PushedEntry {
+    this.frameElements.trackEntry(entry);
+    const { notices, entryElements } = this.transcriptElements.pushEntry(entry);
+    return {
+      entry,
+      notices,
+      elements: entryElements.every(isAssistantElement)
+        ? withoutBlankText(suppressNoResponse(entryElements))
+        : entryElements,
+    };
+  }
+
+  /** An entry's notices (`NodeElements.notices`), into the resolved part before `beforeItem`, the first item of that
+   *  entry; at the end without one. Keyed by the entry's uuid: an unkeyed
+   *  item would join the pending part while anything pends. */
+  private placeNotices(
+    notices: readonly NoticeElement[],
+    entryId: NodeId | undefined,
+    beforeItem: TranscriptItem | undefined,
+  ): void {
+    for (const notice of notices) {
+      const item: ElementItem = {
+        kind: "element",
+        nodeId: entryId,
+        component: new ElementComponent(notice, this.levelOf),
+      };
+      this.transcriptItems.insert(item, null, "resolved", beforeItem);
+    }
+    if (notices.length > 0) {
+      this.rebuild();
+    }
+  }
+
+  /** An event's notices, drawn when it arrives and keyed by `nodeId`, so
+   *  the event's resolution moves them and a replay draws them once. */
+  addNotices(
+    notices: readonly NoticeElement[],
+    nodeId: NodeId | undefined,
+  ): void {
+    if (notices.length === 0) {
       return;
     }
-    const elements = this.transcriptElements.entryElements(entry, this.callOf);
+    this.placeElements(
+      {
+        nodeId,
+        parentToolUseId: null,
+        timestampMs: undefined,
+        messageId: undefined,
+      },
+      notices,
+      "pending",
+      undefined,
+    );
+  }
+
+  private placeEntryElements({ entry, elements }: PushedEntry): void {
     const placedMessage: PlacedMessage = {
-      uuid: queuedCommandSourceUuid(entry) ?? entry.uuid,
+      nodeId: queuedCommandSourceEntryId(entry) ?? entry.uuid,
       parentToolUseId: null,
       timestampMs: timestampMs(entry.timestamp),
       messageId:
@@ -620,36 +712,72 @@ export class Transcript {
   }
 
   /**
-   * The merge resolved `uuid`. The pending prefix through the last item
-   * keyed `uuid` (its run; `ItemKey.uuid`), plus the unkeyed items after
-   * it up to the next keyed item or open stream, joins the resolved part.
-   * `entry` then re-renders the item whose content may differ between
-   * frame and entry — the assistant item, or the user turn a dequeue echo
-   * rendered ahead of the file (`replaceItem`; a tool item's call and
-   * result are the same on both sides); with no such item it runs through
-   * `appendEntry`, which renders what the frame did not and applies the
-   * entry's tool results.
+   * The merge resolved a node after the seed. The pending prefix through
+   * the node's last item, plus the unkeyed items after it up to the next
+   * keyed item or open stream, joins the resolved part. A node without an
+   * entry keeps what its events drew at arrival. A node with an entry
+   * (`resolvedNodeEntry`) is redrawn from it:
+   * - The entry's notices (`NodeElements.notices`) go before the node's
+   *   first item and replace the notice its frame drew at arrival.
+   * - The item whose content may differ between frame and entry is
+   *   re-rendered (`replaceItem`): the assistant item, or the user turn a
+   *   dequeue echo rendered ahead of the file. A tool item's call and
+   *   result are the same on both sides.
+   * - With no such item, the entry runs through `placeEntryElements`, which
+   *   renders what the frame did not and applies the entry's tool results.
    */
-  resolve(uuid: UUID, entry: SessionEntry | undefined): void {
-    this.transcriptItems.resolveThrough(uuid);
+  resolve(
+    // This is what you called StepResolvedNode elsewhere. Should resolution-buffer define this type as "LiveResolvedNode" or something?
+    resolvedNode: PendingAtSeedResolvedNode | SubscriptionResolvedNode,
+  ): void {
+    const nodeId = resolvedNode.id;
+    // Items drawn under one node share its key and are contiguous: an
+    // assistant item with its tool items, or several notices.
+    const firstNodeItem = this.transcriptItems
+      .topLevelItems()
+      .find((candidate) => candidate.nodeId === nodeId);
+    this.transcriptItems.resolveThrough(nodeId);
+    const entry = resolvedNodeEntry(resolvedNode);
     if (entry !== undefined) {
-      this.transcriptElements.trackEntry(entry);
+      this.redrawFromEntry(nodeId, firstNodeItem, this.pushEntry(entry));
     }
-    if (entry !== undefined && transcriptShows(entry)) {
-      // Branch on an item keyed `uuid`, not on `renderedUuids`: a user
-      // frame's entry still carries the tool results only the file has.
-      const item = this.itemsByUuid.get(uuid);
-      if (item === undefined) {
-        this.appendEntry(entry);
-      } else {
-        this.replaceItem(item, entry);
-      }
+    // The move shifted the boundary between the parts.
+    if (firstNodeItem !== undefined) {
+      this.rebuild();
     }
-    // No rebuild for the move alone: the container is the concatenation
-    // of the two parts, which the move leaves unchanged.
   }
 
-  /** Re-render `item`, the frame's rendering of `entry`'s uuid, from the
+  /** Redraws the node `nodeId` from its resolved entry (see `resolve`).
+   *  `firstNodeItem` is the first item the node drew at arrival. */
+  private redrawFromEntry(
+    nodeId: NodeId,
+    firstNodeItem: TranscriptItem | undefined,
+    pushedEntry: PushedEntry,
+  ): void {
+    // Branch on an item keyed `nodeId`, not on `renderedNodeIds`: a user
+    // frame's entry still carries the tool results only the file has.
+    const item = this.itemsByNodeId.get(nodeId);
+    this.placeNotices(pushedEntry.notices, nodeId, firstNodeItem);
+    // A `system` frame and its entry share a uuid (`entryNotices`), and a
+    // frame that gives a notice gives nothing else (`sdkMessageNotices`).
+    // So a notice as the node's first item is the frame's only item, and
+    // the entry's notices replace it.
+    if (
+      firstNodeItem?.kind === "element" &&
+      firstNodeItem.component.element.kind === "notice"
+    ) {
+      this.transcriptItems.remove(firstNodeItem);
+    }
+    if (transcriptShows(pushedEntry.entry)) {
+      if (item === undefined) {
+        this.placeEntryElements(pushedEntry);
+      } else {
+        this.replaceItem(item, pushedEntry);
+      }
+    }
+  }
+
+  /** Re-render `item`, the frame's rendering of the entry's uuid, from the
    *  entry: what the file records can differ from what the stream carried.
    *  An entry that is a command's output moves under its command
    *  (`moveOutputUnderCommand`), whatever item the frame rendered. Else a
@@ -660,10 +788,9 @@ export class Transcript {
    *  go onto their tools. */
   private replaceItem(
     item: AssistantItem | UserTurnItem,
-    entry: SessionEntry,
+    { entry, elements }: PushedEntry,
   ): void {
-    const elements = this.transcriptElements.entryElements(entry, this.callOf);
-    this.transcriptElements.stamp(timestampMs(entry.timestamp));
+    this.frameElements.stamp(timestampMs(entry.timestamp));
     const partElements = elements.filter(
       (element) => element.kind === "userTurnPart",
     );
@@ -707,6 +834,7 @@ export class Transcript {
         case "compactSummary":
         case "other":
         case "control":
+        case "notice":
           break;
       }
     }
@@ -752,8 +880,8 @@ export class Transcript {
         break;
     }
     this.transcriptItems.remove(item);
-    if (item.uuid !== undefined) {
-      this.itemsByUuid.delete(item.uuid);
+    if (item.nodeId !== undefined) {
+      this.itemsByNodeId.delete(item.nodeId);
     }
   }
 
@@ -766,9 +894,9 @@ export class Transcript {
   }
 
   /** cwd for header path abbreviation; InteractiveMode feeds it from
-   *  AgentState.cwd, appendEntry from entry.cwd. */
+   *  AgentState.cwd, an entry from its `cwd`. */
   setCwd(cwd: string | undefined): void {
-    this.transcriptElements.setCwd(cwd);
+    this.frameElements.setCwd(cwd);
   }
 
   setToolsExpanded(expanded: boolean): void {
@@ -826,19 +954,19 @@ export class Transcript {
   }
 
   /** A notice in transcript order (also the caller's banner surface, so
-   *  banners survive rebuilds). Keyed by `uuid` when the banner renders an
-   *  event, so `resolve(uuid)` moves it; unkeyed it resolves with whatever
+   *  banners survive rebuilds). Keyed by `nodeId` when the banner renders an
+   *  event, so resolving the event's node moves it; unkeyed it resolves with whatever
    *  precedes it. */
-  addBanner(banner: Banner, uuid?: UUID): void {
-    this.addPlain(spacedComponent(bannerComponent(banner)), uuid, "pending");
+  addBanner(banner: Banner, nodeId?: NodeId): void {
+    this.addPlain(spacedComponent(bannerComponent(banner)), nodeId, "pending");
   }
 
   private addPlain(
     component: Component,
-    uuid: UUID | undefined,
+    nodeId: NodeId | undefined,
     part: ItemPart,
   ): void {
-    this.addItem({ kind: "plain", uuid, component }, part);
+    this.addItem({ kind: "plain", nodeId, component }, part);
   }
 
   private addItem(item: TranscriptItem, part: ItemPart): void {
@@ -859,11 +987,11 @@ export class Transcript {
   private attachAssistant(
     component: AssistantMessageComponent,
     parentToolUseId: string | null,
-    uuid: UUID | undefined,
+    nodeId: NodeId | undefined,
     part: ItemPart,
     stream: MessageStream | undefined,
   ): AssistantItem {
-    const item: AssistantItem = { kind: "assistant", uuid, component };
+    const item: AssistantItem = { kind: "assistant", nodeId, component };
     this.transcriptItems.insert(item, parentToolUseId, part, stream?.item);
     this.rebuild();
     return item;

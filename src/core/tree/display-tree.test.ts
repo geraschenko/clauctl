@@ -3,16 +3,29 @@
  * (success criteria 2 and 3, and the worked examples).
  */
 
+import {
+  newEntryId,
+  newSessionId,
+  type EntryId,
+  type SessionId,
+} from "../ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID, type UUID } from "node:crypto";
 import { test } from "node:test";
-import { entriesByUuid, type SessionEntry } from "../session/file.ts";
+import { entriesById, type SessionEntry } from "../session/file.ts";
 import { buildTree } from "./build-tree.ts";
 import { toContextTree } from "./context-tree.ts";
 import { toDisplayTree, type DisplayTree } from "./display-tree.ts";
 import type { OnInvalid } from "./build-tree.ts";
+import {
+  assistantEntry,
+  boundaryEntry,
+  callEntry,
+  resultEntry,
+  summaryEntry,
+  userEntry,
+} from "./chained-entry-fixtures.ts";
 
-const uuid = (): UUID => randomUUID();
+const entryId = (): EntryId => newEntryId();
 
 const failOnInvalid = (message: string): never => {
   throw new Error(`unexpected onInvalid: ${message}`);
@@ -24,103 +37,28 @@ function displayTreeOf(
   onInvalid: OnInvalid = failOnInvalid,
 ): DisplayTree {
   const fullTree = buildTree(entries, onInvalid);
-  const byUuid = entriesByUuid(entries);
-  return toDisplayTree(fullTree, toContextTree(fullTree, byUuid), byUuid);
-}
-
-// --- entry builders --------------------------------------------------------
-
-function userEntry(
-  parentUuid: UUID | null,
-  sessionId: UUID,
-): SessionEntry & { uuid: UUID } {
-  return {
-    uuid: uuid(),
-    parentUuid,
-    type: "user",
-    sessionId,
-    message: { role: "user", content: "hi" },
-  };
-}
-
-function assistantEntry(
-  parentUuid: UUID | null,
-  sessionId: UUID,
-): SessionEntry & { uuid: UUID } {
-  return {
-    uuid: uuid(),
-    parentUuid,
-    type: "assistant",
-    sessionId,
-    // A unique API message id per entry: distinct turns never share one in
-    // real files, and a shared id means parallel-group linearization.
-    message: {
-      role: "assistant",
-      id: `msg_${randomUUID().slice(0, 8)}`,
-      content: [],
-    },
-  };
-}
-
-function boundaryEntry(params: {
-  sessionId: UUID;
-  uuids: UUID[];
-  anchor: "own" | UUID;
-  logicalParentUuid?: UUID;
-}): SessionEntry & { uuid: UUID } {
-  const boundaryUuid = uuid();
-  return {
-    uuid: boundaryUuid,
-    parentUuid: null,
-    logicalParentUuid: params.logicalParentUuid ?? null,
-    type: "system",
-    subtype: "compact_boundary",
-    sessionId: params.sessionId,
-    compactMetadata: {
-      trigger: "manual",
-      preservedMessages: {
-        anchorUuid: params.anchor === "own" ? boundaryUuid : params.anchor,
-        uuids: params.uuids,
-        allUuids: params.uuids,
-      },
-    },
-  };
-}
-
-function summaryEntry(
-  boundaryUuid: UUID,
-  sessionId: UUID,
-  presetUuid?: UUID,
-): SessionEntry & { uuid: UUID } {
-  return {
-    uuid: presetUuid ?? uuid(),
-    parentUuid: boundaryUuid,
-    type: "user",
-    sessionId,
-    message: { role: "user", content: "summary text" },
-    isCompactSummary: true,
-    isVisibleInTranscriptOnly: true,
-  };
+  const byEntryId = entriesById(entries);
+  return toDisplayTree(fullTree, toContextTree(fullTree, byEntryId), byEntryId);
 }
 
 // --- session-tree.md's concrete examples --------------------------------------------
 
 test("up_to compaction of a linear conversation renders linearly (criterion 2)", () => {
-  const sid = uuid();
-  const e1 = userEntry(null, sid);
-  const e2 = assistantEntry(e1.uuid, sid);
-  const e3 = userEntry(e2.uuid, sid);
-  const e4 = assistantEntry(e3.uuid, sid);
-  const summaryUuid = uuid();
-  const b = boundaryEntry({
-    sessionId: sid,
+  const sessionId = newSessionId();
+  const e1 = userEntry(null, sessionId);
+  const e2 = assistantEntry(e1.uuid, sessionId);
+  const e3 = userEntry(e2.uuid, sessionId);
+  const e4 = assistantEntry(e3.uuid, sessionId);
+  const summaryEntryId = entryId();
+  const boundary = boundaryEntry({
+    sessionId,
     uuids: [e3.uuid, e4.uuid],
-    anchor: summaryUuid,
+    anchor: summaryEntryId,
     logicalParentUuid: e4.uuid,
   });
-  const s = summaryEntry(b.uuid, sid, summaryUuid);
-  const e5 = userEntry(e4.uuid, sid);
-  const entries = [e1, e2, e3, e4, b, s, e5];
+  const summary = summaryEntry(boundary.uuid, sessionId, summaryEntryId);
+  const e5 = userEntry(e4.uuid, sessionId);
+  const entries = [e1, e2, e3, e4, boundary, summary, e5];
   const display = displayTreeOf(entries);
   // One straight line: 1→2→3→4→B→S→5; the relinked rows are hidden.
   assert.deepEqual(
@@ -130,49 +68,52 @@ test("up_to compaction of a linear conversation renders linearly (criterion 2)",
       [e2.uuid, e1.uuid],
       [e3.uuid, e2.uuid],
       [e4.uuid, e3.uuid],
-      [b.uuid, e4.uuid],
-      [summaryUuid, b.uuid],
-      [e5.uuid, summaryUuid],
+      [boundary.uuid, e4.uuid],
+      [summaryEntryId, boundary.uuid],
+      [e5.uuid, summaryEntryId],
     ],
   );
   // The hidden relinked rows display as the summary row.
   for (const hiddenUuid of [e3.uuid, e4.uuid]) {
     assert.deepEqual(
-      display.nearestVisibleNode({ uuid: hiddenUuid, viaBoundary: b.uuid }),
-      { uuid: summaryUuid },
+      display.nearestVisibleNode({
+        entryId: hiddenUuid,
+        viaBoundary: boundary.uuid,
+      }),
+      { entryId: summaryEntryId },
     );
   }
   // A visible ref displays as itself.
-  assert.deepEqual(display.nearestVisibleNode({ uuid: e5.uuid }), {
-    uuid: e5.uuid,
+  assert.deepEqual(display.nearestVisibleNode({ entryId: e5.uuid }), {
+    entryId: e5.uuid,
   });
 });
 
 test("stacked compactions render as one straight line (criterion 2)", () => {
-  const sid = uuid();
-  const e1 = userEntry(null, sid);
-  const e2 = assistantEntry(e1.uuid, sid);
-  const e3 = userEntry(e2.uuid, sid);
-  const e4 = assistantEntry(e3.uuid, sid);
-  const s1Uuid = uuid();
+  const sessionId = newSessionId();
+  const e1 = userEntry(null, sessionId);
+  const e2 = assistantEntry(e1.uuid, sessionId);
+  const e3 = userEntry(e2.uuid, sessionId);
+  const e4 = assistantEntry(e3.uuid, sessionId);
+  const s1EntryId = entryId();
   const b1 = boundaryEntry({
-    sessionId: sid,
+    sessionId,
     uuids: [e3.uuid, e4.uuid],
-    anchor: s1Uuid,
+    anchor: s1EntryId,
     logicalParentUuid: e4.uuid,
   });
-  const s1 = summaryEntry(b1.uuid, sid, s1Uuid);
-  const e5 = userEntry(e4.uuid, sid);
-  const e6 = assistantEntry(e5.uuid, sid);
-  const s2Uuid = uuid();
+  const s1 = summaryEntry(b1.uuid, sessionId, s1EntryId);
+  const e5 = userEntry(e4.uuid, sessionId);
+  const e6 = assistantEntry(e5.uuid, sessionId);
+  const s2EntryId = entryId();
   const b2 = boundaryEntry({
-    sessionId: sid,
+    sessionId,
     uuids: [e5.uuid, e6.uuid],
-    anchor: s2Uuid,
+    anchor: s2EntryId,
     logicalParentUuid: e6.uuid,
   });
-  const s2 = summaryEntry(b2.uuid, sid, s2Uuid);
-  const e7 = userEntry(e6.uuid, sid);
+  const s2 = summaryEntry(b2.uuid, sessionId, s2EntryId);
+  const e7 = userEntry(e6.uuid, sessionId);
   const entries = [e1, e2, e3, e4, b1, s1, e5, e6, b2, s2, e7];
   const display = displayTreeOf(entries);
   assert.deepEqual(
@@ -183,75 +124,75 @@ test("stacked compactions render as one straight line (criterion 2)", () => {
       [e3.uuid, e2.uuid],
       [e4.uuid, e3.uuid],
       [b1.uuid, e4.uuid],
-      [s1Uuid, b1.uuid],
-      [e5.uuid, s1Uuid],
+      [s1EntryId, b1.uuid],
+      [e5.uuid, s1EntryId],
       [e6.uuid, e5.uuid],
       [b2.uuid, e6.uuid],
-      [s2Uuid, b2.uuid],
-      [e7.uuid, s2Uuid],
+      [s2EntryId, b2.uuid],
+      [e7.uuid, s2EntryId],
     ],
   );
   // Each boundary's hidden block displays as its own summary row.
-  for (const [hiddenUuid, boundaryUuid, rowUuid] of [
-    [e3.uuid, b1.uuid, s1Uuid],
-    [e4.uuid, b1.uuid, s1Uuid],
-    [e5.uuid, b2.uuid, s2Uuid],
-    [e6.uuid, b2.uuid, s2Uuid],
+  for (const [hiddenUuid, boundaryUuid, rowEntryId] of [
+    [e3.uuid, b1.uuid, s1EntryId],
+    [e4.uuid, b1.uuid, s1EntryId],
+    [e5.uuid, b2.uuid, s2EntryId],
+    [e6.uuid, b2.uuid, s2EntryId],
   ] as const) {
     assert.deepEqual(
       display.nearestVisibleNode({
-        uuid: hiddenUuid,
+        entryId: hiddenUuid,
         viaBoundary: boundaryUuid,
       }),
-      { uuid: rowUuid },
+      { entryId: rowEntryId },
     );
   }
 });
 
 test("from-shape rewind with summary and a new turn: the summary forks off the rewind target, no boundary row", () => {
-  const sid = uuid();
-  const e1 = userEntry(null, sid);
-  const e2 = assistantEntry(e1.uuid, sid);
-  const e3 = userEntry(e2.uuid, sid);
-  const e4 = assistantEntry(e3.uuid, sid);
-  const x = boundaryEntry({
-    sessionId: sid,
+  const sessionId = newSessionId();
+  const e1 = userEntry(null, sessionId);
+  const e2 = assistantEntry(e1.uuid, sessionId);
+  const e3 = userEntry(e2.uuid, sessionId);
+  const e4 = assistantEntry(e3.uuid, sessionId);
+  const fromBoundary = boundaryEntry({
+    sessionId,
     uuids: [e1.uuid, e2.uuid],
     anchor: "own",
     logicalParentUuid: e2.uuid,
   });
-  const t = summaryEntry(x.uuid, sid);
-  const e5 = userEntry(t.uuid, sid);
-  const entries = [e1, e2, e3, e4, x, t, e5];
+  const fromSummary = summaryEntry(fromBoundary.uuid, sessionId);
+  const e5 = userEntry(fromSummary.uuid, sessionId);
+  const entries = [e1, e2, e3, e4, fromBoundary, fromSummary, e5];
   const display = displayTreeOf(entries);
   const { parentMap } = display;
-  // [1,2] reproduces raw 2's context: X has no row (its anchor is itself,
-  // so it is not an up_to summary boundary); T, under the hidden block in
+  // [1,2] reproduces raw 2's context: `fromBoundary` has no row (its anchor is itself,
+  // so it is not an up_to summary boundary); `fromSummary`, under the hidden block in
   // the full tree, displays under the branch point.
-  assert.equal(parentMap.has(x.uuid), false);
-  assert.deepEqual(display.nearestVisibleNode({ uuid: x.uuid }), {
-    uuid: e2.uuid,
+  assert.equal(parentMap.has(fromBoundary.uuid), false);
+  assert.deepEqual(display.nearestVisibleNode({ entryId: fromBoundary.uuid }), {
+    entryId: e2.uuid,
   });
-  assert.equal(parentMap.get(t.uuid), e2.uuid);
-  assert.equal(parentMap.get(e5.uuid), t.uuid);
+  assert.equal(parentMap.get(fromSummary.uuid), e2.uuid);
+  assert.equal(parentMap.get(e5.uuid), fromSummary.uuid);
   // The abandoned branch stays visible.
   assert.equal(parentMap.get(e3.uuid), e2.uuid);
   assert.equal(parentMap.get(e4.uuid), e3.uuid);
 });
 
 test("boundary rewind with no summary and no new turn is invisible (criterion 3)", () => {
-  const sid = uuid();
-  const e1 = userEntry(null, sid);
-  const e2 = assistantEntry(e1.uuid, sid);
-  const e3 = userEntry(e2.uuid, sid);
-  const e4 = assistantEntry(e3.uuid, sid);
-  const x = boundaryEntry({
-    sessionId: sid,
+  const sessionId = newSessionId();
+  const e1 = userEntry(null, sessionId);
+  const e2 = assistantEntry(e1.uuid, sessionId);
+  const e3 = userEntry(e2.uuid, sessionId);
+  const e4 = assistantEntry(e3.uuid, sessionId);
+  const fromBoundary = boundaryEntry({
+    sessionId,
     uuids: [e1.uuid, e2.uuid],
     anchor: "own",
     logicalParentUuid: e2.uuid,
   });
-  const entries = [e1, e2, e3, e4, x];
+  const entries = [e1, e2, e3, e4, fromBoundary];
   const display = displayTreeOf(entries);
   // Indistinguishable from a plain tail rewind: 1 → 2 → 3 → 4, no X row.
   assert.deepEqual(
@@ -265,31 +206,37 @@ test("boundary rewind with no summary and no new turn is invisible (criterion 3)
   );
   // The leaf ref 2@X displays as visible row 2 for the marker.
   assert.deepEqual(
-    display.nearestVisibleNode({ uuid: e2.uuid, viaBoundary: x.uuid }),
-    { uuid: e2.uuid },
+    display.nearestVisibleNode({
+      entryId: e2.uuid,
+      viaBoundary: fromBoundary.uuid,
+    }),
+    { entryId: e2.uuid },
   );
   assert.deepEqual(
-    display.nearestVisibleNode({ uuid: e1.uuid, viaBoundary: x.uuid }),
-    { uuid: e2.uuid },
+    display.nearestVisibleNode({
+      entryId: e1.uuid,
+      viaBoundary: fromBoundary.uuid,
+    }),
+    { entryId: e2.uuid },
   );
-  assert.deepEqual(display.nearestVisibleNode({ uuid: x.uuid }), {
-    uuid: e2.uuid,
+  assert.deepEqual(display.nearestVisibleNode({ entryId: fromBoundary.uuid }), {
+    entryId: e2.uuid,
   });
 });
 
 test("stacked pure rewinds have no rows", () => {
-  const sid = uuid();
-  const e1 = userEntry(null, sid);
-  const e2 = assistantEntry(e1.uuid, sid);
+  const sessionId = newSessionId();
+  const e1 = userEntry(null, sessionId);
+  const e2 = assistantEntry(e1.uuid, sessionId);
   // Two navigation rewinds in a row, neither followed by a turn.
   const x1 = boundaryEntry({
-    sessionId: sid,
+    sessionId,
     uuids: [e1.uuid, e2.uuid],
     anchor: "own",
     logicalParentUuid: e2.uuid,
   });
   const x2 = boundaryEntry({
-    sessionId: sid,
+    sessionId,
     uuids: [e1.uuid],
     anchor: "own",
     logicalParentUuid: e2.uuid,
@@ -303,38 +250,47 @@ test("stacked pure rewinds have no rows", () => {
       [e2.uuid, e1.uuid],
     ],
   );
-  assert.deepEqual(display.nearestVisibleNode({ uuid: x1.uuid }), {
-    uuid: e2.uuid,
+  assert.deepEqual(display.nearestVisibleNode({ entryId: x1.uuid }), {
+    entryId: e2.uuid,
   });
-  assert.deepEqual(display.nearestVisibleNode({ uuid: x2.uuid }), {
-    uuid: e1.uuid,
+  assert.deepEqual(display.nearestVisibleNode({ entryId: x2.uuid }), {
+    entryId: e1.uuid,
   });
 });
 
 // Boundaries stack: a native /compact after a tail-rewind boundary lists a
 // suffix of the rewound context, so its ═ hangs under the rewound tip.
 test("a native /compact after a tail-rewind boundary hangs under the rewound tip", () => {
-  const sid = uuid();
-  const e1 = userEntry(null, sid);
-  const e2 = assistantEntry(e1.uuid, sid);
-  const e3 = userEntry(e2.uuid, sid);
-  const e4 = assistantEntry(e3.uuid, sid);
-  const x = boundaryEntry({
-    sessionId: sid,
+  const sessionId = newSessionId();
+  const e1 = userEntry(null, sessionId);
+  const e2 = assistantEntry(e1.uuid, sessionId);
+  const e3 = userEntry(e2.uuid, sessionId);
+  const e4 = assistantEntry(e3.uuid, sessionId);
+  const fromBoundary = boundaryEntry({
+    sessionId,
     uuids: [e1.uuid, e2.uuid],
     anchor: "own",
     logicalParentUuid: e2.uuid,
   });
-  const summaryUuid = uuid();
-  const c = boundaryEntry({
-    sessionId: sid,
+  const summaryEntryId = entryId();
+  const upToBoundary = boundaryEntry({
+    sessionId,
     uuids: [e2.uuid],
-    anchor: summaryUuid,
+    anchor: summaryEntryId,
     logicalParentUuid: e2.uuid,
   });
-  const s = summaryEntry(c.uuid, sid, summaryUuid);
-  const e5 = userEntry(e2.uuid, sid);
-  const display = displayTreeOf([e1, e2, e3, e4, x, c, s, e5]);
+  const summary = summaryEntry(upToBoundary.uuid, sessionId, summaryEntryId);
+  const e5 = userEntry(e2.uuid, sessionId);
+  const display = displayTreeOf([
+    e1,
+    e2,
+    e3,
+    e4,
+    fromBoundary,
+    upToBoundary,
+    summary,
+    e5,
+  ]);
   assert.deepEqual(
     [...display.parentMap],
     [
@@ -342,28 +298,34 @@ test("a native /compact after a tail-rewind boundary hangs under the rewound tip
       [e2.uuid, e1.uuid],
       [e3.uuid, e2.uuid],
       [e4.uuid, e3.uuid],
-      [c.uuid, e2.uuid],
-      [summaryUuid, c.uuid],
-      [e5.uuid, summaryUuid],
+      [upToBoundary.uuid, e2.uuid],
+      [summaryEntryId, upToBoundary.uuid],
+      [e5.uuid, summaryEntryId],
     ],
   );
   assert.deepEqual(
-    display.nearestVisibleNode({ uuid: e2.uuid, viaBoundary: x.uuid }),
-    { uuid: e2.uuid },
+    display.nearestVisibleNode({
+      entryId: e2.uuid,
+      viaBoundary: fromBoundary.uuid,
+    }),
+    { entryId: e2.uuid },
   );
   assert.deepEqual(
-    display.nearestVisibleNode({ uuid: e2.uuid, viaBoundary: c.uuid }),
-    { uuid: summaryUuid },
+    display.nearestVisibleNode({
+      entryId: e2.uuid,
+      viaBoundary: upToBoundary.uuid,
+    }),
+    { entryId: summaryEntryId },
   );
 });
 
 test("boundaries with no applicable relink stay visible in place", () => {
-  const sid = uuid();
-  const e1 = userEntry(null, sid);
-  const e2 = assistantEntry(e1.uuid, sid);
+  const sessionId = newSessionId();
+  const e1 = userEntry(null, sessionId);
+  const e2 = assistantEntry(e1.uuid, sessionId);
   // A context wipe is a real event: empty preserved list, visible.
   const wipe = boundaryEntry({
-    sessionId: sid,
+    sessionId,
     uuids: [],
     anchor: "own",
     logicalParentUuid: e2.uuid,
@@ -375,8 +337,8 @@ test("boundaries with no applicable relink stay visible in place", () => {
 
   // An invalid relink keeps its boundary visible too.
   const invalid = boundaryEntry({
-    sessionId: sid,
-    uuids: [uuid()],
+    sessionId,
+    uuids: [entryId()],
     anchor: "own",
     logicalParentUuid: e2.uuid,
   });
@@ -386,17 +348,17 @@ test("boundaries with no applicable relink stay visible in place", () => {
 });
 
 test("a duplicated boundary uuid is first-wins even when the first copy is metadata-less", () => {
-  const sid = uuid();
-  const e1 = userEntry(null, sid);
-  const e2 = assistantEntry(e1.uuid, sid);
-  const bUuid = uuid();
-  const metadataless: SessionEntry & { uuid: UUID } = {
-    uuid: bUuid,
+  const sessionId = newSessionId();
+  const e1 = userEntry(null, sessionId);
+  const e2 = assistantEntry(e1.uuid, sessionId);
+  const bEntryId = entryId();
+  const metadataless: SessionEntry & { uuid: EntryId } = {
+    uuid: bEntryId,
     parentUuid: null,
     logicalParentUuid: e2.uuid,
     type: "system",
     subtype: "compact_boundary",
-    sessionId: sid,
+    sessionId,
     compactMetadata: { trigger: "auto" },
   };
   // A divergent later copy (valid non-empty relink) — buildTree skips it
@@ -406,7 +368,7 @@ test("a duplicated boundary uuid is first-wins even when the first copy is metad
     compactMetadata: {
       trigger: "manual",
       preservedMessages: {
-        anchorUuid: bUuid,
+        anchorUuid: bEntryId,
         uuids: [e1.uuid, e2.uuid],
         allUuids: [e1.uuid, e2.uuid],
       },
@@ -420,79 +382,43 @@ test("a duplicated boundary uuid is first-wins even when the first copy is metad
     [
       [e1.uuid, null],
       [e2.uuid, e1.uuid],
-      [bUuid, e2.uuid],
+      [bEntryId, e2.uuid],
     ],
   );
-  assert.deepEqual(display.nearestVisibleNode({ uuid: bUuid }), {
-    uuid: bUuid,
+  assert.deepEqual(display.nearestVisibleNode({ entryId: bEntryId }), {
+    entryId: bEntryId,
   });
 });
 
 // --- parallel-group linearization (via the context tree) ---------------------
 
-function callEntry(
-  parentUuid: UUID | null,
-  sessionId: UUID,
-  apiMessageId: string,
-  callId: string,
-): SessionEntry & { uuid: UUID } {
-  return {
-    uuid: uuid(),
-    parentUuid,
-    type: "assistant",
-    sessionId,
-    message: {
-      role: "assistant",
-      id: apiMessageId,
-      content: [{ type: "tool_use", id: callId, name: "Bash", input: {} }],
-    },
-  };
-}
-
-function resultEntry(
-  call: SessionEntry & { uuid: UUID },
-  sessionId: UUID,
-): SessionEntry & { uuid: UUID } {
-  const callId = (call.message as { content: { id: string }[] }).content[0]!.id;
-  return {
-    uuid: uuid(),
-    parentUuid: call.uuid,
-    type: "user",
-    sessionId,
-    message: {
-      role: "user",
-      content: [{ type: "tool_result", tool_use_id: callId, content: "ok" }],
-    },
-  };
-}
-
 test("a parallel turn linearizes in file order; later forks off its rows stay forks", () => {
   // The readonly-fold shape: callB chains off callA, resultB is written
   // first, the continuation parents on resultA (the last-written result).
-  const sid = uuid();
+  const sessionId = newSessionId();
   const messageId = "msg_par";
-  const u1 = userEntry(null, sid);
-  const thinking: SessionEntry & { uuid: UUID } = {
-    uuid: uuid(),
+  const u1 = userEntry(null, sessionId);
+  const thinking: SessionEntry & { uuid: EntryId } = {
+    uuid: entryId(),
     parentUuid: u1.uuid,
     type: "assistant",
-    sessionId: sid,
+    sessionId,
     message: {
       role: "assistant",
       id: messageId,
       content: [{ type: "thinking", thinking: "hm", signature: "sig" }],
     },
   };
-  const callA = callEntry(thinking.uuid, sid, messageId, "toolu_A");
-  const callB = callEntry(callA.uuid, sid, messageId, "toolu_B");
-  const resultB = resultEntry(callB, sid);
-  const resultA = resultEntry(callA, sid);
-  const u2 = userEntry(resultA.uuid, sid);
+  const callA = callEntry(thinking.uuid, sessionId, messageId, "toolu_A");
+  const callB = callEntry(callA.uuid, sessionId, messageId, "toolu_B");
+  const resultB = resultEntry(callB, sessionId);
+  const resultA = resultEntry(callA, sessionId);
+  const u2 = userEntry(resultA.uuid, sessionId);
   // Forks written after the group ended keep their raw parents; the
   // loader would splice resultA back in for forkOffResult (enumerated
   // divergence in docs/specs/context-tree.md, Edge cases).
-  const forkOffResult = userEntry(resultB.uuid, sid);
-  const forkOffCall = userEntry(callA.uuid, sid);
+  const forkOffResult = userEntry(resultB.uuid, sessionId);
+  const forkOffCall = userEntry(callA.uuid, sessionId);
   const entries = [
     u1,
     thinking,
@@ -526,13 +452,13 @@ test("an interleaved same-id turn comes out identity", () => {
   // already-arrived results (observed in real sessions, e.g. group gzs8Qh
   // in session 4d92f439). Chronological linearization restates the raw
   // chain.
-  const sid = uuid();
-  const u1 = userEntry(null, sid);
-  const callA = callEntry(u1.uuid, sid, "msg_inter", "toolu_A");
-  const resultA = resultEntry(callA, sid);
-  const callB = callEntry(resultA.uuid, sid, "msg_inter", "toolu_B");
-  const resultB = resultEntry(callB, sid);
-  const u2 = userEntry(resultB.uuid, sid);
+  const sessionId = newSessionId();
+  const u1 = userEntry(null, sessionId);
+  const callA = callEntry(u1.uuid, sessionId, "msg_inter", "toolu_A");
+  const resultA = resultEntry(callA, sessionId);
+  const callB = callEntry(resultA.uuid, sessionId, "msg_inter", "toolu_B");
+  const resultB = resultEntry(callB, sessionId);
+  const u2 = userEntry(resultB.uuid, sessionId);
   const entries = [u1, callA, resultA, callB, resultB, u2];
   const display = displayTreeOf(entries);
   assert.deepEqual(
@@ -549,20 +475,23 @@ test("an interleaved same-id turn comes out identity", () => {
 });
 
 test("a rootless hidden chain displays no row", () => {
-  const sid = uuid();
-  const e1 = userEntry(null, sid);
+  const sessionId = newSessionId();
+  const e1 = userEntry(null, sessionId);
   // Dangling anchor: the block roots in the full tree; its rows have no
   // visible ancestor.
-  const b = boundaryEntry({
-    sessionId: sid,
+  const boundary = boundaryEntry({
+    sessionId,
     uuids: [e1.uuid],
-    anchor: uuid(),
+    anchor: entryId(),
     logicalParentUuid: e1.uuid,
   });
-  const entries = [e1, b];
+  const entries = [e1, boundary];
   const display = displayTreeOf(entries, () => {});
   assert.equal(
-    display.nearestVisibleNode({ uuid: e1.uuid, viaBoundary: b.uuid }),
+    display.nearestVisibleNode({
+      entryId: e1.uuid,
+      viaBoundary: boundary.uuid,
+    }),
     undefined,
   );
 });
@@ -571,9 +500,9 @@ test("a rootless hidden chain displays no row", () => {
 
 /** A linear chain of `length` turns, user/assistant alternating. */
 function linearChain(
-  sessionId: UUID,
+  sessionId: SessionId,
   length: number,
-): (SessionEntry & { uuid: UUID })[] {
+): (SessionEntry & { uuid: EntryId })[] {
   const chain = [userEntry(null, sessionId)];
   for (let index = 1; index < length; index++) {
     const parent = chain[index - 1]!.uuid;
@@ -587,22 +516,20 @@ function linearChain(
 }
 
 test("rewind-and-append shows the extension as relinked rows under the branch point, no boundary row (criterion 3)", () => {
-  const sid = uuid();
-  const chain = linearChain(sid, 8);
-  const [e1, e2, e3, e4, e5, e6, e7, e8] = chain as (SessionEntry & {
-    uuid: UUID;
-  })[];
-  const b = boundaryEntry({
-    sessionId: sid,
+  const sessionId = newSessionId();
+  const chain = linearChain(sessionId, 8);
+  const [e1, e2, e3, e4, e5, e6, e7, e8] = chain;
+  const boundary = boundaryEntry({
+    sessionId,
     uuids: [e1!.uuid, e2!.uuid, e3!.uuid, e4!.uuid, e7!.uuid, e8!.uuid],
     anchor: "own",
     logicalParentUuid: e4!.uuid,
   });
-  const e9 = userEntry(e8!.uuid, sid);
-  const entries = [...chain, b, e9];
+  const e9 = userEntry(e8!.uuid, sessionId);
+  const entries = [...chain, boundary, e9];
   const display = displayTreeOf(entries);
-  const relinked = (entry: SessionEntry & { uuid: UUID }): string =>
-    `${entry.uuid}@${b.uuid}`;
+  const relinked = (entry: SessionEntry & { uuid: EntryId }): string =>
+    `${entry.uuid}@${boundary.uuid}`;
   assert.deepEqual(
     [...display.parentMap],
     [
@@ -623,29 +550,32 @@ test("rewind-and-append shows the extension as relinked rows under the branch po
   // branch point.
   for (const entry of [e1!, e2!, e3!, e4!]) {
     assert.deepEqual(
-      display.nearestVisibleNode({ uuid: entry.uuid, viaBoundary: b.uuid }),
-      { uuid: e4!.uuid },
+      display.nearestVisibleNode({
+        entryId: entry.uuid,
+        viaBoundary: boundary.uuid,
+      }),
+      { entryId: e4!.uuid },
     );
   }
-  assert.deepEqual(display.nearestVisibleNode({ uuid: b.uuid }), {
-    uuid: e4!.uuid,
+  assert.deepEqual(display.nearestVisibleNode({ entryId: boundary.uuid }), {
+    entryId: e4!.uuid,
   });
 });
 
 test("an explicit list that reproduces no context is a new root with its block visible (criterion 4)", () => {
-  const sid = uuid();
-  const chain = linearChain(sid, 5);
-  const [e1, e2, e3, e4, e5] = chain as (SessionEntry & { uuid: UUID })[];
-  const b = boundaryEntry({
-    sessionId: sid,
+  const sessionId = newSessionId();
+  const chain = linearChain(sessionId, 5);
+  const [e1, e2, e3, e4, e5] = chain;
+  const boundary = boundaryEntry({
+    sessionId,
     uuids: [e3!.uuid, e4!.uuid, e5!.uuid],
     anchor: "own",
     logicalParentUuid: e5!.uuid,
   });
-  const entries = [...chain, b];
+  const entries = [...chain, boundary];
   const { parentMap } = displayTreeOf(entries);
-  const relinked = (entry: SessionEntry & { uuid: UUID }): string =>
-    `${entry.uuid}@${b.uuid}`;
+  const relinked = (entry: SessionEntry & { uuid: EntryId }): string =>
+    `${entry.uuid}@${boundary.uuid}`;
   assert.deepEqual(
     [...parentMap],
     [
@@ -654,8 +584,8 @@ test("an explicit list that reproduces no context is a new root with its block v
       [e3!.uuid, e2!.uuid],
       [e4!.uuid, e3!.uuid],
       [e5!.uuid, e4!.uuid],
-      [b.uuid, null],
-      [relinked(e3!), b.uuid],
+      [boundary.uuid, null],
+      [relinked(e3!), boundary.uuid],
       [relinked(e4!), relinked(e3!)],
       [relinked(e5!), relinked(e4!)],
     ],
@@ -663,68 +593,67 @@ test("an explicit list that reproduces no context is a new root with its block v
 });
 
 test("a summary boundary reproducing a prefix of a hidden block is a new root (criterion 5)", () => {
-  const sid = uuid();
-  const [e1, e2, e3, e4] = linearChain(sid, 4) as (SessionEntry & {
-    uuid: UUID;
-  })[];
-  const s1Uuid = uuid();
+  const sessionId = newSessionId();
+  const [e1, e2, e3, e4] = linearChain(sessionId, 4);
+  const s1EntryId = entryId();
   const b1 = boundaryEntry({
-    sessionId: sid,
+    sessionId,
     uuids: [e3!.uuid, e4!.uuid],
-    anchor: s1Uuid,
+    anchor: s1EntryId,
     logicalParentUuid: e4!.uuid,
   });
-  const s1 = summaryEntry(b1.uuid, sid, s1Uuid);
-  const s2Uuid = uuid();
+  const s1 = summaryEntry(b1.uuid, sessionId, s1EntryId);
+  const s2EntryId = entryId();
   const b2 = boundaryEntry({
-    sessionId: sid,
-    uuids: [s1Uuid, e3!.uuid],
-    anchor: s2Uuid,
+    sessionId,
+    uuids: [s1EntryId, e3!.uuid],
+    anchor: s2EntryId,
     logicalParentUuid: e4!.uuid,
   });
-  const s2 = summaryEntry(b2.uuid, sid, s2Uuid);
+  const s2 = summaryEntry(b2.uuid, sessionId, s2EntryId);
   const entries = [e1!, e2!, e3!, e4!, b1, s1, b2, s2];
   const { parentMap } = displayTreeOf(entries);
   assert.equal(parentMap.get(b1.uuid), e4!.uuid);
   assert.equal(parentMap.get(b2.uuid), null);
-  assert.equal(parentMap.get(s2Uuid), b2.uuid);
+  assert.equal(parentMap.get(s2EntryId), b2.uuid);
   // B2's block is visible under its summary.
-  assert.equal(parentMap.get(`${s1Uuid}@${b2.uuid}`), s2Uuid);
-  assert.equal(parentMap.get(`${e3!.uuid}@${b2.uuid}`), `${s1Uuid}@${b2.uuid}`);
+  assert.equal(parentMap.get(`${s1EntryId}@${b2.uuid}`), s2EntryId);
+  assert.equal(
+    parentMap.get(`${e3!.uuid}@${b2.uuid}`),
+    `${s1EntryId}@${b2.uuid}`,
+  );
 });
 
 test("a boundary can branch off a visible relinked row (criterion 6)", () => {
-  const sid = uuid();
-  const chain = linearChain(sid, 8);
-  const [e1, e2, e3, e4, , , e7, e8] = chain as (SessionEntry & {
-    uuid: UUID;
-  })[];
-  const b = boundaryEntry({
-    sessionId: sid,
+  const sessionId = newSessionId();
+  const chain = linearChain(sessionId, 8);
+  const [e1, e2, e3, e4, , , e7, e8] = chain;
+  const boundary = boundaryEntry({
+    sessionId,
     uuids: [e1!.uuid, e2!.uuid, e3!.uuid, e4!.uuid, e7!.uuid, e8!.uuid],
     anchor: "own",
     logicalParentUuid: e4!.uuid,
   });
-  const e9 = userEntry(e8!.uuid, sid);
-  const e10 = assistantEntry(e9.uuid, sid);
+  const e9 = userEntry(e8!.uuid, sessionId);
+  const e10 = assistantEntry(e9.uuid, sessionId);
   const b2 = boundaryEntry({
-    sessionId: sid,
+    sessionId,
     uuids: [e1!.uuid, e2!.uuid, e3!.uuid, e4!.uuid, e7!.uuid, e10.uuid],
     anchor: "own",
     logicalParentUuid: e10.uuid,
   });
-  const entries = [...chain, b, e9, e10, b2];
+  const entries = [...chain, boundary, e9, e10, b2];
   const display = displayTreeOf(entries);
   assert.equal(
     display.parentMap.get(`${e10.uuid}@${b2.uuid}`),
-    `${e7!.uuid}@${b.uuid}`,
+    `${e7!.uuid}@${boundary.uuid}`,
   );
   assert.equal(display.parentMap.has(b2.uuid), false);
   assert.deepEqual(
-    display.nearestVisibleNode({ uuid: e7!.uuid, viaBoundary: b2.uuid }),
+    display.nearestVisibleNode({ entryId: e7!.uuid, viaBoundary: b2.uuid }),
     {
-      uuid: e7!.uuid,
-      viaBoundary: b.uuid,
+      entryId: e7!.uuid,
+      viaBoundary: boundary.uuid,
     },
   );
 });

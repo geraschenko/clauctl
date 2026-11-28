@@ -9,8 +9,13 @@
 // and follows every tool_result of the parallel response. LIVE: one haiku
 // session, ~3 calls.
 
+import {
+  newEntryId,
+  asSessionId,
+  type EntryId,
+  type SessionId,
+} from "../../src/core/ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID, type UUID } from "node:crypto";
 import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +26,7 @@ import {
   query,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
-  queuedCommandSourceUuid,
+  queuedCommandSourceEntryId,
   readSessionEntries,
   type SessionEntry,
   sessionFilePath,
@@ -38,10 +43,10 @@ const STEER = "Also mention the word STEERED in your final reply.";
  *  stream this long ends the session so the assertions report instead. */
 const INACTIVITY_MS = 60_000;
 
-function userMessage(content: string, uuid: UUID): SDKUserMessage {
+function userMessage(content: string, entryId: EntryId): SDKUserMessage {
   return {
     type: "user",
-    uuid,
+    uuid: entryId,
     message: { role: "user", content },
     parent_tool_use_id: null,
   };
@@ -83,8 +88,8 @@ interface Capture {
   events: SDKMessage[];
   /** Index in `events` of the frame at which the steer was pushed. */
   steerPushedAt: number;
-  turn: UUID;
-  steer: UUID;
+  turn: EntryId;
+  steer: EntryId;
 }
 
 /** One turn asking for three parallel sleeps; the steer is pushed at the
@@ -93,10 +98,10 @@ async function runSession(): Promise<Capture> {
   assertVersions();
   const configDir = makeConfigDir("steer-parallel-tools");
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
-  const turn = randomUUID();
-  const steer = randomUUID();
+  const turn = newEntryId();
+  const steer = newEntryId();
   const channel = inputChannel();
-  const q = query({
+  const liveQuery = query({
     prompt: channel.input,
     options: {
       env: baseEnv(configDir),
@@ -109,16 +114,16 @@ async function runSession(): Promise<Capture> {
   });
   const events: SDKMessage[] = [];
   let steerPushedAt = -1;
-  let sessionId: UUID | undefined;
+  let sessionId: SessionId | undefined;
   let inactivity = setTimeout(() => channel.end(), INACTIVITY_MS);
   channel.push(userMessage(PARALLEL_TURN, turn));
   try {
-    for await (const message of q) {
+    for await (const message of liveQuery) {
       clearTimeout(inactivity);
       inactivity = setTimeout(() => channel.end(), INACTIVITY_MS);
       events.push(message);
       if (message.type === "system" && message.subtype === "init") {
-        sessionId = message.session_id as UUID;
+        sessionId = asSessionId(message.session_id);
       }
       if (steerPushedAt === -1 && hasToolUse(message)) {
         steerPushedAt = events.length - 1;
@@ -128,7 +133,7 @@ async function runSession(): Promise<Capture> {
     }
   } finally {
     clearTimeout(inactivity);
-    q.close();
+    liveQuery.close();
   }
   assert.ok(sessionId, "no system/init");
   assert.notEqual(steerPushedAt, -1, "no tool_use frame");
@@ -193,7 +198,7 @@ test("the CLI files the steer's attachment after the last tool_result of the par
   const response = parallelResponse(entries, events, steerPushedAt);
   console.log(`parallel tool calls: ${response.toolUseCount}`);
   const attachmentIndex = entries.findIndex(
-    (entry) => queuedCommandSourceUuid(entry) === steer,
+    (entry) => queuedCommandSourceEntryId(entry) === steer,
   );
   assert.notEqual(attachmentIndex, -1, "steer was not filed as an attachment");
   assert.ok(

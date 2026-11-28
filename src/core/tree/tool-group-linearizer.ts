@@ -8,7 +8,7 @@
  * (sanitizeForResume); this class holds both judgements.
  */
 
-import type { UUID } from "node:crypto";
+import type { EntryId } from "../ids.ts";
 import type { UuidEntry } from "../session/file.ts";
 import {
   apiMessageIdOf,
@@ -21,12 +21,12 @@ import {
 
 export class ToolGroupLinearizer {
   private readonly apiMessageId: string | undefined;
-  private lastRow: UUID;
-  private readonly rows = new Set<UUID>();
-  private readonly refusalRows = new Set<UUID>();
+  private lastRow: EntryId;
+  private readonly rows = new Set<EntryId>();
+  private readonly refusalRows = new Set<EntryId>();
   /** Tool call id → uuid of the entry that made the call, until answered. */
-  private readonly awaitingResult = new Map<string, UUID>();
-  private readonly thinkingOnly: UUID[] = [];
+  private readonly awaitingResult = new Map<string, EntryId>();
+  private readonly thinkingOnly: EntryId[] = [];
   /** The group has presentable content: an assistant member that is
    *  neither thinking-only nor a dead call, or an answered call. */
   private hasSurvivor = false;
@@ -50,7 +50,7 @@ export class ToolGroupLinearizer {
    *  healable last response is the caller's judgement (opensTurn). */
   push(
     entry: UuidEntry,
-  ): { predecessor: UUID; displayOnly: boolean } | undefined {
+  ): { predecessor: EntryId; displayOnly: boolean } | undefined {
     if (!this.acceptsRows) {
       return undefined;
     }
@@ -126,7 +126,7 @@ export class ToolGroupLinearizer {
    *  p20-kill0 and p20-kill1), whose calls the CLI heals with synthetic
    *  error results instead — and thinking-only members when nothing
    *  survives. */
-  excludedAtEnd(healed: boolean): UUID[] {
+  excludedAtEnd(healed: boolean): EntryId[] {
     return [
       ...(healed ? [] : this.awaitingResult.values()),
       ...(this.hasSurvivor ? [] : this.thinkingOnly),

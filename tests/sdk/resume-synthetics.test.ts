@@ -107,8 +107,12 @@ test("resume synthetics: expectsSdkTwin agrees with the resumed query stream", a
       return { name, twinExpectation, agreeingTwin };
     });
     assert.deepEqual(
-      Object.fromEntries(verdicts.map((v) => [v.name, v.twinExpectation])),
-      Object.fromEntries(verdicts.map((v) => [v.name, v.agreeingTwin])),
+      Object.fromEntries(
+        verdicts.map((verdict) => [verdict.name, verdict.twinExpectation]),
+      ),
+      Object.fromEntries(
+        verdicts.map((verdict) => [verdict.name, verdict.agreeingTwin]),
+      ),
       "expectsSdkTwin (actual) vs the twins the resumed query stream agrees with (expected)",
     );
   } finally {

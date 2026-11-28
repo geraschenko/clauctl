@@ -1,7 +1,7 @@
 // Driving a live query with manually pushed streaming input, and reading the
 // command_lifecycle frames the CLI emits per uuid-stamped submission.
 
-import type { UUID } from "node:crypto";
+import type { EntryId } from "../../src/core/ids.ts";
 import type {
   SDKMessage,
   SDKUserMessage,
@@ -55,7 +55,7 @@ export function inputChannel(): {
  *  declared in sdk.d.ts 0.3.332 (only mentioned in interrupt prose). */
 export interface CommandLifecycleMessage {
   type: "command_lifecycle";
-  command_uuid: UUID;
+  command_uuid: EntryId;
   state: "queued" | "started" | "completed" | "cancelled";
 }
 

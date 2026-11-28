@@ -1,5 +1,5 @@
+import { newEntryId } from "./ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -23,16 +23,16 @@ const queryingMessage: SDKUserMessage = {
 
 test("subscribe seeds the client fold and delivers (event, post-fold state) pairs", async () => {
   const socketPath = join(dir, "socket");
-  const queuedId = randomUUID();
+  const queuedId = newEntryId();
   const queuedEvent: AgentEvent = {
     kind: "userMessageQueued",
-    uuid: randomUUID(),
+    nodeId: newEntryId(),
     message: { ...queryingMessage, uuid: queuedId },
   };
   const dequeuedEvent: AgentEvent = {
     kind: "userMessageDequeued",
     delivery: "turn",
-    uuids: [queuedId],
+    entryIds: [queuedId],
   };
   const server = startProtocolServer(socketPath, (request, connection) => {
     if (request.type === "subscribe") {
@@ -44,7 +44,7 @@ test("subscribe seeds the client fold and delivers (event, post-fold state) pair
           JSON.stringify({
             id: request.id,
             ok: true,
-            data: initialAgentState(),
+            data: { seed: initialAgentState() },
           }),
           JSON.stringify({ event: queuedEvent }),
           JSON.stringify({ event: dequeuedEvent }),
@@ -74,7 +74,7 @@ test("subscribe seeds the client fold and delivers (event, post-fold state) pair
       assert.equal(pairs[0]!.event.kind, "userMessageQueued");
       assert.equal(pairs[0]!.state.activity, "pending");
       assert.deepEqual(
-        pairs[0]!.state.queuedMessages.map((entry) => entry.uuid),
+        pairs[0]!.state.queuedMessages.map((entry) => entry.entryId),
         [queuedId],
       );
       assert.deepEqual(pairs[1]!.state.queuedMessages, []);
@@ -118,7 +118,7 @@ test("socket close drains the events already received", async () => {
   const socketPath = join(dir, "drain.sock");
   const event: AgentEvent = {
     kind: "userMessageQueued",
-    uuid: randomUUID(),
+    nodeId: newEntryId(),
     message: queryingMessage,
   };
   let daemonSocket: Socket | undefined;
@@ -129,7 +129,7 @@ test("socket close drains the events already received", async () => {
           JSON.stringify({
             id: request.id,
             ok: true,
-            data: initialAgentState(),
+            data: { seed: initialAgentState() },
           }),
           JSON.stringify({ event }),
           "",
@@ -187,6 +187,61 @@ test("close before the subscribe seed rejects", async () => {
         client.subscribe(),
         /closed before the subscribe seed/,
       );
+    } finally {
+      client.close();
+    }
+  } finally {
+    server.close();
+  }
+});
+
+test("subscribeWithHistory seeds the fold from the response's seed and hands over its history entries", async () => {
+  const socketPath = join(dir, "socket-history");
+  const queuedId = newEntryId();
+  const queuedEvent: AgentEvent = {
+    kind: "userMessageQueued",
+    nodeId: newEntryId(),
+    message: { ...queryingMessage, uuid: queuedId },
+  };
+  const historyEntry = { type: "user", uuid: newEntryId() };
+  const server = startProtocolServer(socketPath, (request, connection) => {
+    if (request.type === "subscribe-with-history") {
+      // One chunk, as in the subscribe test: the event dispatches before
+      // the promise settles, so the fold must already hold the seed.
+      connection.write(
+        [
+          JSON.stringify({
+            id: request.id,
+            ok: true,
+            data: {
+              seed: initialAgentState(),
+              historyEntries: [historyEntry],
+            },
+          }),
+          JSON.stringify({ event: queuedEvent }),
+          "",
+        ].join("\n"),
+      );
+      return Promise.resolve(RESPONSE_SENT);
+    }
+    return Promise.resolve("ok");
+  });
+  try {
+    const client = await ProtocolClient.connect(socketPath);
+    try {
+      const { seed, historyEntries, events } =
+        await client.subscribeWithHistory();
+      assert.deepEqual(seed, initialAgentState());
+      assert.deepEqual(historyEntries, [historyEntry]);
+      for await (const { event, state } of events) {
+        assert.equal(event.kind, "userMessageQueued");
+        assert.deepEqual(
+          state.queuedMessages.map((entry) => entry.entryId),
+          [queuedId],
+        );
+        break;
+      }
+      await assert.rejects(client.subscribe(), /already subscribed/);
     } finally {
       client.close();
     }

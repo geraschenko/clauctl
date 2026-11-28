@@ -7,12 +7,17 @@
  * connects follower → tracker.push → hub.emit.
  */
 
-import { randomUUID, type UUID } from "node:crypto";
+import {
+  newNodeId,
+  sessionStartNodeId,
+  type EntryId,
+  type SessionId,
+} from "../ids.ts";
 import { existsSync } from "node:fs";
 import { awaitFileExists } from "line-follower";
 import { SessionLogFollower } from "../session/entry-stream.ts";
 import { malformedLineMessage } from "../session/file.ts";
-import { pending } from "../stream-merge.ts";
+import { pendingIds } from "../stream-merge.ts";
 import type { OnInvalid } from "../tree/build-tree.ts";
 import type { EventHub } from "./event-hub.ts";
 import type { RwGate } from "./rw-gate.ts";
@@ -29,8 +34,8 @@ export const SESSION_FILE_QUIET_MS = 500;
  *  anomaly when a push leaves either expectation failed (spec, Log entries
  *  are never buffered), else undefined. */
 function awaitingAnchorAnomaly(
-  before: readonly UUID[],
-  after: readonly UUID[],
+  before: readonly EntryId[],
+  after: readonly EntryId[],
 ): string | undefined {
   if (after.length > 1) {
     return `boundaries awaiting anchors: [${after.join(", ")}]`;
@@ -42,10 +47,10 @@ function awaitingAnchorAnomaly(
 }
 
 export interface TrackedSessionLogDeps {
-  hub: EventHub;
+  eventHub: EventHub;
   /** The request gate; the switch's gated part takes it exclusively. */
   gate: RwGate;
-  sessionFilePath(sessionId: UUID): string;
+  sessionFilePath(sessionId: SessionId): string;
   onInvalid: OnInvalid;
   log(message: string): void;
 }
@@ -73,12 +78,12 @@ export class TrackedSessionLog {
    *  build the follower + tracker on it, scan, `scanComplete` (Data flow
    *  1). Then start the switch worker, which runs whenever a fold leaves
    *  a switch called for (`switchTarget`). */
-  start(seedSessionId: UUID): void {
+  start(seedSessionId: SessionId): void {
     const path = this.deps.sessionFilePath(seedSessionId);
     if (existsSync(path)) {
       this.open(seedSessionId, path);
     }
-    this.unsubscribe = this.deps.hub.subscribe(() => this.ensureWorker());
+    this.unsubscribe = this.deps.eventHub.subscribe(() => this.ensureWorker());
   }
 
   /** The tracked file's tracker; replaced at a switch (so handlers read it
@@ -113,8 +118,9 @@ export class TrackedSessionLog {
    *  awaiting a file nobody is about to write. Activity is legible in the
    *  merge: until `sessionFileChanged` resolves the start node, every
    *  query node behind it pends. */
-  private switchTarget(): { sessionId: UUID; rescan: boolean } | undefined {
-    const state = this.deps.hub.agentState;
+  private switchTarget():
+    { sessionId: SessionId; rescan: boolean } | undefined {
+    const state = this.deps.eventHub.agentState;
     if (this.rescanNeeded && state.fileSessionId !== undefined) {
       return { sessionId: state.fileSessionId, rescan: true };
     }
@@ -128,7 +134,9 @@ export class TrackedSessionLog {
     const querySession = state.sessions[querySessionId];
     const active =
       querySession !== undefined &&
-      pending(querySession.merge, "query").some((id) => id !== querySessionId);
+      pendingIds(querySession.merge, "query").some(
+        (id) => id !== sessionStartNodeId(querySessionId),
+      );
     return active ? { sessionId: querySessionId, rescan: false } : undefined;
   }
 
@@ -182,9 +190,9 @@ export class TrackedSessionLog {
   }
 
   private async settleAndQuiet(follower: SessionLogFollower): Promise<void> {
-    const fileSessionId = this.deps.hub.agentState.fileSessionId;
+    const fileSessionId = this.deps.eventHub.agentState.fileSessionId;
     if (fileSessionId !== undefined) {
-      await this.deps.hub
+      await this.deps.eventHub
         .whenFileSettled(fileSessionId)
         .catch((error: Error) =>
           this.deps.log(
@@ -200,24 +208,24 @@ export class TrackedSessionLog {
    *  unfollowed and flags a rescan for the next worker run. Why a rescan's
    *  announcement carries its own uuid and a first announcement none:
    *  protocol.ts, `sessionFileChanged.uuid`. */
-  private open(sessionId: UUID, path: string): void {
+  private open(sessionId: SessionId, path: string): void {
     this.follower?.close();
     const tracker = new SessionTracker(path, this.deps.onInvalid);
     this.current = tracker;
     const rescan = this.rescanNeeded;
     this.rescanNeeded = false;
-    this.deps.hub.emit(
+    this.deps.eventHub.emit(
       rescan
-        ? { kind: "sessionFileChanged", sessionId, uuid: randomUUID() }
+        ? { kind: "sessionFileChanged", sessionId, nodeId: newNodeId() }
         : { kind: "sessionFileChanged", sessionId },
     );
-    let awaitingAnchors: readonly UUID[] = [];
+    let awaitingAnchors: readonly EntryId[] = [];
     const follower = new SessionLogFollower(
       path,
       (parsed) => {
         const events = tracker.push(parsed);
         for (const event of events) {
-          this.deps.hub.emit(event);
+          this.deps.eventHub.emit(event);
         }
         const pushed = events.find((event) => event.kind === "sessionEntry");
         if (pushed === undefined) {
@@ -229,7 +237,7 @@ export class TrackedSessionLog {
         );
         awaitingAnchors = pushed.awaitingAnchors;
         if (detail !== undefined) {
-          this.deps.hub.emit({
+          this.deps.eventHub.emit({
             kind: "trackerAnomaly",
             stream: "session",
             anomaly: { kind: "awaiting-anchor", detail: `${path}: ${detail}` },
@@ -237,7 +245,7 @@ export class TrackedSessionLog {
         }
       },
       (line) =>
-        this.deps.hub.emit({
+        this.deps.eventHub.emit({
           kind: "trackerAnomaly",
           stream: "session",
           anomaly: {
@@ -254,14 +262,14 @@ export class TrackedSessionLog {
       this.rescanNeeded = true;
       throw error;
     }
-    this.deps.hub.emit({ kind: "scanComplete" });
+    this.deps.eventHub.emit({ kind: "scanComplete" });
   }
 
   private onFollowerFailure(error: Error): void {
     if (this.closed) {
       return;
     }
-    this.deps.hub.emit({
+    this.deps.eventHub.emit({
       kind: "trackerAnomaly",
       stream: "session",
       anomaly: { kind: "follower-failure", detail: error.message },

@@ -29,7 +29,7 @@
  * prompt in two places or in none. Background: docs/user-message-tracking.md.
  */
 
-import type { UUID } from "node:crypto";
+import { asEntryId, sessionIdKeys } from "../ids.ts";
 import type { AgentEvent, AgentState } from "../protocol/index.ts";
 import { foldSdkMessage } from "./fold-sdk-message.ts";
 import {
@@ -67,8 +67,9 @@ export function initialAgentState(): AgentState {
   };
 }
 
-/** `anomaly` and every session's `resolved` describe the event just
- *  folded, so every fold starts from a state without them. */
+/** `anomaly` and every session's `resolvedNodes` and `observedNodes` describe
+ *  the event just folded, so every fold starts from a state without
+ *  them. */
 export function nextAgentState(
   state: AgentState,
   event: AgentEvent,
@@ -79,16 +80,21 @@ export function nextAgentState(
 /** Identity when there is nothing to clear: pass-through folds return
  *  their input, and callers rely on that reference equality. */
 function clearedForFold(state: AgentState): AgentState {
-  const sessionsToClear = Object.entries(state.sessions).filter(
-    ([, session]) => session.resolved.length > 0,
-  );
+  const sessionsToClear = sessionIdKeys(state.sessions).filter((sessionId) => {
+    const session = state.sessions[sessionId]!;
+    return session.resolvedNodes.length > 0 || session.observedNodes.length > 0;
+  });
   if (state.anomaly === undefined && sessionsToClear.length === 0) {
     return state;
   }
   const { anomaly: _anomaly, ...cleared } = state;
   const sessions = { ...state.sessions };
-  for (const [sessionId, session] of sessionsToClear) {
-    sessions[sessionId as UUID] = { ...session, resolved: [] };
+  for (const sessionId of sessionsToClear) {
+    sessions[sessionId] = {
+      ...state.sessions[sessionId]!,
+      resolvedNodes: [],
+      observedNodes: [],
+    };
   }
   return { ...cleared, sessions };
 }
@@ -103,7 +109,7 @@ function foldEvent(state: AgentState, event: AgentEvent): AgentState {
   switch (event.kind) {
     case "userMessageQueued":
       return observeEvent(
-        withQueuedMessage(state, event.message.uuid as UUID, event.message),
+        withQueuedMessage(state, asEntryId(event.message.uuid!), event.message),
         event,
       );
     case "userMessageDequeued":

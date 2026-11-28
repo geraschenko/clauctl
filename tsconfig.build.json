@@ -8,5 +8,10 @@
     "sourceMap": true
   },
   "include": ["src"],
-  "exclude": ["src/**/*.test.ts", "src/test-support"]
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/**/*-fixtures.ts",
+    "src/**/tests",
+    "src/test-support"
+  ]
 }

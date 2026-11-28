@@ -1,4 +1,4 @@
-import type { UUID } from "node:crypto";
+import type { NodeId } from "../../ids.ts";
 import type { Result } from "neverthrow";
 import {
   excludeFrom,
@@ -22,16 +22,25 @@ export interface Observation {
   readonly anomalies: readonly TrackerAnomaly[];
 }
 
+/** `observeOn`'s result. `mergeRejected`: the merge refused the
+ *  observation itself (a refused exclusion before it does not count),
+ *  which `anomalies` then reports. Not a field of `Observation`: an
+ *  exclusion and a rescan return one too, and make no single
+ *  observation to reject. */
+export interface StreamObservation extends Observation {
+  readonly mergeRejected: boolean;
+}
+
 /** Folds one merge call's result into `session`: a failing call leaves
  *  the merge as it was and is reported; resolutions clear `pendingLeaf`,
- *  leave `skipTolerated` and append to the session's `resolved`; a
+ *  leave `skipTolerated` and append to the session's `resolvedNodes`; a
  *  resolved node a stream skipped is a head-mismatch unless its skip was
  *  tolerated. */
 function applyMergeStep(
   session: SessionState,
-  result: Result<MergeStep<UUID, MergeStream>, MergeError>,
+  result: Result<MergeStep<NodeId, MergeStream>, MergeError>,
   className: string,
-  uuid: UUID,
+  nodeId: NodeId,
   stream: MergeStream,
 ): Observation {
   return result.match(
@@ -62,7 +71,7 @@ function applyMergeStep(
           skipTolerated: session.skipTolerated.filter(
             (id) => !resolvedIds.has(id),
           ),
-          resolved: [...session.resolved, ...step.resolved],
+          resolvedNodes: [...session.resolvedNodes, ...step.resolved],
         },
         anomalies:
           skipped.length === 0
@@ -78,7 +87,7 @@ function applyMergeStep(
             error.kind === "excluded-observed"
               ? "classification"
               : "merge-error",
-          detail: `${className} ${uuid} on ${stream}: ${error.message}`,
+          detail: `${className} ${nodeId} on ${stream}: ${error.message}`,
         },
       ],
     }),
@@ -92,48 +101,50 @@ function applyMergeStep(
 export function observeOn(
   session: SessionState,
   stream: MergeStream,
-  uuid: UUID,
+  nodeId: NodeId,
   className: string,
   twinExpectation: TwinExpectation,
-): Observation {
+): StreamObservation {
   const exclusion = applyTwinExpectation(
     session,
     otherStream(stream),
-    uuid,
+    nodeId,
     className,
     twinExpectation,
   );
+  const mergeResult = observe(exclusion.session.merge, stream, nodeId);
   const observation = applyMergeStep(
     exclusion.session,
-    observe(exclusion.session.merge, stream, uuid),
+    mergeResult,
     className,
-    uuid,
+    nodeId,
     stream,
   );
   return {
+    mergeRejected: mergeResult.isErr(),
     session: observation.session,
     anomalies: [...exclusion.anomalies, ...observation.anomalies],
   };
 }
 
-/** Prepares `session` for a first observation of `uuid` by
+/** Prepares `session` for a first observation of `nodeId` by
  *  `twinExpectation`, its twin on `otherStream`: `none` excludes it from
  *  that stream, `possible` tolerates that stream skipping it. */
 function applyTwinExpectation(
   session: SessionState,
   otherStream: MergeStream,
-  uuid: UUID,
+  nodeId: NodeId,
   className: string,
   twinExpectation: TwinExpectation,
 ): Observation {
   switch (twinExpectation) {
     case "none":
-      return excludeOn(session, otherStream, uuid, className);
+      return excludeOn(session, otherStream, nodeId, className);
     case "possible":
       return {
         session: {
           ...session,
-          skipTolerated: [...session.skipTolerated, uuid],
+          skipTolerated: [...session.skipTolerated, nodeId],
         },
         anomalies: [],
       };
@@ -142,19 +153,19 @@ function applyTwinExpectation(
   }
 }
 
-/** Exclude `uuid` from `stream`; resolves it when that was the last
+/** Exclude `nodeId` from `stream`; resolves it when that was the last
  *  stream it awaited. */
 export function excludeOn(
   session: SessionState,
   stream: MergeStream,
-  uuid: UUID,
+  nodeId: NodeId,
   className: string,
 ): Observation {
   return applyMergeStep(
     session,
-    excludeFrom(session.merge, [stream], uuid),
+    excludeFrom(session.merge, [stream], nodeId),
     className,
-    uuid,
+    nodeId,
     stream,
   );
 }

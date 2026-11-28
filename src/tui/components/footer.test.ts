@@ -1,8 +1,8 @@
+import { testSessionId } from "../../core/id-fixtures.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ReadonlyFooterDataProvider } from "@earendil-works/pi-coding-agent";
 import type { NonNullableUsage } from "@anthropic-ai/claude-agent-sdk";
-import type { UUID } from "node:crypto";
 import {
   freshSessionState,
   initialAgentState,
@@ -33,7 +33,7 @@ const usage = {
 
 /** `base` with a query file whose last assistant reported `usage`. */
 function withUsage(base: AgentState): AgentState {
-  const sessionId = "aaaaaaaa-0000-4000-8000-000000000001" as UUID;
+  const sessionId = testSessionId("aaaaaaaa-0000-4000-8000-000000000001");
   return {
     ...base,
     querySessionId: sessionId,

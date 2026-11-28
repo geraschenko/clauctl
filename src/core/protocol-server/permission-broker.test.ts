@@ -1,3 +1,4 @@
+import { sessionIdN } from "../id-fixtures.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -61,6 +62,30 @@ test("respond settles once; a later abort for the same ask is a no-op", async ()
   assert.deepEqual(events.agentState.pendingPermissions, []);
 });
 
+test("a resolution repeats its ask's tool name", async () => {
+  const emittedEvents: unknown[] = [];
+  const permissionBroker = new PermissionBroker({
+    emit: (event) => {
+      emittedEvents.push(event);
+    },
+  });
+  const decided = permissionBroker.request(
+    request("a"),
+    new AbortController().signal,
+  );
+  permissionBroker.respond("a", { behavior: "allow" });
+  await decided;
+  assert.deepEqual(emittedEvents, [
+    { kind: "permissionRequested", request: request("a") },
+    {
+      kind: "permissionResolved",
+      toolUseId: "a",
+      toolName: "Bash",
+      resolution: { behavior: "allow" },
+    },
+  ]);
+});
+
 test("abort cancels the ask; respond afterwards is not pending", async () => {
   const events = hub();
   const permissionBroker = new PermissionBroker(events);
@@ -78,10 +103,13 @@ test("cancelAll settles every pending ask and is idempotent", async () => {
   const events = hub();
   const permissionBroker = new PermissionBroker(events);
   const signal = new AbortController().signal;
-  const a = permissionBroker.request(request("a"), signal);
-  const b = permissionBroker.request(request("b"), signal);
+  const resultA = permissionBroker.request(request("a"), signal);
+  const resultB = permissionBroker.request(request("b"), signal);
   permissionBroker.cancelAll();
-  assert.deepEqual(await Promise.all([a, b]), [CANCELLED, CANCELLED]);
+  assert.deepEqual(await Promise.all([resultA, resultB]), [
+    CANCELLED,
+    CANCELLED,
+  ]);
   assert.deepEqual(events.agentState.pendingPermissions, []);
   permissionBroker.cancelAll();
   assert.throws(
@@ -185,7 +213,7 @@ async function callFeedbackHook(
   const hook = permissionBroker.feedbackHooks[event]?.[0]?.hooks[0];
   assert.ok(hook !== undefined);
   const base = {
-    session_id: "s",
+    session_id: sessionIdN(1),
     transcript_path: "/t",
     cwd: "/",
     tool_name: "Bash",

@@ -13,8 +13,13 @@
 // how the fold excludes it from the old file. Evidence:
 // docs/derisk/clear-vs-session-experiment/ (exp4). LIVE: haiku, ~3 calls.
 
+import {
+  newEntryId,
+  asSessionId,
+  type EntryId,
+  type SessionId,
+} from "../../src/core/ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID, type UUID } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,10 +39,10 @@ import { inputChannel, type CommandLifecycleMessage } from "./stamped-input.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
 
-function userMessage(text: string, uuid: UUID): SDKUserMessage {
+function userMessage(text: string, entryId: EntryId): SDKUserMessage {
   return {
     type: "user",
-    uuid,
+    uuid: entryId,
     message: { role: "user", content: text },
     parent_tool_use_id: null,
   };
@@ -47,30 +52,30 @@ type StreamMessage = SDKMessage | CommandLifecycleMessage;
 
 function isLifecycle(
   message: StreamMessage,
-  uuid: UUID,
+  entryId: EntryId,
   state: CommandLifecycleMessage["state"],
 ): boolean {
   return (
     message.type === "command_lifecycle" &&
-    message.command_uuid === uuid &&
+    message.command_uuid === entryId &&
     message.state === state
   );
 }
 
 interface Stamped {
-  before: UUID;
-  clear: UUID;
+  before: EntryId;
+  clear: EntryId;
   /** Pushed right behind `/clear`, so it is queued when the reset runs. */
-  behind: UUID;
-  after: UUID;
+  behind: EntryId;
+  after: EntryId;
 }
 
 interface Capture {
   events: StreamMessage[];
   stamped: Stamped;
   /** The init session ids in first-seen order. */
-  sessionIds: UUID[];
-  entriesOf: (sessionId: UUID) => SessionEntry[];
+  sessionIds: SessionId[];
+  entriesOf: (sessionId: SessionId) => SessionEntry[];
 }
 
 async function runSession(): Promise<Capture> {
@@ -78,13 +83,13 @@ async function runSession(): Promise<Capture> {
   const configDir = makeConfigDir("clear-session");
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
   const stamped: Stamped = {
-    before: randomUUID(),
-    clear: randomUUID(),
-    behind: randomUUID(),
-    after: randomUUID(),
+    before: newEntryId(),
+    clear: newEntryId(),
+    behind: newEntryId(),
+    after: newEntryId(),
   };
   const channel = inputChannel();
-  const q = query({
+  const liveQuery = query({
     prompt: channel.input,
     options: {
       env: baseEnv(configDir),
@@ -115,21 +120,21 @@ async function runSession(): Promise<Capture> {
     },
   ];
   const events: StreamMessage[] = [];
-  const sessionIds: UUID[] = [];
+  const sessionIds: SessionId[] = [];
   channel.push(userMessage("Reply ALPHA.", stamped.before));
   try {
-    for await (const message of q) {
+    for await (const message of liveQuery) {
       events.push(message);
       if (message.type === "system" && message.subtype === "init") {
-        const sessionId = message.session_id as UUID;
+        const sessionId = asSessionId(message.session_id);
         if (!sessionIds.includes(sessionId)) sessionIds.push(sessionId);
       }
       if (steps[0]?.trigger(message)) steps.shift()?.run();
     }
   } finally {
-    q.close();
+    liveQuery.close();
   }
-  const entriesOf = (sessionId: UUID): SessionEntry[] => {
+  const entriesOf = (sessionId: SessionId): SessionEntry[] => {
     const filePath = sessionFilePath(configDir, cwd, sessionId);
     return existsSync(filePath) ? readSessionEntries(filePath) : [];
   };
@@ -151,7 +156,7 @@ async function runSession(): Promise<Capture> {
 
 const capture = runSession();
 
-function userEntryUuids(entries: SessionEntry[]): UUID[] {
+function userEntryIds(entries: SessionEntry[]): EntryId[] {
   return entries.flatMap((entry) =>
     entry.type === "user" && entry.uuid !== undefined ? [entry.uuid] : [],
   );
@@ -159,11 +164,11 @@ function userEntryUuids(entries: SessionEntry[]): UUID[] {
 
 /** Messages after the lifecycle `started` of `uuid`, lifecycle frames
  *  and stream events dropped. */
-function turnOpening(capture: Capture, uuid: UUID): StreamMessage[] {
+function turnOpening(capture: Capture, entryId: EntryId): StreamMessage[] {
   const startedAt = capture.events.findIndex((message) =>
-    isLifecycle(message, uuid, "started"),
+    isLifecycle(message, entryId, "started"),
   );
-  assert.notEqual(startedAt, -1, `no started frame for ${uuid}`);
+  assert.notEqual(startedAt, -1, `no started frame for ${entryId}`);
   return capture.events
     .slice(startedAt + 1)
     .filter(
@@ -172,7 +177,7 @@ function turnOpening(capture: Capture, uuid: UUID): StreamMessage[] {
     );
 }
 
-function isInitOf(message: StreamMessage, sessionId: UUID): boolean {
+function isInitOf(message: StreamMessage, sessionId: SessionId): boolean {
   return (
     message.type === "system" &&
     message.subtype === "init" &&
@@ -204,10 +209,19 @@ test("conversation_reset names the /clear prompt by the client's stamp, not the 
 });
 
 test("every turn opens with its session's init right after `started`; the reset turn's init names the NEW session", async () => {
-  const c = await capture;
-  const [oldId, newId] = c.sessionIds as [UUID, UUID];
-  assert.ok(isInitOf(turnOpening(c, c.stamped.before)[0]!, oldId));
-  const [reset, ...afterReset] = turnOpening(c, c.stamped.clear);
+  const sessionCapture = await capture;
+  const oldId = sessionCapture.sessionIds[0]!;
+  const newId = sessionCapture.sessionIds[1]!;
+  assert.ok(
+    isInitOf(
+      turnOpening(sessionCapture, sessionCapture.stamped.before)[0]!,
+      oldId,
+    ),
+  );
+  const [reset, ...afterReset] = turnOpening(
+    sessionCapture,
+    sessionCapture.stamped.clear,
+  );
   assert.equal(reset?.type, "conversation_reset");
   const initAt = afterReset.findIndex(
     (message) => message.type === "system" && message.subtype === "init",
@@ -220,31 +234,42 @@ test("every turn opens with its session's init right after `started`; the reset 
       JSON.stringify(message),
     );
   }
-  assert.ok(isInitOf(turnOpening(c, c.stamped.behind)[0]!, newId));
-  assert.ok(isInitOf(turnOpening(c, c.stamped.after)[0]!, newId));
+  assert.ok(
+    isInitOf(
+      turnOpening(sessionCapture, sessionCapture.stamped.behind)[0]!,
+      newId,
+    ),
+  );
+  assert.ok(
+    isInitOf(
+      turnOpening(sessionCapture, sessionCapture.stamped.after)[0]!,
+      newId,
+    ),
+  );
 });
 
 test("the new init precedes the reset turn's result, which precedes the queued prompt's turn", async () => {
-  const c = await capture;
-  const opening = turnOpening(c, c.stamped.clear);
+  const sessionCapture = await capture;
+  const opening = turnOpening(sessionCapture, sessionCapture.stamped.clear);
   const resultAt = opening.findIndex((message) => message.type === "result");
-  const behindStartedAt = c.events.findIndex((message) =>
-    isLifecycle(message, c.stamped.behind, "started"),
+  const behindStartedAt = sessionCapture.events.findIndex((message) =>
+    isLifecycle(message, sessionCapture.stamped.behind, "started"),
   );
-  const resetResultAt = c.events.indexOf(opening[resultAt]!);
+  const resetResultAt = sessionCapture.events.indexOf(opening[resultAt]!);
   assert.ok(resultAt > 0, "no result for the reset turn");
   assert.ok(resetResultAt < behindStartedAt);
 });
 
 test("the reset command's entry and the prompt queued behind it land in the new file", async () => {
   const { stamped, sessionIds, entriesOf } = await capture;
-  const [oldId, newId] = sessionIds as [UUID, UUID];
-  const oldUuids = userEntryUuids(entriesOf(oldId));
-  const newUuids = userEntryUuids(entriesOf(newId));
-  assert.ok(oldUuids.includes(stamped.before));
-  assert.ok(!oldUuids.includes(stamped.clear));
-  assert.ok(!oldUuids.includes(stamped.behind));
-  assert.ok(newUuids.includes(stamped.clear));
-  assert.ok(newUuids.includes(stamped.behind));
-  assert.ok(newUuids.includes(stamped.after));
+  const oldId = sessionIds[0]!;
+  const newId = sessionIds[1]!;
+  const oldEntryIds = userEntryIds(entriesOf(oldId));
+  const newEntryIds = userEntryIds(entriesOf(newId));
+  assert.ok(oldEntryIds.includes(stamped.before));
+  assert.ok(!oldEntryIds.includes(stamped.clear));
+  assert.ok(!oldEntryIds.includes(stamped.behind));
+  assert.ok(newEntryIds.includes(stamped.clear));
+  assert.ok(newEntryIds.includes(stamped.behind));
+  assert.ok(newEntryIds.includes(stamped.after));
 });

@@ -1,4 +1,4 @@
-import type { UUID } from "node:crypto";
+import type { EntryId, SessionId } from "../ids.ts";
 import type {
   EffortLevel,
   PermissionMode,
@@ -63,17 +63,20 @@ export interface AgentState {
   /** Every mode observed this daemon lifetime, in first-observed order. */
   readonly observedPermissionModes: readonly PermissionMode[];
   readonly cwd?: string;
-  /** Accepted, not yet consumed by the CLI; `uuid` is the stamped uuid. */
-  readonly queuedMessages: readonly { uuid: UUID; message: SDKUserMessage }[];
+  /** Accepted, not yet consumed by the CLI; `entryId` is the id the daemon stamped on it. */
+  readonly queuedMessages: readonly {
+    entryId: EntryId;
+    message: SDKUserMessage;
+  }[];
   /** Plain record (it crosses the wire in `subscribe`). */
-  readonly sessions: Readonly<Record<UUID, SessionState>>;
+  readonly sessions: Readonly<Record<SessionId, SessionState>>;
   /** The query file: the session `querySessionChanged` last announced —
    *  the daemon's chosen id from hub construction on, then each new id
    *  before its first query message. */
-  readonly querySessionId?: UUID;
+  readonly querySessionId?: SessionId;
   /** The tracked file; trails `querySessionId` until the switch;
    *  undefined until the first file exists. */
-  readonly fileSessionId?: UUID;
+  readonly fileSessionId?: SessionId;
   /** The query session's non-ambient tasks, live or ended, in first
    *  `task_started` order; cleared when the query session changes. */
   readonly tasks: readonly TaskState[];

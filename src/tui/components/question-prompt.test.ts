@@ -70,7 +70,7 @@ function mount(
   let interruptCount = 0;
   const prompt = new QuestionPromptComponent(input, undefined, 1, {
     decide: (decision) => decisions.push(decision),
-    editText: editText,
+    editText,
     interrupt: () => {
       interruptCount += 1;
     },

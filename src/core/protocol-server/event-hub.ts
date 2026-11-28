@@ -1,4 +1,11 @@
-import { randomUUID, type UUID } from "node:crypto";
+import {
+  newEntryId,
+  newNodeId,
+  asEntryId,
+  asSessionId,
+  type EntryId,
+  type SessionId,
+} from "../ids.ts";
 import type {
   SDKMessage,
   SDKUserMessage,
@@ -144,7 +151,7 @@ export class EventHub {
    * Events with no queue-model involvement, session entries included.
    * Anything else must go through deliverUserMessage/observeSdkMessage.
    * The hub stamps the event's own uuid — its merge node — where the
-   * payload has none (protocol.ts, `eventUuid`).
+   * payload has none (protocol.ts, `eventNodeId`).
    */
   emit(
     event: Unstamped<
@@ -172,7 +179,7 @@ export class EventHub {
       case "sessionEntry":
         this.applyEvent(
           event.entry.uuid === undefined
-            ? { ...event, uuid: randomUUID() }
+            ? { ...event, nodeId: newNodeId() }
             : event,
         );
         return;
@@ -188,7 +195,7 @@ export class EventHub {
       case "scanComplete":
       case "permissionRequested":
       case "permissionResolved":
-        this.applyEvent({ ...event, uuid: randomUUID() });
+        this.applyEvent({ ...event, nodeId: newNodeId() });
         return;
       case "trackerAnomaly":
         this.reportAnomaly(
@@ -214,7 +221,7 @@ export class EventHub {
     );
     this.applyEvent({
       kind: "trackerAnomaly",
-      uuid: randomUUID(),
+      nodeId: newNodeId(),
       stream,
       anomaly,
       bundlePath,
@@ -230,17 +237,17 @@ export class EventHub {
    * recognize its own dequeue on the event stream, and the uuid the CLI
    * files the message under.
    */
-  deliverUserMessage(message: SDKUserMessage): UUID {
-    const stamped: SDKUserMessage = { ...message, uuid: randomUUID() };
+  deliverUserMessage(message: SDKUserMessage): EntryId {
+    const stamped: SDKUserMessage = { ...message, uuid: newEntryId() };
     this.deliver(stamped);
     const transition = QueueModel.acceptUserMessage(
       this.queueModel,
       stamped,
       isIdle(this.state),
-      randomUUID(),
+      newNodeId(),
     );
     this.applyTransition(transition);
-    return transition.uuid;
+    return transition.entryId;
   }
 
   /** Dedup first (merge model, Query-stream duplicates): a repeat of a
@@ -251,23 +258,26 @@ export class EventHub {
    *  message names one, then emit the sdkMessage event and the dequeue
    *  the queue model implies, if any. */
   observeSdkMessage(message: SDKMessage): void {
-    const sessionId = message.session_id as UUID;
+    const sessionId = asSessionId(message.session_id!);
     if (message.uuid !== undefined) {
-      const uuid = message.uuid as UUID;
+      const entryId = asEntryId(message.uuid);
       const indexed =
         sessionId === this.state.fileSessionId
-          ? this.tracker()?.index.get(uuid)
+          ? this.tracker()?.index.get(entryId)
           : undefined;
       if (
         indexed !== undefined &&
-        !Object.hasOwn(this.state.sessions[sessionId]?.merge.nodes ?? {}, uuid)
+        !Object.hasOwn(
+          this.state.sessions[sessionId]?.merge.nodes ?? {},
+          entryId,
+        )
       ) {
         if (indexed.twinExpectation === "none") {
           this.reportAnomaly(
             "query",
             labeledAnomaly({
               kind: "classification",
-              detail: `${message.type} ${uuid} on query: classified session-only, but the query stream carried it`,
+              detail: `${message.type} ${entryId} on query: classified session-only, but the query stream carried it`,
             }),
             this.state,
           );
@@ -281,7 +291,7 @@ export class EventHub {
     const transition = QueueModel.observeSdkMessage(this.queueModel, message);
     const sdkEvent: AgentEvent =
       message.uuid === undefined
-        ? { kind: "sdkMessage", message, uuid: randomUUID() }
+        ? { kind: "sdkMessage", message, nodeId: newNodeId() }
         : { kind: "sdkMessage", message };
     // A steer's dequeue precedes its trigger: the file places the
     // queued_command attachment before the assistant frame that steered it,
@@ -313,7 +323,7 @@ export class EventHub {
 
   /** Resolves when `sessionSettled(sessions[sessionId], sessionId)` (the
    *  switch's wait on the old file); same bound as whenSettled. */
-  whenFileSettled(sessionId: UUID): Promise<void> {
+  whenFileSettled(sessionId: SessionId): Promise<void> {
     return this.awaitState(
       (state) => {
         const session = state.sessions[sessionId];

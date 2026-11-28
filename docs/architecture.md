@@ -87,10 +87,10 @@ its accepted limitations.
 ### Terminal attach
 
 `clauctl attach` runs clauctl's TUI directly in the caller's terminal: it
-ensures the daemon is running, connects to `socket`, subscribes, fetches
-history with `get-entries`, and renders locally, keeping its own rolling
-session trees and pending lists from the event stream (one `SessionModel`
-per session id under `SessionModels`,
+ensures the daemon is running, connects to `socket`, subscribes with
+`subscribe-with-history`, and renders locally, keeping its own rolling
+session trees and pending events from the event stream (one `SessionTree`
+per session id under `SessionTrees`, fed by a `ResolutionBuffer`,
 [`session-views.md`](session-views.md)). The TUI is an ordinary protocol client with no privileged
 access — an embedder that wants to draw its own UI speaks the protocol itself;
 one that wants a terminal view runs `clauctl attach` in a pty it owns.
@@ -156,12 +156,12 @@ messages, which fire every turn) and appends it to the `sessions` list in
 Each session id has its own append-only transcript JSONL under Claude's
 config dir (`<config>/projects/<sanitized-cwd>/<session-id>.jsonl`). The
 daemon follows the current file live and merges it with the SDK stream
-([`stream-merging.md`](stream-merging.md)); clients never read the files —
-`tail`, the TUI's history replay and `get-entries` are all served from the
-daemon's resident view, deduplicated first-occurrence-wins, as a flat entry
-list plus a current-leaf pointer. Entry uuids are durable cursors
-(`tail --since <uuid>`). Only a dormant agent's `tail` reads the file
-directly.
+([`stream-merging.md`](stream-merging.md)); clients do not read the files
+directly. The protocol's `get-entries`, `get-context`, `subscribe`, and
+`subscribe-with-history` are served from the daemon's resident view,
+deduplicated first-occurrence-wins, as a flat entry list plus a current-leaf
+pointer. Entry uuids are durable cursors (`tail --since <uuid>`). Only a dormant
+agent's `tail` reads the file directly, since no daemon is active.
 
 ## Lifecycle model
 

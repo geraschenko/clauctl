@@ -12,7 +12,7 @@ import { LineReader, type Line } from "line-follower";
 import { parseJsonlInput } from "../core/generated/read-input.ts";
 import type { CommandContext } from "../core/generated/targets.ts";
 import { isRecord, UsageError } from "../core/generated/util.ts";
-import { entriesByUuid, type SessionEntry } from "../core/session/file.ts";
+import { entriesById, type SessionEntry } from "../core/session/file.ts";
 import type { MessageRecord } from "../core/session/messages.ts";
 import { buildTree } from "../core/tree/build-tree.ts";
 import { toContextTree } from "../core/tree/context-tree.ts";
@@ -265,7 +265,7 @@ const NOT_A_SNAPSHOT =
  * layout needs every occurrence). Accepts (1) get-entries output: one JSON
  * document with an `entries` array (records with a string `type`; uuids are
  * not syntax-checked) and a `leaf` that is null or an object with a string
- * `uuid` (and optional string `viaBoundary`; a missing `leaf` property is a
+ * `entryId` (and optional string `viaBoundary`; a missing `leaf` property is a
  * UsageError); or (2) raw session-entry JSONL, leaf derived locally as the
  * context tree's leaf — the same function the daemon computes. Tail-shaped
  * input → cross-pointing UsageError; anything else → generic
@@ -273,7 +273,7 @@ const NOT_A_SNAPSHOT =
  */
 /** What `format tree` renders: the entries and the leaf they are viewed
  *  from. Not the wire `GetEntriesResponse` — raw JSONL produces it too, and
- *  the wire's `uuids` carries nothing the renderer needs. */
+ *  the wire's `entryIds` carries nothing the renderer needs. */
 export interface SnapshotDocument {
   entries: SessionEntry[];
   leaf: TreeNodeRef | null;
@@ -293,21 +293,21 @@ export function parseSnapshotDocument(input: string): SnapshotDocument {
     const entries = validateDocumentEntries(document);
     if (!("leaf" in document)) {
       throw new UsageError(
-        'session snapshot is missing "leaf" (null or an object with a string "uuid")',
+        'session snapshot is missing "leaf" (null or an object with a string "entryId")',
       );
     }
     const leaf = document.leaf;
     if (
       leaf === null ||
       (isRecord(leaf) &&
-        typeof leaf.uuid === "string" &&
+        typeof leaf.entryId === "string" &&
         (leaf.viaBoundary === undefined ||
           typeof leaf.viaBoundary === "string"))
     ) {
       return { entries, leaf: leaf as TreeNodeRef | null };
     }
     throw new UsageError(
-      'session snapshot "leaf" must be null or an object with a string "uuid"',
+      'session snapshot "leaf" must be null or an object with a string "entryId"',
     );
   }
   let lines: readonly unknown[];
@@ -337,7 +337,7 @@ export function parseSnapshotDocument(input: string): SnapshotDocument {
       entries,
       leaf: toContextTree(
         buildTree(entries, () => {}),
-        entriesByUuid(entries),
+        entriesById(entries),
       ).leaf,
     };
   }

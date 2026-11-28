@@ -50,8 +50,8 @@ export function attachedHookOutputLevel<Level extends ExpansionLevel>(
 
 /** The element's policy key (a call or result: its call's `tool(name)`;
  *  a hook output: `allowFeedback` or `hook(event, output)`; a user-turn
- *  part: its `textKind` for text, else the part's kind; the rest: their
- *  kind). */
+ *  part: its `textKind` for text, else the part's kind; a notice:
+ *  `notice(name)`; the rest: their kind). */
 export function elementKind(element: Element): ElementKind {
   switch (element.kind) {
     case "thinking":
@@ -78,6 +78,8 @@ export function elementKind(element: Element): ElementKind {
       return { kind: "attachment", type: element.type };
     case "hookOutput":
       return hookOutputKind(element.hookOutput);
+    case "notice":
+      return { kind: "notice", notice: element.notice };
   }
 }
 
@@ -117,6 +119,7 @@ function risesToCollapsed<Level extends ExpansionLevel>(
     case "compactSummary":
     case "compactBoundary":
     case "control":
+    case "notice":
     case "other":
       return false;
   }

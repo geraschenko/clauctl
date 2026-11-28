@@ -1,8 +1,8 @@
-import type { UUID } from "node:crypto";
+import type { EntryId } from "../../ids.ts";
 import type { SessionState } from "../../protocol/index.ts";
 import { excludeOn, type Observation } from "./observe-on.ts";
 
-/** `conversation_reset`: the reset command's prompt `promptUuid`, filed
+/** `conversation_reset`: the reset command's prompt `promptEntryId`, filed
  *  under the next session, is excluded from this file's `session`.
  *  Identity unless the merge holds that prompt. The query stream observes
  *  a prompt when it is sent, before the CLI can reset, so a prompt the
@@ -11,9 +11,9 @@ import { excludeOn, type Observation } from "./observe-on.ts";
  *  state forever (see `excludeFrom`). */
 export function excludeResetPrompt(
   session: SessionState,
-  promptUuid: UUID,
+  promptEntryId: EntryId,
 ): Observation {
-  return Object.hasOwn(session.merge.nodes, promptUuid)
-    ? excludeOn(session, "session", promptUuid, "conversation_reset")
+  return Object.hasOwn(session.merge.nodes, promptEntryId)
+    ? excludeOn(session, "session", promptEntryId, "conversation_reset")
     : { session, anomalies: [] };
 }

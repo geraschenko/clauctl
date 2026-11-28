@@ -7,7 +7,7 @@
  * docs/session-views.md explains why the three are kept apart.
  */
 
-import type { UUID } from "node:crypto";
+import type { EntryId } from "../ids.ts";
 import type {
   NonNullableUsage,
   SDKAssistantMessage,
@@ -35,7 +35,7 @@ export class ContextTree {
    *  calls with no result in the file, results with no call entry, and
    *  thinking-only assistants whose API message group has no other
    *  surviving member. Matching skips them on both sides. */
-  readonly excluded: ReadonlySet<UUID>;
+  readonly excludedIds: ReadonlySet<EntryId>;
   /** Where the next turn attaches: the last row of the walk that is not a
    *  boundary row, boundary rows resetting it — so a bare wipe yields null,
    *  an up_to compaction its last preserved relinked row, a from-shape
@@ -43,25 +43,25 @@ export class ContextTree {
    *  attachment entries included: the CLI parents turns on them).
    *  `contextAt(leaf)` is the context the next turn will see. */
   readonly leaf: TreeNodeRef | null;
-  private readonly relinkedOccurrencesOf: ReadonlyMap<UUID, TreeNodeStr[]>;
+  private readonly relinkedOccurrencesOf: ReadonlyMap<EntryId, TreeNodeStr[]>;
 
   constructor(
     parentMap: ParentMap,
-    excluded: ReadonlySet<UUID>,
+    excludedIds: ReadonlySet<EntryId>,
     leaf: TreeNodeRef | null,
-    relinkedOccurrencesOf: ReadonlyMap<UUID, TreeNodeStr[]>,
+    relinkedOccurrencesOf: ReadonlyMap<EntryId, TreeNodeStr[]>,
   ) {
     this.parentMap = parentMap;
-    this.excluded = excluded;
+    this.excludedIds = excludedIds;
     this.leaf = leaf;
     this.relinkedOccurrencesOf = relinkedOccurrencesOf;
   }
 
-  /** Every occurrence of `uuid`, in materialization order. */
-  occurrencesOf(uuid: UUID): TreeNodeStr[] {
+  /** Every occurrence of `entryId`, in materialization order. */
+  occurrencesOf(entryId: EntryId): TreeNodeStr[] {
     return [
-      ...(this.parentMap.has(uuid) ? [uuid] : []),
-      ...(this.relinkedOccurrencesOf.get(uuid) ?? []),
+      ...(this.parentMap.has(entryId) ? [entryId] : []),
+      ...(this.relinkedOccurrencesOf.get(entryId) ?? []),
     ];
   }
 
@@ -70,7 +70,7 @@ export class ContextTree {
     let current = this.parentMap.get(id) ?? null;
     while (
       current !== null &&
-      this.excluded.has(parseTreeNodeRef(current).uuid)
+      this.excludedIds.has(parseTreeNodeRef(current).entryId)
     ) {
       current = this.parentMap.get(current) ?? null;
     }
@@ -91,7 +91,7 @@ export class ContextTree {
       current = this.parentMap.get(current) ?? null
     ) {
       const parsed = parseTreeNodeRef(current);
-      if (!this.excluded.has(parsed.uuid)) {
+      if (!this.excludedIds.has(parsed.entryId)) {
         path.push(parsed);
       }
     }
@@ -100,36 +100,39 @@ export class ContextTree {
   }
 }
 
-/** The context tree of a full tree as it grows, with byUuid holding every
+/** The context tree of a full tree as it grows, with byEntryId holding every
  *  entry the full tree has placed; throws when they disagree or a parent
  *  follows its child. Tool groups are linearized in canonical file order,
  *  which deliberately differs from the loader's splice order
  *  (docs/specs/context-tree.md, Edge cases). */
 export class ContextTreeBuilder {
   private readonly fullTree: FullTree;
-  private readonly byUuid: ReadonlyMap<UUID, SessionEntry>;
+  private readonly byEntryId: ReadonlyMap<EntryId, SessionEntry>;
   private readonly parentMap = new Map<TreeNodeStr, TreeNodeStr | null>();
-  private readonly relinkedOccurrencesOf = new Map<UUID, TreeNodeStr[]>();
-  private readonly excluded = new Set<UUID>();
+  private readonly relinkedOccurrencesOf = new Map<EntryId, TreeNodeStr[]>();
+  private readonly excludedIds = new Set<EntryId>();
   /** usage/model of every placed non-sidechain assistant, taken at push so
    *  lastAssistantOn reads no entries (the daemon drops them once
    *  consumed). */
   private readonly assistantUsage = new Map<
-    UUID,
+    EntryId,
     { usage?: NonNullableUsage; model?: string }
   >();
   /** Boundary entries placed so far: what a later occurrence's parent
    *  check needs once the caller has dropped the entry itself. */
-  private readonly boundaryUuids = new Set<UUID>();
+  private readonly boundaryEntryIds = new Set<EntryId>();
   private leaf: TreeNodeRef | null = null;
   private toolGroupLinearizer: ToolGroupLinearizer | undefined;
   /** Index into fullTree.nodes of the next node to place. */
   private cursor = 0;
   private finished = false;
 
-  constructor(fullTree: FullTree, byUuid: ReadonlyMap<UUID, SessionEntry>) {
+  constructor(
+    fullTree: FullTree,
+    byEntryId: ReadonlyMap<EntryId, SessionEntry>,
+  ) {
     this.fullTree = fullTree;
-    this.byUuid = byUuid;
+    this.byEntryId = byEntryId;
   }
 
   /** Live view over the builder's maps: parentMap/excluded/leaf reflect
@@ -137,13 +140,13 @@ export class ContextTreeBuilder {
   get tree(): ContextTree {
     return new ContextTree(
       this.parentMap,
-      this.excluded,
+      this.excludedIds,
       this.leaf,
       this.relinkedOccurrencesOf,
     );
   }
 
-  get awaitingAnchors(): readonly UUID[] {
+  get awaitingAnchors(): readonly EntryId[] {
     return this.fullTree.awaitingAnchors;
   }
 
@@ -178,9 +181,9 @@ export class ContextTreeBuilder {
       current !== null;
       current = this.parentMap.get(current) ?? null
     ) {
-      const uuid = parseTreeNodeRef(current).uuid;
-      const recorded = this.assistantUsage.get(uuid);
-      if (recorded !== undefined && !this.excluded.has(uuid)) {
+      const entryId = parseTreeNodeRef(current).entryId;
+      const recorded = this.assistantUsage.get(entryId);
+      if (recorded !== undefined && !this.excludedIds.has(entryId)) {
         return recorded;
       }
     }
@@ -188,7 +191,7 @@ export class ContextTreeBuilder {
   }
 
   private entryOf(id: TreeNodeStr): UuidEntry {
-    const entry = this.byUuid.get(parseTreeNodeRef(id).uuid);
+    const entry = this.byEntryId.get(parseTreeNodeRef(id).entryId);
     if (entry === undefined || !hasUuid(entry)) {
       throw new Error(`ContextTreeBuilder: ${id} names no entry`);
     }
@@ -196,22 +199,23 @@ export class ContextTreeBuilder {
   }
 
   private endGroup(healed: boolean): void {
-    for (const uuid of this.toolGroupLinearizer?.excludedAtEnd(healed) ?? []) {
-      this.excluded.add(uuid);
+    for (const entryId of this.toolGroupLinearizer?.excludedAtEnd(healed) ??
+      []) {
+      this.excludedIds.add(entryId);
     }
     this.toolGroupLinearizer = undefined;
   }
 
   /** The entry is read at its raw placement only — every judgement a
    *  relinked occurrence needs was recorded then — so a caller may drop
-   *  an entry from byUuid once its raw node is consumed. */
+   *  an entry from byEntryId once its raw node is consumed. */
   private place(id: TreeNodeStr): void {
     const ref = parseTreeNodeRef(id);
     let parent = this.fullTree.parentMap.get(id) ?? null;
     if (ref.viaBoundary !== undefined) {
-      const occurrences = this.relinkedOccurrencesOf.get(ref.uuid);
+      const occurrences = this.relinkedOccurrencesOf.get(ref.entryId);
       if (occurrences === undefined) {
-        this.relinkedOccurrencesOf.set(ref.uuid, [id]);
+        this.relinkedOccurrencesOf.set(ref.entryId, [id]);
       } else {
         occurrences.push(id);
       }
@@ -219,7 +223,7 @@ export class ContextTreeBuilder {
       const entry = this.entryOf(id);
       if (entry.type === "assistant" && entry.isSidechain !== true) {
         const message = entry.message as SDKAssistantMessage["message"];
-        this.assistantUsage.set(ref.uuid, {
+        this.assistantUsage.set(ref.entryId, {
           ...(message.usage !== undefined && {
             usage: toNonNullableUsage(message.usage),
           }),
@@ -227,13 +231,13 @@ export class ContextTreeBuilder {
         });
       }
       if (entry.subtype === "compact_boundary") {
-        this.boundaryUuids.add(ref.uuid);
+        this.boundaryEntryIds.add(ref.entryId);
       }
       const groupRow = this.toolGroupLinearizer?.push(entry);
       if (groupRow !== undefined) {
         parent = groupRow.predecessor;
         if (groupRow.displayOnly) {
-          this.excluded.add(ref.uuid);
+          this.excludedIds.add(ref.entryId);
         }
       } else if (entry.type === "assistant" || opensTurn(entry)) {
         // A later response or turn makes the group's unanswered calls
@@ -250,19 +254,19 @@ export class ContextTreeBuilder {
         isToolResultEntry(entry) &&
         (entry.parentUuid == null ||
           !this.fullTree.parentMap.has(
-            formatTreeNodeRef({ uuid: entry.parentUuid }),
+            formatTreeNodeRef({ entryId: entry.parentUuid }),
           ))
       ) {
-        this.excluded.add(ref.uuid);
+        this.excludedIds.add(ref.entryId);
       }
     }
-    if (this.boundaryUuids.has(ref.uuid)) {
+    if (this.boundaryEntryIds.has(ref.entryId)) {
       this.leaf = null;
       return;
     }
     if (
       parent !== null &&
-      this.boundaryUuids.has(parseTreeNodeRef(parent).uuid)
+      this.boundaryEntryIds.has(parseTreeNodeRef(parent).entryId)
     ) {
       parent = null;
     }
@@ -276,13 +280,13 @@ export class ContextTreeBuilder {
   }
 }
 
-/** The context tree of a whole-file tree built by buildTree, with byUuid
- *  from entriesByUuid over the same entries. */
+/** The context tree of a whole-file tree built by buildTree, with byEntryId
+ *  from entriesById over the same entries. */
 export function toContextTree(
   fullTree: ParentMap,
-  byUuid: ReadonlyMap<UUID, SessionEntry>,
+  byEntryId: ReadonlyMap<EntryId, SessionEntry>,
 ): ContextTree {
-  const builder = new ContextTreeBuilder(finishedFullTree(fullTree), byUuid);
+  const builder = new ContextTreeBuilder(finishedFullTree(fullTree), byEntryId);
   builder.push();
   builder.finish();
   return builder.tree;
@@ -302,7 +306,7 @@ export interface PreservedListMatch {
  *  list matches nothing branchable — the boundary is a new root. */
 export function matchPreservedList(
   contextTree: ContextTree,
-  preservedUuids: readonly UUID[],
+  preservedUuids: readonly EntryId[],
   anchorIsSummary: boolean,
   materialized: Pick<ReadonlySet<TreeNodeStr>, "has">,
   hidden: ReadonlySet<TreeNodeStr>,
@@ -313,8 +317,8 @@ export function matchPreservedList(
   let deepest: TreeNodeStr[] | undefined;
   let index = 0;
   for (; index < preservedUuids.length; index++) {
-    const uuid = preservedUuids[index]!;
-    if (contextTree.excluded.has(uuid)) {
+    const entryId = preservedUuids[index]!;
+    if (contextTree.excludedIds.has(entryId)) {
       continue;
     }
     const continuesPath = (occurrence: TreeNodeStr): boolean => {
@@ -329,7 +333,7 @@ export function matchPreservedList(
       }
       return predecessor !== null && previous.has(predecessor);
     };
-    const candidates = contextTree.occurrencesOf(uuid).filter(continuesPath);
+    const candidates = contextTree.occurrencesOf(entryId).filter(continuesPath);
     if (candidates.length === 0) {
       break;
     }

@@ -1,14 +1,14 @@
-import type { UUID } from "node:crypto";
+import type { EntryId } from "../ids.ts";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentState } from "../protocol/index.ts";
 import { isQuerying } from "./selectors.ts";
 
 export function withQueuedMessage(
   state: AgentState,
-  uuid: UUID,
+  entryId: EntryId,
   message: SDKUserMessage,
 ): AgentState {
-  const queuedMessages = [...state.queuedMessages, { uuid, message }];
+  const queuedMessages = [...state.queuedMessages, { entryId, message }];
   // Gated on activity, not isIdle: idle is the only activity a queued
   // message changes, and if the activity invariant were ever violated
   // (idle with querying messages queued), setting pending repairs it

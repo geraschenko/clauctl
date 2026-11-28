@@ -6,20 +6,20 @@ import { initialAgentState } from "../core/agent-state/index.ts";
 import { EventFormatter } from "./events.ts";
 import type { MessageFormatOptions, TailRecord } from "./types.ts";
 import { DEFAULT_POLICY } from "../view/presentation-policy/index.ts";
-import { uuidN } from "../test-support/uuids.ts";
+import { entryIdN, testEntryId, testSessionId } from "../core/id-fixtures.ts";
 
 const OPTIONS: MessageFormatOptions = {
   presentationPolicy: DEFAULT_POLICY,
   width: 120,
 };
 
-/** A prompt stamped `uuidN(n)` — the uuid its entry and dequeue carry. */
+/** A prompt stamped `entryIdN(n)` — the uuid its entry and dequeue carry. */
 function prompt(text: string, n: number): SDKUserMessage {
   return {
     type: "user",
     message: { role: "user", content: text },
     parent_tool_use_id: null,
-    uuid: uuidN(n),
+    uuid: entryIdN(n),
   };
 }
 
@@ -47,7 +47,7 @@ test("snapshot renders a header with the observed fields", () => {
       activity: "idle",
       model: "claude-fable-5",
       permissionMode: "auto",
-      querySessionId: "28972c69-0000-4000-8000-000000000000",
+      querySessionId: testSessionId("28972c69-0000-4000-8000-000000000000"),
     }),
   ]);
   assert.equal(
@@ -60,12 +60,14 @@ test("snapshot omits unobserved fields and lists queued prompts", () => {
   const output = format([
     snapshotRecord({
       activity: "pending",
-      queuedMessages: [{ uuid: uuidN(3), message: prompt("queued text", 3) }],
+      queuedMessages: [
+        { entryId: entryIdN(3), message: prompt("queued text", 3) },
+      ],
     }),
   ]);
   assert.equal(
     output,
-    `[snapshot: pending]\n[queued ${uuidN(3)}: queued text]\n`,
+    `[snapshot: pending]\n[queued ${entryIdN(3)}: queued text]\n`,
   );
 });
 
@@ -74,14 +76,18 @@ test("queued prompts render one-line truncated, full at dequeue", () => {
   const output = format([
     event({
       kind: "userMessageQueued",
-      uuid: uuidN(10),
+      nodeId: entryIdN(10),
       message: prompt(long, 3),
     }),
-    event({ kind: "userMessageDequeued", delivery: "turn", uuids: [uuidN(3)] }),
+    event({
+      kind: "userMessageDequeued",
+      delivery: "turn",
+      entryIds: [entryIdN(3)],
+    }),
   ]);
   const [queuedChunk, dequeuedChunk] = output.split("\n\n");
   const [queuedHeader, queuedLine] = queuedChunk!.split("\n");
-  assert.equal(queuedHeader, `[event ${uuidN(10)}]`);
+  assert.equal(queuedHeader, `[event ${entryIdN(10)}]`);
   assert.match(
     queuedLine!,
     /^\[queued 0{8}-0{4}-0{4}-0{4}-0{11}3: start x+…\]$/u,
@@ -91,24 +97,26 @@ test("queued prompts render one-line truncated, full at dequeue", () => {
   assert.equal(queuedLine!.length, "[]".length + 80);
   assert.equal(
     dequeuedChunk,
-    `[event ${uuidN(3)}]\n[dequeued (turn): ${uuidN(3)}]\n== user ==\n${long}\n`,
+    `[event ${entryIdN(3)}]\n[dequeued (turn): ${entryIdN(3)}]\n== user ==\n${long}\n`,
   );
 });
 
 test("snapshot queued messages seed the dequeue store", () => {
   const output = format([
     snapshotRecord({
-      queuedMessages: [{ uuid: uuidN(7), message: prompt("from snapshot", 7) }],
+      queuedMessages: [
+        { entryId: entryIdN(7), message: prompt("from snapshot", 7) },
+      ],
     }),
     event({
       kind: "userMessageDequeued",
       delivery: "steer",
-      uuids: [uuidN(7)],
+      entryIds: [entryIdN(7)],
     }),
   ]);
   assert.ok(
     output.endsWith(
-      `[dequeued (steer): ${uuidN(7)}]\n== user ==\nfrom snapshot\n`,
+      `[dequeued (steer): ${entryIdN(7)}]\n== user ==\nfrom snapshot\n`,
     ),
   );
 });
@@ -117,23 +125,23 @@ test("a merged run's dequeue renders the one joined message", () => {
   const run = format([
     event({
       kind: "userMessageQueued",
-      uuid: uuidN(11),
+      nodeId: entryIdN(11),
       message: prompt("first", 1),
     }),
     event({
       kind: "userMessageQueued",
-      uuid: uuidN(12),
+      nodeId: entryIdN(12),
       message: prompt("second", 2),
     }),
     event({
       kind: "userMessageDequeued",
       delivery: "turn",
-      uuids: [uuidN(1), uuidN(2)],
+      entryIds: [entryIdN(1), entryIdN(2)],
     }),
   ]);
   assert.ok(
     run.endsWith(
-      `[dequeued (turn): ${uuidN(1)}, ${uuidN(2)}]\n== user ==\nfirst\nsecond\n`,
+      `[dequeued (turn): ${entryIdN(1)}, ${entryIdN(2)}]\n== user ==\nfirst\nsecond\n`,
     ),
   );
 });
@@ -142,13 +150,17 @@ test("a new snapshot supersedes remembered queued messages", () => {
   const output = format([
     event({
       kind: "userMessageQueued",
-      uuid: uuidN(11),
+      nodeId: entryIdN(11),
       message: prompt("stale", 1),
     }),
     snapshotRecord({ queuedMessages: [] }),
-    event({ kind: "userMessageDequeued", delivery: "turn", uuids: [uuidN(1)] }),
+    event({
+      kind: "userMessageDequeued",
+      delivery: "turn",
+      entryIds: [entryIdN(1)],
+    }),
   ]);
-  assert.ok(output.endsWith(`[dequeued (turn): ${uuidN(1)}]\n`));
+  assert.ok(output.endsWith(`[dequeued (turn): ${entryIdN(1)}]\n`));
   assert.doesNotMatch(output, /== user ==/u);
 });
 
@@ -156,7 +168,7 @@ test("control details with newlines or excess length are one-lined", () => {
   const output = format([
     event({
       kind: "controlApplied",
-      uuid: uuidN(11),
+      nodeId: entryIdN(11),
       request: {
         type: "set-model",
         model: `spread\nover ${"x".repeat(100)}`,
@@ -174,12 +186,12 @@ test("a dequeue of an unremembered uuid degrades to the annotation alone, under 
     event({
       kind: "userMessageDequeued",
       delivery: "append",
-      uuids: [uuidN(1), uuidN(2)],
+      entryIds: [entryIdN(1), entryIdN(2)],
     }),
   ]);
   assert.equal(
     output,
-    `[event ${uuidN(2)}]\n[dequeued (append): ${uuidN(1)}, ${uuidN(2)}]\n`,
+    `[event ${entryIdN(2)}]\n[dequeued (append): ${entryIdN(1)}, ${entryIdN(2)}]\n`,
   );
 });
 
@@ -187,23 +199,23 @@ test("compact/interrupt/control events render one-liners under their stamped uui
   const output = format([
     event({
       kind: "compactSent",
-      uuid: uuidN(11),
+      nodeId: entryIdN(11),
       message: prompt("/compact", 1),
     }),
-    event({ kind: "interruptSent", uuid: uuidN(12) }),
+    event({ kind: "interruptSent", nodeId: entryIdN(12) }),
     event({
       kind: "controlApplied",
-      uuid: uuidN(13),
+      nodeId: entryIdN(13),
       request: { type: "set-model", model: "claude-opus-4-8" },
     }),
     event({
       kind: "controlApplied",
-      uuid: uuidN(14),
+      nodeId: entryIdN(14),
       request: { type: "reload-skills" },
     }),
     event({
       kind: "controlApplied",
-      uuid: uuidN(15),
+      nodeId: entryIdN(15),
       request: {
         type: "set-mcp-servers",
         servers: { srv: { type: "stdio", command: "run" } },
@@ -212,20 +224,20 @@ test("compact/interrupt/control events render one-liners under their stamped uui
   ]);
   assert.equal(
     output,
-    `[event ${uuidN(11)}]\n[compact sent]\n\n[event ${uuidN(12)}]\n[interrupt sent]\n\n` +
-      `[event ${uuidN(13)}]\n[control: set-model claude-opus-4-8]\n\n` +
-      `[event ${uuidN(14)}]\n[control: reload-skills]\n\n` +
-      `[event ${uuidN(15)}]\n[control: set-mcp-servers {"servers":{"srv":{"type":"stdio","command":"run"}}}]\n`,
+    `[event ${entryIdN(11)}]\n[compact sent]\n\n[event ${entryIdN(12)}]\n[interrupt sent]\n\n` +
+      `[event ${entryIdN(13)}]\n[control: set-model claude-opus-4-8]\n\n` +
+      `[event ${entryIdN(14)}]\n[control: reload-skills]\n\n` +
+      `[event ${entryIdN(15)}]\n[control: set-mcp-servers {"servers":{"srv":{"type":"stdio","command":"run"}}}]\n`,
   );
 });
 
 test("contextChanged renders its boundary, with the metadata of a seen boundary entry", () => {
-  const boundary = "28972c69-9dd5-4524-bb56-d8aaeb982094";
-  const unseen = "aaaaaaaa-0000-4000-8000-000000000000";
+  const boundary = testEntryId("28972c69-9dd5-4524-bb56-d8aaeb982094");
+  const unseen = testEntryId("aaaaaaaa-0000-4000-8000-000000000000");
   const output = format([
     event({
       kind: "contextChanged",
-      uuid: uuidN(11),
+      nodeId: entryIdN(11),
       boundary: unseen,
       leaf: null,
     }),
@@ -238,43 +250,43 @@ test("contextChanged renders its boundary, with the metadata of a seen boundary 
         compactMetadata: { trigger: "manual", preTokens: 1234 },
       },
       twinExpectation: "expected",
-      leaf: { uuid: boundary },
+      leaf: { entryId: boundary },
       awaitingAnchors: [],
     }),
     event({
       kind: "contextChanged",
-      uuid: uuidN(12),
+      nodeId: entryIdN(12),
       boundary,
-      leaf: { uuid: boundary },
+      leaf: { entryId: boundary },
     }),
   ]);
   assert.equal(
     output,
-    `[event ${uuidN(11)}]\n[context changed: boundary ${unseen}]\n\n` +
+    `[event ${entryIdN(11)}]\n[context changed: boundary ${unseen}]\n\n` +
       `[event ${boundary}]\n[entry ${boundary} system/compact_boundary sdk twin leaf ${boundary}]\n\n` +
-      `[event ${uuidN(12)}]\n[context changed: boundary ${boundary}, manual, 1234 preTokens]\n`,
+      `[event ${entryIdN(12)}]\n[context changed: boundary ${boundary}, manual, 1234 preTokens]\n`,
   );
 });
 
 test("sessionEntry renders identity only, untruncated", () => {
-  const uuid = "bbbbbbbb-0000-4000-8000-000000000000";
-  const leaf = "cccccccc-0000-4000-8000-000000000000";
+  const entryId = testEntryId("bbbbbbbb-0000-4000-8000-000000000000");
+  const leaf = testEntryId("cccccccc-0000-4000-8000-000000000000");
   const output = format([
     event({
       kind: "sessionEntry",
       entry: {
         type: "attachment",
-        uuid,
+        uuid: entryId,
         attachment: { type: "queued_command", prompt: "x".repeat(200) },
       },
       twinExpectation: "none",
-      leaf: { uuid: leaf },
+      leaf: { entryId: leaf },
       awaitingAnchors: [],
     }),
   ]);
   assert.equal(
     output,
-    `[event ${uuid}]\n[entry ${uuid} attachment session-only leaf ${leaf}]\n`,
+    `[event ${entryId}]\n[entry ${entryId} attachment session-only leaf ${leaf}]\n`,
   );
 });
 
@@ -282,7 +294,7 @@ test("sdkMessage events flow through the shared message renderer; a uuid-less me
   const output = format([
     event({
       kind: "sdkMessage",
-      uuid: uuidN(11),
+      nodeId: entryIdN(11),
       message: {
         type: "assistant",
         message: {
@@ -294,7 +306,7 @@ test("sdkMessage events flow through the shared message renderer; a uuid-less me
       } as never,
     }),
   ]);
-  assert.equal(output, `[event ${uuidN(11)}]\n== assistant ==\nhi\n`);
+  assert.equal(output, `[event ${entryIdN(11)}]\n== assistant ==\nhi\n`);
 });
 
 test("snapshot lists live tasks and pending asks, main before task, with the task suffix", () => {
@@ -350,11 +362,12 @@ test("permission events render one-liners with the resolution summarised", () =>
     suggestions: [],
   };
   const output = format([
-    event({ kind: "permissionRequested", uuid: uuidN(20), request }),
+    event({ kind: "permissionRequested", nodeId: entryIdN(20), request }),
     event({
       kind: "permissionResolved",
-      uuid: uuidN(21),
+      nodeId: entryIdN(21),
       toolUseId: "toolu_1",
+      toolName: "Bash",
       resolution: {
         behavior: "allow",
         updatedPermissions: [
@@ -364,24 +377,26 @@ test("permission events render one-liners with the resolution summarised", () =>
     }),
     event({
       kind: "permissionResolved",
-      uuid: uuidN(22),
+      nodeId: entryIdN(22),
       toolUseId: "toolu_1",
+      toolName: "Bash",
       resolution: { behavior: "deny", message: "no" },
     }),
     event({
       kind: "permissionResolved",
-      uuid: uuidN(23),
+      nodeId: entryIdN(23),
       toolUseId: "toolu_1",
+      toolName: "Bash",
       resolution: { behavior: "cancelled" },
     }),
   ]);
   assert.equal(
     output,
     [
-      `[event ${uuidN(20)}]\n[permission requested toolu_1: ExitPlanMode]`,
-      `[event ${uuidN(21)}]\n[permission resolved toolu_1: allow + 1 permission updates]`,
-      `[event ${uuidN(22)}]\n[permission resolved toolu_1: deny: no]`,
-      `[event ${uuidN(23)}]\n[permission resolved toolu_1: cancelled]\n`,
+      `[event ${entryIdN(20)}]\n[permission requested toolu_1: ExitPlanMode]`,
+      `[event ${entryIdN(21)}]\n[permission resolved toolu_1: allow + 1 permission updates]`,
+      `[event ${entryIdN(22)}]\n[permission resolved toolu_1: deny: no]`,
+      `[event ${entryIdN(23)}]\n[permission resolved toolu_1: cancelled]\n`,
     ].join("\n\n"),
   );
 });
@@ -436,7 +451,7 @@ test("a pending AskUserQuestion shows its questions and option labels", () => {
   const output = format([
     event({
       kind: "permissionRequested",
-      uuid: uuidN(20),
+      nodeId: entryIdN(20),
       request: {
         toolUseId: "toolu_q",
         toolName: "AskUserQuestion",
@@ -456,7 +471,7 @@ test("a pending AskUserQuestion shows its questions and option labels", () => {
   assert.equal(
     output,
     [
-      `[event ${uuidN(20)}]`,
+      `[event ${entryIdN(20)}]`,
       "[permission requested toolu_q: AskUserQuestion]",
       "   · Cats or dogs? (Cats / Dogs)",
       "",

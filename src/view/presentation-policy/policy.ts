@@ -2,6 +2,7 @@
  *  renders at (docs/specs/presentation-policy.md, Levels and the policy). */
 
 import type { HookOutputKind } from "../../core/session/hook-output.ts";
+import type { NoticeElement } from "../element/index.ts";
 import {
   type ElementKind,
   sameElementKind,
@@ -12,7 +13,7 @@ import {
  *  names one exactly. */
 export type PlainElementKind = Exclude<
   ElementKind,
-  { readonly kind: "tool" | "attachment" | "hook" }
+  { readonly kind: "tool" | "attachment" | "notice" | "hook" }
 >;
 
 /** One variant per parameterized kind, each parameter undefined for `*`;
@@ -25,6 +26,11 @@ export type KindPattern =
   | { readonly match: "tool"; readonly name: string | undefined }
   /** `attachment:<type|*>` */
   | { readonly match: "attachment"; readonly type: string | undefined }
+  /** `notice:<name|*>` */
+  | {
+      readonly match: "notice";
+      readonly notice: NoticeElement["notice"] | undefined;
+    }
   /** `hook:<Event|*>:<output|*>` */
   | {
       readonly match: "hook";
@@ -61,6 +67,10 @@ function matchSpecificity(
     case "attachment":
       return elementKind.kind === "attachment"
         ? paramsSpecificity([[pattern.type, elementKind.type]])
+        : undefined;
+    case "notice":
+      return elementKind.kind === "notice"
+        ? paramsSpecificity([[pattern.notice, elementKind.notice]])
         : undefined;
     case "hook":
       return elementKind.kind === "hook"

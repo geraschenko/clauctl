@@ -8,7 +8,12 @@
  * tracking; only the stream read loop stays (see its section comment).
  */
 
-import { randomUUID, type UUID } from "node:crypto";
+import {
+  newSessionId,
+  parseSessionId,
+  asSessionId,
+  type SessionId,
+} from "../ids.ts";
 import { once } from "node:events";
 import { closeSync, writeSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -98,12 +103,12 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
   const agentDir = agentDirPath(agentId);
   // _daemon is a Node daemon and needs pid/signals/exit; Stricli's process type
   // intentionally only models portable stdio, so use Node's process here.
-  const proc = this.process as NodeJS.Process;
+  const nodeProcess = this.process as NodeJS.Process;
   const log = (message: string): void => {
-    proc.stdout.write(`[daemon] ${message}\n`);
+    nodeProcess.stdout.write(`[daemon] ${message}\n`);
   };
   const fail = (error: string): void => {
-    proc.stderr.write(`[daemon] ${error}\n`);
+    nodeProcess.stderr.write(`[daemon] ${error}\n`);
     signalReady(flags.readyFd, { ok: false, error });
   };
 
@@ -119,10 +124,10 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
   }
 
   let record: AgentRecord;
-  let resumeSessionId: string | undefined;
+  let resumeSessionId: SessionId | undefined;
   if (existing.kind === "ok") {
     record = existing.record;
-    record.daemonPid = proc.pid;
+    record.daemonPid = nodeProcess.pid;
     // A crashed predecessor leaves stale attachment state behind.
     record.attachments = [];
     resumeSessionId = record.sessions.at(-1)?.sessionId;
@@ -146,11 +151,18 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
       ...(spawnOptions.tag !== undefined && { tag: spawnOptions.tag }),
       persistedOptions: spawnOptions.persistedOptions,
       sessions: [],
-      daemonPid: proc.pid,
+      daemonPid: nodeProcess.pid,
       attachments: [],
       agentDir,
     };
-    resumeSessionId = spawnOptions.resume;
+    if (spawnOptions.resume !== undefined) {
+      resumeSessionId = parseSessionId(spawnOptions.resume);
+      if (resumeSessionId === undefined) {
+        throw new Error(
+          `resume: expected a session id (a uuid), got ${JSON.stringify(spawnOptions.resume)}`,
+        );
+      }
+    }
   }
 
   // agent.json writes are serialized through this chain; session and merge
@@ -181,11 +193,7 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
   if (existing.kind === "missing" && resumeSessionId !== undefined) {
     record.sessions.push({
       sessionId: resumeSessionId,
-      sessionFile: sessionFilePath(
-        configDir,
-        record.cwd,
-        resumeSessionId as UUID,
-      ),
+      sessionFile: sessionFilePath(configDir, record.cwd, resumeSessionId),
     });
   }
 
@@ -203,7 +211,7 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
   // its session (`Options.sessionId`) so the hub can announce it before the
   // first turn; a resume continues the named one. Either way the seed's
   // querySessionId is known at construction.
-  const seedSessionId = (resumeSessionId ?? randomUUID()) as UUID;
+  const seedSessionId = resumeSessionId ?? newSessionId();
 
   // The Query and its TurnQueue are replaced by set-context (restartQuery
   // below), so both are mutable slots; closures over them always see the
@@ -224,7 +232,7 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
   // in no record yet). Scanning it is what lets get-context serve the
   // resumed transcript before the first turn — the streaming Query only
   // initializes once a prompt is sent.
-  const events: EventHub = new EventHub({
+  const eventHub: EventHub = new EventHub({
     seed: {
       ...initialAgentState(),
       // model and permissionMode report what the NEXT query will use:
@@ -251,7 +259,7 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
   // Query-bound requests and file reads; the shutdown drain takes it last.
   const gate = new RwGate();
   const trackedLog: TrackedSessionLog = new TrackedSessionLog({
-    hub: events,
+    eventHub,
     gate,
     sessionFilePath: (sessionId) =>
       sessionFilePath(configDir, record.cwd, sessionId),
@@ -260,7 +268,7 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
   });
   trackedLog.start(seedSessionId);
 
-  const permissionBroker = new PermissionBroker(events);
+  const permissionBroker = new PermissionBroker(eventHub);
   const buildOptions = (resume: string | undefined): Options => ({
     ...record.persistedOptions,
     ...invariantOptions(),
@@ -289,7 +297,7 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
   // What remains of the reader is record bookkeeping plus a trivial loop, and
   // it stays here deliberately — it is the record owner's code, not a module
   // of its own. State tracking lives in the hub's fold (next-agent-state.ts).
-  const observeSessionId = (sessionId: string): void => {
+  const observeSessionId = (sessionId: SessionId): void => {
     const currentSessionId = record.sessions.at(-1)?.sessionId;
     // An init fires every turn; a rollover is an id that differs. The history
     // is duplicate-free: re-announcing a known session moves it to the end.
@@ -302,7 +310,7 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
       }
       record.sessions.push({
         sessionId,
-        sessionFile: sessionFilePath(configDir, record.cwd, sessionId as UUID),
+        sessionFile: sessionFilePath(configDir, record.cwd, sessionId),
       });
       log(`session: ${sessionId}`);
     }
@@ -316,14 +324,14 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
       // conversation_reset.new_conversation_id is not this transcript id
       // (verified live on 2.1.211); only init is authoritative for agent.json.
       record.claudeCodeVersion = message.claude_code_version;
-      observeSessionId(message.session_id);
+      observeSessionId(asSessionId(message.session_id));
     }
-    events.observeSdkMessage(message);
+    eventHub.observeSdkMessage(message);
   };
 
-  const runReader = (q: Query): Promise<void> =>
+  const runReader = (query: Query): Promise<void> =>
     (async () => {
-      for await (const message of q) {
+      for await (const message of query) {
         handleMessage(message);
       }
     })();
@@ -375,7 +383,7 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
   // reader error → daemonStreamDone rejection → daemon exit, the same path
   // as any other stream death; the handler's query-unavailable state covers
   // only the synchronous case, and revival reconstructs the rest.
-  const restartQuery = async (resumeSessionId: string): Promise<void> => {
+  const restartQuery = async (resumeSessionId: SessionId): Promise<void> => {
     turnQueue = new TurnQueue();
     claudeQuery = query({
       prompt: turnQueue,
@@ -393,7 +401,7 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
     agentSocketPath(agentDir),
     createRequestHandler({
       getQuery: () => claudeQuery,
-      events,
+      eventHub,
       getTurnQueue: () => turnQueue,
       cwd: record.cwd,
       log,
@@ -403,7 +411,7 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
         queueRecordWrite();
       },
       sessionFilePath: (sessionId) =>
-        sessionFilePath(configDir, record.cwd, sessionId as UUID),
+        sessionFilePath(configDir, record.cwd, sessionId),
       teardownQuery,
       restartQuery,
       gate,
@@ -465,7 +473,7 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
       } catch (error) {
         log(`shutdown drain failed: ${String(error)}`);
       }
-      events.emit({ kind: "shutdown", reason });
+      eventHub.emit({ kind: "shutdown", reason });
       trackedLog.close();
       release();
       claudeQuery.close();
@@ -485,13 +493,13 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
       queueRecordWrite();
       await writeQueue.catch(() => undefined);
       await rm(agentSocketPath(agentDir), { force: true });
-      proc.exit(code);
+      nodeProcess.exit(code);
     })();
   };
   // Any termination request to the daemon means "shut the agent down".
   // query.close() SIGTERMs the claude subprocess with SIGKILL escalation.
-  proc.on("SIGTERM", () => cleanupAndExit(0, "shut down (SIGTERM)"));
-  proc.on("SIGINT", () => cleanupAndExit(0, "shut down (SIGINT)"));
+  nodeProcess.on("SIGTERM", () => cleanupAndExit(0, "shut down (SIGTERM)"));
+  nodeProcess.on("SIGINT", () => cleanupAndExit(0, "shut down (SIGINT)"));
 
   // Ready once socket is bound. The barrier cannot include the first
   // system/init: in streaming-input mode claude does not announce itself until
@@ -518,7 +526,7 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
     log("stream ended");
   } catch (error) {
     if (!exiting) {
-      proc.stderr.write(`[daemon] stream failed: ${String(error)}\n`);
+      nodeProcess.stderr.write(`[daemon] stream failed: ${String(error)}\n`);
       cleanupAndExit(1, "crashed (claude stream failed)");
       return;
     }

@@ -13,7 +13,7 @@
  * events. Merging the two would leak daemon inference into the protocol.
  */
 
-import type { UUID } from "node:crypto";
+import { asEntryId, type EntryId, type NodeId } from "../ids.ts";
 import type {
   SDKMessage,
   SDKUserMessage,
@@ -22,7 +22,7 @@ import type { MessageDelivery, AgentEvent } from "../protocol/index.ts";
 
 /** One accepted-but-not-yet-dequeued message in the modeled CLI queue. */
 export interface QueuedMessage {
-  uuid: UUID;
+  entryId: EntryId;
   message: SDKUserMessage;
   /** A tool_result has been observed since THIS message's acceptance. */
   toolResultSeen: boolean;
@@ -50,7 +50,7 @@ export interface QueueTransition {
 /** An acceptance additionally names the message's uuid — the receipt the
  *  prompt response carries back to the submitting client. */
 export interface AcceptTransition extends QueueTransition {
-  uuid: UUID;
+  entryId: EntryId;
 }
 
 /** A `/command` prompt: the CLI never steers or merges one — it waits for
@@ -106,9 +106,9 @@ function priorityRank(message: SDKUserMessage): number {
 
 function dequeued(
   delivery: MessageDelivery,
-  uuids: readonly [UUID, ...UUID[]],
+  entryIds: readonly [EntryId, ...EntryId[]],
 ): AgentEvent {
-  return { kind: "userMessageDequeued", delivery, uuids };
+  return { kind: "userMessageDequeued", delivery, entryIds };
 }
 
 /**
@@ -116,39 +116,39 @@ function dequeued(
  * dequeue when idle — the message runs, or is appended, right away).
  * `message.uuid` is the prompt's uuid: the hub stamps it before delivery,
  * so the delivered message and the modeled one are the same object; an
- * unstamped message is a daemon bug. `eventUuid` is the queued event's
+ * unstamped message is a daemon bug. `eventNodeId` is the queued event's
  * own merge node, distinct from the prompt's (which the dequeue observes).
  */
 export function acceptUserMessage(
   state: QueueModelState,
   message: SDKUserMessage,
   isIdle: boolean,
-  eventUuid: UUID,
+  eventNodeId: NodeId,
 ): AcceptTransition {
-  const uuid = message.uuid;
-  if (uuid === undefined) {
+  if (message.uuid === undefined) {
     throw new Error("acceptUserMessage: message has no uuid");
   }
+  const entryId = asEntryId(message.uuid);
   const queuedEvent: AgentEvent = {
     kind: "userMessageQueued",
-    uuid: eventUuid,
+    nodeId: eventNodeId,
     message,
   };
   if (isIdle) {
     return {
-      uuid,
+      entryId,
       state,
       events: [
         queuedEvent,
-        dequeued(isQuerying(message) ? "turn" : "append", [uuid]),
+        dequeued(isQuerying(message) ? "turn" : "append", [entryId]),
       ],
     };
   }
   return {
-    uuid,
+    entryId,
     state: {
       ...state,
-      queued: [...state.queued, { uuid, message, toolResultSeen: false }],
+      queued: [...state.queued, { entryId, message, toolResultSeen: false }],
     },
     events: [queuedEvent],
   };
@@ -223,7 +223,7 @@ export function observeSdkMessage(
         queued: state.queued.filter((entry) => !steered.includes(entry)),
         currentApiMessageId: message.message.id,
       },
-      events: steered.map((entry) => dequeued("steer", [entry.uuid])),
+      events: steered.map((entry) => dequeued("steer", [entry.entryId])),
     };
   }
 
@@ -252,8 +252,8 @@ export function observeSdkMessage(
       },
       events: [
         dequeued(isQuerying(head.message) ? "turn" : "append", [
-          head.uuid,
-          ...run.slice(1).map((entry) => entry.uuid),
+          head.entryId,
+          ...run.slice(1).map((entry) => entry.entryId),
         ]),
       ],
     };

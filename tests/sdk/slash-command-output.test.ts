@@ -9,8 +9,8 @@
 // The command follows a model turn, as it does in a conversation. LIVE:
 // one haiku session, one call.
 
+import { newEntryId, asSessionId, type SessionId } from "../../src/core/ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID, type UUID } from "node:crypto";
 import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,7 +37,7 @@ const INACTIVITY_MS = 20_000;
 function userMessage(text: string): SDKUserMessage {
   return {
     type: "user",
-    uuid: randomUUID(),
+    uuid: newEntryId(),
     message: { role: "user", content: text },
     parent_tool_use_id: null,
   };
@@ -55,7 +55,7 @@ async function runSession(): Promise<Capture> {
   const configDir = makeConfigDir("slash-command-output");
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
   const channel = inputChannel();
-  const q = query({
+  const liveQuery = query({
     prompt: channel.input,
     options: {
       env: baseEnv(configDir),
@@ -65,17 +65,17 @@ async function runSession(): Promise<Capture> {
     },
   });
   const events: SDKMessage[] = [];
-  let sessionId: UUID | undefined;
+  let sessionId: SessionId | undefined;
   let results = 0;
   let inactivity = setTimeout(() => channel.end(), INACTIVITY_MS);
   channel.push(userMessage("Reply with the single word OK."));
   try {
-    for await (const message of q) {
+    for await (const message of liveQuery) {
       clearTimeout(inactivity);
       inactivity = setTimeout(() => channel.end(), INACTIVITY_MS);
       events.push(message);
       if (message.type === "system" && message.subtype === "init") {
-        sessionId = message.session_id as UUID;
+        sessionId = asSessionId(message.session_id);
       }
       if (message.type === "result") {
         results += 1;
@@ -88,7 +88,7 @@ async function runSession(): Promise<Capture> {
     }
   } finally {
     clearTimeout(inactivity);
-    q.close();
+    liveQuery.close();
   }
   assert.ok(sessionId, "no system/init");
   const filePath = sessionFilePath(configDir, cwd, sessionId);

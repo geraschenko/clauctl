@@ -18,6 +18,7 @@ import {
   hookOutputElementClause,
   hookOutputElementLines,
 } from "./hook-output-element-view.ts";
+import { noticeLines } from "./notice-element-view.ts";
 import { markdownTextView } from "./text-view.ts";
 import { thinkingClause, thinkingLines } from "./thinking-element-view.ts";
 import {
@@ -67,6 +68,7 @@ function clause(element: Element): CoalescedClause | undefined {
     case "interruptMarker":
     case "compactBoundary":
     case "control":
+    case "notice":
     case "other":
       return undefined;
   }
@@ -140,6 +142,8 @@ function render(
       return compactBoundaryLines(element, presentationContext);
     case "control":
       return controlLines(element, presentationContext);
+    case "notice":
+      return noticeLines(element, level, presentationContext);
     case "other":
       return [oneLineClip(element.summary, width)];
   }

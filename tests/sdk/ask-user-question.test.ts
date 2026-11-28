@@ -6,8 +6,8 @@
 // claude 2.1.280 and unchanged in 2.1.332, are pinned in src/tui/question-dialog.test.ts; here they
 // must arrive verbatim.
 
+import { asSessionId, type SessionId } from "../../src/core/ids.ts";
 import assert from "node:assert/strict";
-import type { UUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -86,8 +86,8 @@ async function answerAsk(
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
   let toolUseId: string | undefined;
   let observed: Omit<ObservedResult, "persistedToolUseResult"> | undefined;
-  let sessionId: string | undefined;
-  const q = query({
+  let sessionId: SessionId | undefined;
+  const liveQuery = query({
     prompt,
     options: {
       env: baseEnv(configDir),
@@ -107,20 +107,20 @@ async function answerAsk(
     },
   });
   try {
-    for await (const msg of q) {
-      sessionId = msg.session_id;
-      if (msg.type === "user" && Array.isArray(msg.message.content)) {
-        for (const block of msg.message.content) {
+    for await (const message of liveQuery) {
+      sessionId = asSessionId(message.session_id);
+      if (message.type === "user" && Array.isArray(message.message.content)) {
+        for (const block of message.message.content) {
           if (block.type === "tool_result" && block.tool_use_id === toolUseId) {
             observed = {
               content: resultText(block.content),
               isError: block.is_error === true,
-              toolUseResult: msg.tool_use_result,
+              toolUseResult: message.tool_use_result,
             };
           }
         }
       }
-      if (observed !== undefined || msg.type === "result") break;
+      if (observed !== undefined || message.type === "result") break;
     }
     if (observed === undefined || sessionId === undefined) {
       throw new Error(`${caseName}: no AskUserQuestion tool_result`);
@@ -128,12 +128,12 @@ async function answerAsk(
     return {
       ...observed,
       persistedToolUseResult: persistedToolUseResult(
-        sessionFilePath(configDir, cwd, sessionId as UUID),
+        sessionFilePath(configDir, cwd, sessionId),
         toolUseId!,
       ),
     };
   } finally {
-    q.close();
+    liveQuery.close();
     rmSync(cwd, { recursive: true, force: true });
   }
 }

@@ -7,6 +7,7 @@
  * tail paths (messages/entries) are covered in tail.test.ts.
  */
 
+import { newEntryId } from "./core/ids.ts";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import type { Socket } from "node:net";
@@ -84,7 +85,7 @@ async function withAgent<T>(
       if (request.type === "subscribe") {
         connection.write(
           [
-            JSON.stringify({ id: request.id, ok: true, data: seed }),
+            JSON.stringify({ id: request.id, ok: true, data: { seed } }),
             ...events.map((event) => JSON.stringify({ event })),
             "",
           ].join("\n"),
@@ -276,7 +277,7 @@ test("wait exits 4 listing the asks when stopped on an ask, input-needed include
 test("tail --until prints the asking event, then exits 4", async () => {
   const asked: AgentEvent = {
     kind: "permissionRequested",
-    uuid: crypto.randomUUID(),
+    nodeId: newEntryId(),
     request: ASK,
   };
   const seed: AgentState = {

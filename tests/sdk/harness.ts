@@ -119,10 +119,10 @@ export function makeConfigDir(
   writeCredentialCopy(`${dir}/.credentials.json`, creds);
   // .claude.json carries onboarding state; without it the CLI may block on
   // first-run prompts. Projects are cleared so no real trust state leaks in.
-  const cj = JSON.parse(fs.readFileSync(CLAUDE_JSON_SOURCE, "utf8"));
+  const claudeJson = JSON.parse(fs.readFileSync(CLAUDE_JSON_SOURCE, "utf8"));
   fs.writeFileSync(
     `${dir}/.claude.json`,
-    JSON.stringify({ ...cj, projects: {} }),
+    JSON.stringify({ ...claudeJson, projects: {} }),
   );
   if (settings !== undefined) {
     fs.writeFileSync(`${dir}/settings.json`, JSON.stringify(settings));

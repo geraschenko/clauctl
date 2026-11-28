@@ -18,7 +18,7 @@ setKeybindings(new KeybindingsManager(CLAUCTL_KEYBINDINGS, {}));
 /** An `editText` for prompts whose test never opens the external editor. */
 const NO_EDITOR = async (): Promise<undefined> => undefined;
 
-const NO: PermissionResult = { behavior: "deny", message: "no" };
+const DENY_RESULT: PermissionResult = { behavior: "deny", message: "no" };
 
 const dialog = (
   overrides: Partial<PermissionDialog> = {},
@@ -32,7 +32,7 @@ const dialog = (
       action: { kind: "decide", decision: { behavior: "allow" } },
     },
   ],
-  cancelDecision: NO,
+  cancelDecision: DENY_RESULT,
   defaultToNo: false,
   tabAmends: false,
   ...overrides,
@@ -45,13 +45,13 @@ test("defaultToNo opens on the last row and ignores digits", () => {
       label: "Yes",
       action: { kind: "decide", decision: { behavior: "allow" } },
     },
-    { label: "No", action: { kind: "decide", decision: NO } },
+    { label: "No", action: { kind: "decide", decision: DENY_RESULT } },
   ];
   const prompt = new PermissionPromptComponent(
     dialog({ rows, defaultToNo: true }),
     1,
     {
-      decide: (d) => decisions.push(d),
+      decide: (decision) => decisions.push(decision),
       editText: NO_EDITOR,
       editPlan: () => {},
       interrupt: () => {},
@@ -62,7 +62,7 @@ test("defaultToNo opens on the last row and ignores digits", () => {
   const selectedLine = prompt
     .render(40)
     .map(stripAnsi)
-    .find((l) => l.startsWith(" ❯"));
+    .find((line) => line.startsWith(" ❯"));
   assert.equal(selectedLine, " ❯ 2. No");
 });
 
@@ -135,7 +135,7 @@ test("ctrl+c sends the dialog's cancelDecision even without a deny row; Esc inte
   const decisions: PermissionResult[] = [];
   let interrupts = 0;
   const prompt = new PermissionPromptComponent(dialog(), 1, {
-    decide: (d) => decisions.push(d),
+    decide: (decision) => decisions.push(decision),
     editText: NO_EDITOR,
     editPlan: () => {},
     interrupt: () => interrupts++,
@@ -143,7 +143,7 @@ test("ctrl+c sends the dialog's cancelDecision even without a deny row; Esc inte
   prompt.handleInput(KEY.escape);
   assert.deepEqual([decisions, interrupts], [[], 1]);
   prompt.handleInput(KEY.ctrlC);
-  assert.deepEqual(decisions, [NO]);
+  assert.deepEqual(decisions, [DENY_RESULT]);
 });
 
 test("the title's (+N more) follows pendingCount", () => {
@@ -199,7 +199,7 @@ const amendDialog = dialog({
       label: "Yes, and don't ask again",
       action: { kind: "decide", decision: DONT_ASK_AGAIN },
     },
-    { label: "No", action: { kind: "decide", decision: NO } },
+    { label: "No", action: { kind: "decide", decision: DENY_RESULT } },
   ],
 });
 

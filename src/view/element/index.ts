@@ -6,6 +6,8 @@ export {
   type CompactSummaryElement,
   type ControlElement,
   type Element,
+  type EntryElement,
+  type NoticeElement,
   type HookOutputElement,
   type InterruptMarkerElement,
   type OtherElement,
@@ -17,6 +19,7 @@ export {
   type ToolResultElement,
   type UserTurnPartElement,
   isAssistantElement,
+  NOTICE_NAMES,
 } from "./element.ts";
 export {
   apiMessageFactsOf,
@@ -46,3 +49,12 @@ export {
   toolResultContent,
   toolResultsOfContent,
 } from "./tool-results-of-content.ts";
+export {
+  entryNotices,
+  eventNotices,
+  sdkMessageNotices,
+} from "./notice-builders.ts";
+export {
+  type NodeElements,
+  TranscriptElements,
+} from "./transcript-elements.ts";

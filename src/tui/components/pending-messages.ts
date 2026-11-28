@@ -6,28 +6,30 @@
  * correct transcript position (phase-2 queue model).
  */
 
-import type { UUID } from "node:crypto";
+import type { EntryId } from "../../core/ids.ts";
 import { Container, Spacer, Text } from "@earendil-works/pi-tui";
 import { theme } from "../theme.ts";
 
 interface PendingEntry {
-  uuid: UUID;
+  entryId: EntryId;
   text: string;
 }
 
 export class PendingMessagesComponent extends Container {
   private entries: PendingEntry[] = [];
 
-  add(uuid: UUID, text: string): void {
-    this.entries.push({ uuid, text });
+  add(entryId: EntryId, text: string): void {
+    this.entries.push({ entryId, text });
     this.rebuild();
   }
 
   /** Remove the given uuids; returns their texts in the order requested. */
-  take(uuids: readonly UUID[]): string[] {
+  take(entryIds: readonly EntryId[]): string[] {
     const taken: string[] = [];
-    for (const uuid of uuids) {
-      const index = this.entries.findIndex((entry) => entry.uuid === uuid);
+    for (const entryId of entryIds) {
+      const index = this.entries.findIndex(
+        (entry) => entry.entryId === entryId,
+      );
       if (index !== -1) {
         taken.push(this.entries[index].text);
         this.entries.splice(index, 1);

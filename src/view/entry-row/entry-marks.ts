@@ -2,7 +2,7 @@
 
 import type { UserTextKind } from "../../core/session/entry-predicates.ts";
 import type { SessionEntry } from "../../core/session/file.ts";
-import type { Element } from "../element/index.ts";
+import type { EntryElement } from "../element/index.ts";
 import {
   ASSISTANT_GLYPH,
   ATTACHMENT_GLYPH,
@@ -38,7 +38,7 @@ export interface EntryMarks {
  *  rules. */
 export function entryMarks(
   entry: SessionEntry,
-  elements: readonly [Element, ...Element[]],
+  elements: readonly [EntryElement, ...EntryElement[]],
 ): EntryMarks {
   const [first] = elements;
   switch (first.kind) {
@@ -91,7 +91,6 @@ export function entryMarks(
     case "compactBoundary":
       return { glyph: COMPACT_BOUNDARY_GLYPH, size: 0 };
     case "other":
-    case "control":
       return { glyph: OTHER_ENTRY_GLYPH, size: 0 };
   }
 }

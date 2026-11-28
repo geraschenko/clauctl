@@ -1,3 +1,4 @@
+import { entryIdN } from "../../core/id-fixtures.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionEntry } from "../../core/session/file.ts";
@@ -130,7 +131,7 @@ test("prompts: typed and steered", () => {
       attachment: {
         type: "queued_command",
         prompt: "also\nsay",
-        source_uuid: "x",
+        source_uuid: entryIdN(1),
       },
     }),
     ["❯", "also say", 8],
@@ -369,6 +370,8 @@ function kindName(elementKind: ElementKind): string {
       return `tool:${elementKind.name}`;
     case "hook":
       return `hook:${elementKind.event}:${elementKind.output}`;
+    case "notice":
+      return `notice:${elementKind.notice}`;
     case "prompt":
     case "slashCommand":
     case "slashCommandOutput":

@@ -10,12 +10,12 @@ export function withScanExclusionEnded(
   event: Extract<AgentEvent, { kind: "sessionEntry" }>,
 ): AgentState {
   const sessionId = state.fileSessionId;
-  const entryUuid = event.entry.uuid;
-  if (sessionId === undefined || entryUuid === undefined) return state;
+  const entryId = event.entry.uuid;
+  if (sessionId === undefined || entryId === undefined) return state;
   const trackedSession = state.sessions[sessionId];
   return trackedSession === undefined ||
     !trackedSession.scanExcluded ||
-    !Object.hasOwn(trackedSession.merge.nodes, entryUuid)
+    !Object.hasOwn(trackedSession.merge.nodes, entryId)
     ? state
     : withSession(state, sessionId, { ...trackedSession, scanExcluded: false });
 }

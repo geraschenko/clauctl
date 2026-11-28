@@ -62,7 +62,7 @@ export async function runInteractive(
   startupWarnings.push(
     ...settingsRead.warnings.map((warning) => `settings: ${warning}`),
   );
-  const { seed, events } = await client.subscribe({
+  const { seed, historyEntries, events } = await client.subscribeWithHistory({
     pid: process.pid,
     client: "clauctl attach",
   });
@@ -71,6 +71,7 @@ export async function runInteractive(
     ui,
     client,
     seed,
+    historyEntries,
     startupWarnings,
     settingsRead.settings,
   );

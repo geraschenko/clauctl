@@ -1,5 +1,6 @@
+import { testEntryId } from "../id-fixtures.ts";
+import type { EntryId } from "../ids.ts";
 import assert from "node:assert/strict";
-import type { UUID } from "node:crypto";
 import { test } from "node:test";
 import type { SessionEntry } from "./file.ts";
 import {
@@ -9,8 +10,8 @@ import {
   trackTimestamps,
 } from "./record-time.ts";
 
-const PARENT = "00000000-0000-0000-0000-000000000001" as UUID;
-const CHILD = "00000000-0000-0000-0000-000000000002" as UUID;
+const PARENT = testEntryId("00000000-0000-0000-0000-000000000001");
+const CHILD = testEntryId("00000000-0000-0000-0000-000000000002");
 
 test("timestampMs parses an ISO timestamp, else undefined", () => {
   assert.equal(
@@ -33,7 +34,7 @@ test("secondsSince is undefined when either end is unknown or the clock ran back
 test("entryThinkingSeconds measures from the parent's timestamp", () => {
   const timestampMsOf = (uuid: string): number | undefined =>
     uuid === PARENT ? Date.UTC(2026, 0, 1) : undefined;
-  const child = (parentUuid: UUID | null | undefined): SessionEntry => ({
+  const child = (parentUuid: EntryId | null | undefined): SessionEntry => ({
     uuid: CHILD,
     parentUuid,
     timestamp: "2026-01-01T00:00:04Z",

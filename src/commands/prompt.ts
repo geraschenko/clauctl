@@ -21,7 +21,7 @@
  * `--no-query` implies it.
  */
 
-import type { UUID } from "node:crypto";
+import { parseEntryId, type EntryId } from "../core/ids.ts";
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import type {
@@ -66,7 +66,6 @@ import {
   untilMetByEvent,
   untilQuietMs,
 } from "../core/until.ts";
-import { UUID_PATTERN } from "../core/uuid.ts";
 import { isStoppedOnAsk } from "../core/agent-state/index.ts";
 import {
   QueuedBehindAskError,
@@ -137,7 +136,7 @@ async function submitPrompt(
   agent: AgentRecord,
   flags: PromptFlags,
   text: string,
-): Promise<UUID | undefined> {
+): Promise<EntryId | undefined> {
   const images = await Promise.all(flags.image.map(imageBlock));
   const content: string | ContentBlockParam[] =
     images.length === 0 ? text : [...images, { type: "text", text }];
@@ -156,21 +155,22 @@ async function submitPrompt(
       return undefined;
     }
     const id = (data as { id?: unknown }).id;
-    if (typeof id !== "string" || !UUID_PATTERN.test(id)) {
+    const promptEntryId = typeof id === "string" ? parseEntryId(id) : undefined;
+    if (promptEntryId === undefined) {
       throw new Error(`malformed prompt receipt: ${JSON.stringify(data)}`);
     }
-    return id as UUID;
+    return promptEntryId;
   } finally {
     client.close();
   }
 }
 
 /** Whether this event announces the dequeue of our own message. */
-function opensGate(event: AgentEvent, promptId: UUID | undefined): boolean {
+function opensGate(event: AgentEvent, promptId: EntryId | undefined): boolean {
   return (
     promptId !== undefined &&
     event.kind === "userMessageDequeued" &&
-    event.uuids.includes(promptId)
+    event.entryIds.includes(promptId)
   );
 }
 
@@ -186,7 +186,7 @@ async function promptLive(
   type: "messages" | "entries",
   json: boolean,
   formatOptions: MessageFormatOptions,
-  submitPromptFn: () => Promise<UUID | undefined>,
+  submitPromptFn: () => Promise<EntryId | undefined>,
   condition: UntilCondition,
   timeoutMs: number | undefined,
 ): Promise<void> {
@@ -196,7 +196,7 @@ async function promptLive(
   );
   const sink = entrySink(context, type, json, formatOptions);
   const settlement = new UntilSettlement(condition);
-  let promptId: UUID | undefined;
+  let promptId: EntryId | undefined;
   let gateOpen = false;
   let stoppedBeforeGate = false;
   try {
@@ -266,7 +266,7 @@ async function promptEvents(
   agent: AgentRecord,
   json: boolean,
   formatOptions: MessageFormatOptions,
-  submitPromptFn: () => Promise<UUID | undefined>,
+  submitPromptFn: () => Promise<EntryId | undefined>,
   condition: UntilCondition,
   timeoutMs: number | undefined,
 ): Promise<void> {
@@ -284,7 +284,7 @@ async function promptEvents(
       context.process.stdout.write(text);
     }
   };
-  let promptId: UUID | undefined;
+  let promptId: EntryId | undefined;
   let gateOpen = false;
   let stopReason: UntilStopReason;
   try {

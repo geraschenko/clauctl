@@ -1,13 +1,11 @@
+import { testEntryId } from "../core/id-fixtures.ts";
 import assert from "node:assert/strict";
-import type { UUID } from "node:crypto";
 import { test } from "node:test";
 import type { SessionEntry } from "../core/session/file.ts";
 import { leafContext } from "./format.ts";
 
-const uuids = Array.from(
-  { length: 6 },
-  (_, index) =>
-    `00000000-0000-4000-8000-${String(index).padStart(12, "0")}` as UUID,
+const entryIds = Array.from({ length: 6 }, (_, index) =>
+  testEntryId(`00000000-0000-4000-8000-${String(index).padStart(12, "0")}`),
 );
 
 function entry(
@@ -16,8 +14,8 @@ function entry(
   extra: Record<string, unknown> = {},
 ): SessionEntry {
   return {
-    uuid: uuids[index],
-    parentUuid: index === 0 ? null : uuids[index - 1],
+    uuid: entryIds[index],
+    parentUuid: index === 0 ? null : entryIds[index - 1],
     type,
     ...extra,
   };
@@ -56,10 +54,10 @@ test("a chain input is its own leaf context", () => {
 
 test("a file input converts the leaf context, not every entry", () => {
   const sibling = entry(5, "user", { message: { role: "user", content: "e" } });
-  sibling.parentUuid = uuids[1];
+  sibling.parentUuid = entryIds[1];
   const context = leafContext([...chain, sibling]);
   assert.deepEqual(
     context.map((contextEntry) => contextEntry.uuid),
-    [uuids[0], uuids[1], sibling.uuid],
+    [entryIds[0], entryIds[1], sibling.uuid],
   );
 });

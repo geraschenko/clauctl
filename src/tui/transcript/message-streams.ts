@@ -1,4 +1,4 @@
-import type { UUID } from "node:crypto";
+import type { NodeId } from "../../core/ids.ts";
 import { isDeepStrictEqual } from "node:util";
 import type {
   BetaMessage,
@@ -31,7 +31,7 @@ interface OpenStream extends MessageStream {
    *  the block's `content_block_start` and `content_block_stop`
    *  (tests/sdk/stream-classification.test.ts), so the count is the next
    *  block index to leave the partial. */
-  readonly finalizedUuids: Set<UUID>;
+  readonly finalizedNodeIds: Set<NodeId>;
 }
 
 /** The open API message per `parent_tool_use_id`: folds its events into
@@ -59,7 +59,7 @@ export class MessageStreams {
       component: item.component,
       item,
       streamingMessage: beginMessage(message),
-      finalizedUuids: new Set(),
+      finalizedNodeIds: new Set(),
     });
   }
 
@@ -96,12 +96,12 @@ export class MessageStreams {
     ) {
       return undefined;
     }
-    if (!stream.finalizedUuids.has(frame.uuid)) {
+    if (!stream.finalizedNodeIds.has(frame.nodeId)) {
       stream.streamingMessage = withoutBlock(
         stream.streamingMessage,
-        stream.finalizedUuids.size,
+        stream.finalizedNodeIds.size,
       );
-      stream.finalizedUuids.add(frame.uuid);
+      stream.finalizedNodeIds.add(frame.nodeId);
       stream.component.updateContent(
         this.streamElements(stream.streamingMessage),
       );

@@ -54,22 +54,29 @@ Two holders run the same builders with different retention:
 - **The daemon** (`SessionTracker`, src/core/protocol-server/session-tracker.ts)
   keeps view 2 (and 1, but only because it's require to build 2) for the tracked
   file — an index of byte ranges plus the
-  full and context trees — and no entry payloads; it serves `get-entries`
-  and `get-context` by re-reading payloads by range. It computes the leaf
+  full and context trees — and no entry payloads; it serves `get-entries`,
+  `subscribe-with-history`, and `get-context` by re-reading payloads by range. It computes the leaf
   and `contextChanged` and stamps them onto the `sessionEntry` events it
   emits.
-- **The TUI** (one `SessionModel` per session id, src/tui/session-model.ts,
-  routed by `SessionModels`, src/tui/session-models.ts, which mirrors
-  `AgentState.sessions`) keeps view 3 (also 1 and 2, but only because they
-  are required to build view 3), fed by the socket: the `get-entries`
-  snapshot after subscribing, then every live `sessionEntry`. It holds
-  every entry so `/tree` and transcript rebuilds read local state and never
-  refetch. Entries enter the builders when the stream merge _resolves_
-  them, not when they arrive: the trees are a function of the resolved
-  prefix, and the transcript renders that prefix followed by whatever the
-  SDK has shown but the file has not yet caught up to — the query-side
-  pending list ([`stream-merging.md`](stream-merging.md)). The
-  `showResolvedBoundary` setting draws the seam.
+- **The TUI** (one `SessionTree` per session id, held by `SessionTrees`,
+  src/tui/session-trees/session-trees.ts) keeps view 3 (also 1 and 2, but only because
+  they are required to build view 3). It is fed by the
+  `ResolutionBuffer` (src/core/resolution-buffer/): the history entries
+  of `subscribe-with-history` that the seed had resolved, as `history`
+  nodes, then each node the stream merge resolves, with the events
+  observed under it. It holds
+  every resolved entry so `/tree` and transcript rebuilds read local
+  state and never refetch. Entries enter the builders when the stream
+  merge _resolves_ them, not when they arrive: the trees are a function
+  of the resolved prefix, and the transcript renders that prefix followed
+  by the arrival rendering of the buffer's pending events, which the SDK
+  has shown but the file has not yet caught up to
+  ([`stream-merging.md`](stream-merging.md)). Both parts are elements:
+  the resolved part's come from `TranscriptElements` (src/view), a
+  pending event's notices from `eventNotices`. A rebuild recovers the
+  notices entries record (`entryNotices`: informational, model refusals;
+  model and permission-mode changes) and loses those only an event
+  carried. The `showResolvedBoundary` setting draws the seam.
 
 Both restart the trees on `sessionFileChanged` and rebuild them from the
 new file's scan (the TUI keeps the entries: first-wins per uuid, the scan

@@ -6,7 +6,7 @@
  * in anomaly details (`classOf`, `eventClass`).
  */
 
-import type { UUID } from "node:crypto";
+import type { NodeId } from "../ids.ts";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type {
   AgentEvent,
@@ -15,7 +15,10 @@ import type {
   SessionState,
   TwinExpectation,
 } from "../protocol/index.ts";
-import { queuedCommandSourceUuid, type SessionEntry } from "../session/file.ts";
+import {
+  queuedCommandSourceEntryId,
+  type SessionEntry,
+} from "../session/file.ts";
 import {
   isToolResultEntry,
   syntheticAssistantKind,
@@ -27,6 +30,28 @@ export function classOf(item: { type?: string; subtype?: string }): string {
   return item.subtype === undefined
     ? (item.type ?? "?")
     : `${item.type}/${item.subtype}`;
+}
+
+/** The twin of a `system` frame or entry whose subtype is the same on
+ *  both streams. `informational` is `possible`: a prompt a hook blocks
+ *  gives a frame and an entry with one uuid, a hook's `systemMessage` a
+ *  frame alone, and nothing on the occurrence tells them apart
+ *  (tests/sdk/notice-sources.test.ts). Refusals are `expected` on belief:
+ *  real session files hold the entries and the SDK declares the frames,
+ *  but no test provokes a refusal; a head-mismatch anomaly is what would
+ *  disprove it. */
+function systemTwinExpectation(subtype: string | undefined): TwinExpectation {
+  switch (subtype) {
+    case "compact_boundary":
+    case "model_refusal_fallback":
+    case "model_refusal_no_fallback":
+      return "expected";
+    case "informational":
+      return "possible";
+    case undefined:
+    default:
+      return "none";
+  }
 }
 
 /** The classification table, one function per side: whether the other
@@ -41,7 +66,7 @@ export function expectsSessionTwin(message: SDKMessage): TwinExpectation {
     case "user":
       return "expected";
     case "system":
-      return message.subtype === "compact_boundary" ? "expected" : "none";
+      return systemTwinExpectation(message.subtype);
     case "result":
     case "stream_event":
     case "tool_progress":
@@ -77,10 +102,10 @@ export function expectsSdkTwin(entry: SessionEntry): TwinExpectation {
         ? "expected"
         : "none";
     case "system":
-      return entry.subtype === "compact_boundary" ||
-        entry.subtype === "local_command"
+      // The query stream carries a `local_command` as an `assistant`.
+      return entry.subtype === "local_command"
         ? "expected"
-        : "none";
+        : systemTwinExpectation(entry.subtype);
     case undefined:
     default:
       return "none";
@@ -90,7 +115,7 @@ export function expectsSdkTwin(entry: SessionEntry): TwinExpectation {
 /** Subagent traffic (user, assistant and their stream_events): its usage
  *  describes the subagent's own context, not this agent's, and its
  *  transcript lives in the subagent's own file, so none of its ids can
- *  meet an entry here — a subagent's merge is a separate session model
+ *  meet an entry here — a subagent's merge is a separate one
  *  over that file (docs/follow-ups/subagent-activity.md). */
 export function isSubagentTraffic(message: SDKMessage): boolean {
   return (
@@ -107,7 +132,7 @@ export function isSubagentTraffic(message: SDKMessage): boolean {
  *  dequeue still to come. */
 export function twinOnOther(
   event: AgentEvent,
-  node: UUID,
+  node: NodeId,
   state: AgentState,
   session: SessionState,
 ): TwinExpectation {
@@ -128,14 +153,14 @@ export function twinOnOther(
     case "sessionAppended":
       return "expected";
     case "sessionFileChanged":
-      return event.uuid === undefined ? "expected" : "none";
+      return event.nodeId === undefined ? "expected" : "none";
     case "sdkMessage":
       return expectsSessionTwin(event.message);
     case "sessionEntry": {
       const awaitsDequeue = state.queuedMessages.some(
-        (queued) => queued.uuid === node,
+        (queued) => queued.entryId === node,
       );
-      if (node === queuedCommandSourceUuid(event.entry)) {
+      if (node === queuedCommandSourceEntryId(event.entry)) {
         return awaitsDequeue ? "expected" : "none";
       }
       if (event.entry.uuid === undefined) return "none";

@@ -4,7 +4,7 @@
  * docs/specs/session-tree.md). All relink rules live in relink.ts.
  */
 
-import type { UUID } from "node:crypto";
+import type { EntryId } from "../ids.ts";
 import type { SessionEntry } from "../session/file.ts";
 import {
   formatTreeNodeRef,
@@ -34,7 +34,7 @@ export interface FullTree {
    *  iterator cannot do: once it reports done it stays done. */
   readonly nodes: readonly TreeNodeStr[];
   /** Boundaries whose blocks are deferred behind absent anchors, file order. */
-  readonly awaitingAnchors: readonly UUID[];
+  readonly awaitingAnchors: readonly EntryId[];
 }
 
 /** A finished tree has nothing deferred. */
@@ -64,21 +64,21 @@ export class SessionTreeBuilder implements FullTree {
    *  anchor uuid, each with the raw nodes deferred behind it: flushed in
    *  order right after the anchor's raw node is set. */
   private readonly pendingBlockByAnchor = new Map<
-    UUID,
-    { boundaryUuid: UUID; edges: [TreeNodeStr, TreeNodeStr][] }
+    EntryId,
+    { boundaryEntryId: EntryId; edges: [TreeNodeStr, TreeNodeStr][] }
   >();
   /** Node (block node or raw node deferred behind one) → the anchor uuid
    *  whose pending block holds it. */
-  private readonly deferredAnchorOf = new Map<TreeNodeStr, UUID>();
+  private readonly deferredAnchorOf = new Map<TreeNodeStr, EntryId>();
   private finished = false;
 
   constructor(onInvalid: OnInvalid) {
     this.onInvalid = onInvalid;
   }
 
-  get awaitingAnchors(): readonly UUID[] {
+  get awaitingAnchors(): readonly EntryId[] {
     return [...this.pendingBlockByAnchor.values()].map(
-      (pending) => pending.boundaryUuid,
+      (pending) => pending.boundaryEntryId,
     );
   }
 
@@ -96,7 +96,7 @@ export class SessionTreeBuilder implements FullTree {
     if (entry.uuid === undefined) {
       return;
     }
-    const node = formatTreeNodeRef({ uuid: entry.uuid });
+    const node = formatTreeNodeRef({ entryId: entry.uuid });
     if (this.parentMap.has(node) || this.deferredAnchorOf.has(node)) {
       return; // a re-persisted copy of a placed or deferred node: first-wins
     }
@@ -125,14 +125,17 @@ export class SessionTreeBuilder implements FullTree {
     const invalidReason = invalidRelinkReason(this.parentMap, boundary);
     if (invalidReason !== undefined) {
       this.onInvalid(
-        `boundary ${boundary.uuid}: relink skipped — ${invalidReason}`,
+        `boundary ${boundary.entryId}: relink skipped — ${invalidReason}`,
       );
       return;
     }
     const preservedUuids = boundary.preservedMessages.uuids;
     const block: [TreeNodeStr, TreeNodeStr][] = preservedUuids.map(
       (preservedUuid, preservedIndex) => [
-        formatTreeNodeRef({ uuid: preservedUuid, viaBoundary: boundary.uuid }),
+        formatTreeNodeRef({
+          entryId: preservedUuid,
+          viaBoundary: boundary.entryId,
+        }),
         formatTreeNodeRef(parentOfPreserved(boundary, preservedIndex)),
       ],
     );
@@ -143,7 +146,7 @@ export class SessionTreeBuilder implements FullTree {
       }
     } else if (block.length > 0) {
       this.pendingBlockByAnchor.set(anchorUuid, {
-        boundaryUuid: boundary.uuid,
+        boundaryEntryId: boundary.entryId,
         edges: [],
       });
       for (const edge of block) {
@@ -179,14 +182,14 @@ export class SessionTreeBuilder implements FullTree {
   }
 
   private deferBehind(
-    anchorUuid: UUID,
+    anchorUuid: EntryId,
     edge: [TreeNodeStr, TreeNodeStr],
   ): void {
     this.pendingBlockByAnchor.get(anchorUuid)!.edges.push(edge);
     this.deferredAnchorOf.set(edge[0], anchorUuid);
   }
 
-  private flushBlock(anchorUuid: UUID): void {
+  private flushBlock(anchorUuid: EntryId): void {
     for (const [node, parent] of this.pendingBlockByAnchor.get(anchorUuid)
       ?.edges ?? []) {
       this.setParent(node, parent);

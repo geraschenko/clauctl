@@ -13,6 +13,7 @@
  */
 
 import type { UUID } from "node:crypto";
+import { asEntryId, type EntryId } from "../ids.ts";
 import type { SessionEntry } from "../session/file.ts";
 import type { TreeNodeRef, TreeNodeStr } from "./nodes.ts";
 
@@ -20,8 +21,8 @@ import type { TreeNodeRef, TreeNodeStr } from "./nodes.ts";
  *  field names. Validity is a separate question (invalidRelinkReason) —
  *  parsing and validation are distinct in the binary too. */
 export interface CompactBoundary {
-  uuid: UUID;
-  preservedMessages: { anchorUuid: UUID; uuids: UUID[] };
+  entryId: EntryId;
+  preservedMessages: { anchorUuid: EntryId; uuids: EntryId[] };
 }
 
 /** Parse a boundary entry. Precondition: `entry` is a uuid-bearing
@@ -40,11 +41,11 @@ export function compactBoundaryOf(entry: SessionEntry): CompactBoundary {
     );
   }
   const metadata = entry.compactMetadata as
-    { preservedMessages?: { anchorUuid?: UUID; uuids?: unknown } } | undefined;
+    { preservedMessages?: { anchorUuid?: UUID; uuids?: UUID[] } } | undefined;
   const preserved = metadata?.preservedMessages;
   if (preserved === undefined) {
     return {
-      uuid: entry.uuid,
+      entryId: entry.uuid,
       preservedMessages: { anchorUuid: entry.uuid, uuids: [] },
     };
   }
@@ -54,10 +55,10 @@ export function compactBoundaryOf(entry: SessionEntry): CompactBoundary {
     );
   }
   return {
-    uuid: entry.uuid,
+    entryId: entry.uuid,
     preservedMessages: {
-      anchorUuid: preserved.anchorUuid,
-      uuids: preserved.uuids as UUID[],
+      anchorUuid: asEntryId(preserved.anchorUuid),
+      uuids: preserved.uuids.map((uuid) => asEntryId(uuid)),
     },
   };
 }
@@ -89,9 +90,11 @@ export function invalidRelinkReason(
     // wherever the relink applies.
     return "anchorUuid appears in preservedMessages.uuids";
   }
-  const unknownUuid = preserved.uuids.find((uuid) => !precedingUuids.has(uuid));
-  if (unknownUuid !== undefined) {
-    return `preserved uuid ${unknownUuid} names no earlier entry`;
+  const unknownEntryId = preserved.uuids.find(
+    (entryId) => !precedingUuids.has(entryId),
+  );
+  if (unknownEntryId !== undefined) {
+    return `preserved uuid ${unknownEntryId} names no earlier entry`;
   }
   return undefined;
 }
@@ -124,12 +127,12 @@ export function effectiveParent(
     rawParent === preserved.anchorUuid &&
     entry.uuid !== preserved.uuids[0]
   ) {
-    return { uuid: preserved.uuids.at(-1)!, viaBoundary: boundary!.uuid };
+    return { entryId: preserved.uuids.at(-1)!, viaBoundary: boundary!.entryId };
   }
   if (preserved !== undefined && preserved.uuids.includes(rawParent)) {
-    return { uuid: rawParent, viaBoundary: boundary!.uuid };
+    return { entryId: rawParent, viaBoundary: boundary!.entryId };
   }
-  return { uuid: rawParent };
+  return { entryId: rawParent };
 }
 
 /** Parent ref of uuids[index] inside the relinked chain: uuids[0] hangs off
@@ -143,10 +146,10 @@ export function parentOfPreserved(
   const preserved = boundary.preservedMessages;
   if (index < 0 || index >= preserved.uuids.length) {
     throw new Error(
-      `parentOfPreserved: boundary ${boundary.uuid} has no preserved uuid at index ${index}`,
+      `parentOfPreserved: boundary ${boundary.entryId} has no preserved uuid at index ${index}`,
     );
   }
   return index === 0
-    ? { uuid: preserved.anchorUuid }
-    : { uuid: preserved.uuids[index - 1]!, viaBoundary: boundary.uuid };
+    ? { entryId: preserved.anchorUuid }
+    : { entryId: preserved.uuids[index - 1]!, viaBoundary: boundary.entryId };
 }

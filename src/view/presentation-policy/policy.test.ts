@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { UsageError } from "../../core/generated/util.ts";
 import type { ElementKind } from "../element-view/index.ts";
 import type { HookOutputKind } from "../../core/session/hook-output.ts";
+import { NOTICE_NAMES } from "../element/index.ts";
 import {
   atMostOneLineSource,
   DEFAULT_POLICY,
@@ -109,6 +110,8 @@ test("parseShow: every kind string", () => {
     ["tool:*", { match: "tool", name: undefined }],
     ["attachment:new_type", { match: "attachment", type: "new_type" }],
     ["attachment:*", { match: "attachment", type: undefined }],
+    ["notice:modelChanged", { match: "notice", notice: "modelChanged" }],
+    ["notice:*", { match: "notice", notice: undefined }],
   ] as const) {
     assert.deepEqual(parseShow(`${text}=one-line`), [
       { pattern, level: "one-line" },
@@ -128,6 +131,16 @@ test("parseShow: presets by name; unknown kinds, levels and presets are usage er
   ]) {
     assert.throws(() => parseShow(bad), UsageError, bad);
   }
+});
+
+test("parseShow: an unknown notice name is a usage error naming the notices", () => {
+  for (const bad of ["notice:modelchanged=hidden", "notice:=hidden"]) {
+    assert.throws(() => parseShow(bad), UsageError, bad);
+  }
+  assert.throws(
+    () => parseShow("notice:nosuch=hidden"),
+    /unknown notice "nosuch" .*modelChanged/u,
+  );
 });
 
 test("parseShow: hook kinds; an unknown event or output is a usage error", () => {
@@ -219,4 +232,35 @@ test("default levels: messages and errors collapsed, contexts one-line, stdout h
   const conversation: PresentationPolicy = [parseShow("conversation")];
   assert.equal(level(conversation, "message"), "hidden");
   assert.equal(policyLevel(conversation, { kind: "allowFeedback" }), "hidden");
+});
+
+test("notices: expanded by default, hidden in conversation", () => {
+  const conversation: PresentationPolicy = [parseShow("conversation")];
+  for (const notice of NOTICE_NAMES) {
+    assert.equal(
+      policyLevel(DEFAULT_POLICY, { kind: "notice", notice }),
+      "expanded",
+    );
+    assert.equal(
+      policyLevel(conversation, { kind: "notice", notice }),
+      "hidden",
+    );
+  }
+  assert.equal(policyLevel(conversation, { kind: "thinking" }), "hidden");
+});
+
+test("notice rules: the named notice beats notice:*, which beats *", () => {
+  const turnFailed: ElementKind = { kind: "notice", notice: "turnFailed" };
+  const compacting: ElementKind = { kind: "notice", notice: "compacting" };
+  // Most specific first: specificity decides, not the order.
+  const policy: PresentationPolicy = [
+    [
+      ...parseShow("notice:turnFailed=one-line"),
+      ...parseShow("notice:*=hidden"),
+      ...parseShow("*=collapsed"),
+    ],
+  ];
+  assert.equal(policyLevel(policy, turnFailed), "one-line");
+  assert.equal(policyLevel(policy, compacting), "hidden");
+  assert.equal(policyLevel(policy, read), "collapsed");
 });

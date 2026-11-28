@@ -224,10 +224,10 @@ export function startAnsweringShim(
   reply: ShimReply = () => undefined,
 ): Promise<AnsweringShim> {
   const requests: CapturedRequest[] = [];
-  const server = http.createServer((req, res) => {
+  const server = http.createServer((request, response) => {
     const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
-    req.on("end", () => {
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
       const raw = Buffer.concat(chunks).toString("utf8");
       let body: unknown = null;
       if (raw.length > 0) {
@@ -237,12 +237,12 @@ export function startAnsweringShim(
           body = { unparsed: raw.slice(0, 2000) };
         }
       }
-      const path = req.url ?? "";
-      requests.push({ path, headers: recordedHeaders(req.headers), body });
+      const path = request.url ?? "";
+      requests.push({ path, headers: recordedHeaders(request.headers), body });
       const isMessages =
         path.startsWith("/v1/messages") && !path.includes("count_tokens");
       if (isMessages) {
-        for (const label of unknownRequestFeatures(req.headers, body)) {
+        for (const label of unknownRequestFeatures(request.headers, body)) {
           if (warnedFeatureLabels.has(label)) continue;
           warnedFeatureLabels.add(label);
           console.warn(
@@ -260,24 +260,26 @@ export function startAnsweringShim(
       if (isMessages) {
         const replied = reply(body) ?? SYNTHETIC_REPLY;
         if (typeof replied === "string") {
-          res.writeHead(200, {
+          response.writeHead(200, {
             "content-type": "text/event-stream",
             "cache-control": "no-cache",
           });
-          res.end(replied);
+          response.end(replied);
         } else if ("text" in replied && stream === true) {
-          res.writeHead(200, {
+          response.writeHead(200, {
             "content-type": "text/event-stream",
             "cache-control": "no-cache",
           });
-          res.end(textStream(model, replied.text));
+          response.end(textStream(model, replied.text));
         } else if ("text" in replied) {
           // Non-streaming requests: setModel's model validation.
-          res.writeHead(200, { "content-type": "application/json" });
-          res.end(JSON.stringify(textMessage(model, replied.text)));
+          response.writeHead(200, { "content-type": "application/json" });
+          response.end(JSON.stringify(textMessage(model, replied.text)));
         } else {
-          res.writeHead(replied.status, { "content-type": "application/json" });
-          res.end(
+          response.writeHead(replied.status, {
+            "content-type": "application/json",
+          });
+          response.end(
             JSON.stringify({
               type: "error",
               error: { type: replied.errorType, message: replied.message },
@@ -285,8 +287,8 @@ export function startAnsweringShim(
           );
         }
       } else {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end("{}");
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end("{}");
       }
     });
   });

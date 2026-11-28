@@ -11,8 +11,8 @@
 // events; an interrupt while the tool runs fires neither hook. FREE:
 // answering shim.
 
+import { asSessionId, type SessionId } from "../../src/core/ids.ts";
 import assert from "node:assert/strict";
-import type { UUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { closeSync, constants, mkdtempSync, openSync } from "node:fs";
 import { watch, writeFile } from "node:fs/promises";
@@ -206,12 +206,12 @@ async function runWithFeedback(scenario: Scenario): Promise<FeedbackRun> {
     timedOut = true;
     session.close();
   }, TIMEOUT_MS);
-  let sessionId: UUID | undefined;
+  let sessionId: SessionId | undefined;
   let hookEventFrames = 0;
   try {
     for await (const message of session) {
       if (message.type === "system" && message.subtype === "init") {
-        sessionId ??= message.session_id as UUID;
+        sessionId ??= asSessionId(message.session_id);
       }
       if (message.type === "system" && message.subtype.startsWith("hook_")) {
         hookEventFrames += 1;

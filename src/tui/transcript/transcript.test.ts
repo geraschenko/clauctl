@@ -1,4 +1,7 @@
+import { entryIdN } from "../../core/id-fixtures.ts";
+import { asEntryId, type EntryId } from "../../core/ids.ts";
 import assert from "node:assert/strict";
+import { subscriptionResolvedNode } from "../../core/resolution-buffer/resolved-node-fixtures.ts";
 import {
   DEFAULT_POLICY,
   DEFAULT_SOURCE,
@@ -19,6 +22,8 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import { allowFeedbackContext } from "../../core/protocol/index.ts";
 import type { SessionEntry } from "../../core/session/file.ts";
+import type { AgentState } from "../../core/protocol/index.ts";
+import type { SubscriptionResolvedNode } from "../../core/resolution-buffer/index.ts";
 import { Transcript } from "./transcript.ts";
 import { AssistantMessageComponent } from "../components/assistant-message.ts";
 
@@ -36,6 +41,48 @@ initTheme("dark");
 
 // Each message gets its own uuid: the renderer renders a uuid's content
 // once, and these tests are about content, not identity.
+/** The entry ids the fixtures name, keyed by the short label the tests and
+ *  their comments use for the entry (`u1` a prompt, `a1` its reply). */
+const ENTRY_ID = {
+  s1: entryIdN(1),
+  m1: entryIdN(2),
+  m2: entryIdN(3),
+  e1: entryIdN(4),
+  a1: entryIdN(5),
+  a2: entryIdN(6),
+  r1: entryIdN(7),
+  b1: entryIdN(8),
+  cs1: entryIdN(9),
+  b2: entryIdN(10),
+  u3: entryIdN(11),
+  u1: entryIdN(12),
+  u4: entryIdN(13),
+  o1: entryIdN(14),
+  o0: entryIdN(15),
+  o2: entryIdN(16),
+  s0: entryIdN(17),
+  a0: entryIdN(18),
+  i1: entryIdN(19),
+  nobody: entryIdN(20),
+  s: entryIdN(21),
+  u2: entryIdN(22),
+  q1: entryIdN(23),
+  h1: entryIdN(24),
+  h2: entryIdN(25),
+  unseen: entryIdN(26),
+  u0: entryIdN(27),
+  loginCommand: entryIdN(28),
+  loginOutput: entryIdN(29),
+  prunedCommand: entryIdN(30),
+  compactOutput: entryIdN(31),
+  bashIn: entryIdN(32),
+  bashOut: entryIdN(33),
+  streamStop: entryIdN(34),
+  streamDelta: entryIdN(35),
+  streamThinking: entryIdN(36),
+  streamNested: entryIdN(37),
+};
+
 let nextUuid = 0;
 
 /** A wire message's usage without counts: the fixtures pin rendering,
@@ -49,7 +96,7 @@ function assistantMessage(
   nextUuid += 1;
   return {
     type: "assistant",
-    uuid: `a-uuid-${nextUuid}`,
+    uuid: entryIdN(0x2000 + nextUuid),
     parent_tool_use_id: parentToolUseId,
     message: {
       id: `msg-${nextUuid}`,
@@ -64,7 +111,7 @@ function userMessage(content: unknown): SDKUserMessage {
   nextUuid += 1;
   return {
     type: "user",
-    uuid: `u-uuid-${nextUuid}`,
+    uuid: entryIdN(0x2000 + nextUuid),
     parent_tool_use_id: null,
     message: { role: "user", content },
   } as unknown as SDKUserMessage;
@@ -87,6 +134,35 @@ function toolResultMessage(
 
 function sessionEntry(entry: Record<string, unknown>): SessionEntry {
   return entry as unknown as SessionEntry;
+}
+
+/** An entry that never pended (the history, a rebuild). */
+function appendEntry(transcript: Transcript, entry: SessionEntry): void {
+  transcript.appendResolvedEntry(entry);
+}
+
+/** The node the merge resolved for `uuid`, with `entry` as its
+ *  `sessionEntry` twin when the file recorded one. The transcript reads
+ *  neither the event's daemon-computed fields nor the state. */
+function resolvedNode(
+  entryId: EntryId,
+  entry: SessionEntry | undefined,
+): SubscriptionResolvedNode {
+  return subscriptionResolvedNode(
+    entryId,
+    entry === undefined
+      ? []
+      : [
+          {
+            kind: "sessionEntry",
+            entry,
+            twinExpectation: "none",
+            leaf: null,
+            awaitingAnchors: [],
+          },
+        ],
+    {} as AgentState,
+  );
 }
 
 /** Rendered plain text: ANSI/OSC stripped, blank edges trimmed. */
@@ -213,7 +289,7 @@ test("stream events drive a streaming component that the assistant message final
   const streamEvent = (event: Record<string, unknown>): SDKMessage =>
     ({
       type: "stream_event",
-      uuid: "s-uuid",
+      uuid: ENTRY_ID.s,
       parent_tool_use_id: null,
       event,
     }) as unknown as SDKMessage;
@@ -239,7 +315,9 @@ test("stream events drive a streaming component that the assistant message final
   );
   assert.match(renderedText(container), /partial/);
   renderer.append(
-    assistantFrame("s1", "msg_s", [{ type: "text", text: "final text" }]),
+    assistantFrame(ENTRY_ID.s1, "msg_s", [
+      { type: "text", text: "final text" },
+    ]),
   );
   // The block's own item; the stream, still open for the rest of the
   // response, is now empty and draws nothing.
@@ -253,7 +331,7 @@ test("each assistant frame of a response takes its block out of the stream, in o
   const streamEvent = (event: Record<string, unknown>): SDKMessage =>
     ({
       type: "stream_event",
-      uuid: "s-uuid",
+      uuid: ENTRY_ID.s,
       parent_tool_use_id: null,
       event,
     }) as unknown as SDKMessage;
@@ -274,14 +352,18 @@ test("each assistant frame of a response takes its block out of the stream, in o
   );
   textBlock(0, "first block");
   renderer.append(
-    assistantFrame("m1", "msg_m", [{ type: "text", text: "first block" }]),
+    assistantFrame(ENTRY_ID.m1, "msg_m", [
+      { type: "text", text: "first block" },
+    ]),
   );
   textBlock(1, "second partial");
   // Item for block 0 ahead of the stream rendering block 1.
   assert.match(renderedText(container), /first block[\s\S]*second partial/);
   assert.equal(occurrences(container, "first block"), 1);
   renderer.append(
-    assistantFrame("m2", "msg_m", [{ type: "text", text: "second block" }]),
+    assistantFrame(ENTRY_ID.m2, "msg_m", [
+      { type: "text", text: "second block" },
+    ]),
   );
   renderer.append(streamEvent({ type: "message_stop" }));
   assert.equal(renderedText(container), "● first block\n\n● second block");
@@ -292,7 +374,7 @@ test("a block's entry ahead of its frame leaves the stream open for the rest of 
   const streamEvent = (event: Record<string, unknown>): SDKMessage =>
     ({
       type: "stream_event",
-      uuid: "s-uuid",
+      uuid: ENTRY_ID.s,
       parent_tool_use_id: null,
       event,
     }) as unknown as SDKMessage;
@@ -309,13 +391,18 @@ test("a block's entry ahead of its frame leaves the stream open for the rest of 
       content_block: { type: "text", text: "partial" },
     }),
   );
-  renderer.appendEntry(
-    assistantEntry("e1", "msg_e", [{ type: "text", text: "entry text" }]),
+  appendEntry(
+    renderer,
+    assistantEntry(ENTRY_ID.e1, "msg_e", [
+      { type: "text", text: "entry text" },
+    ]),
   );
   // The entry's item, then the stream, emptied of the entry's block.
   assert.equal(renderedText(container), "● entry text");
   renderer.append(
-    assistantFrame("e1", "msg_e", [{ type: "text", text: "entry text" }]),
+    assistantFrame(ENTRY_ID.e1, "msg_e", [
+      { type: "text", text: "entry text" },
+    ]),
   );
   assert.equal(renderedText(container), "● entry text");
   renderer.append(
@@ -404,17 +491,19 @@ test("a subagent's coalesced thinking forms a run in its transcript", () => {
 
 test("appendEntry: boundary banner, user prompt + result resolution, assistant", () => {
   const { renderer, container } = makeRenderer();
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "user",
-      uuid: "u1",
+      uuid: ENTRY_ID.u1,
       message: { role: "user", content: "replayed prompt" },
     }),
   );
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "assistant",
-      uuid: "a1",
+      uuid: ENTRY_ID.a1,
       message: {
         usage: {},
         id: "msg_101",
@@ -423,10 +512,11 @@ test("appendEntry: boundary banner, user prompt + result resolution, assistant",
       },
     }),
   );
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "user",
-      uuid: "u2",
+      uuid: ENTRY_ID.u2,
       message: {
         role: "user",
         content: [
@@ -439,7 +529,8 @@ test("appendEntry: boundary banner, user prompt + result resolution, assistant",
       },
     }),
   );
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "system",
       subtype: "compact_boundary",
@@ -457,14 +548,16 @@ test("appendEntry: boundary banner, user prompt + result resolution, assistant",
 
 test("compact banner omits token counts the boundary does not carry", () => {
   const { renderer, container } = makeRenderer();
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "system",
       subtype: "compact_boundary",
       compactMetadata: { preTokens: 156_000 },
     }),
   );
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({ type: "system", subtype: "compact_boundary" }),
   );
   const text = renderedText(container);
@@ -474,18 +567,20 @@ test("compact banner omits token counts the boundary does not carry", () => {
 
 test("appendEntry skips meta and sidechain entries", () => {
   const { renderer, container } = makeRenderer();
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "user",
-      uuid: "m1",
+      uuid: ENTRY_ID.m1,
       isMeta: true,
       message: { role: "user", content: "meta noise" },
     }),
   );
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "user",
-      uuid: "s1",
+      uuid: ENTRY_ID.s1,
       isSidechain: true,
       message: { role: "user", content: "sidechain noise" },
     }),
@@ -495,19 +590,21 @@ test("appendEntry skips meta and sidechain entries", () => {
 
 test("appendEntry renders a queued_command attachment as the user turn it was; other attachments render nothing", () => {
   const { renderer, container } = makeRenderer();
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "attachment",
-      uuid: "q1",
+      uuid: ENTRY_ID.q1,
       attachment: { type: "queued_command", prompt: "also say QUEUED" },
     }),
   );
   const rendered = renderedText(container);
   assert.match(rendered, /❯ also say QUEUED/);
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "attachment",
-      uuid: "r1",
+      uuid: ENTRY_ID.r1,
       attachment: { type: "total_tokens_reminder" },
     }),
   );
@@ -525,7 +622,8 @@ test("coalesced attachments join the run as their type, counted per type", () =>
     ["t2", "total_tokens_reminder"],
     ["d1", "date_change"],
   ]) {
-    renderer.appendEntry(
+    appendEntry(
+      renderer,
       sessionEntry({ type: "attachment", uuid, attachment: { type } }),
     );
   }
@@ -536,10 +634,11 @@ test("coalesced attachments join the run as their type, counted per type", () =>
 
 test("appendEntry renders a hook_additional_context attachment once, under the tool it names, which then does not fold", () => {
   const { renderer, container } = makeRenderer();
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "assistant",
-      uuid: "a1",
+      uuid: ENTRY_ID.a1,
       message: {
         usage: {},
         id: "msg_102",
@@ -555,10 +654,11 @@ test("appendEntry renders a hook_additional_context attachment once, under the t
       },
     }),
   );
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "user",
-      uuid: "u1",
+      uuid: ENTRY_ID.u1,
       message: {
         role: "user",
         content: [
@@ -569,7 +669,7 @@ test("appendEntry renders a hook_additional_context attachment once, under the t
   );
   const hookEntry = sessionEntry({
     type: "attachment",
-    uuid: "h1",
+    uuid: ENTRY_ID.h1,
     attachment: {
       type: "hook_additional_context",
       content: [allowFeedbackContext("zebra feedback")],
@@ -578,8 +678,8 @@ test("appendEntry renders a hook_additional_context attachment once, under the t
       toolUseID: "tool-1",
     },
   });
-  renderer.appendEntry(hookEntry);
-  renderer.appendEntry(hookEntry);
+  appendEntry(renderer, hookEntry);
+  appendEntry(renderer, hookEntry);
   const text = renderedText(container);
   assert.match(text, /^ {2}⤷ {2}zebra feedback$/mu, "no item of its own");
   assert.match(text, /^▸ Read\(\/tmp\/x\)$/mu, "unfolded");
@@ -588,10 +688,11 @@ test("appendEntry renders a hook_additional_context attachment once, under the t
   assert.ok(text.indexOf("Read") < text.indexOf("zebra feedback"));
   // A plain context draws under its tool at the default policy's
   // one-line.
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "attachment",
-      uuid: "h2",
+      uuid: ENTRY_ID.h2,
       attachment: {
         type: "hook_additional_context",
         content: ["lint passed"],
@@ -606,10 +707,11 @@ test("appendEntry renders a hook_additional_context attachment once, under the t
 
 test("appendEntry shows a hook system message collapsed, as its own item", () => {
   const { renderer, container } = makeRenderer();
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "attachment",
-      uuid: "h1",
+      uuid: ENTRY_ID.h1,
       attachment: {
         type: "hook_system_message",
         content: "remember the tests",
@@ -654,18 +756,20 @@ test("a fold run joins thinking and counts tools, claude-style", () => {
   const { renderer, container } = makeRenderer(THINKING_COALESCED);
   const at = (seconds: number): string =>
     new Date(1700000000000 + seconds * 1000).toISOString();
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "user",
-      uuid: "u1",
+      uuid: ENTRY_ID.u1,
       timestamp: at(0),
       message: { role: "user", content: "read both files" },
     }),
   );
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "assistant",
-      uuid: "a1",
+      uuid: ENTRY_ID.a1,
       timestamp: at(2.21),
       message: {
         usage: {},
@@ -678,10 +782,11 @@ test("a fold run joins thinking and counts tools, claude-style", () => {
       },
     }),
   );
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "user",
-      uuid: "u2",
+      uuid: ENTRY_ID.u2,
       timestamp: at(3),
       message: {
         role: "user",
@@ -691,10 +796,11 @@ test("a fold run joins thinking and counts tools, claude-style", () => {
       },
     }),
   );
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "assistant",
-      uuid: "a2",
+      uuid: ENTRY_ID.a2,
       timestamp: at(5.67),
       message: {
         usage: {},
@@ -707,10 +813,11 @@ test("a fold run joins thinking and counts tools, claude-style", () => {
       },
     }),
   );
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "user",
-      uuid: "u3",
+      uuid: ENTRY_ID.u3,
       timestamp: at(6),
       message: {
         role: "user",
@@ -738,8 +845,8 @@ test("a resolved item's thinking seconds are its parent entry's delta, whatever 
   const { renderer, container } = makeRenderer(THINKING_COALESCED);
   renderer.setToolsExpanded(true);
   const thinkingEntry = (
-    uuid: string,
-    parentUuid: string,
+    uuid: EntryId,
+    parentUuid: EntryId,
     seconds: number,
   ): SessionEntry =>
     sessionEntry({
@@ -754,24 +861,25 @@ test("a resolved item's thinking seconds are its parent entry's delta, whatever 
         stop_reason: "end_turn",
       },
     });
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "user",
-      uuid: "u1",
+      uuid: ENTRY_ID.u1,
       timestamp: atSeconds(0),
       message: { role: "user", content: "go" },
     }),
   );
-  renderer.appendEntry(thinkingEntry("a1", "u1", 2));
+  appendEntry(renderer, thinkingEntry(ENTRY_ID.a1, ENTRY_ID.u1, 2));
   // u1's query frame, delivered after a1 (the two sides lag independently).
   renderer.append({
     type: "user",
-    uuid: "u1",
+    uuid: ENTRY_ID.u1,
     parent_tool_use_id: null,
     timestamp: atSeconds(0),
     message: { role: "user", content: "go" },
   } as unknown as SDKMessage);
-  renderer.appendEntry(thinkingEntry("a2", "a1", 5));
+  appendEntry(renderer, thinkingEntry(ENTRY_ID.a2, ENTRY_ID.a1, 5));
   // a2 measured from u1 would read 5s.
   renderer.setShowThinking(true);
   const text = renderedText(container);
@@ -783,8 +891,8 @@ test("a message's thinking amounts show on its first thinking block only, a late
   const { renderer, container } = makeRenderer(THINKING_COALESCED);
   renderer.setShowThinking(true);
   const thinkingEntry = (
-    uuid: string,
-    parentUuid: string,
+    uuid: EntryId,
+    parentUuid: EntryId,
     seconds: number,
   ): SessionEntry =>
     sessionEntry({
@@ -799,43 +907,50 @@ test("a message's thinking amounts show on its first thinking block only, a late
         stop_reason: "end_turn",
       },
     });
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "user",
-      uuid: "u1",
+      uuid: ENTRY_ID.u1,
       timestamp: atSeconds(0),
       message: { role: "user", content: "go" },
     }),
   );
-  renderer.appendEntry(thinkingEntry("a1", "u1", 2));
-  renderer.appendEntry(thinkingEntry("a2", "a1", 5));
+  appendEntry(renderer, thinkingEntry(ENTRY_ID.a1, ENTRY_ID.u1, 2));
+  appendEntry(renderer, thinkingEntry(ENTRY_ID.a2, ENTRY_ID.a1, 5));
   const text = renderedText(container);
-  // a2's block is its text alone: no `Thought (3s)` header.
-  assert.equal(text, "❯ go\n\n  Thought (2s)\n  hmm a1\n\n  hmm a2");
+  // The second message's block is its text alone: no `Thought (3s)` header.
+  assert.equal(
+    text,
+    `❯ go\n\n  Thought (2s)\n  hmm ${ENTRY_ID.a1}\n\n  hmm ${ENTRY_ID.a2}`,
+  );
 });
 
 test("a pending thinking item takes its parent entry's delta once it resolves", () => {
   const { renderer, container } = makeRenderer(THINKING_COALESCED);
   renderer.setShowThinking(true);
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "user",
-      uuid: "u1",
+      uuid: ENTRY_ID.u1,
       timestamp: atSeconds(0),
       message: { role: "user", content: "go" },
     }),
   );
   const content = [{ type: "thinking", thinking: "hmm" }];
-  renderer.append(assistantFrame("a1", "msg_1", content));
+  renderer.append(assistantFrame(ENTRY_ID.a1, "msg_1", content));
   renderer.resolve(
-    "a1" as never,
-    sessionEntry({
-      type: "assistant",
-      uuid: "a1",
-      parentUuid: "u1",
-      timestamp: atSeconds(4),
-      message: { usage: {}, id: "msg_1", content, stop_reason: "end_turn" },
-    }),
+    resolvedNode(
+      ENTRY_ID.a1,
+      sessionEntry({
+        type: "assistant",
+        uuid: ENTRY_ID.a1,
+        parentUuid: ENTRY_ID.u1,
+        timestamp: atSeconds(4),
+        message: { usage: {}, id: "msg_1", content, stop_reason: "end_turn" },
+      }),
+    ),
   );
   assert.match(renderedText(container), /\(4s\)/);
 });
@@ -843,11 +958,12 @@ test("a pending thinking item takes its parent entry's delta once it resolves", 
 test("a thinking entry whose parent the transcript never saw shows no seconds", () => {
   const { renderer, container } = makeRenderer(THINKING_COALESCED);
   renderer.setShowThinking(true);
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "assistant",
-      uuid: "a1",
-      parentUuid: "unseen",
+      uuid: ENTRY_ID.a1,
+      parentUuid: ENTRY_ID.unseen,
       timestamp: atSeconds(4),
       message: {
         usage: {},
@@ -935,10 +1051,11 @@ test("error results and non-readOnly tools break fold runs", () => {
 
 test("claude layout: Edit header (claude shows Update), Added/removed summary, expanded diff", () => {
   const { renderer, container } = makeRenderer();
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "user",
-      uuid: "u0",
+      uuid: ENTRY_ID.u0,
       cwd: "/repo",
       message: { role: "user", content: "edit the file" },
     }),
@@ -957,10 +1074,11 @@ test("claude layout: Edit header (claude shows Update), Added/removed summary, e
       },
     ]),
   );
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "user",
-      uuid: "u1",
+      uuid: ENTRY_ID.u1,
       message: {
         role: "user",
         content: [
@@ -1061,21 +1179,23 @@ test("setToolsExpanded expands collapsed tool output", () => {
 
 test("slash command with stdout renders a \u276f command block with \u2937 output", () => {
   const { renderer, container } = makeRenderer();
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "system",
       subtype: "local_command",
-      uuid: "login-command",
+      uuid: ENTRY_ID.loginCommand,
       content:
         "<command-name>/login</command-name>\n            <command-message>login</command-message>\n            <command-args></command-args>",
     }),
   );
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "system",
       subtype: "local_command",
-      uuid: "login-output",
-      parentUuid: "login-command",
+      uuid: ENTRY_ID.loginOutput,
+      parentUuid: ENTRY_ID.loginCommand,
       content: "<local-command-stdout>Login successful</local-command-stdout>",
     }),
   );
@@ -1086,22 +1206,24 @@ test("slash command with stdout renders a \u276f command block with \u2937 outpu
 
 test("output entry attaches to its parent command even when a pending item follows", () => {
   const { renderer, container } = makeRenderer();
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "system",
       subtype: "local_command",
-      uuid: "login-command",
+      uuid: ENTRY_ID.loginCommand,
       content:
         "<command-name>/login</command-name><command-message>login</command-message><command-args></command-args>",
     }),
   );
   renderer.append(assistantMessage([{ type: "text", text: "hello" }]));
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "system",
       subtype: "local_command",
-      uuid: "login-output",
-      parentUuid: "login-command",
+      uuid: ENTRY_ID.loginOutput,
+      parentUuid: ENTRY_ID.loginCommand,
       content: "<local-command-stdout>Login successful</local-command-stdout>",
     }),
   );
@@ -1114,7 +1236,7 @@ test("output entry attaches to its parent command even when a pending item follo
 test("showResolvedBoundary draws a full-width rule between the resolved and pending parts, also with nothing pending", () => {
   const container = new Container();
   const renderer = new Transcript(container, DEFAULT_POLICY, true);
-  renderer.appendEntry(userEntry("r1", "resolved prompt"));
+  appendEntry(renderer, userEntry(ENTRY_ID.r1, "resolved prompt"));
   const rule = "─".repeat(80);
   assert.equal(renderedText(container).split("\n").at(-1), rule);
   renderer.append(assistantMessage([{ type: "text", text: "pending" }]));
@@ -1126,21 +1248,23 @@ test("showResolvedBoundary draws a full-width rule between the resolved and pend
 
 test("output entry with unknown parent renders standalone", () => {
   const { renderer, container } = makeRenderer();
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "system",
       subtype: "local_command",
-      uuid: "login-command",
+      uuid: ENTRY_ID.loginCommand,
       content:
         "<command-name>/login</command-name><command-message>login</command-message><command-args></command-args>",
     }),
   );
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "system",
       subtype: "local_command",
-      uuid: "login-output",
-      parentUuid: "pruned-command",
+      uuid: ENTRY_ID.loginOutput,
+      parentUuid: ENTRY_ID.prunedCommand,
       content: "<local-command-stdout>Login successful</local-command-stdout>",
     }),
   );
@@ -1155,11 +1279,12 @@ test("/compact stdout attaches as the command's result line; 'No response reques
     "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>",
   );
   renderer.append(command);
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "system",
       subtype: "local_command",
-      uuid: "compact-output",
+      uuid: ENTRY_ID.compactOutput,
       parentUuid: command.uuid,
       content:
         "<local-command-stdout>Not enough messages to compact.</local-command-stdout>",
@@ -1178,21 +1303,23 @@ test("/compact stdout attaches as the command's result line; 'No response reques
 // scripts/tui-parity `--session` capture, 2026-11-26).
 test("bash passthrough: \u276f ! command with unescaped collapsed output under it", () => {
   const { renderer, container } = makeRenderer();
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "user",
-      uuid: "bash-in",
+      uuid: ENTRY_ID.bashIn,
       message: {
         role: "user",
         content: "<bash-input>git show HEAD</bash-input>",
       },
     }),
   );
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "user",
-      uuid: "bash-out",
-      parentUuid: "bash-in",
+      uuid: ENTRY_ID.bashOut,
+      parentUuid: ENTRY_ID.bashIn,
       message: {
         role: "user",
         content:
@@ -1212,11 +1339,12 @@ test("a command's empty output shows (no output)", () => {
     "<command-name>/login</command-name><command-args></command-args>",
   );
   renderer.append(command);
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "system",
       subtype: "local_command",
-      uuid: "login-output",
+      uuid: ENTRY_ID.loginOutput,
       parentUuid: command.uuid,
       content: "<local-command-stdout></local-command-stdout>",
     }),
@@ -1230,7 +1358,7 @@ test("a command's empty output shows (no output)", () => {
 // frame (`stop_reason: null`) and as its file entry (final stop_reason),
 // sharing the transcript uuid and the API message id.
 function assistantFrame(
-  uuid: string,
+  uuid: EntryId,
   apiMessageId: string,
   content: unknown[],
 ): SDKMessage {
@@ -1243,7 +1371,7 @@ function assistantFrame(
 }
 
 function assistantEntry(
-  uuid: string,
+  uuid: EntryId,
   apiMessageId: string,
   content: unknown[],
   stopReason = "end_turn",
@@ -1256,9 +1384,10 @@ function assistantEntry(
 }
 
 function messageStart(apiMessageId: string): SDKMessage {
+  nextUuid += 1;
   return {
     type: "stream_event",
-    uuid: `stream-${apiMessageId}`,
+    uuid: entryIdN(0x2000 + nextUuid),
     parent_tool_use_id: null,
     event: {
       type: "message_start",
@@ -1270,7 +1399,7 @@ function messageStart(apiMessageId: string): SDKMessage {
 function messageStop(): SDKMessage {
   return {
     type: "stream_event",
-    uuid: "stream-stop",
+    uuid: ENTRY_ID.streamStop,
     parent_tool_use_id: null,
     event: { type: "message_stop" },
   } as unknown as SDKMessage;
@@ -1279,7 +1408,7 @@ function messageStop(): SDKMessage {
 function textDelta(text: string): SDKMessage {
   return {
     type: "stream_event",
-    uuid: "stream-delta",
+    uuid: ENTRY_ID.streamDelta,
     parent_tool_use_id: null,
     event: {
       type: "content_block_start",
@@ -1290,7 +1419,7 @@ function textDelta(text: string): SDKMessage {
 }
 
 /** Anchored at `anchorUuid` (its summary), or at itself when omitted. */
-function boundaryFrame(uuid: string, anchorUuid: string = uuid): SDKMessage {
+function boundaryFrame(uuid: EntryId, anchorUuid: EntryId = uuid): SDKMessage {
   return {
     type: "system",
     subtype: "compact_boundary",
@@ -1303,7 +1432,10 @@ function boundaryFrame(uuid: string, anchorUuid: string = uuid): SDKMessage {
   } as unknown as SDKMessage;
 }
 
-function boundaryEntry(uuid: string, anchorUuid: string = uuid): SessionEntry {
+function boundaryEntry(
+  uuid: EntryId,
+  anchorUuid: EntryId = uuid,
+): SessionEntry {
   return sessionEntry({
     type: "system",
     subtype: "compact_boundary",
@@ -1318,7 +1450,7 @@ function boundaryEntry(uuid: string, anchorUuid: string = uuid): SessionEntry {
 
 const SUMMARY_TEXT = "## Summary\n\nAll the context.";
 
-function summaryFrame(uuid: string): SDKMessage {
+function summaryFrame(uuid: EntryId): SDKMessage {
   return {
     type: "user",
     uuid,
@@ -1327,7 +1459,7 @@ function summaryFrame(uuid: string): SDKMessage {
   } as unknown as SDKMessage;
 }
 
-function summaryEntry(uuid: string): SessionEntry {
+function summaryEntry(uuid: EntryId): SessionEntry {
   return sessionEntry({
     type: "user",
     uuid,
@@ -1341,41 +1473,47 @@ const TEXT_B = [{ type: "text", text: "reply B" }];
 
 test("render-once: an assistant message renders once from whichever side arrives first", () => {
   const frameFirst = makeRenderer();
-  frameFirst.renderer.append(assistantFrame("a1", "msg_1", TEXT_A));
-  frameFirst.renderer.appendEntry(assistantEntry("a1", "msg_1", TEXT_A));
+  frameFirst.renderer.append(assistantFrame(ENTRY_ID.a1, "msg_1", TEXT_A));
+  appendEntry(
+    frameFirst.renderer,
+    assistantEntry(ENTRY_ID.a1, "msg_1", TEXT_A),
+  );
   assert.equal(renderedText(frameFirst.container), "● reply A");
 
   const entryFirst = makeRenderer();
-  entryFirst.renderer.appendEntry(assistantEntry("a1", "msg_1", TEXT_A));
-  entryFirst.renderer.append(assistantFrame("a1", "msg_1", TEXT_A));
+  appendEntry(
+    entryFirst.renderer,
+    assistantEntry(ENTRY_ID.a1, "msg_1", TEXT_A),
+  );
+  entryFirst.renderer.append(assistantFrame(ENTRY_ID.a1, "msg_1", TEXT_A));
   assert.equal(renderedText(entryFirst.container), "● reply A");
 });
 
 test("render-once: a compact boundary banners once from either side", () => {
   const frameFirst = makeRenderer();
-  frameFirst.renderer.append(boundaryFrame("b1"));
-  frameFirst.renderer.appendEntry(boundaryEntry("b1"));
+  frameFirst.renderer.append(boundaryFrame(ENTRY_ID.b1));
+  appendEntry(frameFirst.renderer, boundaryEntry(ENTRY_ID.b1));
   assert.equal(occurrences(frameFirst.container, "context compacted"), 1);
 
   const entryFirst = makeRenderer();
-  entryFirst.renderer.appendEntry(boundaryEntry("b1"));
-  entryFirst.renderer.append(boundaryFrame("b1"));
+  appendEntry(entryFirst.renderer, boundaryEntry(ENTRY_ID.b1));
+  entryFirst.renderer.append(boundaryFrame(ENTRY_ID.b1));
   assert.equal(occurrences(entryFirst.container, "context compacted"), 1);
 });
 
 test("stream ownership is the API message id: file A → message_start A → file B → frame A", () => {
   const { renderer, container } = makeRenderer();
-  renderer.appendEntry(assistantEntry("a1", "msg_A", TEXT_A));
+  appendEntry(renderer, assistantEntry(ENTRY_ID.a1, "msg_A", TEXT_A));
   renderer.append(messageStart("msg_A"));
   renderer.append(textDelta("partial A"));
   // B's entry is not the open stream's owner: it renders whole, above the
   // pending stream, and leaves it alone.
-  renderer.appendEntry(assistantEntry("b1", "msg_B", TEXT_B));
+  appendEntry(renderer, assistantEntry(ENTRY_ID.b1, "msg_B", TEXT_B));
   assert.match(renderedText(container), /partial A/);
   assert.match(renderedText(container), /reply B/);
   // A's frame takes its block out of its own stream, which stays open,
   // empty, below A's and B's items.
-  renderer.append(assistantFrame("a1", "msg_A", TEXT_A));
+  renderer.append(assistantFrame(ENTRY_ID.a1, "msg_A", TEXT_A));
   assert.equal(renderedText(container), "● reply A\n\n● reply B");
   renderer.append(messageStop());
   assert.equal(renderedText(container), "● reply A\n\n● reply B");
@@ -1387,10 +1525,12 @@ test("resolve with the frame's entry updates its item in place without re-creati
     { type: "text", text: "cut off" },
     { type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } },
   ];
-  renderer.append(assistantFrame("a1", "msg_1", content));
+  renderer.append(assistantFrame(ENTRY_ID.a1, "msg_1", content));
   renderer.resolve(
-    "a1" as never,
-    assistantEntry("a1", "msg_1", content, "max_tokens"),
+    resolvedNode(
+      ENTRY_ID.a1,
+      assistantEntry(ENTRY_ID.a1, "msg_1", content, "max_tokens"),
+    ),
   );
   assert.equal(occurrences(container, "cut off"), 1);
   assert.equal(occurrences(container, "Bash(ls)"), 1);
@@ -1404,7 +1544,10 @@ test("an abnormal stop on a tool-only message begins the tool's call line", () =
   const content = [
     { type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } },
   ];
-  renderer.appendEntry(assistantEntry("a1", "msg_1", content, "max_tokens"));
+  appendEntry(
+    renderer,
+    assistantEntry(ENTRY_ID.a1, "msg_1", content, "max_tokens"),
+  );
   assert.match(renderedText(container), /\[max_tokens\] Bash\(ls\)/);
 });
 
@@ -1424,13 +1567,16 @@ test("a user frame renders its prompt and resolves tool results; its entry rende
   };
   renderer.append({
     type: "user",
-    uuid: "u1",
+    uuid: ENTRY_ID.u1,
     parent_tool_use_id: null,
     message,
   } as unknown as SDKMessage);
   assert.match(renderedText(container), /listing/);
   assert.equal(renderedText(container).match(/next question/g)?.length, 1);
-  renderer.appendEntry(sessionEntry({ type: "user", uuid: "u1", message }));
+  appendEntry(
+    renderer,
+    sessionEntry({ type: "user", uuid: ENTRY_ID.u1, message }),
+  );
   assert.equal(renderedText(container).match(/next question/g)?.length, 1);
 });
 
@@ -1444,16 +1590,18 @@ test("the CLI's interrupt marker renders once as a notice, not a prompt, from it
   const frameFirst = makeRenderer();
   frameFirst.renderer.append({
     type: "user",
-    uuid: "m1",
+    uuid: ENTRY_ID.m1,
     parent_tool_use_id: null,
     message,
   } as unknown as SDKMessage);
-  frameFirst.renderer.appendEntry(
-    sessionEntry({ type: "user", uuid: "m1", message }),
+  appendEntry(
+    frameFirst.renderer,
+    sessionEntry({ type: "user", uuid: ENTRY_ID.m1, message }),
   );
   const entryOnly = makeRenderer();
-  entryOnly.renderer.appendEntry(
-    sessionEntry({ type: "user", uuid: "m1", message }),
+  appendEntry(
+    entryOnly.renderer,
+    sessionEntry({ type: "user", uuid: ENTRY_ID.m1, message }),
   );
   for (const { container } of [frameFirst, entryOnly]) {
     const text = renderedText(container);
@@ -1464,36 +1612,36 @@ test("the CLI's interrupt marker renders once as a notice, not a prompt, from it
 
 test("a compact summary renders once: the frame as its boundary's anchor, the entry by isCompactSummary", () => {
   const frameFirst = makeRenderer();
-  frameFirst.renderer.append(boundaryFrame("b1", "cs1"));
-  frameFirst.renderer.append(summaryFrame("cs1"));
+  frameFirst.renderer.append(boundaryFrame(ENTRY_ID.b1, ENTRY_ID.cs1));
+  frameFirst.renderer.append(summaryFrame(ENTRY_ID.cs1));
   const fromFrames = renderedText(frameFirst.container);
   assert.equal(occurrences(frameFirst.container, "context compacted"), 1);
   assert.equal(occurrences(frameFirst.container, "All the context."), 1);
   assert.doesNotMatch(fromFrames, /❯/u);
-  frameFirst.renderer.appendEntry(boundaryEntry("b1", "cs1"));
-  frameFirst.renderer.appendEntry(summaryEntry("cs1"));
+  appendEntry(frameFirst.renderer, boundaryEntry(ENTRY_ID.b1, ENTRY_ID.cs1));
+  appendEntry(frameFirst.renderer, summaryEntry(ENTRY_ID.cs1));
   assert.equal(renderedText(frameFirst.container), fromFrames);
 
   const entryFirst = makeRenderer();
-  entryFirst.renderer.appendEntry(boundaryEntry("b1", "cs1"));
-  entryFirst.renderer.appendEntry(summaryEntry("cs1"));
-  entryFirst.renderer.append(boundaryFrame("b1", "cs1"));
-  entryFirst.renderer.append(summaryFrame("cs1"));
+  appendEntry(entryFirst.renderer, boundaryEntry(ENTRY_ID.b1, ENTRY_ID.cs1));
+  appendEntry(entryFirst.renderer, summaryEntry(ENTRY_ID.cs1));
+  entryFirst.renderer.append(boundaryFrame(ENTRY_ID.b1, ENTRY_ID.cs1));
+  entryFirst.renderer.append(summaryFrame(ENTRY_ID.cs1));
   assert.equal(renderedText(entryFirst.container), fromFrames);
 });
 
 test("a self-anchored boundary frame (no summary) expects none: the next user frame is a prompt", () => {
   const { renderer, container } = makeRenderer();
-  renderer.append(boundaryFrame("b1"));
+  renderer.append(boundaryFrame(ENTRY_ID.b1));
   renderer.append(userMessage("a prompt after a rewind"));
   assert.match(renderedText(container), /❯ a prompt after a rewind/u);
 });
 
 test("only the anchor is the summary: a boundary frame's expectation lapses at the next user frame", () => {
   const { renderer, container } = makeRenderer();
-  renderer.append(boundaryFrame("b1", "cs1"));
+  renderer.append(boundaryFrame(ENTRY_ID.b1, ENTRY_ID.cs1));
   renderer.append(userMessage("not the summary"));
-  renderer.append(summaryFrame("cs1"));
+  renderer.append(summaryFrame(ENTRY_ID.cs1));
   assert.match(renderedText(container), /not the summary/);
   // Both user frames are prompts.
   assert.equal(occurrences(container, "❯"), 2);
@@ -1504,8 +1652,8 @@ test("a relinked summary entry renders as the summary under a boundary that is n
   // its boundary (session file: boundary f3e4b1fa self-anchored, next
   // entry 2dac0aa6 isCompactSummary parented on it).
   const { renderer, container } = makeRenderer();
-  renderer.appendEntry(boundaryEntry("b2"));
-  renderer.appendEntry(summaryEntry("cs1"));
+  appendEntry(renderer, boundaryEntry(ENTRY_ID.b2));
+  appendEntry(renderer, summaryEntry(ENTRY_ID.cs1));
   assert.match(renderedText(container), /All the context\./);
   assert.doesNotMatch(renderedText(container), /❯/u);
 });
@@ -1520,24 +1668,26 @@ test("output-only frame then entry attaches the output once", () => {
     "<local-command-stdout>Login successful</local-command-stdout>";
   renderer.append({
     type: "user",
-    uuid: "o1",
+    uuid: ENTRY_ID.o1,
     parent_tool_use_id: null,
     isReplay: true,
     message: { role: "user", content: output },
   } as unknown as SDKMessage);
   assert.doesNotMatch(renderedText(container), /Login successful/);
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "user",
-      uuid: "o1",
+      uuid: ENTRY_ID.o1,
       parentUuid: command.uuid,
       message: { role: "user", content: output },
     }),
   );
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "user",
-      uuid: "o1",
+      uuid: ENTRY_ID.o1,
       parentUuid: command.uuid,
       message: { role: "user", content: output },
     }),
@@ -1548,7 +1698,7 @@ test("output-only frame then entry attaches the output once", () => {
 // Resolution fixtures (see file comment of transcript.ts: resolved part,
 // then pending part). `userEntry` has no frame in these tests: resolving
 // it appends to the resolved part, so where it lands shows the boundary.
-function userEntry(uuid: string, text: string): SessionEntry {
+function userEntry(uuid: EntryId, text: string): SessionEntry {
   return sessionEntry({
     type: "user",
     uuid,
@@ -1558,11 +1708,13 @@ function userEntry(uuid: string, text: string): SessionEntry {
 
 test("resolve: a frame's item moves into the resolved part and re-renders from its entry, ahead of every pending item", () => {
   const { renderer, container } = makeRenderer();
-  renderer.append(assistantFrame("a1", "msg_1", TEXT_A));
-  renderer.append(assistantFrame("a2", "msg_2", TEXT_B));
+  renderer.append(assistantFrame(ENTRY_ID.a1, "msg_1", TEXT_A));
+  renderer.append(assistantFrame(ENTRY_ID.a2, "msg_2", TEXT_B));
   renderer.resolve(
-    "a1" as never,
-    assistantEntry("a1", "msg_1", TEXT_A, "max_tokens"),
+    resolvedNode(
+      ENTRY_ID.a1,
+      assistantEntry(ENTRY_ID.a1, "msg_1", TEXT_A, "max_tokens"),
+    ),
   );
   assert.equal(occurrences(container, "reply A"), 1);
   assert.equal(occurrences(container, "reply B"), 1);
@@ -1572,17 +1724,20 @@ test("resolve: a frame's item moves into the resolved part and re-renders from i
   );
   // An entry without a frame lands at the end of the resolved part: after
   // a1, before the still-pending a2.
-  renderer.resolve("u3" as never, userEntry("u3", "a prompt"));
+  renderer.resolve(
+    resolvedNode(ENTRY_ID.u3, userEntry(ENTRY_ID.u3, "a prompt")),
+  );
   assert.match(renderedText(container), /reply A[\s\S]*a prompt[\s\S]*reply B/);
 });
 
 test("resolve: an unkeyed banner joins the resolved part when nothing is pending, else waits behind the pending items", () => {
   const withNothingPending = makeRenderer();
   withNothingPending.renderer.addBanner({ text: "interrupted" });
-  withNothingPending.renderer.append(assistantFrame("a2", "msg_2", TEXT_B));
+  withNothingPending.renderer.append(
+    assistantFrame(ENTRY_ID.a2, "msg_2", TEXT_B),
+  );
   withNothingPending.renderer.resolve(
-    "u1" as never,
-    userEntry("u1", "a prompt"),
+    resolvedNode(ENTRY_ID.u1, userEntry(ENTRY_ID.u1, "a prompt")),
   );
   assert.match(
     renderedText(withNothingPending.container),
@@ -1590,9 +1745,11 @@ test("resolve: an unkeyed banner joins the resolved part when nothing is pending
   );
 
   const behindPending = makeRenderer();
-  behindPending.renderer.append(assistantFrame("a2", "msg_2", TEXT_B));
+  behindPending.renderer.append(assistantFrame(ENTRY_ID.a2, "msg_2", TEXT_B));
   behindPending.renderer.addBanner({ text: "interrupted" });
-  behindPending.renderer.resolve("u1" as never, userEntry("u1", "a prompt"));
+  behindPending.renderer.resolve(
+    resolvedNode(ENTRY_ID.u1, userEntry(ENTRY_ID.u1, "a prompt")),
+  );
   assert.match(
     renderedText(behindPending.container),
     /a prompt[\s\S]*reply B[\s\S]*interrupted/,
@@ -1601,11 +1758,15 @@ test("resolve: an unkeyed banner joins the resolved part when nothing is pending
 
 test("resolve: the moved prefix carries the unkeyed items after the keyed one and stops at the next keyed item", () => {
   const { renderer, container } = makeRenderer();
-  renderer.append(assistantFrame("a1", "msg_1", TEXT_A));
+  renderer.append(assistantFrame(ENTRY_ID.a1, "msg_1", TEXT_A));
   renderer.addBanner({ text: "interrupted" });
-  renderer.append(assistantFrame("a2", "msg_2", TEXT_B));
-  renderer.resolve("a1" as never, assistantEntry("a1", "msg_1", TEXT_A));
-  renderer.resolve("u3" as never, userEntry("u3", "a prompt"));
+  renderer.append(assistantFrame(ENTRY_ID.a2, "msg_2", TEXT_B));
+  renderer.resolve(
+    resolvedNode(ENTRY_ID.a1, assistantEntry(ENTRY_ID.a1, "msg_1", TEXT_A)),
+  );
+  renderer.resolve(
+    resolvedNode(ENTRY_ID.u3, userEntry(ENTRY_ID.u3, "a prompt")),
+  );
   assert.match(
     renderedText(container),
     /reply A[\s\S]*interrupted[\s\S]*a prompt[\s\S]*reply B/,
@@ -1617,13 +1778,17 @@ test("resolve: a tool_use frame's tool item moves with its frame; the tool resul
   const toolUse = [
     { type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } },
   ];
-  renderer.append(assistantFrame("a1", "msg_1", toolUse));
+  renderer.append(assistantFrame(ENTRY_ID.a1, "msg_1", toolUse));
   renderer.append(toolResultMessage("t1", "listing"));
-  renderer.append(assistantFrame("a2", "msg_2", TEXT_B));
-  renderer.resolve("a1" as never, assistantEntry("a1", "msg_1", toolUse));
-  renderer.resolve("u3" as never, userEntry("u3", "a prompt"));
+  renderer.append(assistantFrame(ENTRY_ID.a2, "msg_2", TEXT_B));
+  renderer.resolve(
+    resolvedNode(ENTRY_ID.a1, assistantEntry(ENTRY_ID.a1, "msg_1", toolUse)),
+  );
+  renderer.resolve(
+    resolvedNode(ENTRY_ID.u3, userEntry(ENTRY_ID.u3, "a prompt")),
+  );
   assert.match(renderedText(container), /ls[\s\S]*a prompt[\s\S]*reply B/);
-  renderer.resolve("r1" as never, undefined);
+  renderer.resolve(resolvedNode(ENTRY_ID.r1, undefined));
   assert.match(renderedText(container), /ls[\s\S]*a prompt[\s\S]*reply B/);
 });
 
@@ -1632,16 +1797,22 @@ test("message_stop on a stream nothing precedes releases the banners behind it",
   renderer.append(messageStart("msg_2"));
   renderer.append(textDelta("partial B"));
   renderer.addBanner({ text: "interrupted" });
-  renderer.append(assistantFrame("a2", "msg_2", TEXT_B));
-  renderer.resolve("a2" as never, assistantEntry("a2", "msg_2", TEXT_B));
+  renderer.append(assistantFrame(ENTRY_ID.a2, "msg_2", TEXT_B));
+  renderer.resolve(
+    resolvedNode(ENTRY_ID.a2, assistantEntry(ENTRY_ID.a2, "msg_2", TEXT_B)),
+  );
   // The stream, still open, holds the banner back from a2's resolution.
-  renderer.resolve("u3" as never, userEntry("u3", "a later prompt"));
+  renderer.resolve(
+    resolvedNode(ENTRY_ID.u3, userEntry(ENTRY_ID.u3, "a later prompt")),
+  );
   assert.match(
     renderedText(container),
     /reply B[\s\S]*a later prompt[\s\S]*interrupted/,
   );
   renderer.append(messageStop());
-  renderer.resolve("u4" as never, userEntry("u4", "a final prompt"));
+  renderer.resolve(
+    resolvedNode(ENTRY_ID.u4, userEntry(ENTRY_ID.u4, "a final prompt")),
+  );
   assert.match(
     renderedText(container),
     /reply B[\s\S]*a later prompt[\s\S]*interrupted[\s\S]*a final prompt/,
@@ -1650,20 +1821,26 @@ test("message_stop on a stream nothing precedes releases the banners behind it",
 
 test("resolve: an open stream stays pending and stops the prefix move; a file-only entry resolving meanwhile lands above it", () => {
   const { renderer, container } = makeRenderer();
-  renderer.append(assistantFrame("a1", "msg_1", TEXT_A));
+  renderer.append(assistantFrame(ENTRY_ID.a1, "msg_1", TEXT_A));
   renderer.append(messageStart("msg_2"));
   renderer.append(textDelta("partial B"));
-  renderer.resolve("a1" as never, assistantEntry("a1", "msg_1", TEXT_A));
-  renderer.resolve("u3" as never, userEntry("u3", "a steer"));
+  renderer.resolve(
+    resolvedNode(ENTRY_ID.a1, assistantEntry(ENTRY_ID.a1, "msg_1", TEXT_A)),
+  );
+  renderer.resolve(
+    resolvedNode(ENTRY_ID.u3, userEntry(ENTRY_ID.u3, "a steer")),
+  );
   assert.match(
     renderedText(container),
     /reply A[\s\S]*a steer[\s\S]*partial B/,
   );
-  renderer.append(assistantFrame("a2", "msg_2", TEXT_B));
+  renderer.append(assistantFrame(ENTRY_ID.a2, "msg_2", TEXT_B));
   renderer.append(messageStop());
   renderer.resolve(
-    "a2" as never,
-    assistantEntry("a2", "msg_2", TEXT_B, "max_tokens"),
+    resolvedNode(
+      ENTRY_ID.a2,
+      assistantEntry(ENTRY_ID.a2, "msg_2", TEXT_B, "max_tokens"),
+    ),
   );
   for (const text of ["reply A", "a steer", "reply B"]) {
     assert.equal(occurrences(container, text), 1, text);
@@ -1679,15 +1856,21 @@ test("resolve: an open stream with nothing pending is still pending; a banner af
   renderer.append(messageStart("msg_2"));
   renderer.append(textDelta("partial B"));
   renderer.addBanner({ text: "interrupted" });
-  renderer.resolve("u1" as never, userEntry("u1", "a prompt"));
+  renderer.resolve(
+    resolvedNode(ENTRY_ID.u1, userEntry(ENTRY_ID.u1, "a prompt")),
+  );
   assert.match(
     renderedText(container),
     /a prompt[\s\S]*partial B[\s\S]*interrupted/,
   );
-  renderer.append(assistantFrame("a2", "msg_2", TEXT_B));
+  renderer.append(assistantFrame(ENTRY_ID.a2, "msg_2", TEXT_B));
   renderer.append(messageStop());
-  renderer.resolve("a2" as never, assistantEntry("a2", "msg_2", TEXT_B));
-  renderer.resolve("u3" as never, userEntry("u3", "a later prompt"));
+  renderer.resolve(
+    resolvedNode(ENTRY_ID.a2, assistantEntry(ENTRY_ID.a2, "msg_2", TEXT_B)),
+  );
+  renderer.resolve(
+    resolvedNode(ENTRY_ID.u3, userEntry(ENTRY_ID.u3, "a later prompt")),
+  );
   assert.match(
     renderedText(container),
     /a prompt[\s\S]*reply B[\s\S]*interrupted[\s\S]*a later prompt/,
@@ -1719,23 +1902,25 @@ test("resolve: a user frame that rendered text still takes its entry's tool-resu
   renderer.append(frame);
   assert.match(renderedText(container), /and a note/);
   renderer.resolve(
-    frame.uuid as never,
-    sessionEntry({
-      type: "user",
-      uuid: frame.uuid,
-      message: { role: "user", content: [toolResult] },
-      toolUseResult: {
-        structuredPatch: [
-          {
-            oldStart: 4,
-            oldLines: 1,
-            newStart: 4,
-            newLines: 2,
-            lines: ["-old line", "+new line one", "+new line two"],
-          },
-        ],
-      },
-    }),
+    resolvedNode(
+      asEntryId(frame.uuid!),
+      sessionEntry({
+        type: "user",
+        uuid: frame.uuid,
+        message: { role: "user", content: [toolResult] },
+        toolUseResult: {
+          structuredPatch: [
+            {
+              oldStart: 4,
+              oldLines: 1,
+              newStart: 4,
+              newLines: 2,
+              lines: ["-old line", "+new line one", "+new line two"],
+            },
+          ],
+        },
+      }),
+    ),
   );
   const text = renderedText(container);
   assert.match(text, /4 -old line/);
@@ -1771,8 +1956,8 @@ test("fold hints follow a rebinding of the already-rendered transcript", () => {
 
 test("compact summary: markdown at every level, through its element view", () => {
   const { renderer, container } = makeRenderer();
-  renderer.appendEntry(boundaryEntry("b1", "cs1"));
-  renderer.appendEntry(summaryEntry("cs1"));
+  appendEntry(renderer, boundaryEntry(ENTRY_ID.b1, ENTRY_ID.cs1));
+  appendEntry(renderer, summaryEntry(ENTRY_ID.cs1));
   for (const expanded of [false, true]) {
     renderer.setCompactSummaryExpanded(expanded);
     const text = renderedText(container);
@@ -1795,34 +1980,39 @@ test("resolve: a dequeue echo's user turn is replaced in place by its entry, kee
   renderer.append({
     type: "system",
     subtype: "local_command_output",
-    uuid: "o1",
+    uuid: ENTRY_ID.o1,
     content: "Login successful",
   } as unknown as SDKMessage);
   renderer.setToolsExpanded(true);
   // The output's entry names its command (`parentUuid`): it moves under
   // it, and keeps its place through the command's own re-render.
   renderer.resolve(
-    "o1" as never,
-    sessionEntry({
-      type: "system",
-      subtype: "local_command",
-      uuid: "o1",
-      parentUuid: echo.uuid,
-      content: "<local-command-stdout>Login successful</local-command-stdout>",
-    }),
+    resolvedNode(
+      ENTRY_ID.o1,
+      sessionEntry({
+        type: "system",
+        subtype: "local_command",
+        uuid: ENTRY_ID.o1,
+        parentUuid: echo.uuid,
+        content:
+          "<local-command-stdout>Login successful</local-command-stdout>",
+      }),
+    ),
   );
   assert.match(renderedText(container).split("\n")[1]!, /Login successful/);
   renderer.resolve(
-    echo.uuid as never,
-    sessionEntry({
-      type: "user",
-      uuid: echo.uuid,
-      message: {
-        role: "user",
-        content:
-          "<command-name>/login</command-name><command-message>login</command-message><command-args>--sso</command-args>",
-      },
-    }),
+    resolvedNode(
+      asEntryId(echo.uuid!),
+      sessionEntry({
+        type: "user",
+        uuid: echo.uuid,
+        message: {
+          role: "user",
+          content:
+            "<command-name>/login</command-name><command-message>login</command-message><command-args>--sso</command-args>",
+        },
+      }),
+    ),
   );
   assert.equal(occurrences(container, "/login"), 1);
   const lines = renderedText(container).split("\n");
@@ -1842,16 +2032,18 @@ test("resolve: a steer's echo is replaced by its queued_command attachment under
   renderer.append(steer);
   assert.match(renderedText(container), /also say QUEUD/);
   renderer.resolve(
-    steer.uuid as never,
-    sessionEntry({
-      type: "attachment",
-      uuid: "q1",
-      attachment: {
-        type: "queued_command",
-        prompt: "also say QUEUED",
-        source_uuid: steer.uuid,
-      },
-    }),
+    resolvedNode(
+      asEntryId(steer.uuid!),
+      sessionEntry({
+        type: "attachment",
+        uuid: ENTRY_ID.q1,
+        attachment: {
+          type: "queued_command",
+          prompt: "also say QUEUED",
+          source_uuid: steer.uuid,
+        },
+      }),
+    ),
   );
   assert.equal(occurrences(container, "❯ also say QUEUED"), 1);
   assert.doesNotMatch(renderedText(container), /QUEUD/);
@@ -1862,12 +2054,14 @@ test("resolve: a merged run's echo is replaced by the entry's joined text", () =
   const run = userMessage("first\nsecond");
   renderer.append(run);
   renderer.resolve(
-    run.uuid as never,
-    sessionEntry({
-      type: "user",
-      uuid: run.uuid,
-      message: { role: "user", content: "first\nsecond\nthird" },
-    }),
+    resolvedNode(
+      asEntryId(run.uuid!),
+      sessionEntry({
+        type: "user",
+        uuid: run.uuid,
+        message: { role: "user", content: "first\nsecond\nthird" },
+      }),
+    ),
   );
   assert.match(renderedText(container), /first[\s\S]*second[\s\S]*third/);
   assert.equal(occurrences(container, "first"), 1);
@@ -1929,10 +2123,10 @@ test("one-line tools sit on consecutive lines; a collapsed neighbour brings a ga
   renderer.append(assistantMessage([bash("b2", "pwd")]));
   renderer.append(assistantMessage([{ type: "text", text: "Done" }]));
   const lines = renderedText(container).split("\n");
-  const ls = lines.findIndex((line) => line.includes("ls"));
-  assert.match(lines[ls + 1] ?? "", /pwd/);
-  assert.equal(lines[ls + 2], "");
-  assert.match(lines[ls + 3] ?? "", /Done/);
+  const lsLineIndex = lines.findIndex((line) => line.includes("ls"));
+  assert.match(lines[lsLineIndex + 1] ?? "", /pwd/);
+  assert.equal(lines[lsLineIndex + 2], "");
+  assert.match(lines[lsLineIndex + 3] ?? "", /Done/);
 });
 
 test("thinking after a tool in a run reads in lower case", () => {
@@ -1949,23 +2143,23 @@ test("thinking after a tool in a run reads in lower case", () => {
 
 test("redacted thinking is a clause in its run, and above coalesced says so", () => {
   const redacted = (): SessionEntry =>
-    assistantEntry("a1", "msg_1", [{ type: "thinking", thinking: "" }]);
+    assistantEntry(ENTRY_ID.a1, "msg_1", [{ type: "thinking", thinking: "" }]);
   const coalesced = makeRenderer();
-  coalesced.renderer.appendEntry(redacted());
+  appendEntry(coalesced.renderer, redacted());
   assert.match(renderedText(coalesced.container), /Thought/);
   assert.doesNotMatch(renderedText(coalesced.container), /text redacted/);
   const collapsed = makeRenderer([
     DEFAULT_SOURCE,
     parseShow("thinking-redacted=collapsed"),
   ]);
-  collapsed.renderer.appendEntry(redacted());
+  appendEntry(collapsed.renderer, redacted());
   assert.match(renderedText(collapsed.container), /Thought \(text redacted\)/);
 });
 
 function thinkingBlockStart(thinking: string): SDKMessage {
   return {
     type: "stream_event",
-    uuid: "stream-thinking",
+    uuid: ENTRY_ID.streamThinking,
     parent_tool_use_id: null,
     event: {
       type: "content_block_start",
@@ -1983,7 +2177,9 @@ test("a stream's coalesced thinking reads Thinking in its run until the frame sa
   assert.match(streaming, /Thinking/);
   assert.doesNotMatch(streaming, /hmm|Thinking…|Thought/);
   renderer.append(
-    assistantFrame("a1", "msg_1", [{ type: "thinking", thinking: "hmm" }]),
+    assistantFrame(ENTRY_ID.a1, "msg_1", [
+      { type: "thinking", thinking: "hmm" },
+    ]),
   );
   const arrived = renderedText(container);
   assert.match(arrived, /Thought/);
@@ -2019,7 +2215,7 @@ test("a nested stream that started before its tool was known leaves the tool's n
   const nestedStreamEvent = (event: unknown): SDKMessage =>
     ({
       type: "stream_event",
-      uuid: "stream-nested",
+      uuid: ENTRY_ID.streamNested,
       parent_tool_use_id: "task-1",
       event,
     }) as unknown as SDKMessage;
@@ -2074,8 +2270,9 @@ test("a batch walks the items once and a render walks none", () => {
   const loadCalls = clauseCallsDuring(() =>
     renderer.batch(() => {
       for (let index = 0; index < count; index += 1) {
-        renderer.appendEntry(
-          assistantEntry(`u${index}`, `m${index}`, [
+        appendEntry(
+          renderer,
+          assistantEntry(entryIdN(0x1000 + index), `m${index}`, [
             { type: "thinking", thinking: "hmm", signature: "" },
           ]),
         );
@@ -2095,7 +2292,7 @@ const LOGIN_COMMAND =
 
 /** The session entry of a steered command's output, naming its command
  *  by `parentUuid`. */
-function outputEntry(uuid: string, parentUuid: string, text: string) {
+function outputEntry(uuid: EntryId, parentUuid: EntryId, text: string) {
   return sessionEntry({
     type: "system",
     subtype: "local_command",
@@ -2105,7 +2302,7 @@ function outputEntry(uuid: string, parentUuid: string, text: string) {
   });
 }
 
-function outputFrame(uuid: string, text: string): SDKMessage {
+function outputFrame(uuid: EntryId, text: string): SDKMessage {
   return {
     type: "system",
     subtype: "local_command_output",
@@ -2119,20 +2316,24 @@ test("a live command output joins its command once resolved, whatever landed in 
   const command = userMessage(LOGIN_COMMAND);
   renderer.append(command);
   renderer.append(assistantMessage([{ type: "text", text: "working on it" }]));
-  renderer.append(outputFrame("o1", "Login successful"));
+  renderer.append(outputFrame(ENTRY_ID.o1, "Login successful"));
   const beforeMove = renderedText(container).split("\n");
   assert.equal(beforeMove[0], "❯ /login");
   assert.doesNotMatch(beforeMove[1]!, /Login successful/);
   renderer.resolve(
-    "o1" as never,
-    outputEntry("o1", command.uuid!, "Login successful"),
+    resolvedNode(
+      ENTRY_ID.o1,
+      outputEntry(ENTRY_ID.o1, asEntryId(command.uuid!), "Login successful"),
+    ),
   );
   const moved = renderedText(container);
   assert.match(moved.split("\n")[1]!, /⤷ {2}Login successful/u);
   assert.equal(occurrences(container, "Login successful"), 1);
   renderer.resolve(
-    "o1" as never,
-    outputEntry("o1", command.uuid!, "Login successful"),
+    resolvedNode(
+      ENTRY_ID.o1,
+      outputEntry(ENTRY_ID.o1, asEntryId(command.uuid!), "Login successful"),
+    ),
   );
   assert.equal(renderedText(container), moved);
 });
@@ -2149,20 +2350,34 @@ test("a slash command's output, live as an assistant frame, moves under its comm
   renderer.append(outputMessage);
   assert.match(renderedText(container), /● Login successful/u);
   renderer.resolve(
-    outputMessage.uuid!,
-    outputEntry(outputMessage.uuid!, command.uuid!, "Login successful"),
+    resolvedNode(
+      asEntryId(outputMessage.uuid!),
+      outputEntry(
+        asEntryId(outputMessage.uuid!),
+        asEntryId(command.uuid!),
+        "Login successful",
+      ),
+    ),
   );
   assert.equal(renderedText(container), "❯ /login\n  ⤷  Login successful");
 });
 
 test("a command output stays apart under an unknown parent, or when its command already holds output", () => {
   const { renderer, container } = makeRenderer();
-  renderer.appendEntry(outputEntry("o0", "nobody", "orphaned"));
+  appendEntry(renderer, outputEntry(ENTRY_ID.o0, ENTRY_ID.nobody, "orphaned"));
   const command = userMessage(LOGIN_COMMAND);
   renderer.append(command);
-  renderer.append(outputFrame("o1", "first"));
-  renderer.resolve("o1" as never, outputEntry("o1", command.uuid!, "first"));
-  renderer.appendEntry(outputEntry("o2", command.uuid!, "second"));
+  renderer.append(outputFrame(ENTRY_ID.o1, "first"));
+  renderer.resolve(
+    resolvedNode(
+      ENTRY_ID.o1,
+      outputEntry(ENTRY_ID.o1, asEntryId(command.uuid!), "first"),
+    ),
+  );
+  appendEntry(
+    renderer,
+    outputEntry(ENTRY_ID.o2, asEntryId(command.uuid!), "second"),
+  );
   const lines = renderedText(container).split("\n");
   assert.match(lines[0]!, /⤷ {2}orphaned/u);
   const commandLine = lines.indexOf("❯ /login");
@@ -2186,7 +2401,7 @@ test("any hook output of a known call renders under its tool, once from either a
   renderer.setToolsExpanded(true);
   const hookEntry = sessionEntry({
     type: "attachment",
-    uuid: "h1",
+    uuid: ENTRY_ID.h1,
     attachment: {
       type: "hook_system_message",
       hookName: "PostToolUse:Bash",
@@ -2195,8 +2410,8 @@ test("any hook output of a known call renders under its tool, once from either a
       content: "listed by the hook",
     },
   });
-  renderer.appendEntry(hookEntry);
-  renderer.appendEntry(hookEntry);
+  appendEntry(renderer, hookEntry);
+  appendEntry(renderer, hookEntry);
   // Inside the tool's block, under its result.
   assert.equal(
     renderedText(container),
@@ -2206,10 +2421,11 @@ test("any hook output of a known call renders under its tool, once from either a
 
 test("an unknown call's hook output is its own item; a subagent's unknown result nests under its tool", () => {
   const { renderer, container } = makeRenderer();
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "attachment",
-      uuid: "h1",
+      uuid: ENTRY_ID.h1,
       attachment: {
         type: "hook_system_message",
         hookName: "PostToolUse:Bash",
@@ -2259,7 +2475,7 @@ test("an all-suppressed block's entry still leaves its stream, so the next block
   const streamEvent = (event: Record<string, unknown>): SDKMessage =>
     ({
       type: "stream_event",
-      uuid: "s-uuid",
+      uuid: ENTRY_ID.s,
       parent_tool_use_id: null,
       event,
     }) as unknown as SDKMessage;
@@ -2278,11 +2494,12 @@ test("an all-suppressed block's entry still leaves its stream, so the next block
       }),
     );
   }
-  renderer.appendEntry(
-    assistantEntry("s0", "msg_s", [{ type: "text", text: "" }]),
+  appendEntry(
+    renderer,
+    assistantEntry(ENTRY_ID.s0, "msg_s", [{ type: "text", text: "" }]),
   );
   renderer.append(
-    assistantFrame("s1", "msg_s", [{ type: "text", text: "visible" }]),
+    assistantFrame(ENTRY_ID.s1, "msg_s", [{ type: "text", text: "visible" }]),
   );
   assert.equal(renderedText(container), "● visible");
 });
@@ -2293,10 +2510,11 @@ test("a one-line compact summary stacks with its one-line neighbours", () => {
     parseShow("compact-summary=one-line"),
     parseShow("other=one-line"),
   ]);
-  renderer.appendEntry(boundaryEntry("b1", "cs1"));
-  renderer.appendEntry(summaryEntry("cs1"));
-  renderer.appendEntry(
-    sessionEntry({ type: "mode", uuid: "m1", mode: "plan" }),
+  appendEntry(renderer, boundaryEntry(ENTRY_ID.b1, ENTRY_ID.cs1));
+  appendEntry(renderer, summaryEntry(ENTRY_ID.cs1));
+  appendEntry(
+    renderer,
+    sessionEntry({ type: "mode", uuid: ENTRY_ID.m1, mode: "plan" }),
   );
   assert.equal(
     renderedText(container),
@@ -2308,17 +2526,20 @@ test("a message's second arrival stamps too: a pending thinking counts from the 
   const { renderer, container } = makeRenderer(THINKING_COALESCED);
   renderer.setShowThinking(true);
   const content = [{ type: "text", text: "earlier" }];
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "assistant",
-      uuid: "a0",
+      uuid: ENTRY_ID.a0,
       timestamp: atSeconds(0),
       message: { usage: {}, id: "msg_0", content, stop_reason: "end_turn" },
     }),
   );
-  renderer.append(assistantFrame("a0", "msg_0", content));
+  renderer.append(assistantFrame(ENTRY_ID.a0, "msg_0", content));
   renderer.append(
-    assistantFrame("a1", "msg_1", [{ type: "thinking", thinking: "hmm" }]),
+    assistantFrame(ENTRY_ID.a1, "msg_1", [
+      { type: "thinking", thinking: "hmm" },
+    ]),
   );
   // Under a second of thinking since the frame's arrival: no seconds; from
   // the entry's timestamp alone it would count years.
@@ -2329,10 +2550,13 @@ test("an output's entry attached under its command claims the uuid: its later li
   const { renderer, container } = makeRenderer();
   const command = userMessage(LOGIN_COMMAND);
   renderer.append(command);
-  renderer.appendEntry(outputEntry("o1", command.uuid!, "Login successful"));
+  appendEntry(
+    renderer,
+    outputEntry(ENTRY_ID.o1, asEntryId(command.uuid!), "Login successful"),
+  );
   const attached = renderedText(container);
   assert.match(attached.split("\n")[1]!, /⤷ {2}Login successful/u);
-  renderer.append(outputFrame("o1", "Login successful"));
+  renderer.append(outputFrame(ENTRY_ID.o1, "Login successful"));
   assert.equal(renderedText(container), attached);
 });
 
@@ -2343,7 +2567,7 @@ const INTERRUPT_FOR_TOOL = {
 
 /** A user message as its live frame and as its session entry. */
 function userArrivals(
-  uuid: string,
+  uuid: EntryId,
   frameContent: unknown[],
   entryContent: unknown[],
 ): { frame: SDKMessage; entry: SessionEntry } {
@@ -2383,7 +2607,7 @@ for (const order of ["frame first", "entry first"] as const) {
     };
     // The frame first lacks the result its entry carries (enrichment).
     const { frame, entry } = userArrivals(
-      "i1",
+      ENTRY_ID.i1,
       order === "frame first"
         ? [INTERRUPT_FOR_TOOL]
         : [result, INTERRUPT_FOR_TOOL],
@@ -2391,9 +2615,9 @@ for (const order of ["frame first", "entry first"] as const) {
     );
     if (order === "frame first") {
       renderer.append(frame);
-      renderer.appendEntry(entry);
+      appendEntry(renderer, entry);
     } else {
-      renderer.appendEntry(entry);
+      appendEntry(renderer, entry);
       renderer.append(frame);
     }
     renderer.setToolsExpanded(true);
@@ -2409,12 +2633,12 @@ for (const order of ["frame first", "entry first"] as const) {
       tool_use_id: `gone-${index}`,
       content: `${text} orphan`,
     }));
-    const { frame, entry } = userArrivals("r1", results, results);
+    const { frame, entry } = userArrivals(ENTRY_ID.r1, results, results);
     if (order === "frame first") {
       renderer.append(frame);
-      renderer.appendEntry(entry);
+      appendEntry(renderer, entry);
     } else {
-      renderer.appendEntry(entry);
+      appendEntry(renderer, entry);
       renderer.append(frame);
     }
     renderer.setToolsExpanded(true);
@@ -2425,16 +2649,18 @@ for (const order of ["frame first", "entry first"] as const) {
 
 test("the interrupt marker and the boundary take their policy levels; an other entry is hidden by default", () => {
   const appendAll = (renderer: Transcript): void => {
-    renderer.appendEntry(boundaryEntry("b1"));
-    renderer.appendEntry(
+    appendEntry(renderer, boundaryEntry(ENTRY_ID.b1));
+    appendEntry(
+      renderer,
       sessionEntry({
         type: "user",
-        uuid: "i1",
+        uuid: ENTRY_ID.i1,
         message: { role: "user", content: [INTERRUPT_FOR_TOOL] },
       }),
     );
-    renderer.appendEntry(
-      sessionEntry({ type: "mode", uuid: "m1", mode: "plan" }),
+    appendEntry(
+      renderer,
+      sessionEntry({ type: "mode", uuid: ENTRY_ID.m1, mode: "plan" }),
     );
   };
   const shown = makeRenderer([DEFAULT_SOURCE, parseShow("other=collapsed")]);
@@ -2466,10 +2692,11 @@ test("a plain hook output raises its coalesced tool to the output's level", () =
   );
   renderer.append(toolResultMessage("r1", "contents"));
   assert.equal(renderedText(container), "Read 1 file (ctrl+o to expand)");
-  renderer.appendEntry(
+  appendEntry(
+    renderer,
     sessionEntry({
       type: "attachment",
-      uuid: "h1",
+      uuid: ENTRY_ID.h1,
       attachment: {
         type: "hook_system_message",
         hookName: "PostToolUse:Read",

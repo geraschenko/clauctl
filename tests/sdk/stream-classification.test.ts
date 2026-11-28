@@ -7,8 +7,15 @@
 // `attachment.source_uuid`). Evidence: docs/derisk/stream-classification/,
 // docs/derisk/uuid-stamping/. LIVE: one haiku session, ~8 calls.
 
+import {
+  UUID_PATTERN,
+  newEntryId,
+  asEntryId,
+  asSessionId,
+  type EntryId,
+  type SessionId,
+} from "../../src/core/ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID, type UUID } from "node:crypto";
 import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +30,6 @@ import {
   type SessionEntry,
   sessionFilePath,
 } from "../../src/core/session/file.ts";
-import { UUID_PATTERN } from "../../src/core/uuid.ts";
 import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
 import { inputChannel } from "./stamped-input.ts";
 
@@ -33,10 +39,10 @@ const SETTINGS = {
   hooks: { PostToolUse: [{ matcher: "Bash", ...HOOK }], Stop: [HOOK] },
 };
 
-function userMessage(text: string, uuid: UUID): SDKUserMessage {
+function userMessage(text: string, entryId: EntryId): SDKUserMessage {
   return {
     type: "user",
-    uuid,
+    uuid: entryId,
     message: { role: "user", content: text },
     parent_tool_use_id: null,
   };
@@ -56,7 +62,7 @@ function hasToolUse(message: SDKMessage): boolean {
 interface Capture {
   events: SDKMessage[];
   entries: SessionEntry[];
-  stamped: { idle: UUID; steered: UUID; final: UUID };
+  stamped: { idle: EntryId; steered: EntryId; final: EntryId };
 }
 
 /** One session: a stamped Bash turn with a second stamped message steered
@@ -66,12 +72,12 @@ async function runSession(): Promise<Capture> {
   const configDir = makeConfigDir("stream-classification", SETTINGS);
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
   const stamped = {
-    idle: randomUUID(),
-    steered: randomUUID(),
-    final: randomUUID(),
+    idle: newEntryId(),
+    steered: newEntryId(),
+    final: newEntryId(),
   };
   const channel = inputChannel();
-  const q = query({
+  const liveQuery = query({
     prompt: channel.input,
     options: {
       env: baseEnv(configDir),
@@ -85,8 +91,8 @@ async function runSession(): Promise<Capture> {
   // Each step runs when the previous turn's `result` arrives; the steered
   // message goes in as soon as the first turn's tool call is on the stream.
   const steps: (() => void)[] = [
-    () => channel.push(userMessage("/cost", randomUUID())),
-    () => channel.push(userMessage("/compact", randomUUID())),
+    () => channel.push(userMessage("/cost", newEntryId())),
+    () => channel.push(userMessage("/compact", newEntryId())),
     () =>
       channel.push(
         userMessage("Reply with exactly the word pong.", stamped.final),
@@ -94,7 +100,7 @@ async function runSession(): Promise<Capture> {
     () => channel.end(),
   ];
   const events: SDKMessage[] = [];
-  let sessionId: UUID | undefined;
+  let sessionId: SessionId | undefined;
   let steeredSent = false;
   channel.push(
     userMessage(
@@ -103,11 +109,11 @@ async function runSession(): Promise<Capture> {
     ),
   );
   try {
-    for await (const message of q) {
+    for await (const message of liveQuery) {
       events.push(message);
       if (message.type === "system" && message.subtype === "init") {
         assert.match(message.session_id, UUID_PATTERN);
-        sessionId = message.session_id as UUID;
+        sessionId = asSessionId(message.session_id);
       }
       if (!steeredSent && hasToolUse(message)) {
         steeredSent = true;
@@ -116,7 +122,7 @@ async function runSession(): Promise<Capture> {
       if (message.type === "result") steps.shift()?.();
     }
   } finally {
-    q.close();
+    liveQuery.close();
   }
   assert.ok(sessionId, "no system/init");
   const filePath = sessionFilePath(configDir, cwd, sessionId);
@@ -135,7 +141,7 @@ const capture = runSession();
 
 test("shared classes: query assistant/user/compact_boundary uuids are in the file", async () => {
   const { events, entries } = await capture;
-  const fileUuids = new Set(entries.map((entry) => entry.uuid));
+  const fileEntryIds = new Set(entries.map((entry) => entry.uuid));
   const shared = events.filter(
     (message) =>
       message.type === "assistant" ||
@@ -148,7 +154,7 @@ test("shared classes: query assistant/user/compact_boundary uuids are in the fil
   for (const message of shared) {
     assert.ok(message.uuid, `${classOf(message)} without uuid`);
     assert.ok(
-      fileUuids.has(message.uuid),
+      fileEntryIds.has(asEntryId(message.uuid)),
       `${classOf(message)} ${message.uuid} not in file`,
     );
   }
@@ -156,7 +162,7 @@ test("shared classes: query assistant/user/compact_boundary uuids are in the fil
 
 test("query-only classes never share a uuid with the file", async () => {
   const { events, entries } = await capture;
-  const fileUuids = new Set(entries.map((entry) => entry.uuid));
+  const fileEntryIds = new Set(entries.map((entry) => entry.uuid));
   const queryOnly = events.filter(
     (message) =>
       message.type === "result" ||
@@ -167,7 +173,7 @@ test("query-only classes never share a uuid with the file", async () => {
   assert.ok(queryOnly.some((message) => message.type === "stream_event"));
   for (const message of queryOnly) {
     assert.ok(
-      message.uuid === undefined || !fileUuids.has(message.uuid),
+      message.uuid === undefined || !fileEntryIds.has(asEntryId(message.uuid)),
       `${classOf(message)} ${message.uuid} unexpectedly in file`,
     );
   }
@@ -199,8 +205,8 @@ test("hooks run but never reach the query stream", async () => {
 
 test("stamped SDKUserMessage.uuid becomes the file's user entry uuid; a steered message only surfaces as attachment.source_uuid", async () => {
   const { events, entries, stamped } = await capture;
-  const userEntry = (uuid: UUID): SessionEntry | undefined =>
-    entries.find((entry) => entry.uuid === uuid && entry.type === "user");
+  const userEntry = (entryId: EntryId): SessionEntry | undefined =>
+    entries.find((entry) => entry.uuid === entryId && entry.type === "user");
   assert.ok(userEntry(stamped.idle));
   assert.ok(userEntry(stamped.final));
   assert.equal(userEntry(stamped.steered), undefined);
@@ -215,9 +221,9 @@ test("stamped SDKUserMessage.uuid becomes the file's user entry uuid; a steered 
     }),
     "steered message not recorded as queued_command attachment",
   );
-  for (const uuid of Object.values(stamped)) {
+  for (const entryId of Object.values(stamped)) {
     assert.ok(
-      !events.some((message) => message.uuid === uuid),
+      !events.some((message) => message.uuid === entryId),
       "query stream echoed a stamped uuid",
     );
   }
@@ -225,7 +231,7 @@ test("stamped SDKUserMessage.uuid becomes the file's user entry uuid; a steered 
 
 // The transcript keeps one stream per response and takes each block out of
 // it as the block's `assistant` message arrives (src/tui/transcript.ts,
-// StreamingComponent.finalizedUuids), which relies on this ordering.
+// StreamingComponent.finalizedNodeIds), which relies on this ordering.
 test("the CLI emits one assistant message per content block, between the block's start and stop, before message_stop", async () => {
   const { events } = await capture;
   let open:
@@ -288,17 +294,19 @@ test("the CLI emits one assistant message per content block, between the block's
 test("shared uuids appear in the same relative order on both streams", async () => {
   const { events, entries } = await capture;
   const queryUuids = new Set(events.map((message) => message.uuid));
-  const fileUuids = new Set(entries.map((entry) => entry.uuid));
+  const fileEntryIds = new Set(entries.map((entry) => entry.uuid));
   const sharedOnQuery = [
     ...new Set(
       events
         .map((message) => message.uuid)
-        .filter((uuid) => uuid !== undefined && fileUuids.has(uuid)),
+        .filter(
+          (uuid) => uuid !== undefined && fileEntryIds.has(asEntryId(uuid)),
+        ),
     ),
   ];
   const sharedOnFile = entries
     .map((entry) => entry.uuid)
-    .filter((uuid) => uuid !== undefined && queryUuids.has(uuid));
+    .filter((entryId) => entryId !== undefined && queryUuids.has(entryId));
   assert.ok(sharedOnQuery.length >= 10);
   assert.deepEqual(sharedOnQuery, sharedOnFile);
 });

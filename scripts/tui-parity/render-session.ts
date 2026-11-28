@@ -16,7 +16,7 @@ import { toContextTree } from "../../src/core/tree/context-tree.ts";
 import { toDisplayTree } from "../../src/core/tree/display-tree.ts";
 import { pathToLeaf } from "../../src/core/tree/nodes.ts";
 import {
-  entriesByUuid,
+  entriesById,
   readSessionEntries,
 } from "../../src/core/session/file.ts";
 import { Transcript } from "../../src/tui/transcript/index.ts";
@@ -30,18 +30,18 @@ export function renderSessionFile(
   const onInvalid = (message: string): void => {
     console.error(`warning: ${sessionFilePath}: ${message}`);
   };
-  const byUuid = entriesByUuid(entries);
+  const byEntryId = entriesById(entries);
   const fullTree = buildTree(entries, onInvalid);
-  const contextTree = toContextTree(fullTree, byUuid);
-  const displayTree = toDisplayTree(fullTree, contextTree, byUuid);
+  const contextTree = toContextTree(fullTree, byEntryId);
+  const displayTree = toDisplayTree(fullTree, contextTree, byEntryId);
   const leaf = contextTree.leaf;
   const leafNode =
     leaf === null ? null : (displayTree.nearestVisibleNode(leaf) ?? null);
   const container = new Container();
   const renderer = new Transcript(container, DEFAULT_POLICY);
   renderer.batch(() => {
-    for (const ref of pathToLeaf(displayTree.parentMap, byUuid, leafNode)) {
-      renderer.appendEntry(byUuid.get(ref.uuid)!);
+    for (const ref of pathToLeaf(displayTree.parentMap, byEntryId, leafNode)) {
+      renderer.appendResolvedEntry(byEntryId.get(ref.entryId)!);
     }
   });
   return container.render(width);

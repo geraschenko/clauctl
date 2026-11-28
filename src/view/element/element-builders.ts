@@ -26,7 +26,7 @@ import type {
   ApiMessageFacts,
   ThinkingTime,
   AssistantElement,
-  Element,
+  EntryElement,
   AttachmentElement,
   HookOutputElement,
   InterruptMarkerElement,
@@ -214,7 +214,7 @@ export function entryElements(
   entry: SessionEntry,
   thinkingSeconds: number | undefined,
   callOf: (toolCallId: string) => ToolCall | undefined,
-): readonly Element[] {
+): readonly EntryElement[] {
   const cwd = typeof entry.cwd === "string" ? entry.cwd : undefined;
   const content = entry.type === "user" ? userContent(entry) : undefined;
   const resultElements = (): ToolResultElement[] =>
@@ -229,11 +229,11 @@ export function entryElements(
   const userTurnElements = (
     parts: readonly UserTurnPart[],
     textKind: UserTextKind,
-  ): Element[] => [
+  ): EntryElement[] => [
     ...userMessageElements(parts, interruptMarkerText(entry), textKind),
     ...resultElements(),
   ];
-  const otherElements = (): Element[] => [
+  const otherElements = (): EntryElement[] => [
     { kind: "other", summary: otherSummary(entry) },
   ];
   // A steer's attachment is the prompt verbatim; a `/command` is never

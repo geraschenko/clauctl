@@ -1,5 +1,5 @@
+import { newEntryId } from "./ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type {
   SDKMessage,
@@ -23,7 +23,7 @@ const queryingMessage: SDKUserMessage = {
 const pendingState: AgentState = {
   ...initialAgentState(),
   activity: "pending",
-  queuedMessages: [{ uuid: randomUUID(), message: queryingMessage }],
+  queuedMessages: [{ entryId: newEntryId(), message: queryingMessage }],
 };
 
 const resultEvent: AgentEvent = {

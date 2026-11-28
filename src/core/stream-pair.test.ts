@@ -5,8 +5,9 @@
 // 3): folding the pair in any per-stream-ordered interleaving resolves every
 // id, settles, and raises no anomaly.
 
+import { testSessionId } from "./id-fixtures.ts";
+import { newEntryId, asEntryId } from "./ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID, type UUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -36,7 +37,7 @@ const entries = readSessionEntries(
 );
 
 const queryUuids = new Set(events.map((message) => message.uuid));
-const fileUuids = new Set(entries.map((entry) => entry.uuid));
+const fileEntryIds = new Set(entries.map((entry) => entry.uuid));
 
 test("expectsSessionTwin: a query message expects its twin iff the file carried its uuid", () => {
   assert.ok(events.length > 100);
@@ -44,7 +45,7 @@ test("expectsSessionTwin: a query message expects its twin iff the file carried 
     if (message.uuid === undefined) continue;
     assert.equal(
       expectsSessionTwin(message),
-      fileUuids.has(message.uuid) ? "expected" : "none",
+      fileEntryIds.has(asEntryId(message.uuid)) ? "expected" : "none",
       `${message.type}/${"subtype" in message ? message.subtype : "-"} ${message.uuid}`,
     );
   }
@@ -79,7 +80,7 @@ test("twinExpectation: a session entry expects its twin iff the query stream car
 test("twinExpectation: <synthetic> assistant entries split on isApiErrorMessage", () => {
   const synthetic = (text: string, isApiErrorMessage: boolean) => ({
     type: "assistant",
-    uuid: randomUUID(),
+    uuid: newEntryId(),
     isApiErrorMessage,
     message: {
       role: "assistant",
@@ -100,7 +101,7 @@ test("twinExpectation: <synthetic> assistant entries split on isApiErrorMessage"
   assert.equal(
     expectsSdkTwin({
       type: "assistant",
-      uuid: randomUUID(),
+      uuid: newEntryId(),
       message: {
         role: "assistant",
         model: "claude-haiku-4-5-20251001",
@@ -114,12 +115,12 @@ test("twinExpectation: <synthetic> assistant entries split on isApiErrorMessage"
 
 // --- merge equivalence -------------------------------------------------------
 
-const sessionId = "42a85bcd-fc5b-46ee-ba69-39fa6be66287" as UUID;
+const sessionId = testSessionId("42a85bcd-fc5b-46ee-ba69-39fa6be66287");
 // As the hub publishes messages: a uuid-less one stamped.
 const queryEvents: AgentEvent[] = events.map((message) => ({
   kind: "sdkMessage",
   message,
-  ...(message.uuid === undefined ? { uuid: randomUUID() } : {}),
+  ...(message.uuid === undefined ? { nodeId: newEntryId() } : {}),
 }));
 // As TrackedSessionLog publishes entries: classified, the entry itself the
 // leaf, nothing awaiting an anchor (the pair has one ordinary compaction),
@@ -128,14 +129,14 @@ const logEvents: AgentEvent[] = entries.map((entry) => ({
   kind: "sessionEntry",
   entry,
   twinExpectation: expectsSdkTwin(entry),
-  leaf: hasUuid(entry) ? { uuid: entry.uuid } : null,
+  leaf: hasUuid(entry) ? { entryId: entry.uuid } : null,
   awaitingAnchors: [],
-  ...(hasUuid(entry) ? {} : { uuid: randomUUID() }),
+  ...(hasUuid(entry) ? {} : { nodeId: newEntryId() }),
 }));
 const fileOpened: AgentEvent[] = [
   { kind: "querySessionChanged", sessionId },
   { kind: "sessionFileChanged", sessionId },
-  { kind: "scanComplete", uuid: randomUUID() },
+  { kind: "scanComplete", nodeId: newEntryId() },
 ];
 
 function alternate(left: AgentEvent[], right: AgentEvent[]): AgentEvent[] {

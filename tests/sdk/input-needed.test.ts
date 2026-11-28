@@ -82,8 +82,8 @@ async function observe(caseName: string, spec: Case): Promise<Observation[]> {
       pushed.push(prompt);
       wake();
     },
-    interrupt: () => void q.interrupt(),
-    stopTask: (taskId) => void q.stopTask(taskId),
+    interrupt: () => void liveQuery.interrupt(),
+    stopTask: (taskId) => void liveQuery.stopTask(taskId),
     close: () => {
       closed = true;
       wake();
@@ -103,7 +103,7 @@ async function observe(caseName: string, spec: Case): Promise<Observation[]> {
     }
   }
   const hardStop = setTimeout(controls.close, CASE_TIMEOUT_MS);
-  const q = query({
+  const liveQuery = query({
     prompt: prompt(),
     options: {
       env: baseEnv(makeConfigDir(`input-needed-${caseName}`)),
@@ -124,7 +124,7 @@ async function observe(caseName: string, spec: Case): Promise<Observation[]> {
     },
   });
   try {
-    for await (const message of q) {
+    for await (const message of liveQuery) {
       observed.push({ kind: "message", message });
       spec.onMessage(message, controls, observed);
     }
@@ -136,7 +136,7 @@ async function observe(caseName: string, spec: Case): Promise<Observation[]> {
     }
   } finally {
     clearTimeout(hardStop);
-    q.close();
+    liveQuery.close();
     rmSync(cwd, { recursive: true, force: true });
   }
   return observed;
@@ -149,14 +149,22 @@ interface ToolUse {
 }
 
 const messages = (observed: readonly Observation[]): SDKMessage[] =>
-  observed.flatMap((o) => (o.kind === "message" ? [o.message] : []));
+  observed.flatMap((observation) =>
+    observation.kind === "message" ? [observation.message] : [],
+  );
 
 const toolUses = (observed: readonly Observation[]): ToolUse[] =>
-  messages(observed).flatMap((m) =>
-    m.type === "assistant"
-      ? m.message.content.flatMap((block) =>
+  messages(observed).flatMap((message) =>
+    message.type === "assistant"
+      ? message.message.content.flatMap((block) =>
           block.type === "tool_use"
-            ? [{ id: block.id, name: block.name, parent: m.parent_tool_use_id }]
+            ? [
+                {
+                  id: block.id,
+                  name: block.name,
+                  parent: message.parent_tool_use_id,
+                },
+              ]
             : [],
         )
       : [],
@@ -172,47 +180,51 @@ const hasToolResult = (message: SDKMessage, toolUseId: string): boolean =>
 /** Index of the first observation matching `match`; -1 if none. */
 const indexOf = (
   observed: readonly Observation[],
-  match: (o: Observation) => boolean,
+  match: (observation: Observation) => boolean,
 ): number => observed.findIndex(match);
 
 const isMessage =
-  (match: (m: SDKMessage) => boolean) =>
-  (o: Observation): boolean =>
-    o.kind === "message" && match(o.message);
+  (match: (message: SDKMessage) => boolean) =>
+  (observation: Observation): boolean =>
+    observation.kind === "message" && match(observation.message);
 
-const isTopLevelResult = (m: SDKMessage): boolean => m.type === "result";
+const isTopLevelResult = (message: SDKMessage): boolean =>
+  message.type === "result";
 
 const taskStarts = (observed: readonly Observation[]) =>
-  messages(observed).flatMap((m) =>
-    m.type === "system" && m.subtype === "task_started" ? [m] : [],
+  messages(observed).flatMap((message) =>
+    message.type === "system" && message.subtype === "task_started"
+      ? [message]
+      : [],
   );
 
 /** Index of each task's first terminal status (`task_updated` or
  *  `task_notification`). */
 const taskEnds = (observed: readonly Observation[]): Map<string, number> => {
   const ends = new Map<string, number>();
-  observed.forEach((o, index) => {
-    if (o.kind !== "message" || o.message.type !== "system") return;
-    const m = o.message;
+  observed.forEach((observation, index) => {
+    if (observation.kind !== "message" || observation.message.type !== "system")
+      return;
+    const message = observation.message;
     const ended =
-      (m.subtype === "task_updated" &&
-        (m.patch.status === "completed" ||
-          m.patch.status === "failed" ||
-          m.patch.status === "killed")) ||
-      m.subtype === "task_notification";
-    if (ended && !ends.has(m.task_id)) ends.set(m.task_id, index);
+      (message.subtype === "task_updated" &&
+        (message.patch.status === "completed" ||
+          message.patch.status === "failed" ||
+          message.patch.status === "killed")) ||
+      message.subtype === "task_notification";
+    if (ended && !ends.has(message.task_id)) ends.set(message.task_id, index);
   });
   return ends;
 };
 
 const timeline = (observed: readonly Observation[]): string =>
   observed
-    .map((o) =>
-      o.kind === "message"
-        ? "subtype" in o.message
-          ? `${o.message.type}/${o.message.subtype}`
-          : o.message.type
-        : `${o.kind}:${o.toolUseId}`,
+    .map((observation) =>
+      observation.kind === "message"
+        ? "subtype" in observation.message
+          ? `${observation.message.type}/${observation.message.subtype}`
+          : observation.message.type
+        : `${observation.kind}:${observation.toolUseId}`,
     )
     .join(" ");
 
@@ -230,14 +242,17 @@ test("1. a foreground subagent's task_started is not backgrounded and names the 
   );
   assert.ok(agentCall, timeline(observed));
   const started = taskStarts(observed).find(
-    (m) => m.tool_use_id === agentCall.id,
+    (message) => message.tool_use_id === agentCall.id,
   );
   assert.ok(
     started,
     `no task_started for the Agent call: ${timeline(observed)}`,
   );
   assert.equal(started.is_backgrounded, false);
-  const ask = observed.find((o) => o.kind === "ask" && o.toolName === "Bash");
+  const ask = observed.find(
+    (observation) =>
+      observation.kind === "ask" && observation.toolName === "Bash",
+  );
   assert.ok(ask?.kind === "ask", timeline(observed));
   assert.equal(ask.agentId, started.task_id);
 });
@@ -272,11 +287,12 @@ test("2. a sibling issued after an asking tool gets its tool_result only after t
   );
   const answered = indexOf(
     observed,
-    (o) => o.kind === "answered" && o.toolUseId === bash.id,
+    (observation) =>
+      observation.kind === "answered" && observation.toolUseId === bash.id,
   );
   const readResult = indexOf(
     observed,
-    isMessage((m) => hasToolResult(m, read.id)),
+    isMessage((message) => hasToolResult(message, read.id)),
   );
   assert.ok(answered !== -1 && readResult !== -1, timeline(observed));
   assert.ok(answered < readResult, timeline(observed));
@@ -290,7 +306,9 @@ test("3. a background subagent outlives the top-level result; a notification tur
       const notified = indexOf(
         observed,
         isMessage(
-          (m) => m.type === "system" && m.subtype === "task_notification",
+          (message) =>
+            message.type === "system" &&
+            message.subtype === "task_notification",
         ),
       );
       const lastResult = observed.findLastIndex(isMessage(isTopLevelResult));
@@ -300,13 +318,18 @@ test("3. a background subagent outlives the top-level result; a notification tur
   const firstResult = indexOf(observed, isMessage(isTopLevelResult));
   const notified = indexOf(
     observed,
-    isMessage((m) => m.type === "system" && m.subtype === "task_notification"),
+    isMessage(
+      (message) =>
+        message.type === "system" && message.subtype === "task_notification",
+    ),
   );
   assert.ok(firstResult !== -1 && notified > firstResult, timeline(observed));
   const after = observed.slice(notified);
   const init = indexOf(
     after,
-    isMessage((m) => m.type === "system" && m.subtype === "init"),
+    isMessage(
+      (message) => message.type === "system" && message.subtype === "init",
+    ),
   );
   const result = indexOf(after, isMessage(isTopLevelResult));
   assert.ok(init !== -1 && result > init, timeline(observed));
@@ -343,11 +366,11 @@ test("4. SendMessage to a finished subagent re-emits task_started with the same 
   // resumed subagent.
   const sendMessageResult = indexOf(
     observed,
-    isMessage((m) => hasToolResult(m, sendMessage!.id)),
+    isMessage((message) => hasToolResult(message, sendMessage!.id)),
   );
   const readResult = indexOf(
     observed,
-    isMessage((m) => hasToolResult(m, read.id)),
+    isMessage((message) => hasToolResult(message, read.id)),
   );
   assert.ok(
     sendMessageResult !== -1 && sendMessageResult < readResult,
@@ -373,7 +396,7 @@ test("7. a subagent can launch its own subagent: the nested Agent call is the ou
     // haiku sometimes nests further; the first two levels are the fact.
     taskStarts(observed)
       .slice(0, 2)
-      .map((m) => m.tool_use_id),
+      .map((message) => message.tool_use_id),
     [outer.id, nested.id],
   );
 });
@@ -435,7 +458,7 @@ test("8b. stopping a task ends its nested task", async () => {
 function assertAllResolved(observed: readonly Observation[]): void {
   for (const use of toolUses(observed)) {
     assert.ok(
-      messages(observed).some((m) => hasToolResult(m, use.id)),
+      messages(observed).some((message) => hasToolResult(message, use.id)),
       `${use.name} ${use.id} unresolved: ${timeline(observed)}`,
     );
   }
@@ -468,7 +491,10 @@ test("5b. an interrupt while an ask pends yields its tool_result", async () => {
     // Never answered by the host: the interrupt must settle it.
     answer: () => new Promise(() => {}),
     onMessage: (message, controls, observed) => {
-      if (!interrupted && observed.some((o) => o.kind === "ask")) {
+      if (
+        !interrupted &&
+        observed.some((observation) => observation.kind === "ask")
+      ) {
         interrupted = true;
         controls.interrupt();
       }
@@ -497,19 +523,22 @@ test("6. a background Bash yields task_started and its tool_result before the ta
   const started = indexOf(
     observed,
     isMessage(
-      (m) =>
-        m.type === "system" &&
-        m.subtype === "task_started" &&
-        m.tool_use_id === bash.id,
+      (message) =>
+        message.type === "system" &&
+        message.subtype === "task_started" &&
+        message.tool_use_id === bash.id,
     ),
   );
   const result = indexOf(
     observed,
-    isMessage((m) => hasToolResult(m, bash.id)),
+    isMessage((message) => hasToolResult(message, bash.id)),
   );
   const notified = indexOf(
     observed,
-    isMessage((m) => m.type === "system" && m.subtype === "task_notification"),
+    isMessage(
+      (message) =>
+        message.type === "system" && message.subtype === "task_notification",
+    ),
   );
   assert.ok(started !== -1, timeline(observed));
   assert.ok(

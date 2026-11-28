@@ -87,8 +87,8 @@ function contributionTexts(
   index: number,
   renderedBy: RenderedBy,
 ): string[] {
-  return (conversion.entryUuidsByMessage[index] ?? []).flatMap((uuid) => {
-    const contribution = conversion.contributions.get(uuid);
+  return (conversion.entryIdsByMessage[index] ?? []).flatMap((entryId) => {
+    const contribution = conversion.contributions.get(entryId);
     return contribution?.kind === "text" &&
       contribution.renderedBy === renderedBy
       ? contribution.texts.filter((text) => text !== "")
@@ -260,7 +260,7 @@ function slotsEqual(a: TextSlot, b: TextSlot): boolean {
 }
 
 /** Each `renderedBy` text of the entries behind a synthesized message,
- *  located in that message (provenance: `entryUuidsByMessage`), and the
+ *  located in that message (provenance: `entryIdsByMessage`), and the
  *  captured slot at the same position, replaced by `placeholder` — all
  *  of a slot's texts at once, so the literal text between and around
  *  them must agree. */

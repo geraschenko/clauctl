@@ -2,7 +2,7 @@
 // settings) on all of the SDK's HOOK_EVENTS, the answering shim answering
 // every request, and what the session left behind returned as a HookRun.
 
-import type { UUID } from "node:crypto";
+import { asSessionId } from "../../../src/core/ids.ts";
 import {
   existsSync,
   mkdtempSync,
@@ -288,7 +288,9 @@ export function scriptedReply(steps: readonly ScriptStep[]): ShimReply {
     if (request.stream !== true) return undefined;
     const messages = request.messages ?? [];
     if (JSON.stringify(messages[0]).includes(SUBTASK_PROMPT)) return undefined;
-    const lastAssistant = messages.findLastIndex((m) => m.role === "assistant");
+    const lastAssistant = messages.findLastIndex(
+      (message) => message.role === "assistant",
+    );
     const tail = JSON.stringify(messages.slice(lastAssistant + 1));
     const step = steps.findLast(({ after }) =>
       tail.includes(after.startsWith("toolu_") ? `"${after}"` : after),
@@ -514,7 +516,7 @@ export async function runHookScenario(
   const sessionFile =
     sessionId === undefined
       ? undefined
-      : sessionFilePath(configDir, cwd, sessionId as UUID);
+      : sessionFilePath(configDir, cwd, asSessionId(sessionId));
   return {
     sessionId,
     paths,
@@ -527,8 +529,9 @@ export async function runHookScenario(
       sessionFile === undefined ? [] : readSubagentTranscripts(sessionFile),
     frames,
     requests: shim.requests.filter(
-      (r) =>
-        r.path.startsWith("/v1/messages") && !r.path.includes("count_tokens"),
+      (request) =>
+        request.path.startsWith("/v1/messages") &&
+        !request.path.includes("count_tokens"),
     ),
     promptOutcomes: [...promptOutcomes],
     sessionError,

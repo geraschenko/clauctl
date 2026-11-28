@@ -354,7 +354,7 @@ concern: views produce logical lines, `body` takes no width.
 - [x] 2026-10-12: draft written from the overview; open questions A–H
       raised with Anton.
 - [x] Resolve A–H; fold decisions into SPEC.
-- [x] 2026-10-12: Anton's rulings on Write (preview kept with TODO), error
+- [x] 2026-10-12: Anton's decisions on Write (preview kept with TODO), error
       hint, TUI hint sites applied.
 - [x] 2026-10-12: reviewer (pictl 0b6233c1), two rounds; approved. Applied:
       error outcome for every view; Edit/Write fallbacks; render-time

@@ -67,3 +67,12 @@ export function hookContextDisplayText(
 ): string {
   return allowFeedbackOf(context) ?? `${hookName}: ${context}`;
 }
+
+/** claude's opening for every user rejection; the SDK sends deny messages
+ *  raw, so we prepend it ourselves. Pinned against claude's own wording by
+ *  tests/sdk/api-context.test.ts. */
+export const REJECTION_PREFIX =
+  "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). ";
+
+/** claude's own plain-deny text, sent verbatim. */
+export const PLAIN_DENY_MESSAGE = `${REJECTION_PREFIX}STOP what you are doing and wait for the user to tell you how to proceed.`;

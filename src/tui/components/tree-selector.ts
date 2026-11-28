@@ -6,7 +6,7 @@
  * the set-context request.
  */
 
-import type { UUID } from "node:crypto";
+import type { EntryId } from "../../core/ids.ts";
 import {
   Container,
   getKeybindings,
@@ -67,17 +67,17 @@ export interface TreePick {
 function compactionTip(
   contextTree: ContextTree,
   boundary: CompactBoundary,
-  summaryUuid: UUID | undefined,
+  summaryEntryId: EntryId | undefined,
 ): TreeNodeRef | null {
   const lastPreserved = boundary.preservedMessages.uuids.at(-1);
   const preservedTip: TreeNodeRef[] =
     lastPreserved === undefined
       ? []
-      : [{ uuid: lastPreserved, viaBoundary: boundary.uuid }];
+      : [{ entryId: lastPreserved, viaBoundary: boundary.entryId }];
   const summaryTip: TreeNodeRef[] =
-    summaryUuid === undefined ? [] : [{ uuid: summaryUuid }];
+    summaryEntryId === undefined ? [] : [{ entryId: summaryEntryId }];
   const anchorIsSummary =
-    boundary.preservedMessages.anchorUuid !== boundary.uuid;
+    boundary.preservedMessages.anchorUuid !== boundary.entryId;
   const candidates = anchorIsSummary
     ? [...preservedTip, ...summaryTip]
     : [...summaryTip, ...preservedTip];
@@ -104,44 +104,44 @@ function compactionTip(
  */
 export function resolveTreePick(
   contextTree: ContextTree,
-  byUuid: ReadonlyMap<UUID, SessionEntry>,
+  byEntryId: ReadonlyMap<EntryId, SessionEntry>,
   pick: TreeNodeRef,
 ): TreePick {
-  const picked = byUuid.get(pick.uuid);
-  if (picked?.subtype === "compact_boundary") {
-    const summary = [...byUuid.values()].find(
+  const pickedEntry = byEntryId.get(pick.entryId);
+  if (pickedEntry?.subtype === "compact_boundary") {
+    const summary = [...byEntryId.values()].find(
       (entry) =>
-        entry.isCompactSummary === true && entry.parentUuid === pick.uuid,
+        entry.isCompactSummary === true && entry.parentUuid === pick.entryId,
     );
     return {
       rewindTo: compactionTip(
         contextTree,
-        compactBoundaryOf(picked),
+        compactBoundaryOf(pickedEntry),
         summary?.uuid,
       ),
     };
   }
   const boundary =
-    picked?.isCompactSummary === true && picked.parentUuid != null
-      ? byUuid.get(picked.parentUuid)
+    pickedEntry?.isCompactSummary === true && pickedEntry.parentUuid != null
+      ? byEntryId.get(pickedEntry.parentUuid)
       : undefined;
   if (boundary?.subtype === "compact_boundary") {
     return {
       rewindTo: compactionTip(
         contextTree,
         compactBoundaryOf(boundary),
-        pick.uuid,
+        pick.entryId,
       ),
     };
   }
-  if (picked === undefined || userTextKind(picked) !== "prompt") {
+  if (pickedEntry === undefined || userTextKind(pickedEntry) !== "prompt") {
     return { rewindTo: pick };
   }
   const parent = contextTree.parentMap.get(formatTreeNodeRef(pick)) ?? null;
   return {
     rewindTo: parent === null ? null : parseTreeNodeRef(parent),
     editorText: extractTextContent(
-      (picked.message as { content?: unknown }).content,
+      (pickedEntry.message as { content?: unknown }).content,
     ),
   };
 }
@@ -163,7 +163,7 @@ function isPrintable(data: string): boolean {
  *  holds. */
 class TreeLines {
   private readonly parentMap: ParentMap;
-  private readonly byUuid: ReadonlyMap<UUID, SessionEntry>;
+  private readonly byEntryId: ReadonlyMap<EntryId, SessionEntry>;
   private readonly currentLeafId: TreeNodeStr | null;
   private readonly toolCalls: ReadonlyMap<string, ToolCall>;
   private readonly treeSettings: TreeSettings;
@@ -172,13 +172,13 @@ class TreeLines {
 
   constructor(
     parentMap: ParentMap,
-    byUuid: ReadonlyMap<UUID, SessionEntry>,
+    byEntryId: ReadonlyMap<EntryId, SessionEntry>,
     currentLeafId: TreeNodeStr | null,
     toolCalls: ReadonlyMap<string, ToolCall>,
     treeSettings: TreeSettings,
   ) {
     this.parentMap = parentMap;
-    this.byUuid = byUuid;
+    this.byEntryId = byEntryId;
     this.currentLeafId = currentLeafId;
     this.toolCalls = toolCalls;
     this.treeSettings = treeSettings;
@@ -189,7 +189,7 @@ class TreeLines {
       this.width = width;
       this.lines = treeLines(
         this.parentMap,
-        this.byUuid,
+        this.byEntryId,
         this.currentLeafId,
         this.toolCalls,
         {
@@ -257,7 +257,7 @@ export class TreeSelectorComponent extends Container implements Focusable {
   constructor(
     leaf: TreeNodeRef | null,
     displayTree: DisplayTree,
-    byUuid: ReadonlyMap<UUID, SessionEntry>,
+    byEntryId: ReadonlyMap<EntryId, SessionEntry>,
     toolCalls: ReadonlyMap<string, ToolCall>,
     treeSettings: TreeSettings,
     onSelect: (pick: TreeNodeRef) => void,
@@ -273,7 +273,7 @@ export class TreeSelectorComponent extends Container implements Focusable {
     this.parentMap = displayTree.parentMap;
     this.treeLines = new TreeLines(
       displayTree.parentMap,
-      byUuid,
+      byEntryId,
       currentLeafId,
       toolCalls,
       treeSettings,

@@ -1,4 +1,5 @@
 import type { UUID } from "node:crypto";
+import { asEntryId, asSessionId } from "../ids.ts";
 import type { SDKTaskUpdatedMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentEvent, AgentState, TaskState } from "../protocol/index.ts";
 import { isSubagentTraffic } from "./stream-classification.ts";
@@ -34,14 +35,14 @@ export function foldSdkMessage(
     // instead, so it is excluded from this file's stream; the reset names
     // it by `user_message_uuid` (tests/sdk/clear-session.test.ts). The
     // other triggers carry no prompt uuid and exclude nothing.
-    const sessionId = message.session_id as UUID;
+    const sessionId = asSessionId(message.session_id);
     const resetSession = state.sessions[sessionId];
     if (resetSession === undefined || message.user_message_uuid === undefined) {
       return state;
     }
     const resetExclusion = excludeResetPrompt(
       resetSession,
-      message.user_message_uuid as UUID,
+      asEntryId(message.user_message_uuid as UUID),
     );
     return withAnomalies(
       withSession(state, sessionId, resetExclusion.session),

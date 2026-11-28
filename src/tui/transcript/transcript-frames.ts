@@ -5,7 +5,7 @@
  * `TranscriptElements.entryElements`.
  */
 
-import type { UUID } from "node:crypto";
+import { asEntryId, type NodeId } from "../../core/ids.ts";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import {
   interruptMarkerText,
@@ -25,7 +25,7 @@ import { timestampMs } from "../../core/session/record-time.ts";
 
 /** An assistant query frame. */
 export interface AssistantFrame {
-  readonly uuid: UUID;
+  readonly nodeId: NodeId;
   readonly parentToolUseId: string | null;
   /** undefined: arrival time (`TimeTracker`). */
   readonly timestampMs: number | undefined;
@@ -40,7 +40,7 @@ export type UserFrameElement =
 
 /** A user query frame. */
 export interface UserFrame {
-  readonly uuid: UUID | undefined;
+  readonly nodeId: NodeId | undefined;
   readonly parentToolUseId: string | null;
   readonly timestampMs: number | undefined;
   /** Its turn (the interrupt marker alone, else the parts), then its
@@ -58,7 +58,7 @@ export function messageAssistantFrame(
   message: Extract<SDKMessage, { type: "assistant" }>,
 ): AssistantFrame {
   return {
-    uuid: message.uuid,
+    nodeId: asEntryId(message.uuid),
     parentToolUseId: message.parent_tool_use_id,
     timestampMs: messageTimestampMs(message),
     messageId: message.message.id,
@@ -80,7 +80,7 @@ export function messageUserFrame(
     message.tool_use_result,
   );
   return {
-    uuid: message.uuid,
+    nodeId: asEntryId(message.uuid),
     parentToolUseId: message.parent_tool_use_id,
     timestampMs: messageTimestampMs(message),
     elements: [

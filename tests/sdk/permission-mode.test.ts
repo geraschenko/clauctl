@@ -25,7 +25,7 @@ async function initPermissionMode(
   assertVersions();
   const configDir = makeConfigDir(caseName, SETTINGS);
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
-  const q = query({
+  const liveQuery = query({
     prompt: "reply with the single word ok",
     options: {
       env: baseEnv(configDir),
@@ -36,13 +36,13 @@ async function initPermissionMode(
     },
   });
   try {
-    for await (const msg of q) {
-      if (msg.type === "system" && msg.subtype === "init") {
-        return msg.permissionMode;
+    for await (const message of liveQuery) {
+      if (message.type === "system" && message.subtype === "init") {
+        return message.permissionMode;
       }
     }
   } finally {
-    q.close();
+    liveQuery.close();
     rmSync(cwd, { recursive: true, force: true });
   }
   throw new Error("query ended without an init message");

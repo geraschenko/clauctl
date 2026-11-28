@@ -6,9 +6,10 @@
 
 export {
   type AgentEvent,
-  type AgentEventRecord,
+  entryOwnerNode,
   eventNodes,
-  eventUuid,
+  eventOwnerNode,
+  eventNodeId,
   type MessageDelivery,
   sdkMessageOf,
   type TwinExpectation,
@@ -24,6 +25,8 @@ export {
   allowFeedbackOf,
   hookContextDisplayText,
   NOT_PENDING_ERROR,
+  PLAIN_DENY_MESSAGE,
+  REJECTION_PREFIX,
   type PermissionRequest,
   type PermissionResolution,
 } from "./permission.ts";
@@ -32,12 +35,12 @@ export {
   type EntryPayload,
   type FlagSettings,
   type GetContextResponse,
-  type GetEntriesByUuidsRequest,
+  type GetEntriesByIdsRequest,
   type GetEntriesResponse,
   type GetEntriesSnapshotRequest,
   isControlMutation,
   isControlRead,
-  isGetEntriesByUuids,
+  isGetEntriesByIds,
   parseSetContextRequest,
   parseWireTreeNodeRef,
   type ProtocolRequest,
@@ -49,6 +52,8 @@ export {
   type SetContextRequest,
   type SetContextResponse,
   type SubscribeAttachment,
+  type SubscribeResponse,
+  type SubscribeWithHistoryResponse,
   type TurnPriority,
 } from "./messages.ts";
 export {
@@ -56,5 +61,8 @@ export {
   type MergeStream,
   type SessionState,
 } from "./session-state.ts";
+// The wire carries session entries (the `sessionEntry` event, the entry
+// responses), so a client names the type without importing core/session.
+export type { SessionEntry } from "../session/file.ts";
 export type { TrackerAnomaly } from "./tracker-anomaly.ts";
 export { PROTOCOL_NAME, PROTOCOL_VERSION } from "./version.ts";

@@ -8,7 +8,7 @@
  * rendered as the one joined message claude files for it.
  */
 
-import type { UUID } from "node:crypto";
+import { asEntryId } from "../core/ids.ts";
 import {
   allPendingAsks,
   anomalyReport,
@@ -19,7 +19,7 @@ import {
 import {
   type AgentState,
   type AgentEvent,
-  eventUuid,
+  eventNodeId,
   type PermissionRequest,
   type PermissionResolution,
   type TwinExpectation,
@@ -108,10 +108,10 @@ function agentStateChunk(
   // A snapshot record carries the authoritative queue state; anything
   // remembered from before it (a concatenated or restarted stream) is stale.
   formatState.queuedMessages.clear();
-  for (const { uuid, message } of agentState.queuedMessages) {
-    formatState.queuedMessages.set(uuid, message);
+  for (const { entryId, message } of agentState.queuedMessages) {
+    formatState.queuedMessages.set(entryId, message);
     lines.push(
-      annotation(`queued ${uuid}: ${userText(message.message.content)}`),
+      annotation(`queued ${entryId}: ${userText(message.message.content)}`),
     );
   }
   for (const task of liveTasks(agentState)) {
@@ -163,7 +163,7 @@ function requestAnnotation(label: string, request: { type: string }): string {
 }
 
 /** The record's chunks; the first carries the event's merge node
- *  (`eventUuid`) so the tail can be read against the pending lists. */
+ *  (`eventNodeId`) so the tail can be read against the pending lists. */
 function eventChunks(
   event: AgentEvent,
   formatState: FormatState,
@@ -172,7 +172,7 @@ function eventChunks(
   const chunks = eventBodyChunks(event, formatState, options);
   return chunks.length === 0
     ? chunks
-    : [`[event ${eventUuid(event)}]\n${chunks[0]}`, ...chunks.slice(1)];
+    : [`[event ${eventNodeId(event)}]\n${chunks[0]}`, ...chunks.slice(1)];
 }
 
 function eventBodyChunks(
@@ -182,21 +182,21 @@ function eventBodyChunks(
 ): string[] {
   switch (event.kind) {
     case "userMessageQueued": {
-      const promptUuid = event.message.uuid as UUID;
-      formatState.queuedMessages.set(promptUuid, event.message);
+      const promptEntryId = asEntryId(event.message.uuid!);
+      formatState.queuedMessages.set(promptEntryId, event.message);
       return [
         annotation(
-          `queued ${promptUuid}: ${userText(event.message.message.content)}`,
+          `queued ${promptEntryId}: ${userText(event.message.message.content)}`,
         ),
       ];
     }
     case "userMessageDequeued": {
-      const dequeued = `[dequeued (${event.delivery}): ${event.uuids.join(", ")}]`;
+      const dequeued = `[dequeued (${event.delivery}): ${event.entryIds.join(", ")}]`;
       // Unseen uuids drop out: the annotation alone still records the dequeue.
       const prompt = joinedPrompt(
-        event.uuids.flatMap((uuid) => {
-          const message = formatState.queuedMessages.get(uuid);
-          formatState.queuedMessages.delete(uuid);
+        event.entryIds.flatMap((entryId) => {
+          const message = formatState.queuedMessages.get(entryId);
+          formatState.queuedMessages.delete(entryId);
           return message === undefined ? [] : [message];
         }),
       );
@@ -243,7 +243,7 @@ function eventBodyChunks(
         `entry ${entry.uuid ?? "?"}`,
         classOf(entry),
         SDK_TWIN_LABEL[event.twinExpectation],
-        `leaf ${event.leaf?.uuid ?? "none"}`,
+        `leaf ${event.leaf?.entryId ?? "none"}`,
       ];
       return [`[${parts.join(" ")}]`];
     }

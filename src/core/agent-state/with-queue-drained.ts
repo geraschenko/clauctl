@@ -13,7 +13,7 @@ export function withQueueDrained(
   const stateWithQueueDrained = {
     ...state,
     queuedMessages: state.queuedMessages.filter(
-      (queued) => !event.uuids.includes(queued.uuid),
+      (message) => !event.entryIds.includes(message.entryId),
     ),
   };
   const sessionId = state.querySessionId;
@@ -25,6 +25,6 @@ export function withQueueDrained(
     ? stateWithQueueDrained
     : withSession(stateWithQueueDrained, sessionId, {
         ...querySessionState,
-        pendingLeaf: event.uuids.at(-1)!,
+        pendingLeaf: event.entryIds.at(-1)!,
       });
 }

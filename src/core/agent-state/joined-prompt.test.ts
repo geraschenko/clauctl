@@ -1,3 +1,4 @@
+import { entryIdN } from "../id-fixtures.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -32,10 +33,10 @@ test("a single message is returned as is", () => {
 
 test("all-string content joins with newlines under the last member's identity", () => {
   const joined = joinedPrompt([
-    prompt("one", { uuid: "u1" as never, priority: "next" }),
-    prompt("two", { uuid: "u2" as never, priority: "later" }),
+    prompt("one", { uuid: entryIdN(1), priority: "next" }),
+    prompt("two", { uuid: entryIdN(2), priority: "later" }),
   ]);
-  assert.equal(joined?.uuid, "u2");
+  assert.equal(joined?.uuid, entryIdN(2));
   assert.equal(joined?.priority, "later");
   assert.equal(joined?.message.content, "one\ntwo");
 });

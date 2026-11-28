@@ -55,6 +55,7 @@ export function transcriptLevel(
     case "compactBoundary":
     case "interrupt":
     case "control":
+    case "notice":
     case "attachment":
     case "hook":
     case "allowFeedback":

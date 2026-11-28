@@ -10,7 +10,7 @@
 import { stringField } from "../core/generated/util.ts";
 import type { SessionEntry } from "../core/session/file.ts";
 import { formatSize, padEndCodePoints } from "../core/generated/text.ts";
-import { displayUuid } from "../core/uuid.ts";
+import { displayUuid } from "../core/ids.ts";
 import { DEFAULT_FORMAT_WIDTH } from "../core/generated/constants.ts";
 import { type ExpansionLevel } from "../view/element-view/index.ts";
 import {

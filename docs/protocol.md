@@ -93,7 +93,7 @@ entirely because the Claude Agent SDK does not have these properties natively:
   excluded siblings stay in. The daemon models the context instead; clients
   request it with `get-context`, or keep a rolling view by feeding the event
   stream to [`context-tree.ts`](../src/core/tree/context-tree.ts) (as the
-  TUI's `SessionModel` does).
+  TUI's `SessionTree` does).
 - **Modeling the context is not possible from the SDK alone.** Some
   information exists only in the session jsonl:
   - The conversation history when resuming a session. The SDK's `SessionStore`
@@ -123,7 +123,8 @@ turn_duration, api_error, away_summary, informational, model_*_fallback}`,
   two correlated do so ([`stream-merge.ts`](../src/core/stream-merge.ts),
   [`stream-merging.md`](stream-merging.md)): `AgentState` tells the client
   which SDK messages the file has not yet caught up to, and which uuids each
-  fold step resolved (`SessionState.resolved`).
+  fold step observed and resolved (`SessionState.observedNodes`,
+  `SessionState.resolvedNodes`).
 - **One `Query` spans multiple session files.** `/clear` and `/new` start a
   new session id in the same process. This is why a clauctl agent id is not
   a claude session id. The daemon follows the
@@ -186,10 +187,10 @@ Each is on the stream whose order it is part of:
 | `scanComplete`                             | `session`      | the file follower has delivered every line the file held when opened; what follows is live.                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `trackerAnomaly`                           | `event.stream` | the daemon observed something its model of the CLI says cannot happen — detected by its fold (reported right after the event whose fold raised it) or by its tracker — and wrote the diagnostic bundle at `bundlePath`; clients show it (see stream merging). It is a node of the stream whose observation was anomalous.                                                                                                                                                                         |
 
-Every event is a node of the stream merge (`eventUuid` in
+Every event is a node of the stream merge (`eventNodeId` in
 [`protocol/agent-event.ts`](../src/core/protocol/agent-event.ts) names it): a payload's own uuid
 where it has one, a dequeue's run key, a session start's session id,
-else a uuid the daemon stamps on the event (`uuid`, beside an unmodified
+else a uuid the daemon stamps on the event (`nodeId`, beside an unmodified
 payload for `sdkMessage`/`sessionEntry`). A `queued_command` attachment
 entry is two nodes (`eventNodes`): the steered prompt's `source_uuid`,
 then its own, which resolves only behind the steer — an attachment that
@@ -231,20 +232,31 @@ Two invariants a client can rely on:
 client sees a message on one before its twin on the other, in either
 order. `SessionState.merge` (a `MergeState`, [`stream-merging.md`](stream-merging.md))
 tracks which uuids are still pending on which stream, and a session is
-**settled** when nothing is pending on the query side and no boundary
-awaits its anchor. Requests that read the file (`get-entries`,
+**settled** when nothing the file owes is pending on the query side and
+no boundary awaits its anchor. Requests that read the file (`get-entries`,
 `get-context`, `set-context`) wait for settlement inside the daemon, so a
-client that only makes requests never sees the seam.[^settlement] A client that
-folds events reads what each step resolved from `SessionState.resolved`
+client that only makes requests never sees the seam.[^settlement]
+`subscribe-with-history` reads the file without waiting: its subscriber
+folds events, and its seed says which of the entries still pend. A client that
+folds events reads what each step resolved from `SessionState.resolvedNodes`
 (the resolutions of the event just folded, empty on every other state) and
 what is still pending from the merge state.
 
 ## Requests
 
-- **`subscribe`** — the current `AgentState`, then the live stream. No
-  history replay: a subscriber starts at "now". An `attachment` marks the
-  connection as an attacher (recorded in `agent.json`, audited); observers
-  like `tail` subscribe bare.
+- **`subscribe`** — answers `{ seed }`, the current `AgentState`, then the
+  live stream. No history replay: a subscriber starts at "now". An
+  `attachment` marks the connection as an attacher (recorded in
+  `agent.json`, audited); observers like `tail` subscribe bare.
+- **`subscribe-with-history`** — answers `{ seed, historyEntries }`: the
+  `subscribe` answer plus every uuid-bearing entry of the tracked file,
+  captured in one synchronous section. The entries are
+  exactly those the seed's file session has observed, so a subscriber that
+  wants the transcript needs no second request and no cut between two
+  answers. Answered at once, without waiting for the file to settle: an
+  entry whose node still pends in the seed's merge is among the history
+  entries, and the subscriber resolves it with the events that follow (the
+  resolution buffer, docs/session-views.md).
 - **`prompt`** — accept a prompt into the queue with a priority
   (`now`/`next`/`later`) or as a `shouldQuery: false` append. Answered at
   acceptance; progress arrives as events.
@@ -282,7 +294,7 @@ The stream carries every entry, every SDK message, and the leaf; that is
 everything a client needs to keep the three views of a session
 ([`session-views.md`](session-views.md)) as rolling trees, and to render
 a transcript with no file access. The TUI does exactly this
-(`src/tui/session-model.ts`), and so does anything else that speaks the
+(`src/core/resolution-buffer/`, `src/tui/session-trees/session-trees.ts`), and so does anything else that speaks the
 socket.
 
 ## Implementation

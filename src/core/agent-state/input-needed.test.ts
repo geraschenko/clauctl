@@ -1,6 +1,7 @@
 // Unresolved tool uses (with-unresolved-tools.ts) and the input-needed selectors;
 // definitions in docs/specs/permission-cli.md, "Definitions".
 
+import { newEntryId, newSessionId } from "../ids.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -16,7 +17,7 @@ import { isInputNeeded, isStoppedOnAsk } from "./selectors.ts";
 const sdk = (message: Record<string, unknown>): AgentEvent => ({
   kind: "sdkMessage",
   message: message as unknown as SDKMessage,
-  uuid: crypto.randomUUID(),
+  nodeId: newEntryId(),
 });
 
 const assistantToolUse = (id: string, parent: string | null): AgentEvent =>
@@ -44,7 +45,7 @@ const taskStarted = (taskId: string, toolUseId: string): AgentEvent =>
 
 const ask = (toolUseId: string, agentId?: string): AgentEvent => ({
   kind: "permissionRequested",
-  uuid: crypto.randomUUID(),
+  nodeId: newEntryId(),
   request: {
     toolUseId,
     toolName: "Bash",
@@ -139,7 +140,7 @@ test("a re-emitted task_started resumes the task, keeping its spawning call, ask
 });
 
 test("a query session change clears tasks; re-announcing the same session keeps them", () => {
-  const first = crypto.randomUUID();
+  const first = newSessionId();
   const withTask = fold([
     { kind: "querySessionChanged", sessionId: first },
     taskStarted("t1", "agent1"),
@@ -147,7 +148,7 @@ test("a query session change clears tasks; re-announcing the same session keeps 
   ]);
   assert.equal(withTask.tasks.length, 1);
   const changed = fold(
-    [{ kind: "querySessionChanged", sessionId: crypto.randomUUID() }],
+    [{ kind: "querySessionChanged", sessionId: newSessionId() }],
     withTask,
   );
   assert.deepEqual(changed.tasks, []);
@@ -290,7 +291,7 @@ const CASES: [string, AgentState, boolean, boolean][] = [
     state({
       queuedMessages: [
         {
-          uuid: crypto.randomUUID(),
+          entryId: newEntryId(),
           message: {
             type: "user",
             message: { role: "user", content: "hi" },

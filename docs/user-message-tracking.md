@@ -91,8 +91,9 @@ resolves it.
 
 An attaching observer (the TUI) renders each prompt exactly once, in
 order: history replay (`get-entries`) resolves what the file holds; the
-seed's query-pending uuids (dequeued prompts among them) replay as pending
-frames from the query session model; `queuedMessages` fill the pending
+seed's query-pending uuids (dequeued prompts among them) are pending nodes
+of the resolution buffer, which holds no events for them (their frames
+predate the attach); `queuedMessages` fill the pending
 area; everything else arrives exclusively as live events. A dequeue echo
 renders provisionally in the pending part and is replaced in place by its
 entry (or its attachment) at resolution.

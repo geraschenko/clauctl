@@ -11,7 +11,7 @@
  * behavior.
  */
 
-import { randomUUID, type UUID } from "node:crypto";
+import { newEntryId, type EntryId, type SessionId } from "../ids.ts";
 import type { NonNullableUsage } from "@anthropic-ai/claude-agent-sdk";
 import { isQuiescent, lastUsage } from "../agent-state/index.ts";
 import { invalidRelinkReason } from "../tree/relink.ts";
@@ -31,7 +31,7 @@ import { parseTreeNodeRef } from "../tree/nodes.ts";
 import {
   appendSessionEntries,
   appendedEntryToSdkMessage,
-  entriesByUuid,
+  entriesById,
   type SessionEntry,
 } from "../session/file.ts";
 import type { EventHub } from "./event-hub.ts";
@@ -49,7 +49,8 @@ const preTokensOf = (usage: NonNullableUsage | undefined): number =>
       usage.output_tokens;
 
 export type NormalizePreservedUuidsResult =
-  { ok: true; uuids: UUID[]; added: UUID[] } | { ok: false; reason: string };
+  | { ok: true; entryIds: EntryId[]; completionEntryIds: EntryId[] }
+  | { ok: false; reason: string };
 
 /** Normalize or reject requested preserved uuids against the file: the
  *  boundary written from the result presents exactly this list — expansion
@@ -63,16 +64,16 @@ export type NormalizePreservedUuidsResult =
  *  philosophy: a caller who really wants an entry dropped should send a
  *  shorter list that omits it explicitly. */
 export function normalizePreservedUuids(
-  requested: UUID[],
-  byUuid: Map<UUID, SessionEntry>,
+  requested: EntryId[],
+  byEntryId: Map<EntryId, SessionEntry>,
 ): NormalizePreservedUuidsResult {
   // Relink validity exactly as the loader will judge the written boundary.
   // The synthetic anchor keeps the anchor-in-uuids rule out of play:
   // buildBoundaryEntries mints a fresh anchor uuid, so that shape is
   // unproducible here.
-  const relinkReason = invalidRelinkReason(new Set(byUuid.keys()), {
-    uuid: randomUUID(),
-    preservedMessages: { anchorUuid: randomUUID(), uuids: requested },
+  const relinkReason = invalidRelinkReason(new Set(byEntryId.keys()), {
+    entryId: newEntryId(),
+    preservedMessages: { anchorUuid: newEntryId(), uuids: requested },
   });
   if (relinkReason !== undefined) {
     const rationale = relinkReason.startsWith("duplicated uuid")
@@ -86,8 +87,8 @@ export function normalizePreservedUuids(
     return { ok: false, reason: `${relinkReason}${rationale}` };
   }
 
-  const { entriesByApiMessageId, resultsByCallUuid } = apiMessageIndex([
-    ...byUuid.values(),
+  const { entriesByApiMessageId, resultsByCallEntryId } = apiMessageIndex([
+    ...byEntryId.values(),
   ]);
   const requestedSet = new Set(requested);
 
@@ -95,27 +96,27 @@ export function normalizePreservedUuids(
   // entries can reject: a pulled-in call has at least the requested result
   // that pulled it in, and a pulled-in result's call is the entry being
   // placed.
-  for (const entryUuid of requested) {
-    const entry = byUuid.get(entryUuid)!; // membership checked by the relink gate
+  for (const entryId of requested) {
+    const entry = byEntryId.get(entryId)!; // membership checked by the relink gate
     if (isToolResultEntry(entry)) {
-      const callUuid = entry.parentUuid;
-      if (callUuid == null || !byUuid.has(callUuid)) {
+      const callEntryId = entry.parentUuid;
+      if (callEntryId == null || !byEntryId.has(callEntryId)) {
         return {
           ok: false,
           reason:
-            `tool result ${entryUuid} has no call entry in the file — ` +
+            `tool result ${entryId} has no call entry in the file — ` +
             "its parent is missing, so the pair cannot be completed; " +
             "omit the result explicitly",
         };
       }
     } else if (
       isToolCallEntry(entry) &&
-      (resultsByCallUuid.get(entryUuid) ?? []).length === 0
+      (resultsByCallEntryId.get(entryId) ?? []).length === 0
     ) {
       return {
         ok: false,
         reason:
-          `tool call ${entryUuid} (${toolCallIdsOf(entry).join(", ")}) has ` +
+          `tool call ${entryId} (${toolCallIdsOf(entry).join(", ")}) has ` +
           "no tool_result anywhere in the file (killed turn) — the loader " +
           "would silently drop the call entry or answer it with a synthetic " +
           "error result; omit it explicitly",
@@ -126,48 +127,48 @@ export function normalizePreservedUuids(
   // Sets are insertion-ordered, so each doubles as the output sequence and
   // its own fast containment check; the relink gate already rejected
   // duplicates, so add() never silently collapses two requests.
-  const placed = new Set<UUID>();
-  const added = new Set<UUID>();
+  const normalizedEntryIds = new Set<EntryId>();
+  const completionEntryIds = new Set<EntryId>();
   /** Place the entry, first pulling in the missing half of any tool pair:
    *  a result's call goes immediately before it, a call's results
    *  immediately after — otherwise the written list still splits the pair.
    *  A dependency that was itself requested is left for its own turn in
    *  the loop below, so the requested order passes through verbatim. */
-  const place = (entryUuid: UUID): void => {
-    if (placed.has(entryUuid)) {
+  const place = (entryId: EntryId): void => {
+    if (normalizedEntryIds.has(entryId)) {
       return;
     }
-    const entry = byUuid.get(entryUuid)!;
+    const entry = byEntryId.get(entryId)!;
     if (isToolResultEntry(entry)) {
-      const callUuid = entry.parentUuid as UUID; // validated above
-      if (!requestedSet.has(callUuid)) {
-        place(callUuid);
+      const callEntryId = entry.parentUuid!; // validated above
+      if (!requestedSet.has(callEntryId)) {
+        place(callEntryId);
       }
     }
-    placed.add(entryUuid);
-    if (!requestedSet.has(entryUuid)) {
-      added.add(entryUuid);
+    normalizedEntryIds.add(entryId);
+    if (!requestedSet.has(entryId)) {
+      completionEntryIds.add(entryId);
     }
     if (isToolCallEntry(entry)) {
-      for (const result of resultsByCallUuid.get(entryUuid) ?? []) {
+      for (const result of resultsByCallEntryId.get(entryId) ?? []) {
         if (!requestedSet.has(result)) {
           place(result);
         }
       }
     }
   };
-  for (const entryUuid of requested) {
-    place(entryUuid);
+  for (const entryId of requested) {
+    place(entryId);
   }
 
   // Thinking-only API-message groups after completion: the loader drops such
   // turns whole (p19; see file comment), so their presented context would
   // silently diverge from the preserved list.
   for (const [apiMessageId, members] of entriesByApiMessageId) {
-    const included = members.filter((member) => placed.has(member));
+    const included = members.filter((member) => normalizedEntryIds.has(member));
     if (
       included.length > 0 &&
-      included.every((member) => isThinkingOnlyEntry(byUuid.get(member)!))
+      included.every((member) => isThinkingOnlyEntry(byEntryId.get(member)!))
     ) {
       return {
         ok: false,
@@ -183,8 +184,8 @@ export function normalizePreservedUuids(
   // guarantee one, and the loader's sanitizer groups by
   // `apiMessageIdOf(entry) ?? uuid` — it would drop such an entry, so
   // accepting it here would silently diverge.
-  for (const entryUuid of placed) {
-    const entry = byUuid.get(entryUuid)!;
+  for (const entryId of normalizedEntryIds) {
+    const entry = byEntryId.get(entryId)!;
     if (
       entry.type === "assistant" &&
       (entry.message as { id?: string } | undefined)?.id === undefined &&
@@ -193,12 +194,16 @@ export function normalizePreservedUuids(
       return {
         ok: false,
         reason:
-          `thinking-only entry ${entryUuid} — the loader drops ` +
+          `thinking-only entry ${entryId} — the loader drops ` +
           "thinking-only turns whole; omit it explicitly",
       };
     }
   }
-  return { ok: true, uuids: [...placed], added: [...added] };
+  return {
+    ok: true,
+    entryIds: [...normalizedEntryIds],
+    completionEntryIds: [...completionEntryIds],
+  };
 }
 
 /**
@@ -216,14 +221,14 @@ export function normalizePreservedUuids(
  * might plausibly trust them.
  */
 export function buildBoundaryEntries(params: {
-  sessionId: UUID;
+  sessionId: SessionId;
   cwd: string;
-  uuids: UUID[];
+  entryIds: EntryId[];
   /** Written as the up_to summary: the boundary's anchor, so the context
    *  reads summary first, then uuids. */
   summaryText?: string;
   /** Recorded as the boundary's logicalParentUuid (tree anchoring). */
-  logicalParentUuid: UUID | null;
+  logicalParentUuid: EntryId | null;
   /** The version stamp; when the daemon has not observed the CLI's version,
    *  falls back to the recipe's proven constant. */
   version: string | undefined;
@@ -231,9 +236,9 @@ export function buildBoundaryEntries(params: {
    *  0 when unknown. */
   preTokens: number;
 }): { entries: SessionEntry[]; response: SetContextResponse } {
-  const boundaryUuid = randomUUID();
-  const summaryUuid =
-    params.summaryText !== undefined ? randomUUID() : undefined;
+  const boundaryEntryId = newEntryId();
+  const summaryEntryId =
+    params.summaryText !== undefined ? newEntryId() : undefined;
   const stamp = {
     isSidechain: false,
     timestamp: new Date().toISOString(),
@@ -252,46 +257,46 @@ export function buildBoundaryEntries(params: {
     subtype: "compact_boundary",
     content: "Conversation compacted",
     isMeta: false,
-    uuid: boundaryUuid,
+    uuid: boundaryEntryId,
     level: "info",
     compactMetadata: {
       trigger: "manual",
       preTokens: params.preTokens,
       preservedMessages: {
-        anchorUuid: summaryUuid ?? boundaryUuid,
-        uuids: params.uuids,
-        allUuids: params.uuids,
+        anchorUuid: summaryEntryId ?? boundaryEntryId,
+        uuids: params.entryIds,
+        allUuids: params.entryIds,
       },
     },
   };
   const entries: SessionEntry[] = [boundary];
-  if (summaryUuid !== undefined) {
+  if (summaryEntryId !== undefined) {
     entries.push({
       ...stamp,
-      parentUuid: boundaryUuid,
+      parentUuid: boundaryEntryId,
       type: "user",
       message: { role: "user", content: params.summaryText },
       isVisibleInTranscriptOnly: true,
       isCompactSummary: true,
-      uuid: summaryUuid,
+      uuid: summaryEntryId,
     });
   }
   return {
     entries,
     response: {
-      boundaryUuid,
-      ...(summaryUuid !== undefined && { summaryUuid }),
+      boundaryEntryId,
+      ...(summaryEntryId !== undefined && { summaryEntryId }),
     },
   };
 }
 
 /** The daemon services set-context uses; `RequestHandlerDeps` extends it. */
 export interface SetContextDeps {
-  events: EventHub;
+  eventHub: EventHub;
   /** The agent's working directory (settings cascade root). */
   cwd: string;
   /** The session jsonl path for a session id (configDir + cwd baked in). */
-  sessionFilePath(sessionId: string): string;
+  sessionFilePath(sessionId: SessionId): string;
   /** The tracked file's tracker (read after acquiring the gate: a switch
    *  replaces it) and the follower drain set-context needs. */
   trackedLog: TrackedSessionLog;
@@ -317,7 +322,7 @@ export function createSetContextHandler(
   deps: SetContextDeps,
   shared: SetContextShared,
 ): (parsed: SetContextRequest) => Promise<SetContextResponse> {
-  const { events } = deps;
+  const { eventHub } = deps;
 
   return async (parsed: SetContextRequest): Promise<SetContextResponse> => {
     const releaseGate = await shared.acquireSettledExclusive();
@@ -327,7 +332,7 @@ export function createSetContextHandler(
       // prompt not yet in the file is pending on `query`, which the settled
       // gate waits out). No implicit waiting — callers can
       // `clauctl wait --until quiescent` first.
-      const state = events.agentState;
+      const state = eventHub.agentState;
       if (!isQuiescent(state) || state.queuedMessages.length > 0) {
         throw new Error(
           "set-context requires a quiescent assistant (idle, no live tasks) with an empty queue",
@@ -351,8 +356,8 @@ export function createSetContextHandler(
       // which the tracker does not index. A possible optimization is for
       // SessionTracker to index call/result pairings and message ids so
       // set-context reads nothing here.
-      const byUuid = entriesByUuid(
-        tracker.payloads(tracker.uuidsAfter(undefined)),
+      const byEntryId = entriesById(
+        tracker.payloads(tracker.entryIdsAfter(undefined)),
       );
       const contextTree = tracker.contextTree;
 
@@ -362,18 +367,18 @@ export function createSetContextHandler(
       // (P10; see file comment): the boundary preserves nothing and the
       // loader honors it as an empty context.
       const { requested, summaryText } =
-        "uuids" in parsed
-          ? { requested: parsed.uuids, summaryText: parsed.summaryText }
+        "entryIds" in parsed
+          ? { requested: parsed.entryIds, summaryText: parsed.summaryText }
           : {
               requested: [
                 ...contextTree
                   .contextAt(parsed.rewindTo)
-                  .map((ref) => ref.uuid),
+                  .map((ref) => ref.entryId),
                 ...(parsed.append ?? []),
               ],
               summaryText: undefined,
             };
-      const normalized = normalizePreservedUuids(requested, byUuid);
+      const normalized = normalizePreservedUuids(requested, byEntryId);
       if (!normalized.ok) {
         throw new Error(`set-context: ${normalized.reason}`);
       }
@@ -383,7 +388,7 @@ export function createSetContextHandler(
       // display tree.
       const branchPoint = matchPreservedList(
         contextTree,
-        normalized.uuids,
+        normalized.entryIds,
         summaryText !== undefined,
         contextTree.parentMap,
         new Set(),
@@ -391,10 +396,12 @@ export function createSetContextHandler(
       const built = buildBoundaryEntries({
         sessionId,
         cwd: deps.cwd,
-        uuids: normalized.uuids,
+        entryIds: normalized.entryIds,
         ...(summaryText !== undefined && { summaryText }),
         logicalParentUuid:
-          branchPoint === undefined ? null : parseTreeNodeRef(branchPoint).uuid,
+          branchPoint === undefined
+            ? null
+            : parseTreeNodeRef(branchPoint).entryId,
         version: state.claudeCodeVersion,
         preTokens: preTokensOf(lastUsage(state)),
       });
@@ -408,7 +415,7 @@ export function createSetContextHandler(
         // session observation then resolves — the tracker pushes the
         // boundary and emits its contextChanged inside the drain.
         for (const entry of built.entries) {
-          events.emit({
+          eventHub.emit({
             kind: "sessionAppended",
             message: appendedEntryToSdkMessage(entry),
           });
@@ -429,8 +436,11 @@ export function createSetContextHandler(
         );
       }
       shared.setQueryAvailable(true);
-      return normalized.added.length > 0
-        ? { ...built.response, added: normalized.added }
+      return normalized.completionEntryIds.length > 0
+        ? {
+            ...built.response,
+            completionEntryIds: normalized.completionEntryIds,
+          }
         : built.response;
     } finally {
       releaseGate();

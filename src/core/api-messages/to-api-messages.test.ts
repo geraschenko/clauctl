@@ -1,5 +1,6 @@
+import { testEntryId } from "../id-fixtures.ts";
+import type { EntryId } from "../ids.ts";
 import assert from "node:assert/strict";
-import type { UUID } from "node:crypto";
 import { test } from "node:test";
 import type { SessionEntry } from "../session/file.ts";
 import { toApiMessages, type ApiConversionInputs } from "./to-api-messages.ts";
@@ -15,9 +16,11 @@ const MID_CONVERSATION_SYSTEM: ApiConversionInputs = {
 };
 
 let counter = 0;
-function uuid(): UUID {
+function uuid(): EntryId {
   counter += 1;
-  return `00000000-0000-4000-8000-${String(counter).padStart(12, "0")}` as UUID;
+  return testEntryId(
+    `00000000-0000-4000-8000-${String(counter).padStart(12, "0")}`,
+  );
 }
 
 function user(

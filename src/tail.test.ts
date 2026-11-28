@@ -3,11 +3,12 @@
  * live follow on the agent event stream (docs/specs/session-tracker.md, Data
  * flow 6), --until settlement, session rollover dedup, and byte-equivalence
  * of formatted output with `--json | format`. The events paths stay in
- * stream-commands.test.ts. The fake daemon's session id is "s1".
+ * stream-commands.test.ts. The fake daemon's session is SESSION_S1.
  */
 
+import { testEntryId, sessionIdN } from "./core/id-fixtures.ts";
+import { newEntryId, type EntryId, type SessionId } from "./core/ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID, type UUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -23,7 +24,6 @@ import type {
   AgentState,
   AgentEvent,
   GetEntriesResponse,
-  TwinExpectation,
 } from "./core/protocol/index.ts";
 import { app } from "./app.ts";
 import {
@@ -38,16 +38,18 @@ import {
 import { agentSocketPath, writeAgentRecord } from "./core/registry.ts";
 import type { SessionEntry } from "./core/session/file.ts";
 import { UntilSettlement } from "./commands/tail.ts";
+import { entryEvent } from "./core/agent-state/agent-event-fixtures.ts";
+import { assistantEntry, userEntry } from "./core/session/entry-fixtures.ts";
 
-const UUID_A = "00000000-0000-4000-8000-00000000000a" as UUID;
-const UUID_B = "00000000-0000-4000-8000-00000000000b" as UUID;
-const UUID_C = "00000000-0000-4000-8000-00000000000c" as UUID;
-const UUID_MISSING = "00000000-0000-4000-8000-0000000000ff" as UUID;
+const ENTRY_ID_A = testEntryId("00000000-0000-4000-8000-00000000000a");
+const ENTRY_ID_B = testEntryId("00000000-0000-4000-8000-00000000000b");
+const ENTRY_ID_C = testEntryId("00000000-0000-4000-8000-00000000000c");
+const ENTRY_ID_MISSING = testEntryId("00000000-0000-4000-8000-0000000000ff");
 
-const SESSION_S1 = "s1" as UUID;
-const SESSION_S2 = "s2" as UUID;
+const SESSION_S1 = sessionIdN(1);
+const SESSION_S2 = sessionIdN(2);
 
-/** The fake daemon tracking file s1 as the query file, announced and
+/** The fake daemon tracking SESSION_S1's file as the query file, announced and
  *  opened, nothing pending. */
 function withFile(base: AgentState): AgentState {
   return {
@@ -62,68 +64,37 @@ const IDLE_STATE = withFile(initialAgentState());
 const BUSY_STATE = withFile({ ...initialAgentState(), activity: "working" });
 
 /** `base` with its query file's leaf at `uuid`. */
-function withLeaf(base: AgentState, uuid: UUID): AgentState {
+function withLeaf(base: AgentState, entryId: EntryId): AgentState {
   return {
     ...base,
     sessions: {
-      [SESSION_S1]: { ...freshSessionState(), treeLeaf: { uuid } },
+      [SESSION_S1]: { ...freshSessionState(), treeLeaf: { entryId } },
     },
   };
 }
 
 /** A result, stamped as the hub stamps a uuid-less message. */
-function resultEvent(sessionId: UUID): AgentEvent {
+function resultEvent(sessionId: SessionId): AgentEvent {
   return {
     kind: "sdkMessage",
-    uuid: randomUUID(),
+    nodeId: newEntryId(),
     message: { type: "result", session_id: sessionId } as unknown as SDKMessage,
   };
 }
 
-function assistantEvent(uuid: UUID, sessionId: UUID): AgentEvent {
+function assistantEvent(entryId: EntryId, sessionId: SessionId): AgentEvent {
   return {
     kind: "sdkMessage",
     message: {
       type: "assistant",
-      uuid,
+      uuid: entryId,
       session_id: sessionId,
       message: { role: "assistant", content: [], usage: {} },
     } as unknown as SDKMessage,
   };
 }
 
-function userEntry(uuid: UUID, text: string): SessionEntry {
-  return {
-    type: "user",
-    uuid,
-    sessionId: "test-session",
-    message: { role: "user", content: text },
-  };
-}
-
-function assistantEntry(uuid: UUID): SessionEntry {
-  return {
-    type: "assistant",
-    uuid,
-    sessionId: "test-session",
-    message: { role: "assistant", content: [] },
-  };
-}
-
-function entryEvent(
-  entry: SessionEntry,
-  twinExpectation: TwinExpectation,
-): AgentEvent {
-  return {
-    kind: "sessionEntry",
-    entry,
-    twinExpectation: twinExpectation,
-    leaf: entry.uuid === undefined ? null : { uuid: entry.uuid },
-    awaitingAnchors: [],
-  };
-}
-
-function fileChangedEvent(sessionId: UUID): AgentEvent {
+function fileChangedEvent(sessionId: SessionId): AgentEvent {
   return { kind: "sessionFileChanged", sessionId };
 }
 
@@ -133,7 +104,7 @@ async function runCommand(argv: string[]): Promise<CapturedProcess> {
   return capture;
 }
 
-function outputUuids(capture: CapturedProcess): (string | undefined)[] {
+function outputEntryIds(capture: CapturedProcess): (string | undefined)[] {
   return capture.stdout
     .split("\n")
     .filter((line) => line !== "")
@@ -141,7 +112,7 @@ function outputUuids(capture: CapturedProcess): (string | undefined)[] {
 }
 
 interface SessionSpec {
-  sessionId: string;
+  sessionId: SessionId;
   entries: SessionEntry[];
 }
 
@@ -164,15 +135,15 @@ function snapshotOf(
   since: unknown,
 ): GetEntriesResponse {
   const entries = sessions.at(-1)?.entries ?? [];
-  const uuids = entries.map((entry) => entry.uuid!);
+  const entryIds = entries.map((entry) => entry.uuid!);
   if (since === undefined) {
-    return { uuids, entries, leaf: null };
+    return { entryIds, entries, leaf: null };
   }
-  const index = uuids.indexOf(since as UUID);
+  const index = entryIds.findIndex((entryId) => entryId === since);
   if (index === -1) {
     throw new Error(`since cursor ${String(since)} not found`);
   }
-  return { uuids, entries: entries.slice(index + 1), leaf: null };
+  return { entryIds, entries: entries.slice(index + 1), leaf: null };
 }
 
 /**
@@ -217,12 +188,12 @@ async function withTailAgent(
   const server = options.live
     ? startProtocolServer(agentSocketPath(agentDir), (request, connection) => {
         if (request.type === "subscribe") {
-          return Promise.resolve(options.seed ?? IDLE_STATE);
+          return Promise.resolve({ seed: options.seed ?? IDLE_STATE });
         }
         if (request.type === "get-entries" && "payload" in request) {
           const snapshot = snapshotOf(options.sessions, request.since);
           if (request.payload === "uuids") {
-            return Promise.resolve({ uuids: snapshot.uuids, leaf: null });
+            return Promise.resolve({ entryIds: snapshot.entryIds, leaf: null });
           }
           connection.write(
             [
@@ -261,14 +232,17 @@ async function withTailAgent(
 test("dormant messages: formatted output equals --json piped through format", async () => {
   const sessions = [
     {
-      sessionId: "s1",
-      entries: [userEntry(UUID_A, "first"), userEntry(UUID_B, "second")],
+      sessionId: SESSION_S1,
+      entries: [
+        userEntry(ENTRY_ID_A, "first"),
+        userEntry(ENTRY_ID_B, "second"),
+      ],
     },
   ];
   await withTailAgent({ live: false, sessions }, async (agentId) => {
     const json = await runCommand(["tail", "-t", agentId, "--json"]);
     assert.equal(json.proc.exitCode, 0);
-    assert.deepEqual(outputUuids(json), [UUID_A, UUID_B]);
+    assert.deepEqual(outputEntryIds(json), [ENTRY_ID_A, ENTRY_ID_B]);
 
     const formatted = await runCommand(["tail", "-t", agentId]);
     assert.equal(formatted.proc.exitCode, 0);
@@ -287,7 +261,9 @@ test("dormant messages: formatted output equals --json piped through format", as
 });
 
 test("dormant entries with a missing --since cursor names the uuid and file", async () => {
-  const sessions = [{ sessionId: "s1", entries: [userEntry(UUID_A, "only")] }];
+  const sessions = [
+    { sessionId: SESSION_S1, entries: [userEntry(ENTRY_ID_A, "only")] },
+  ];
   await withTailAgent({ live: false, sessions }, async (agentId) => {
     const result = await runCommand([
       "tail",
@@ -296,21 +272,24 @@ test("dormant entries with a missing --since cursor names the uuid and file", as
       "--type",
       "entries",
       "--since",
-      UUID_MISSING,
+      ENTRY_ID_MISSING,
     ]);
     assert.equal(result.proc.exitCode, 1);
-    assert.match(result.stderr, new RegExp(UUID_MISSING));
-    assert.match(result.stderr, /s1\.jsonl/);
+    assert.match(result.stderr, new RegExp(ENTRY_ID_MISSING));
+    assert.ok(result.stderr.includes(`${SESSION_S1}.jsonl`));
   });
 });
 
 test("--since resolves a unique uuid prefix; ambiguity and bad syntax error", async () => {
-  const UUID_P1 = "aa111111-0000-4000-8000-000000000001" as UUID;
-  const UUID_P2 = "aa222222-0000-4000-8000-000000000002" as UUID;
+  const ENTRY_ID_P1 = testEntryId("aa111111-0000-4000-8000-000000000001");
+  const ENTRY_ID_P2 = testEntryId("aa222222-0000-4000-8000-000000000002");
   const sessions = [
     {
-      sessionId: "s1",
-      entries: [userEntry(UUID_P1, "first"), userEntry(UUID_P2, "second")],
+      sessionId: SESSION_S1,
+      entries: [
+        userEntry(ENTRY_ID_P1, "first"),
+        userEntry(ENTRY_ID_P2, "second"),
+      ],
     },
   ];
   await withTailAgent({ live: false, sessions }, async (agentId) => {
@@ -323,7 +302,7 @@ test("--since resolves a unique uuid prefix; ambiguity and bad syntax error", as
       "aa1",
     ]);
     assert.equal(resolved.proc.exitCode, 0);
-    assert.deepEqual(outputUuids(resolved), [UUID_P2]);
+    assert.deepEqual(outputEntryIds(resolved), [ENTRY_ID_P2]);
 
     const ambiguous = await runCommand([
       "tail",
@@ -335,8 +314,8 @@ test("--since resolves a unique uuid prefix; ambiguity and bad syntax error", as
     ]);
     assert.equal(ambiguous.proc.exitCode, 1);
     assert.match(ambiguous.stderr, /ambiguous entry uuid prefix 'aa'/);
-    assert.match(ambiguous.stderr, new RegExp(UUID_P1));
-    assert.match(ambiguous.stderr, new RegExp(UUID_P2));
+    assert.match(ambiguous.stderr, new RegExp(ENTRY_ID_P1));
+    assert.match(ambiguous.stderr, new RegExp(ENTRY_ID_P2));
 
     const malformed = await runCommand([
       "tail",
@@ -369,7 +348,7 @@ test("dormant --type events is an error; --since with events is a usage error", 
       "--type",
       "events",
       "--since",
-      UUID_A,
+      ENTRY_ID_A,
     ]);
     assert.equal(usage.proc.exitCode, 2);
   });
@@ -378,8 +357,11 @@ test("dormant --type events is an error; --since with events is a usage error", 
 test("live messages --timeout 0 prints the snapshot before the deadline", async () => {
   const sessions = [
     {
-      sessionId: "s1",
-      entries: [userEntry(UUID_A, "first"), userEntry(UUID_B, "second")],
+      sessionId: SESSION_S1,
+      entries: [
+        userEntry(ENTRY_ID_A, "first"),
+        userEntry(ENTRY_ID_B, "second"),
+      ],
     },
   ];
   await withTailAgent({ live: true, sessions }, async (agentId) => {
@@ -392,15 +374,18 @@ test("live messages --timeout 0 prints the snapshot before the deadline", async 
       "0",
     ]);
     assert.equal(result.proc.exitCode, 0);
-    assert.deepEqual(outputUuids(result), [UUID_A, UUID_B]);
+    assert.deepEqual(outputEntryIds(result), [ENTRY_ID_A, ENTRY_ID_B]);
   });
 });
 
 test("live messages --since prints only entries after the cursor", async () => {
   const sessions = [
     {
-      sessionId: "s1",
-      entries: [userEntry(UUID_A, "first"), userEntry(UUID_B, "second")],
+      sessionId: SESSION_S1,
+      entries: [
+        userEntry(ENTRY_ID_A, "first"),
+        userEntry(ENTRY_ID_B, "second"),
+      ],
     },
   ];
   await withTailAgent({ live: true, sessions }, async (agentId) => {
@@ -410,22 +395,25 @@ test("live messages --since prints only entries after the cursor", async () => {
       agentId,
       "--json",
       "--since",
-      UUID_A,
+      ENTRY_ID_A,
       "--timeout",
       "0",
     ]);
     assert.equal(result.proc.exitCode, 0);
-    assert.deepEqual(outputUuids(result), [UUID_B]);
+    assert.deepEqual(outputEntryIds(result), [ENTRY_ID_B]);
   });
 });
 
 test("live --since resolves a uuid prefix through the daemon's uuids", async () => {
-  const UUID_P1 = "aa111111-0000-4000-8000-000000000001" as UUID;
-  const UUID_P2 = "aa222222-0000-4000-8000-000000000002" as UUID;
+  const ENTRY_ID_P1 = testEntryId("aa111111-0000-4000-8000-000000000001");
+  const ENTRY_ID_P2 = testEntryId("aa222222-0000-4000-8000-000000000002");
   const sessions = [
     {
-      sessionId: "s1",
-      entries: [userEntry(UUID_P1, "first"), userEntry(UUID_P2, "second")],
+      sessionId: SESSION_S1,
+      entries: [
+        userEntry(ENTRY_ID_P1, "first"),
+        userEntry(ENTRY_ID_P2, "second"),
+      ],
     },
   ];
   await withTailAgent({ live: true, sessions }, async (agentId) => {
@@ -440,19 +428,22 @@ test("live --since resolves a uuid prefix through the daemon's uuids", async () 
       "0",
     ]);
     assert.equal(result.proc.exitCode, 0);
-    assert.deepEqual(outputUuids(result), [UUID_P2]);
+    assert.deepEqual(outputEntryIds(result), [ENTRY_ID_P2]);
   });
 });
 
 test("--until turn-end on an idle agent prints the snapshot and exits", async () => {
   const sessions = [
     {
-      sessionId: "s1",
-      entries: [userEntry(UUID_A, "first"), userEntry(UUID_B, "second")],
+      sessionId: SESSION_S1,
+      entries: [
+        userEntry(ENTRY_ID_A, "first"),
+        userEntry(ENTRY_ID_B, "second"),
+      ],
     },
   ];
   await withTailAgent(
-    { live: true, seed: withLeaf(IDLE_STATE, UUID_B), sessions },
+    { live: true, seed: withLeaf(IDLE_STATE, ENTRY_ID_B), sessions },
     async (agentId) => {
       const result = await runCommand([
         "tail",
@@ -463,13 +454,15 @@ test("--until turn-end on an idle agent prints the snapshot and exits", async ()
         "turn-end",
       ]);
       assert.equal(result.proc.exitCode, 0);
-      assert.deepEqual(outputUuids(result), [UUID_A, UUID_B]);
+      assert.deepEqual(outputEntryIds(result), [ENTRY_ID_A, ENTRY_ID_B]);
     },
   );
 });
 
 test("socket close during a messages follow is conclusive idleness", async () => {
-  const sessions = [{ sessionId: "s1", entries: [userEntry(UUID_A, "hello")] }];
+  const sessions = [
+    { sessionId: SESSION_S1, entries: [userEntry(ENTRY_ID_A, "hello")] },
+  ];
   await withTailAgent(
     { live: true, seed: BUSY_STATE, hangUp: true, sessions },
     async (agentId) => {
@@ -490,7 +483,9 @@ test("socket close during a messages follow is conclusive idleness", async () =>
 });
 
 test("--until settles only once the query file has caught up", async () => {
-  const sessions = [{ sessionId: "s1", entries: [userEntry(UUID_A, "first")] }];
+  const sessions = [
+    { sessionId: SESSION_S1, entries: [userEntry(ENTRY_ID_A, "first")] },
+  ];
   await withTailAgent(
     {
       live: true,
@@ -498,9 +493,9 @@ test("--until settles only once the query file has caught up", async () => {
       // The result meets the condition while B is pending on the query
       // stream; the sessionEntry for B settles the file and the stream.
       events: [
-        assistantEvent(UUID_B, SESSION_S1),
+        assistantEvent(ENTRY_ID_B, SESSION_S1),
         resultEvent(SESSION_S1),
-        entryEvent(assistantEntry(UUID_B), "expected"),
+        entryEvent(assistantEntry(ENTRY_ID_B, "reply"), "expected"),
       ],
       sessions,
     },
@@ -514,7 +509,7 @@ test("--until settles only once the query file has caught up", async () => {
         "turn-end",
       ]);
       assert.equal(result.proc.exitCode, 0);
-      assert.deepEqual(outputUuids(result), [UUID_A, UUID_B]);
+      assert.deepEqual(outputEntryIds(result), [ENTRY_ID_A, ENTRY_ID_B]);
     },
   );
 });
@@ -522,8 +517,11 @@ test("--until settles only once the query file has caught up", async () => {
 test("rollover: an entry re-persisted by the new file is not printed again", async () => {
   const sessions = [
     {
-      sessionId: "s1",
-      entries: [userEntry(UUID_A, "first"), userEntry(UUID_B, "second")],
+      sessionId: SESSION_S1,
+      entries: [
+        userEntry(ENTRY_ID_A, "first"),
+        userEntry(ENTRY_ID_B, "second"),
+      ],
     },
   ];
   await withTailAgent(
@@ -532,8 +530,8 @@ test("rollover: an entry re-persisted by the new file is not printed again", asy
       seed: BUSY_STATE,
       events: [
         fileChangedEvent(SESSION_S2),
-        entryEvent(userEntry(UUID_B, "second again"), "none"),
-        entryEvent(userEntry(UUID_C, "third"), "none"),
+        entryEvent(userEntry(ENTRY_ID_B, "second again"), "none"),
+        entryEvent(userEntry(ENTRY_ID_C, "third"), "none"),
         resultEvent(SESSION_S1),
       ],
       sessions,
@@ -550,7 +548,11 @@ test("rollover: an entry re-persisted by the new file is not printed again", asy
         "turn-end",
       ]);
       assert.equal(result.proc.exitCode, 0);
-      assert.deepEqual(outputUuids(result), [UUID_A, UUID_B, UUID_C]);
+      assert.deepEqual(outputEntryIds(result), [
+        ENTRY_ID_A,
+        ENTRY_ID_B,
+        ENTRY_ID_C,
+      ]);
     },
   );
 });
@@ -561,12 +563,12 @@ test("UntilSettlement's settle deadline expires describing the query file", asyn
     // B is observed on the query stream only: the file has not caught up.
     const unsettled = nextAgentState(
       BUSY_STATE,
-      assistantEvent(UUID_B, SESSION_S1),
+      assistantEvent(ENTRY_ID_B, SESSION_S1),
     );
     assert.equal(settlement.observe(resultEvent(SESSION_S1), unsettled), false);
     await assert.rejects(settlement.expiry, (error: Error) => {
       assert.match(error.message, /did not settle within 50ms/);
-      assert.match(error.message, new RegExp(UUID_B));
+      assert.match(error.message, new RegExp(ENTRY_ID_B));
       return true;
     });
   } finally {

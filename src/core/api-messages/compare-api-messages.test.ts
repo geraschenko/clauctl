@@ -1,5 +1,6 @@
+import { testEntryId } from "../id-fixtures.ts";
+import type { EntryId } from "../ids.ts";
 import assert from "node:assert/strict";
-import type { UUID } from "node:crypto";
 import { test } from "node:test";
 import {
   compareApiMessages,
@@ -43,17 +44,18 @@ function conversion(
   messages: ApiMessage[],
   contributions: Record<number, WireContribution[]> = {},
 ): ApiConversion {
-  const byUuid = new Map<UUID, WireContribution>();
-  const entryUuidsByMessage = messages.map((): UUID[] => []);
+  const byEntryId = new Map<EntryId, WireContribution>();
+  const entryIdsByMessage = messages.map((): EntryId[] => []);
   for (const [messageIndex, list] of Object.entries(contributions)) {
     for (const contribution of list) {
-      const uuid =
-        `00000000-0000-4000-8000-${String(byUuid.size).padStart(12, "0")}` as UUID;
-      byUuid.set(uuid, contribution);
-      entryUuidsByMessage[Number(messageIndex)]!.push(uuid);
+      const entryId = testEntryId(
+        `00000000-0000-4000-8000-${String(byEntryId.size).padStart(12, "0")}`,
+      );
+      byEntryId.set(entryId, contribution);
+      entryIdsByMessage[Number(messageIndex)]!.push(entryId);
     }
   }
-  return { messages, contributions: byUuid, entryUuidsByMessage };
+  return { messages, contributions: byEntryId, entryIdsByMessage };
 }
 
 const externalState = (...texts: string[]): WireContribution => ({

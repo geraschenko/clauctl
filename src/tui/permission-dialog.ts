@@ -10,7 +10,11 @@ import type {
   PermissionResult,
   PermissionUpdate,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { PermissionRequest } from "../core/protocol/index.ts";
+import {
+  PLAIN_DENY_MESSAGE,
+  type PermissionRequest,
+  REJECTION_PREFIX,
+} from "../core/protocol/index.ts";
 import type { PermissionViewContext } from "./permission-views.ts";
 import {
   type ExitPlanModeInput,
@@ -38,15 +42,6 @@ export interface PermissionDialog {
   /** ExitPlanMode only: the file ctrl+g opens in the external editor. */
   planFilePath?: string;
 }
-
-/** claude's opening for every user rejection; the SDK sends deny messages
- *  raw, so we prepend it ourselves. Pinned against claude's own wording by
- *  tests/sdk/api-context.test.ts (rerun it on SDK upgrades). */
-const REJECTION_PREFIX =
-  "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). ";
-
-/** claude's own plain-deny text, sent verbatim. */
-export const PLAIN_DENY_MESSAGE = `${REJECTION_PREFIX}STOP what you are doing and wait for the user to tell you how to proceed.`;
 
 const ALLOW: PermissionResult = { behavior: "allow" };
 export const PLAIN_DENY: PermissionResult = {

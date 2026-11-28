@@ -1,8 +1,8 @@
-import type { UUID } from "node:crypto";
+import { sessionIdKeys, type SessionId } from "../../ids.ts";
 import {
   type AgentEvent,
   eventNodes,
-  eventUuid,
+  eventNodeId,
   type AgentState,
   type TrackerAnomaly,
 } from "../../protocol/index.ts";
@@ -22,13 +22,13 @@ import { observeOn } from "./observe-on.ts";
 export function observedSessions(
   state: AgentState,
   event: AgentEvent,
-): readonly UUID[] {
+): readonly SessionId[] {
   switch (event.kind) {
     case "querySessionChanged":
     case "sessionFileChanged":
       return [event.sessionId];
     case "shutdown":
-      return Object.keys(state.sessions) as UUID[];
+      return sessionIdKeys(state.sessions);
     case "userMessageQueued":
     case "userMessageDequeued":
     case "compactSent":
@@ -54,7 +54,8 @@ export function observedSessions(
 /** The one merge call site for events: every node of `eventNodes(event)`
  *  observed on `eventStream(event)` in every `observedSessions` session,
  *  a first observation classified for the other stream per
- *  `twinOnOther`. Anomalies (`merge-error`, no observation): no
+ *  `twinOnOther`; each node the merge took is published in that
+ *  session's `observedNodes`. Anomalies (`merge-error`, no observation): no
  *  session for the stream; a session id in `observedSessions` without a
  *  `SessionState`; an `sdkMessage` whose `session_id` is not
  *  `querySessionId`. */
@@ -67,7 +68,7 @@ export function observeEvent(state: AgentState, event: AgentEvent): AgentState {
     withAnomalies(state, [
       {
         kind: "merge-error",
-        detail: `${className} ${eventUuid(event)} on ${stream}: ${detail}`,
+        detail: `${className} ${eventNodeId(event)} on ${stream}: ${detail}`,
       },
     ]);
   if (
@@ -86,7 +87,7 @@ export function observeEvent(state: AgentState, event: AgentEvent): AgentState {
     if (session === undefined) {
       anomalies.push({
         kind: "merge-error",
-        detail: `${className} ${eventUuid(event)} on ${stream}: session ${sessionId} has no state`,
+        detail: `${className} ${eventNodeId(event)} on ${stream}: session ${sessionId} has no state`,
       });
       continue;
     }
@@ -105,7 +106,12 @@ export function observeEvent(state: AgentState, event: AgentEvent): AgentState {
         className,
         twinExpectation,
       );
-      session = observation.session;
+      session = observation.mergeRejected
+        ? observation.session
+        : {
+            ...observation.session,
+            observedNodes: [...observation.session.observedNodes, node],
+          };
       anomalies.push(...observation.anomalies);
     }
     nextState = withSession(nextState, sessionId, session);

@@ -8,6 +8,7 @@ import {
   HOOK_OUTPUT_KINDS,
   type HookOutputKind,
 } from "../../core/session/hook-output.ts";
+import { NOTICE_NAMES, type NoticeElement } from "../element/index.ts";
 import {
   EXPANSION_LEVELS,
   type ExpansionLevel,
@@ -16,7 +17,7 @@ import type { KindPattern, PlainElementKind, PolicySource } from "./policy.ts";
 import { PRESETS } from "./presets.ts";
 
 /** The kind a `--show` kind string names, for every kind outside the
- *  `tool:`, `attachment:` and `hook:` families. */
+ *  `tool:`, `attachment:`, `notice:` and `hook:` families. */
 const KIND_BY_SHOW_STRING: ReadonlyMap<string, PlainElementKind> = new Map<
   string,
   PlainElementKind
@@ -47,6 +48,8 @@ const SHOW_KIND_STRINGS: readonly string[] = [
   "tool:*",
   "attachment:<type>",
   "attachment:*",
+  "notice:<name>",
+  "notice:*",
   "hook:<Event|*>:<output|*>",
 ];
 
@@ -54,7 +57,7 @@ const SHOW_KIND_STRINGS: readonly string[] = [
  *  flag help adds what its output does with the levels. Lists are
  *  formatted in a fixed locale (en-GB), not the user's, so the help text is
  *  the same everywhere. */
-export const POLICY_SYNTAX_HELP = `Presentation level: <kind>=<level>, or a preset (${[...PRESETS.keys()].join(", ")}); repeatable, later wins. Kinds: ${SHOW_KIND_STRINGS.join(", ")}. Hook outputs: ${HOOK_OUTPUT_KINDS.join(", ")}. ${new Intl.ListFormat("en-GB").format(CALL_HOOK_EVENTS)} output belongs to its call: hidden when the call is hidden. Levels: ${EXPANSION_LEVELS.join(", ")}`;
+export const POLICY_SYNTAX_HELP = `Presentation level: <kind>=<level>, or a preset (${[...PRESETS.keys()].join(", ")}); repeatable, later wins. Kinds: ${SHOW_KIND_STRINGS.join(", ")}. Notices: ${NOTICE_NAMES.join(", ")}. Hook outputs: ${HOOK_OUTPUT_KINDS.join(", ")}. ${new Intl.ListFormat("en-GB").format(CALL_HOOK_EVENTS)} output belongs to its call: hidden when the call is hidden. Levels: ${EXPANSION_LEVELS.join(", ")}`;
 
 function parsePattern(text: string): KindPattern {
   if (text === "*") {
@@ -67,6 +70,9 @@ function parsePattern(text: string): KindPattern {
   if (text.startsWith("hook:")) {
     return hookPattern(text);
   }
+  if (text.startsWith("notice:")) {
+    return noticePattern(text);
+  }
   const colon = text.indexOf(":");
   const family = text.slice(0, colon);
   const name = text.slice(colon + 1);
@@ -75,14 +81,36 @@ function parsePattern(text: string): KindPattern {
     name !== "" &&
     (family === "tool" || family === "attachment")
   ) {
+    // Tool names and attachment types are open sets (MCP tools, a newer
+    // CLI's attachments): any name is a rule.
     const patternName = name === "*" ? undefined : name;
-    return family === "tool"
-      ? { match: "tool", name: patternName }
-      : { match: "attachment", type: patternName };
+    switch (family) {
+      case "tool":
+        return { match: "tool", name: patternName };
+      case "attachment":
+        return { match: "attachment", type: patternName };
+    }
   }
   throw new UsageError(
     `--show: unknown kind "${text}" (expected one of ${SHOW_KIND_STRINGS.join(", ")})`,
   );
+}
+
+/** `notice:<name|*>`; a UsageError naming the notices otherwise (clauctl
+ *  defines them all, so an unknown name is a typo). */
+function noticePattern(text: string): KindPattern {
+  const name = text.slice("notice:".length);
+  if (name === "*") {
+    return { match: "notice", notice: undefined };
+  }
+  const isNoticeName = (value: string): value is NoticeElement["notice"] =>
+    (NOTICE_NAMES as readonly string[]).includes(value);
+  if (!isNoticeName(name)) {
+    throw new UsageError(
+      `--show: unknown notice "${name}" (expected one of ${NOTICE_NAMES.join(", ")}, or *)`,
+    );
+  }
+  return { match: "notice", notice: name };
 }
 
 /** `hook:<Event|*>:<output|*>`; a UsageError naming the accepted values

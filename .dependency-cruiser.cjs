@@ -7,7 +7,12 @@
  * may always import its own ancestors' unlisted contents. Paths
  * that are not keys are unconstrained (the generated/
  * directories, the loose core/*.ts, test-support). Tests obey the DAG like any
- * other module; integration tests live where their imports are allowed.
+ * other module; integration tests live where their imports are allowed. Test
+ * helpers shared between directories have two homes (rule test-only-code):
+ * src/test-support, which imports nothing from src so that no folder cycle
+ * runs through it, and a `*-fixtures.ts` module beside the types it builds.
+ * A directory's tests/ is private to that directory's tests (the
+ * tests-directory rules).
  */
 const DEPENDENCY_DAG = {
   "main.ts": ["app.ts", "core"],
@@ -18,20 +23,21 @@ const DEPENDENCY_DAG = {
   view: ["core"],
   "core/api-messages": [
     "core/session",
-    "core/uuid.ts",
+    "core/ids.ts",
     "core/generated/util.ts",
   ],
   core: [],
   "core/protocol": [
     "core/session",
     "core/tree",
-    "core/uuid.ts",
+    "core/ids.ts",
     "core/stream-merge.ts",
   ],
   "core/agent-state": [
     "core/protocol",
     "core/session",
     "core/tree",
+    "core/ids.ts",
     "core/stream-merge.ts",
     "core/to-non-nullable-usage.ts",
   ],
@@ -42,22 +48,30 @@ const DEPENDENCY_DAG = {
     "core/session",
     "core/tree",
     "core/stream-merge.ts",
-    "core/uuid.ts",
+    "core/ids.ts",
     "core/options.ts",
     "core/registry.ts",
   ],
-  "core/session": [],
+  "core/resolution-buffer": [
+    "core/protocol",
+    "core/agent-state",
+    "core/session",
+    "core/tree",
+    "core/ids.ts",
+    "core/stream-merge.ts",
+  ],
+  "core/session": ["core/ids.ts"],
   "core/tree": [
     "core/session",
-    "core/uuid.ts",
+    "core/ids.ts",
     "core/to-non-nullable-usage.ts",
   ],
-  "core/uuid.ts": [],
+  "core/ids.ts": [],
   "core/stream-merge.ts": [],
   "core/to-non-nullable-usage.ts": [],
   "core/options.ts": [],
-  "core/registry.ts": ["core/options.ts"],
-  "loader-oracle": ["core/session", "core/tree"],
+  "core/registry.ts": ["core/options.ts", "core/ids.ts"],
+  "loader-oracle": ["core/session", "core/tree", "core/ids.ts"],
 };
 
 const dagNodePath = (node) =>
@@ -155,13 +169,44 @@ module.exports = {
       name: "test-only-code",
       severity: "error",
       comment:
-        "test-support and *-fixtures.ts modules serve tests only; production " +
+        "test-support and *-fixtures.ts modules serve tests (*.test.ts and tests/ directories) only; production " +
         "modules may not import them.",
       from: {
         path: "^src/",
-        pathNot: ["[.]test[.]ts$", "^src/test-support/", "-fixtures[.]ts$"],
+        pathNot: ["[.]test[.]ts$", "/tests/", "^src/test-support/", "-fixtures[.]ts$"],
       },
       to: { path: ["^src/test-support/", "-fixtures[.]ts$"] },
+    },
+    // A tests/ directory holds one directory's tests and their private
+    // helpers. Its importers are its own files and the *.test.ts files of
+    // its parent directory, one rule per kind of importer (a `$1` in `to`
+    // is the group `from.path` captured).
+    {
+      name: "tests-directory-not-from-production",
+      severity: "error",
+      comment:
+        "Only tests import a tests/ directory. Helpers that several directories' tests want " +
+        "live in src/test-support or a *-fixtures.ts module.",
+      from: { pathNot: ["[.]test[.]ts$", "/tests/"] },
+      to: { path: "/tests/" },
+    },
+    {
+      name: "tests-directory-not-from-other-directories",
+      severity: "error",
+      comment:
+        "A *.test.ts file imports only the tests/ directory beside it. Helpers that several " +
+        "directories' tests want live in src/test-support.",
+      from: { path: "^(.+)/[^/]+[.]test[.]ts$", pathNot: "/tests/" },
+      to: { path: "/tests/", pathNot: "^$1/tests/" },
+    },
+    {
+      name: "tests-directory-not-from-other-tests-directories",
+      severity: "error",
+      comment:
+        "A file in a tests/ directory imports no other tests/ directory. Helpers that several " +
+        "directories' tests want live in src/test-support.",
+      from: { path: "^(.+/tests)/" },
+      to: { path: "/tests/", pathNot: "^$1/" },
     },
     {
       name: "no-orphans",

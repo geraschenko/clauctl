@@ -2,6 +2,7 @@
  *  (docs/specs/presentation-policy/stage-3-policy.md, Presets). */
 
 import type { HookOutputKind } from "../../core/session/hook-output.ts";
+import type { NoticeElement } from "../element/index.ts";
 import type { ExpansionLevel } from "../element-view/index.ts";
 import type {
   PlainElementKind,
@@ -53,6 +54,13 @@ function tool(name: string, level: ExpansionLevel): PolicyRule {
   return { pattern: { match: "tool", name }, level };
 }
 
+function notice(
+  name: NoticeElement["notice"] | undefined,
+  level: ExpansionLevel,
+): PolicyRule {
+  return { pattern: { match: "notice", notice: name }, level };
+}
+
 function anyEventHook(
   output: HookOutputKind,
   level: ExpansionLevel,
@@ -73,6 +81,10 @@ export const DEFAULT_SOURCE: PolicySource = [
   plain({ kind: "thinkingRedacted" }, "coalesced"),
   plain({ kind: "interrupt" }, "one-line"),
   plain({ kind: "control" }, "one-line"),
+  // What the agent reports beside its entries shows in full: notices are
+  // rare, and one that says much (a refusal, an anomaly) is the one to
+  // read.
+  notice(undefined, "expanded"),
   // Entries clauctl has no view for (turn_duration, …) show nothing.
   plain({ kind: "other" }, "hidden"),
   { pattern: { match: "attachment", type: undefined }, level: "hidden" },
@@ -92,7 +104,6 @@ export const CONVERSATION_SOURCE: PolicySource = [
   plain({ kind: "assistantText" }, "expanded"),
   plain({ kind: "compactSummary" }, "collapsed"),
   plain({ kind: "compactBoundary" }, "collapsed"),
-  plain({ kind: "thinkingRedacted" }, "coalesced"),
   plain({ kind: "interrupt" }, "one-line"),
   plain({ kind: "control" }, "one-line"),
   tool("AskUserQuestion", "collapsed"),

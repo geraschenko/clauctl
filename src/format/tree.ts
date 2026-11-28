@@ -6,7 +6,7 @@
 import { buildTree } from "../core/tree/build-tree.ts";
 import { toContextTree } from "../core/tree/context-tree.ts";
 import { toDisplayTree } from "../core/tree/display-tree.ts";
-import { entriesByUuid } from "../core/session/file.ts";
+import { entriesById } from "../core/session/file.ts";
 import {
   type ToolCall,
   trackToolCalls,
@@ -45,7 +45,7 @@ export function formatSnapshotDocument(
   snapshot: SnapshotDocument,
   options: TreeFormatOptions,
 ): string {
-  const byUuid = entriesByUuid(snapshot.entries);
+  const byEntryId = entriesById(snapshot.entries);
   const fullTree = buildTree(snapshot.entries, () => {});
   let parentMap: ParentMap;
   let currentLeafId: TreeNodeStr | null;
@@ -56,8 +56,8 @@ export function formatSnapshotDocument(
   } else {
     const displayTree = toDisplayTree(
       fullTree,
-      toContextTree(fullTree, byUuid),
-      byUuid,
+      toContextTree(fullTree, byEntryId),
+      byEntryId,
     );
     parentMap = displayTree.parentMap;
     const leafNode =
@@ -70,13 +70,13 @@ export function formatSnapshotDocument(
   for (const entry of snapshot.entries) {
     trackToolCalls(entry, toolCalls);
   }
-  const lines = treeLines(parentMap, byUuid, currentLeafId, toolCalls, {
+  const lines = treeLines(parentMap, byEntryId, currentLeafId, toolCalls, {
     levelOf: (kind) => policyLevel(options.presentationPolicy, kind),
     style: PLAIN_STYLE,
     width: options.width,
     omitUuids: options.omitUuids,
     sizes: options.sizes,
   }).map((line) => dagLineText(line, options.width));
-  lines.push(`[cursor: ${snapshot.leaf?.uuid ?? "null"}]`);
+  lines.push(`[cursor: ${snapshot.leaf?.entryId ?? "null"}]`);
   return `${lines.join("\n")}\n`;
 }

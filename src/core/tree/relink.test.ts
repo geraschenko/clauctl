@@ -4,14 +4,14 @@
  * p14) cite docs/derisk/compact-boundary-injection/FINDINGS.md.
  */
 
+import { newEntryId, newSessionId, type EntryId } from "../ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID, type UUID } from "node:crypto";
 import { test } from "node:test";
 import {
   bareBoundaryEntry,
   boundaryEntry,
   userEntry,
-} from "./session-entry-fixtures.ts";
+} from "./chained-entry-fixtures.ts";
 import {
   compactBoundaryOf,
   effectiveParent,
@@ -19,16 +19,20 @@ import {
   parentOfPreserved,
 } from "./relink.ts";
 
-const uuid = (): UUID => randomUUID();
+const entryId = (): EntryId => newEntryId();
 
 test("compactBoundaryOf parses preservedMessages and throws on a non-boundary", () => {
-  const sid = uuid();
-  const u1 = userEntry(null, sid);
-  const anchor = uuid();
-  const boundary = boundaryEntry({ sessionId: sid, uuids: [u1.uuid], anchor });
+  const sessionId = newSessionId();
+  const u1 = userEntry(null, sessionId);
+  const anchor = entryId();
+  const boundary = boundaryEntry({
+    sessionId,
+    uuids: [u1.uuid],
+    anchor,
+  });
   const parsed = compactBoundaryOf([u1, boundary][1]!);
   assert.deepEqual(parsed, {
-    uuid: boundary.uuid,
+    entryId: boundary.uuid,
     preservedMessages: { anchorUuid: anchor, uuids: [u1.uuid] },
   });
   assert.throws(
@@ -38,36 +42,36 @@ test("compactBoundaryOf parses preservedMessages and throws on a non-boundary", 
 });
 
 test("compactBoundaryOf: absent preservedMessages normalizes to a wipe", () => {
-  const sid = uuid();
-  const bare = bareBoundaryEntry(sid);
+  const sessionId = newSessionId();
+  const bare = bareBoundaryEntry(sessionId);
   assert.deepEqual(compactBoundaryOf([bare][0]!), {
-    uuid: bare.uuid,
+    entryId: bare.uuid,
     preservedMessages: { anchorUuid: bare.uuid, uuids: [] },
   });
   // Legacy segment-only metadata normalizes the same way.
   const segmentOnly = {
-    ...bareBoundaryEntry(sid),
-    compactMetadata: { preservedSegment: { startUuid: uuid() } },
+    ...bareBoundaryEntry(sessionId),
+    compactMetadata: { preservedSegment: { startUuid: entryId() } },
   };
   assert.deepEqual(compactBoundaryOf([segmentOnly][0]!), {
-    uuid: segmentOnly.uuid,
+    entryId: segmentOnly.uuid,
     preservedMessages: { anchorUuid: segmentOnly.uuid, uuids: [] },
   });
 });
 
 test("compactBoundaryOf: present-but-malformed preservedMessages throws", () => {
-  const sid = uuid();
+  const sessionId = newSessionId();
   const noUuidsArray = {
-    ...bareBoundaryEntry(sid),
-    compactMetadata: { preservedMessages: { anchorUuid: uuid() } },
+    ...bareBoundaryEntry(sessionId),
+    compactMetadata: { preservedMessages: { anchorUuid: entryId() } },
   };
   assert.throws(
     () => compactBoundaryOf([noUuidsArray][0]!),
     /malformed preservedMessages/,
   );
   const noAnchor = {
-    ...bareBoundaryEntry(sid),
-    compactMetadata: { preservedMessages: { uuids: [uuid()] } },
+    ...bareBoundaryEntry(sessionId),
+    compactMetadata: { preservedMessages: { uuids: [entryId()] } },
   };
   assert.throws(
     () => compactBoundaryOf([noAnchor][0]!),
@@ -76,18 +80,18 @@ test("compactBoundaryOf: present-but-malformed preservedMessages throws", () => 
 });
 
 test("invalidRelinkReason: missing uuid, duplicate (fail-closed divergence, p14; see file comment), valid otherwise", () => {
-  const sid = uuid();
-  const u1 = userEntry(null, sid);
+  const sessionId = newSessionId();
+  const u1 = userEntry(null, sessionId);
   const fileUuids = new Set([u1.uuid]);
   const valid = compactBoundaryOf(
-    [boundaryEntry({ sessionId: sid, uuids: [u1.uuid], anchor: "own" })][0]!,
+    [boundaryEntry({ sessionId, uuids: [u1.uuid], anchor: "own" })][0]!,
   );
   assert.equal(invalidRelinkReason(fileUuids, valid), undefined);
   const missing = compactBoundaryOf(
     [
       boundaryEntry({
-        sessionId: sid,
-        uuids: [u1.uuid, uuid()],
+        sessionId,
+        uuids: [u1.uuid, entryId()],
         anchor: "own",
       }),
     ][0]!,
@@ -99,7 +103,7 @@ test("invalidRelinkReason: missing uuid, duplicate (fail-closed divergence, p14;
   const duplicated = compactBoundaryOf(
     [
       boundaryEntry({
-        sessionId: sid,
+        sessionId,
         uuids: [u1.uuid, u1.uuid],
         anchor: "own",
       }),
@@ -112,7 +116,7 @@ test("invalidRelinkReason: missing uuid, duplicate (fail-closed divergence, p14;
   const anchorInList = compactBoundaryOf(
     [
       boundaryEntry({
-        sessionId: sid,
+        sessionId,
         uuids: [u1.uuid],
         anchor: u1.uuid,
       }),
@@ -131,64 +135,78 @@ test("invalidRelinkReason: missing uuid, duplicate (fail-closed divergence, p14;
 });
 
 test("effectiveParent: the anchor-child rule, uuids[0] exempt", () => {
-  const sid = uuid();
-  const u1 = userEntry(null, sid);
-  const u2 = userEntry(u1.uuid, sid);
-  const anchor = uuid();
+  const sessionId = newSessionId();
+  const u1 = userEntry(null, sessionId);
+  const u2 = userEntry(u1.uuid, sessionId);
+  const anchor = entryId();
   const boundary = compactBoundaryOf(
-    [boundaryEntry({ sessionId: sid, uuids: [u1.uuid, u2.uuid], anchor })][0]!,
+    [
+      boundaryEntry({
+        sessionId,
+        uuids: [u1.uuid, u2.uuid],
+        anchor,
+      }),
+    ][0]!,
   );
-  const anchorChild = userEntry(anchor, sid);
+  const anchorChild = userEntry(anchor, sessionId);
   assert.deepEqual(effectiveParent(boundary, anchorChild), {
-    uuid: u2.uuid,
-    viaBoundary: boundary.uuid,
+    entryId: u2.uuid,
+    viaBoundary: boundary.entryId,
   });
   // No relink in effect: the raw parent, always.
-  assert.deepEqual(effectiveParent(undefined, anchorChild), { uuid: anchor });
+  assert.deepEqual(effectiveParent(undefined, anchorChild), {
+    entryId: anchor,
+  });
   // uuids[0] keeps its raw parent even when it points at the anchor.
   assert.deepEqual(effectiveParent(boundary, { ...u1, parentUuid: anchor }), {
-    uuid: anchor,
+    entryId: anchor,
   });
   // A raw parent among the preserved uuids is its relinked occurrence.
   assert.deepEqual(effectiveParent(boundary, u2), {
-    uuid: u1.uuid,
-    viaBoundary: boundary.uuid,
+    entryId: u1.uuid,
+    viaBoundary: boundary.entryId,
   });
 });
 
 test("effectiveParent: a compact_boundary entry hangs off its logicalParentUuid", () => {
-  const sid = uuid();
-  const tip = uuid();
+  const sessionId = newSessionId();
+  const tip = entryId();
   const entry = boundaryEntry({
-    sessionId: sid,
+    sessionId,
     uuids: [],
     anchor: "own",
     logicalParentUuid: tip,
   });
-  assert.deepEqual(effectiveParent(undefined, entry), { uuid: tip });
+  assert.deepEqual(effectiveParent(undefined, entry), { entryId: tip });
   // A raw parent, when present, wins over the logical anchor.
-  const rawParent = uuid();
+  const rawParent = entryId();
   assert.deepEqual(
     effectiveParent(undefined, { ...entry, parentUuid: rawParent }),
-    { uuid: rawParent },
+    { entryId: rawParent },
   );
   // Non-boundary entries never use logicalParentUuid.
-  const user = { ...userEntry(null, sid), logicalParentUuid: tip };
+  const user = { ...userEntry(null, sessionId), logicalParentUuid: tip };
   assert.equal(effectiveParent(undefined, user), undefined);
 });
 
 test("parentOfPreserved: the chain-rewrite rule", () => {
-  const sid = uuid();
-  const u1 = userEntry(null, sid);
-  const u2 = userEntry(u1.uuid, sid);
-  const anchor = uuid();
+  const sessionId = newSessionId();
+  const u1 = userEntry(null, sessionId);
+  const u2 = userEntry(u1.uuid, sessionId);
+  const anchor = entryId();
   const boundary = compactBoundaryOf(
-    [boundaryEntry({ sessionId: sid, uuids: [u1.uuid, u2.uuid], anchor })][0]!,
+    [
+      boundaryEntry({
+        sessionId,
+        uuids: [u1.uuid, u2.uuid],
+        anchor,
+      }),
+    ][0]!,
   );
-  assert.deepEqual(parentOfPreserved(boundary, 0), { uuid: anchor });
+  assert.deepEqual(parentOfPreserved(boundary, 0), { entryId: anchor });
   assert.deepEqual(parentOfPreserved(boundary, 1), {
-    uuid: u1.uuid,
-    viaBoundary: boundary.uuid,
+    entryId: u1.uuid,
+    viaBoundary: boundary.entryId,
   });
   assert.throws(() => parentOfPreserved(boundary, 2), /no preserved uuid/);
 });

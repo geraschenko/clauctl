@@ -1,6 +1,6 @@
 /** tool_use id → the call (tool name and input), folded over a session's
  *  entries so tool_result entries can render through their call after
- *  filtering hides it. Each owner (session model, entry sink, `format tree`)
+ *  filtering hides it. Each owner (session trees, entry sink, `format tree`)
  *  keeps its map incrementally as entries are ingested. */
 
 import { isRecord } from "../generated/util.ts";

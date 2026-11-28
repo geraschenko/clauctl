@@ -12,8 +12,13 @@
 // runs before the bucket's remaining runs. Evidence:
 // docs/derisk/queued-batches/. LIVE: one haiku session, ~11 calls.
 
+import {
+  newEntryId,
+  asSessionId,
+  type EntryId,
+  type SessionId,
+} from "../../src/core/ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID, type UUID } from "node:crypto";
 import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,6 +30,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import type { ImageBlockParam } from "@anthropic-ai/sdk/resources";
 import {
+  queuedCommandSourceEntryId,
   readSessionEntries,
   type SessionEntry,
   sessionFilePath,
@@ -46,12 +52,12 @@ type Placement = Pick<SDKUserMessage, "priority" | "shouldQuery">;
 
 function userMessage(
   content: SDKUserMessage["message"]["content"],
-  uuid: UUID,
+  entryId: EntryId,
   placement: Placement = {},
 ): SDKUserMessage {
   return {
     type: "user",
-    uuid,
+    uuid: entryId,
     message: { role: "user", content },
     parent_tool_use_id: null,
     ...placement,
@@ -80,28 +86,28 @@ function hasToolUse(message: SDKMessage): boolean {
 
 function isLifecycleCompleted(
   message: SDKMessage | CommandLifecycleMessage,
-  uuid: UUID,
+  entryId: EntryId,
 ): boolean {
   return (
     isCommandLifecycle(message) &&
-    message.command_uuid === uuid &&
+    message.command_uuid === entryId &&
     message.state === "completed"
   );
 }
 
 interface Stamped {
-  sleepTurn: UUID;
-  steer: [UUID, UUID, UUID];
-  textTurn: UUID;
+  sleepTurn: EntryId;
+  steer: [EntryId, EntryId, EntryId];
+  textTurn: EntryId;
   /** Default priority, queued during a text-only turn. */
-  defaultRun: [UUID, UUID, UUID];
+  defaultRun: [EntryId, EntryId, EntryId];
   /** Idle appends back to back, then a turn. */
-  idleAppend: [UUID, UUID, UUID];
-  secondSleepTurn: UUID;
+  idleAppend: [EntryId, EntryId, EntryId];
+  secondSleepTurn: EntryId;
   /** `later`: querying (image + text), querying, append, querying. */
-  mixed: [UUID, UUID, UUID, UUID];
+  mixed: [EntryId, EntryId, EntryId, EntryId];
   /** Default priority, pushed during the turn of `mixed`'s first run. */
-  midDrain: UUID;
+  midDrain: EntryId;
 }
 
 interface Capture {
@@ -119,21 +125,21 @@ async function runSession(): Promise<Capture> {
   const configDir = makeConfigDir("queued-batches");
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
   const stamped: Stamped = {
-    sleepTurn: randomUUID(),
-    steer: [randomUUID(), randomUUID(), randomUUID()],
-    textTurn: randomUUID(),
-    defaultRun: [randomUUID(), randomUUID(), randomUUID()],
-    idleAppend: [randomUUID(), randomUUID(), randomUUID()],
-    secondSleepTurn: randomUUID(),
-    mixed: [randomUUID(), randomUUID(), randomUUID(), randomUUID()],
-    midDrain: randomUUID(),
+    sleepTurn: newEntryId(),
+    steer: [newEntryId(), newEntryId(), newEntryId()],
+    textTurn: newEntryId(),
+    defaultRun: [newEntryId(), newEntryId(), newEntryId()],
+    idleAppend: [newEntryId(), newEntryId(), newEntryId()],
+    secondSleepTurn: newEntryId(),
+    mixed: [newEntryId(), newEntryId(), newEntryId(), newEntryId()],
+    midDrain: newEntryId(),
   };
-  const awaitingCompletion = new Set<UUID>([
+  const awaitingCompletion = new Set<EntryId>([
     stamped.midDrain,
     stamped.mixed[3],
   ]);
   const channel = inputChannel();
-  const q = query({
+  const liveQuery = query({
     prompt: channel.input,
     options: {
       env: baseEnv(configDir),
@@ -226,9 +232,9 @@ async function runSession(): Promise<Capture> {
       // Whichever of the two completes last ends the session, so a CLI that
       // stops re-ranking still produces a file to assert on.
       trigger: (message) => {
-        for (const uuid of awaitingCompletion) {
-          if (isLifecycleCompleted(message, uuid))
-            awaitingCompletion.delete(uuid);
+        for (const entryId of awaitingCompletion) {
+          if (isLifecycleCompleted(message, entryId))
+            awaitingCompletion.delete(entryId);
         }
         return awaitingCompletion.size === 0;
       },
@@ -236,18 +242,18 @@ async function runSession(): Promise<Capture> {
     },
   ];
   const events: SDKMessage[] = [];
-  let sessionId: UUID | undefined;
+  let sessionId: SessionId | undefined;
   channel.push(userMessage(SLEEP_TURN, stamped.sleepTurn));
   try {
-    for await (const message of q) {
+    for await (const message of liveQuery) {
       events.push(message);
       if (message.type === "system" && message.subtype === "init") {
-        sessionId = message.session_id as UUID;
+        sessionId = asSessionId(message.session_id);
       }
       if (steps[0]?.trigger(message)) steps.shift()?.run();
     }
   } finally {
-    q.close();
+    liveQuery.close();
   }
   assert.ok(sessionId, "no system/init");
   const filePath = sessionFilePath(configDir, cwd, sessionId);
@@ -265,48 +271,45 @@ async function runSession(): Promise<Capture> {
 const capture = runSession();
 
 /** Each result frame's consumed prompt uuids, in stream order. */
-function resultUuidLists(events: SDKMessage[]): (string[] | undefined)[] {
+function resultEntryIdLists(events: SDKMessage[]): (string[] | undefined)[] {
   return events.flatMap((message) =>
     message.type === "result" ? [message.user_message_uuids] : [],
   );
 }
 
-function userEntryContent(entries: SessionEntry[], uuid: UUID): unknown {
+function userEntryContent(entries: SessionEntry[], entryId: EntryId): unknown {
   const entry = entries.find(
-    (candidate) => candidate.uuid === uuid && candidate.type === "user",
+    (candidate) => candidate.uuid === entryId && candidate.type === "user",
   );
   return (entry?.message as { content?: unknown } | undefined)?.content;
 }
 
 function userEntryText(
   entries: SessionEntry[],
-  uuid: UUID,
+  entryId: EntryId,
 ): string | undefined {
-  const content = userEntryContent(entries, uuid);
+  const content = userEntryContent(entries, entryId);
   return typeof content === "string" ? content : undefined;
 }
 
-function userEntryIndex(entries: SessionEntry[], uuid: UUID): number {
+function userEntryIndex(entries: SessionEntry[], entryId: EntryId): number {
   return entries.findIndex(
-    (candidate) => candidate.uuid === uuid && candidate.type === "user",
+    (candidate) => candidate.uuid === entryId && candidate.type === "user",
   );
 }
 
-function queuedCommandSources(entries: SessionEntry[]): UUID[] {
+function queuedCommandSources(entries: SessionEntry[]): EntryId[] {
   return entries.flatMap((entry) => {
-    const attachment = entry.attachment as
-      { type?: string; source_uuid?: UUID } | undefined;
-    return attachment?.type === "queued_command" && attachment.source_uuid
-      ? [attachment.source_uuid]
-      : [];
+    const sourceEntryId = queuedCommandSourceEntryId(entry);
+    return sourceEntryId === undefined ? [] : [sourceEntryId];
   });
 }
 
 test("steers are never merged: one queued_command attachment per member, no user entry", async () => {
   const { entries, stamped } = await capture;
   assert.deepEqual(queuedCommandSources(entries), stamped.steer);
-  for (const uuid of stamped.steer) {
-    assert.equal(userEntryText(entries, uuid), undefined);
+  for (const entryId of stamped.steer) {
+    assert.equal(userEntryText(entries, entryId), undefined);
   }
 });
 
@@ -345,11 +348,11 @@ test("an append splits a bucket into runs, and a block-form member makes the run
 test("each result's user_message_uuids lists the turn's prompt, then its merged run members or folded-in steers", async () => {
   const { events, stamped } = await capture;
   const [firstQuery, secondQuery, append, lastQuery] = stamped.mixed;
-  assert.deepEqual(resultUuidLists(events), [
+  assert.deepEqual(resultEntryIdLists(events), [
     [stamped.sleepTurn, ...stamped.steer],
     [stamped.textTurn],
     stamped.defaultRun,
-    ...stamped.idleAppend.map((uuid) => [uuid]),
+    ...stamped.idleAppend.map((entryId) => [entryId]),
     [stamped.secondSleepTurn],
     [firstQuery, secondQuery],
     [stamped.midDrain],

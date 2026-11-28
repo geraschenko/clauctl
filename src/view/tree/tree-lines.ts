@@ -11,6 +11,7 @@
  */
 
 import type { UUID } from "node:crypto";
+import { displayUuid, asEntryId, type EntryId } from "../../core/ids.ts";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { SessionEntry } from "../../core/session/file.ts";
 import {
@@ -23,7 +24,6 @@ import {
   type ParentMap,
   type TreeNodeStr,
 } from "../../core/tree/nodes.ts";
-import { displayUuid } from "../../core/uuid.ts";
 import {
   attachedHookOutputLevel,
   type ElementKind,
@@ -85,7 +85,7 @@ function rowMessage(
  *  row's nearest visible ancestor. */
 export function treeLines(
   parentMap: ParentMap,
-  byUuid: ReadonlyMap<UUID, SessionEntry>,
+  byEntryId: ReadonlyMap<EntryId, SessionEntry>,
   currentLeafId: TreeNodeStr | null,
   toolCalls: ReadonlyMap<string, ToolCall>,
   options: TreeLineOptions,
@@ -115,9 +115,9 @@ export function treeLines(
     }
     visibleAncestorOf.set(id, visibleAncestor);
     const ref = parseTreeNodeRef(id);
-    const entry = byUuid.get(ref.uuid)!;
+    const entry = byEntryId.get(ref.entryId)!;
     const thinkingSeconds = entryThinkingSeconds(entry, (uuid) => {
-      const parent = byUuid.get(uuid as UUID);
+      const parent = byEntryId.get(asEntryId(uuid as UUID));
       return parent === undefined ? undefined : timestampMs(parent.timestamp);
     });
     const callOf = (toolCallId: string): ToolCall | undefined =>
@@ -166,7 +166,7 @@ export function treeLines(
     }
     const labelPrefix = options.omitUuids
       ? ""
-      : `${ref.viaBoundary === undefined ? "" : "~"}${displayUuid(ref.uuid)} `;
+      : `${ref.viaBoundary === undefined ? "" : "~"}${displayUuid(ref.entryId)} `;
     rows.push({
       id,
       parentId: visibleAncestor,

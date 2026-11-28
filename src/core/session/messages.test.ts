@@ -1,10 +1,10 @@
+import { newEntryId, newSessionId, type EntryId } from "../ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID, type UUID } from "node:crypto";
 import { test } from "node:test";
 import type { SessionEntry } from "./file.ts";
 import { MessageProjector, type MessageRecord } from "./messages.ts";
 
-const uuid = (): UUID => randomUUID();
+const entryId = (): EntryId => newEntryId();
 
 function entry(fields: Record<string, unknown>): SessionEntry {
   return fields as SessionEntry;
@@ -12,9 +12,9 @@ function entry(fields: Record<string, unknown>): SessionEntry {
 
 function assistant(model: string): SessionEntry {
   return entry({
-    uuid: uuid(),
+    uuid: entryId(),
     type: "assistant",
-    sessionId: uuid(),
+    sessionId: newSessionId(),
     message: { role: "assistant", model, content: [], stop_reason: null },
   });
 }
@@ -26,9 +26,9 @@ function project(entries: SessionEntry[]): MessageRecord[] {
 
 test("user and assistant entries project to their SDK messages", () => {
   const user = entry({
-    uuid: uuid(),
+    uuid: entryId(),
     type: "user",
-    sessionId: uuid(),
+    sessionId: newSessionId(),
     message: { role: "user", content: "hi" },
     timestamp: "2026-07-29T00:00:00.000Z",
   });
@@ -71,10 +71,10 @@ test("permission-mode first sighting is silent, change emits a control", () => {
 });
 
 test("compact_boundary projects a compaction control with uuid and metadata", () => {
-  const boundaryUuid = uuid();
+  const boundaryEntryId = entryId();
   const records = project([
     entry({
-      uuid: boundaryUuid,
+      uuid: boundaryEntryId,
       type: "system",
       subtype: "compact_boundary",
       timestamp: "2026-07-29T00:00:00.000Z",
@@ -94,7 +94,7 @@ test("compact_boundary projects a compaction control with uuid and metadata", ()
         preTokens: 12345,
         postTokens: 1200,
       },
-      uuid: boundaryUuid,
+      uuid: boundaryEntryId,
       timestamp: "2026-07-29T00:00:00.000Z",
     },
   ]);
@@ -103,7 +103,7 @@ test("compact_boundary projects a compaction control with uuid and metadata", ()
 test("malformed compactMetadata still emits the boundary fact", () => {
   const records = project([
     entry({
-      uuid: uuid(),
+      uuid: entryId(),
       type: "system",
       subtype: "compact_boundary",
       compactMetadata: { trigger: 7, preTokens: "many", postTokens: "few" },
@@ -138,8 +138,13 @@ test("unprojected entry kinds return no records", () => {
     entry({ type: "attachment", attachment: {} }),
     entry({ type: "mode", mode: "default" }),
     entry({ type: "file-history-snapshot", snapshot: {} }),
-    entry({ uuid: uuid(), type: "user", isMeta: true, message: {} }),
-    entry({ uuid: uuid(), type: "assistant", isSidechain: true, message: {} }),
+    entry({ uuid: entryId(), type: "user", isMeta: true, message: {} }),
+    entry({
+      uuid: entryId(),
+      type: "assistant",
+      isSidechain: true,
+      message: {},
+    }),
     entry({ type: "user", message: { role: "user", content: "no uuid" } }),
   ];
   assert.deepEqual(project(silent), []);

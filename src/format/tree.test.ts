@@ -1,9 +1,10 @@
+import { testEntryId } from "../core/id-fixtures.ts";
+import type { EntryId } from "../core/ids.ts";
 import assert from "node:assert/strict";
-import type { UUID } from "node:crypto";
 import { test } from "node:test";
 import { buildTree } from "../core/tree/build-tree.ts";
 import { toContextTree } from "../core/tree/context-tree.ts";
-import { entriesByUuid, type SessionEntry } from "../core/session/file.ts";
+import { entriesById, type SessionEntry } from "../core/session/file.ts";
 import type { SnapshotDocument } from "./input.ts";
 import { formatSnapshotDocument } from "./tree.ts";
 import { treeLines } from "../view/tree/index.ts";
@@ -14,59 +15,16 @@ import {
 } from "../view/presentation-policy/index.ts";
 import type { ToolCall } from "../core/session/track-tool-calls.ts";
 import { PLAIN_STYLE } from "../view/style/index.ts";
+import {
+  assistantEntry,
+  nonHumanUserEntry,
+  userEntry,
+} from "../core/session/entry-fixtures.ts";
 
 /** Deterministic uuids whose first 8 chars are readable: uuid(1) renders as
  *  "00000001". */
-const uuid = (n: number): UUID =>
-  `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000` as UUID;
-
-/** A user entry with text that the CLI did not attribute to the human
- *  (command echo, isMeta expansion, task notification): origin-era writer,
- *  no `origin`. */
-function nonHumanUserEntry(
-  entryUuid: UUID,
-  text: string,
-  parentUuid: UUID | null = null,
-): SessionEntry {
-  return {
-    uuid: entryUuid,
-    parentUuid,
-    type: "user",
-    version: "2.1.258",
-    message: { role: "user", content: text },
-  };
-}
-
-/** A prompt the human typed, as an origin-era CLI records it. */
-function userEntry(
-  entryUuid: UUID,
-  text: string,
-  parentUuid: UUID | null = null,
-): SessionEntry {
-  return {
-    ...nonHumanUserEntry(entryUuid, text, parentUuid),
-    origin: { kind: "human" },
-  };
-}
-
-function assistantEntry(
-  entryUuid: UUID,
-  text: string,
-  parentUuid: UUID | null = null,
-): SessionEntry {
-  return {
-    uuid: entryUuid,
-    parentUuid,
-    type: "assistant",
-    message: {
-      usage: {},
-      role: "assistant",
-      id: `msg-${entryUuid}`,
-      content: [{ type: "text", text }],
-      stop_reason: "end_turn",
-    },
-  };
-}
+const entryId = (n: number): EntryId =>
+  testEntryId(`${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`);
 
 /** `--show` arguments: every element at one-line, and today's user-only
  *  view. */
@@ -110,12 +68,12 @@ function render(input: SnapshotDocument, options: RenderOptions = {}): string {
 test("a fork renders chronologically with the active chain in column 0", () => {
   const input: SnapshotDocument = {
     entries: [
-      userEntry(uuid(1), "Start"),
-      assistantEntry(uuid(2), "First branch", uuid(1)),
-      userEntry(uuid(3), "Second branch", uuid(1)),
-      assistantEntry(uuid(4), "active leaf", uuid(3)),
+      userEntry(entryId(1), "Start"),
+      assistantEntry(entryId(2), "First branch", entryId(1)),
+      userEntry(entryId(3), "Second branch", entryId(1)),
+      assistantEntry(entryId(4), "active leaf", entryId(3)),
     ],
-    leaf: { uuid: uuid(4) },
+    leaf: { entryId: entryId(4) },
   };
   assert.equal(
     render(input),
@@ -124,7 +82,7 @@ test("a fork renders chronologically with the active chain in column 0", () => {
       "│ ●  00000002 First branch\n" +
       "❯  00000003 Second branch\n" +
       "●  00000004 active leaf\n" +
-      `[cursor: ${uuid(4)}]\n`,
+      `[cursor: ${entryId(4)}]\n`,
   );
 });
 
@@ -134,12 +92,12 @@ test("a fork renders chronologically with the active chain in column 0", () => {
 test("a leaf with children keeps column 0 empty below it", () => {
   const input: SnapshotDocument = {
     entries: [
-      userEntry(uuid(1), "Start"),
-      assistantEntry(uuid(2), "First branch", uuid(1)),
-      userEntry(uuid(3), "Second branch", uuid(1)),
-      assistantEntry(uuid(4), "active leaf", uuid(3)),
+      userEntry(entryId(1), "Start"),
+      assistantEntry(entryId(2), "First branch", entryId(1)),
+      userEntry(entryId(3), "Second branch", entryId(1)),
+      assistantEntry(entryId(4), "active leaf", entryId(3)),
     ],
-    leaf: { uuid: uuid(1) },
+    leaf: { entryId: entryId(1) },
   };
   assert.equal(
     render(input),
@@ -151,7 +109,7 @@ test("a leaf with children keeps column 0 empty below it", () => {
       "  ● │  00000002 First branch\n" +
       "    ❯  00000003 Second branch\n" +
       "    ●  00000004 active leaf\n" +
-      `[cursor: ${uuid(1)}]\n`,
+      `[cursor: ${entryId(1)}]\n`,
   );
 });
 
@@ -160,14 +118,14 @@ test("a leaf with children keeps column 0 empty below it", () => {
 // filler line.
 test("multiple roots: the active root is column 0", () => {
   const entries = [
-    userEntry(uuid(1), "root one"),
-    userEntry(uuid(2), "root two"),
+    userEntry(entryId(1), "root one"),
+    userEntry(entryId(2), "root two"),
   ];
   assert.equal(
-    render({ entries, leaf: { uuid: uuid(2) } }),
+    render({ entries, leaf: { entryId: entryId(2) } }),
     "  ❯  00000001 root one\n" +
       "❯  00000002 root two\n" +
-      `[cursor: ${uuid(2)}]\n`,
+      `[cursor: ${entryId(2)}]\n`,
   );
   assert.equal(
     render({ entries, leaf: null }),
@@ -176,27 +134,31 @@ test("multiple roots: the active root is column 0", () => {
 });
 
 test("a boundary and its summary render off the active path", () => {
-  const boundaryUuid = uuid(3);
+  const boundaryEntryId = entryId(3);
   const input: SnapshotDocument = {
     entries: [
-      userEntry(uuid(1), "Set up the build"),
-      assistantEntry(uuid(2), "Build green", uuid(1)),
-      userEntry(uuid(4), "Fix the first failure", uuid(2)),
-      assistantEntry(uuid(5), "Fixed", uuid(4)),
+      userEntry(entryId(1), "Set up the build"),
+      assistantEntry(entryId(2), "Build green", entryId(1)),
+      userEntry(entryId(4), "Fix the first failure", entryId(2)),
+      assistantEntry(entryId(5), "Fixed", entryId(4)),
       {
-        uuid: boundaryUuid,
+        uuid: boundaryEntryId,
         parentUuid: null,
-        logicalParentUuid: uuid(2),
+        logicalParentUuid: entryId(2),
         type: "system",
         subtype: "compact_boundary",
         compactMetadata: { preTokens: 42_000 },
       },
       {
-        ...userEntry(uuid(6), "Earlier we set up the build", boundaryUuid),
+        ...userEntry(
+          entryId(6),
+          "Earlier we set up the build",
+          boundaryEntryId,
+        ),
         isCompactSummary: true,
       },
     ],
-    leaf: { uuid: uuid(5) },
+    leaf: { entryId: entryId(5) },
   };
   assert.equal(
     render(input),
@@ -207,7 +169,7 @@ test("a boundary and its summary render off the active path", () => {
       "● │  00000005 Fixed\n" +
       "  ═  00000003 context compacted (42k tokens)\n" +
       "  □  00000006 Earlier we set up the build\n" +
-      `[cursor: ${uuid(5)}]\n`,
+      `[cursor: ${entryId(5)}]\n`,
   );
 });
 
@@ -217,27 +179,27 @@ test("a boundary and its summary render off the active path", () => {
  *  the leaf on the relinked occurrence: the boundary reproduces raw 2's
  *  context, so it has no display row. */
 function hiddenBoundarySession(): SnapshotDocument {
-  const boundaryUuid = uuid(3);
+  const boundaryEntryId = entryId(3);
   return {
     entries: [
-      userEntry(uuid(1), "Start"),
-      assistantEntry(uuid(2), "Reply", uuid(1)),
+      userEntry(entryId(1), "Start"),
+      assistantEntry(entryId(2), "Reply", entryId(1)),
       {
-        uuid: boundaryUuid,
+        uuid: boundaryEntryId,
         parentUuid: null,
-        logicalParentUuid: uuid(2),
+        logicalParentUuid: entryId(2),
         type: "system",
         subtype: "compact_boundary",
         compactMetadata: {
           preTokens: 1000,
           preservedMessages: {
-            anchorUuid: boundaryUuid,
-            uuids: [uuid(1), uuid(2)],
+            anchorUuid: boundaryEntryId,
+            uuids: [entryId(1), entryId(2)],
           },
         },
       },
     ],
-    leaf: { uuid: uuid(2), viaBoundary: boundaryUuid },
+    leaf: { entryId: entryId(2), viaBoundary: boundaryEntryId },
   };
 }
 
@@ -246,7 +208,7 @@ function hiddenBoundarySession(): SnapshotDocument {
 test("a hidden boundary's relinked leaf ends the chain on its representative raw row", () => {
   assert.equal(
     render(hiddenBoundarySession()),
-    "❯  00000001 Start\n" + "●  00000002 Reply\n" + `[cursor: ${uuid(2)}]\n`,
+    "❯  00000001 Start\n" + "●  00000002 Reply\n" + `[cursor: ${entryId(2)}]\n`,
   );
 });
 
@@ -261,7 +223,7 @@ test("raw mode shows the boundary block with ~ on relinked rows", () => {
       "═  00000003 context compacted (1.0k tokens)\n" +
       "❯  ~00000001 Start\n" +
       "●  ~00000002 Reply\n" +
-      `[cursor: ${uuid(2)}]\n`,
+      `[cursor: ${entryId(2)}]\n`,
   );
 });
 
@@ -270,7 +232,7 @@ test("a hidden representative leaf row shows at one-line", () => {
   const output = render(hiddenBoundarySession(), { show: USER_ONLY });
   assert.equal(
     output,
-    "❯  00000001 Start\n" + "●  00000002 Reply\n" + `[cursor: ${uuid(2)}]\n`,
+    "❯  00000001 Start\n" + "●  00000002 Reply\n" + `[cursor: ${entryId(2)}]\n`,
   );
 });
 
@@ -280,21 +242,21 @@ test("a hidden representative leaf row shows at one-line", () => {
 // line keeps the true leaf uuid — chain end and cursor uuid legitimately
 // differ.
 test("a compacted session renders linear with the chain ending on the summary", () => {
-  const start = userEntry(uuid(1), "Start");
-  const reply = assistantEntry(uuid(2), "Reply", uuid(1));
+  const start = userEntry(entryId(1), "Start");
+  const reply = assistantEntry(entryId(2), "Reply", entryId(1));
   const boundary: SessionEntry = {
-    uuid: uuid(3),
+    uuid: entryId(3),
     parentUuid: null,
-    logicalParentUuid: uuid(2),
+    logicalParentUuid: entryId(2),
     type: "system",
     subtype: "compact_boundary",
     compactMetadata: {
       preTokens: 2000,
-      preservedMessages: { anchorUuid: uuid(4), uuids: [uuid(2)] },
+      preservedMessages: { anchorUuid: entryId(4), uuids: [entryId(2)] },
     },
   };
   const summary: SessionEntry = {
-    ...userEntry(uuid(4), "Earlier: a reply", uuid(3)),
+    ...userEntry(entryId(4), "Earlier: a reply", entryId(3)),
     isCompactSummary: true,
   };
   const failOnInvalid = (message: string): never => {
@@ -303,10 +265,8 @@ test("a compacted session renders linear with the chain ending on the summary", 
   const entries = [start, reply, boundary, summary];
   const input: SnapshotDocument = {
     entries,
-    leaf: toContextTree(
-      buildTree(entries, failOnInvalid),
-      entriesByUuid(entries),
-    ).leaf,
+    leaf: toContextTree(buildTree(entries, failOnInvalid), entriesById(entries))
+      .leaf,
   };
   assert.equal(
     render(input, { show: ALL }),
@@ -314,7 +274,7 @@ test("a compacted session renders linear with the chain ending on the summary", 
       "●  00000002 Reply\n" +
       "═  00000003 context compacted (2.0k tokens)\n" +
       "□  00000004 Earlier: a reply\n" +
-      `[cursor: ${uuid(2)}]\n`,
+      `[cursor: ${entryId(2)}]\n`,
   );
 });
 
@@ -322,30 +282,33 @@ test("a compacted session renders linear with the chain ending on the summary", 
  *  conversation with a follow-up turn. */
 function upToSession(): SnapshotDocument {
   const boundary: SessionEntry = {
-    uuid: uuid(6),
+    uuid: entryId(6),
     parentUuid: null,
-    logicalParentUuid: uuid(2),
+    logicalParentUuid: entryId(2),
     type: "system",
     subtype: "compact_boundary",
     compactMetadata: {
       preTokens: 3000,
-      preservedMessages: { anchorUuid: uuid(3), uuids: [uuid(4), uuid(5)] },
+      preservedMessages: {
+        anchorUuid: entryId(3),
+        uuids: [entryId(4), entryId(5)],
+      },
     },
   };
   const input: SnapshotDocument = {
     entries: [
-      userEntry(uuid(1), "Start"),
-      assistantEntry(uuid(2), "First reply", uuid(1)),
-      userEntry(uuid(4), "Continue", uuid(2)),
-      assistantEntry(uuid(5), "Second reply", uuid(4)),
+      userEntry(entryId(1), "Start"),
+      assistantEntry(entryId(2), "First reply", entryId(1)),
+      userEntry(entryId(4), "Continue", entryId(2)),
+      assistantEntry(entryId(5), "Second reply", entryId(4)),
       boundary,
       {
-        ...userEntry(uuid(3), "Earlier: setup", uuid(6)),
+        ...userEntry(entryId(3), "Earlier: setup", entryId(6)),
         isCompactSummary: true,
       },
-      userEntry(uuid(7), "After compaction", uuid(5)),
+      userEntry(entryId(7), "After compaction", entryId(5)),
     ],
-    leaf: { uuid: uuid(7) },
+    leaf: { entryId: entryId(7) },
   };
   return input;
 }
@@ -361,7 +324,7 @@ test("an up_to compaction with a follow-up turn renders as one linear chain", ()
       "═  00000006 context compacted (3.0k tokens)\n" +
       "□  00000003 Earlier: setup\n" +
       "❯  00000007 After compaction\n" +
-      `[cursor: ${uuid(7)}]\n`,
+      `[cursor: ${entryId(7)}]\n`,
   );
 });
 
@@ -381,7 +344,7 @@ test("raw mode shows the up_to block connected under its summary row", () => {
       "❯  ~00000004 Continue\n" +
       "●  ~00000005 Second reply\n" +
       "❯  00000007 After compaction\n" +
-      `[cursor: ${uuid(7)}]\n`,
+      `[cursor: ${entryId(7)}]\n`,
   );
 });
 
@@ -391,34 +354,38 @@ test("raw mode shows the up_to block connected under its summary row", () => {
 // relinked tail by the anchor-child rule — forks off the rewind target
 // with no `~`.
 test("a from-shape summary row renders under the rewind target without ~", () => {
-  const boundaryUuid = uuid(6);
+  const boundaryEntryId = entryId(6);
   const input: SnapshotDocument = {
     entries: [
-      userEntry(uuid(1), "Start"),
-      assistantEntry(uuid(2), "First reply", uuid(1)),
-      userEntry(uuid(4), "Abandoned", uuid(2)),
-      assistantEntry(uuid(5), "Abandoned reply", uuid(4)),
+      userEntry(entryId(1), "Start"),
+      assistantEntry(entryId(2), "First reply", entryId(1)),
+      userEntry(entryId(4), "Abandoned", entryId(2)),
+      assistantEntry(entryId(5), "Abandoned reply", entryId(4)),
       {
-        uuid: boundaryUuid,
+        uuid: boundaryEntryId,
         parentUuid: null,
-        logicalParentUuid: uuid(5),
+        logicalParentUuid: entryId(5),
         type: "system",
         subtype: "compact_boundary",
         compactMetadata: {
           preTokens: 4000,
           preservedMessages: {
-            anchorUuid: boundaryUuid,
-            uuids: [uuid(1), uuid(2)],
+            anchorUuid: boundaryEntryId,
+            uuids: [entryId(1), entryId(2)],
           },
         },
       },
       {
-        ...userEntry(uuid(7), "Recap of the abandoned tail", boundaryUuid),
+        ...userEntry(
+          entryId(7),
+          "Recap of the abandoned tail",
+          boundaryEntryId,
+        ),
         isCompactSummary: true,
       },
-      userEntry(uuid(8), "New direction", uuid(7)),
+      userEntry(entryId(8), "New direction", entryId(7)),
     ],
-    leaf: { uuid: uuid(8) },
+    leaf: { entryId: entryId(8) },
   };
   assert.equal(
     render(input),
@@ -429,7 +396,7 @@ test("a from-shape summary row renders under the rewind target without ~", () =>
       "│ ●  00000005 Abandoned reply\n" +
       "□  00000007 Recap of the abandoned tail\n" +
       "❯  00000008 New direction\n" +
-      `[cursor: ${uuid(8)}]\n`,
+      `[cursor: ${entryId(8)}]\n`,
   );
 });
 
@@ -437,8 +404,8 @@ test("a from-shape summary row renders under the rewind target without ~", () =>
 
 function toolSession(): SnapshotDocument {
   const toolUse: SessionEntry = {
-    uuid: uuid(2),
-    parentUuid: uuid(1),
+    uuid: entryId(2),
+    parentUuid: entryId(1),
     type: "assistant",
     message: {
       usage: {},
@@ -449,8 +416,8 @@ function toolSession(): SnapshotDocument {
     },
   };
   const toolResult: SessionEntry = {
-    uuid: uuid(3),
-    parentUuid: uuid(2),
+    uuid: entryId(3),
+    parentUuid: entryId(2),
     type: "user",
     message: {
       role: "user",
@@ -461,12 +428,12 @@ function toolSession(): SnapshotDocument {
   };
   return {
     entries: [
-      userEntry(uuid(1), "Run a tool"),
+      userEntry(entryId(1), "Run a tool"),
       toolUse,
       toolResult,
-      assistantEntry(uuid(4), "Done", uuid(3)),
+      assistantEntry(entryId(4), "Done", entryId(3)),
     ],
-    leaf: { uuid: uuid(4) },
+    leaf: { entryId: entryId(4) },
   };
 }
 
@@ -474,8 +441,8 @@ function toolSession(): SnapshotDocument {
 function hookContextSession(): SnapshotDocument {
   const session = toolSession();
   const hookContext: SessionEntry = {
-    uuid: uuid(5),
-    parentUuid: uuid(3),
+    uuid: entryId(5),
+    parentUuid: entryId(3),
     type: "attachment",
     attachment: {
       type: "hook_additional_context",
@@ -507,7 +474,7 @@ test("conversation hides tool traffic and re-attaches visible descendants", () =
     render(toolSession()),
     "❯  00000001 Run a tool\n" +
       "●  00000004 Done\n" +
-      `[cursor: ${uuid(4)}]\n`,
+      `[cursor: ${entryId(4)}]\n`,
   );
 });
 
@@ -515,7 +482,7 @@ test("conversation hides tool traffic and re-attaches visible descendants", () =
 // it gets the reserved column below it.
 test("a tool-only assistant that is the current leaf stays visible", () => {
   const input = toolSession();
-  input.leaf = { uuid: uuid(2) };
+  input.leaf = { entryId: entryId(2) };
   assert.equal(
     render(input),
     "❯  00000001 Run a tool\n" +
@@ -525,13 +492,13 @@ test("a tool-only assistant that is the current leaf stays visible", () => {
       "~ │\n" +
       "  │\n" +
       "  ●  00000004 Done\n" +
-      `[cursor: ${uuid(2)}]\n`,
+      `[cursor: ${entryId(2)}]\n`,
   );
 });
 
 test("a hidden tool_result leaf shows at one-line", () => {
   const input = toolSession();
-  input.leaf = { uuid: uuid(3) };
+  input.leaf = { entryId: entryId(3) };
   assert.equal(
     render(input),
     "❯  00000001 Run a tool\n" +
@@ -541,7 +508,7 @@ test("a hidden tool_result leaf shows at one-line", () => {
       "~ │\n" +
       "  │\n" +
       "  ●  00000004 Done\n" +
-      `[cursor: ${uuid(3)}]\n`,
+      `[cursor: ${entryId(3)}]\n`,
   );
 });
 
@@ -550,7 +517,7 @@ test("user-only shows only user entries with text, and the current leaf", () => 
     render(toolSession(), { show: USER_ONLY }),
     "❯  00000001 Run a tool\n" +
       "●  00000004 Done\n" +
-      `[cursor: ${uuid(4)}]\n`,
+      `[cursor: ${entryId(4)}]\n`,
   );
 });
 
@@ -561,7 +528,7 @@ test("all shows every node, with the tool call and result glyphs", () => {
       "▸  00000002 Bash\n" +
       "⤷  00000003 Bash → ok\n" +
       "●  00000004 Done\n" +
-      `[cursor: ${uuid(4)}]\n`,
+      `[cursor: ${entryId(4)}]\n`,
   );
 });
 
@@ -572,21 +539,21 @@ test("size column: char counts right-aligned at the width on every row", () => {
       "▸  00000002 Bash\n" +
       "⤷  00000003 Bash → ok                  2\n" +
       "●  00000004 Done                       4\n" +
-      `[cursor: ${uuid(4)}]\n`,
+      `[cursor: ${entryId(4)}]\n`,
   );
 });
 
 test("conversation hides isMeta user entries", () => {
   const input: SnapshotDocument = {
     entries: [
-      { ...nonHumanUserEntry(uuid(1), "meta text"), isMeta: true },
-      userEntry(uuid(2), "real text", uuid(1)),
+      { ...nonHumanUserEntry(entryId(1), "meta text"), isMeta: true },
+      userEntry(entryId(2), "real text", entryId(1)),
     ],
-    leaf: { uuid: uuid(2) },
+    leaf: { entryId: entryId(2) },
   };
   assert.equal(
     render(input),
-    "❯  00000002 real text\n" + `[cursor: ${uuid(2)}]\n`,
+    "❯  00000002 real text\n" + `[cursor: ${entryId(2)}]\n`,
   );
 });
 
@@ -596,26 +563,26 @@ test("conversation hides isMeta user entries", () => {
 function commandEchoSession(): SnapshotDocument {
   return {
     entries: [
-      userEntry(uuid(1), "Start"),
-      assistantEntry(uuid(2), "Reply", uuid(1)),
+      userEntry(entryId(1), "Start"),
+      assistantEntry(entryId(2), "Reply", entryId(1)),
       nonHumanUserEntry(
-        uuid(3),
+        entryId(3),
         "<command-name>/compact</command-name>",
-        uuid(2),
+        entryId(2),
       ),
       nonHumanUserEntry(
-        uuid(4),
+        entryId(4),
         "<local-command-stdout>Compacted</local-command-stdout>",
-        uuid(3),
+        entryId(3),
       ),
       {
-        ...nonHumanUserEntry(uuid(5), "recap", uuid(4)),
+        ...nonHumanUserEntry(entryId(5), "recap", entryId(4)),
         isCompactSummary: true,
       },
-      userEntry(uuid(6), "Continue", uuid(5)),
-      assistantEntry(uuid(7), "Sure", uuid(6)),
+      userEntry(entryId(6), "Continue", entryId(5)),
+      assistantEntry(entryId(7), "Sure", entryId(6)),
     ],
-    leaf: { uuid: uuid(7) },
+    leaf: { entryId: entryId(7) },
   };
 }
 
@@ -629,7 +596,7 @@ test("command echoes draw ◌ under all and vanish under conversation and user-o
       "□  00000005 recap\n" +
       "❯  00000006 Continue\n" +
       "●  00000007 Sure\n" +
-      `[cursor: ${uuid(7)}]\n`,
+      `[cursor: ${entryId(7)}]\n`,
   );
   assert.equal(
     render(commandEchoSession()),
@@ -638,7 +605,7 @@ test("command echoes draw ◌ under all and vanish under conversation and user-o
       "□  00000005 recap\n" +
       "❯  00000006 Continue\n" +
       "●  00000007 Sure\n" +
-      `[cursor: ${uuid(7)}]\n`,
+      `[cursor: ${entryId(7)}]\n`,
   );
   assert.equal(
     render(commandEchoSession(), { show: USER_ONLY }),
@@ -646,7 +613,7 @@ test("command echoes draw ◌ under all and vanish under conversation and user-o
       "□  00000005 recap\n" +
       "❯  00000006 Continue\n" +
       "●  00000007 Sure\n" +
-      `[cursor: ${uuid(7)}]\n`,
+      `[cursor: ${entryId(7)}]\n`,
   );
 });
 
@@ -656,7 +623,7 @@ test("command echoes draw ◌ under all and vanish under conversation and user-o
  *  the uuid column: "<glyph>  <summary>". */
 function summaryOf(entry: SessionEntry): string {
   const output = render(
-    { entries: [{ ...entry, uuid: uuid(1) }], leaf: null },
+    { entries: [{ ...entry, uuid: entryId(1) }], leaf: null },
     { show: ALL },
   );
   return output.split("\n")[0]!.replace("00000001 ", "");
@@ -664,42 +631,42 @@ function summaryOf(entry: SessionEntry): string {
 
 test("an empty command output's row and body show (no output)", () => {
   const entries = [
-    nonHumanUserEntry(uuid(1), "<command-name>/login</command-name>"),
+    nonHumanUserEntry(entryId(1), "<command-name>/login</command-name>"),
     nonHumanUserEntry(
-      uuid(2),
+      entryId(2),
       "<local-command-stdout></local-command-stdout>",
-      uuid(1),
+      entryId(1),
     ),
   ];
   assert.equal(
-    render({ entries, leaf: { uuid: uuid(2) } }, { show: ALL }),
+    render({ entries, leaf: { entryId: entryId(2) } }, { show: ALL }),
     "◌  00000001 /login\n" +
       "◌  00000002 (no output)\n" +
-      `[cursor: ${uuid(2)}]\n`,
+      `[cursor: ${entryId(2)}]\n`,
   );
   assert.equal(
     render(
-      { entries, leaf: { uuid: uuid(2) } },
+      { entries, leaf: { entryId: entryId(2) } },
       { show: ["*=collapsed"], bodies: true },
     ),
     "◌  00000001 /login\n" +
       "◌  00000002 ⤷  (no output)\n" +
-      `[cursor: ${uuid(2)}]\n`,
+      `[cursor: ${entryId(2)}]\n`,
   );
 });
 
 test("summary: user text, compact summary, tool results", () => {
-  assert.equal(summaryOf(userEntry(uuid(1), "hi\nthere")), "❯  hi there");
+  assert.equal(summaryOf(userEntry(entryId(1), "hi\nthere")), "❯  hi there");
   assert.equal(
-    summaryOf({ ...nonHumanUserEntry(uuid(1), "meta text"), isMeta: true }),
+    summaryOf({ ...nonHumanUserEntry(entryId(1), "meta text"), isMeta: true }),
     "◌  meta text",
   );
   assert.equal(
-    summaryOf(nonHumanUserEntry(uuid(1), "<command-name>/x</command-name>")),
+    summaryOf(nonHumanUserEntry(entryId(1), "<command-name>/x</command-name>")),
     "◌  /x",
   );
   assert.equal(
-    summaryOf({ ...userEntry(uuid(1), "recap"), isCompactSummary: true }),
+    summaryOf({ ...userEntry(entryId(1), "recap"), isCompactSummary: true }),
     "□  recap",
   );
   const result = (isError: boolean): SessionEntry => ({
@@ -832,7 +799,7 @@ test("summary: assistant parts, abnormal stop_reason, no content", () => {
       {
         entries: [
           {
-            uuid: uuid(1),
+            uuid: entryId(1),
             type: "assistant",
             message: {
               stop_reason: null,
@@ -875,8 +842,10 @@ test("summary: boundary token count and generic types", () => {
 
 test("width truncates the label ahead of the size column", () => {
   const input: SnapshotDocument = {
-    entries: [userEntry(uuid(1), "a question that runs well past the width")],
-    leaf: { uuid: uuid(1) },
+    entries: [
+      userEntry(entryId(1), "a question that runs well past the width"),
+    ],
+    leaf: { entryId: entryId(1) },
   };
   const output = render(input, { width: 24, sizes: true });
   assert.equal(output.split("\n")[0], "❯  00000001 a questi… 40");
@@ -894,16 +863,19 @@ test("an empty snapshot renders just the cursor line", () => {
 
 test("a leaf matching no occurrence renders no chain but keeps the cursor", () => {
   const input: SnapshotDocument = {
-    entries: [userEntry(uuid(1), "hello")],
-    leaf: { uuid: uuid(9) },
+    entries: [userEntry(entryId(1), "hello")],
+    leaf: { entryId: entryId(9) },
   };
-  assert.equal(render(input), "❯  00000001 hello\n" + `[cursor: ${uuid(9)}]\n`);
+  assert.equal(
+    render(input),
+    "❯  00000001 hello\n" + `[cursor: ${entryId(9)}]\n`,
+  );
 });
 
 test("a duplicated raw uuid renders once, silently (first-wins)", () => {
   // Re-persisted copies are a legal CLI file shape (see
   // docs/derisk/cli-history-repersistence/FINDINGS.md).
-  const entry = userEntry(uuid(1), "hello");
+  const entry = userEntry(entryId(1), "hello");
   assert.equal(
     render({ entries: [entry, { ...entry }], leaf: null }),
     "❯  00000001 hello\n[cursor: null]\n",
@@ -912,30 +884,30 @@ test("a duplicated raw uuid renders once, silently (first-wins)", () => {
 
 test("a steered prompt's queued_command attachment is a ❯ row with the prompt as label", () => {
   const steered: SessionEntry = {
-    uuid: uuid(3),
-    parentUuid: uuid(2),
+    uuid: entryId(3),
+    parentUuid: entryId(2),
     type: "attachment",
     attachment: {
       type: "queued_command",
       prompt: "also say\nQUEUED",
-      source_uuid: uuid(9),
+      source_uuid: entryId(9),
     },
   };
   const otherAttachment: SessionEntry = {
-    uuid: uuid(4),
-    parentUuid: uuid(3),
+    uuid: entryId(4),
+    parentUuid: entryId(3),
     type: "attachment",
     attachment: { type: "total_tokens_reminder" },
   };
   const input: SnapshotDocument = {
     entries: [
-      userEntry(uuid(1), "ask"),
-      assistantEntry(uuid(2), "working", uuid(1)),
+      userEntry(entryId(1), "ask"),
+      assistantEntry(entryId(2), "working", entryId(1)),
       steered,
       otherAttachment,
-      assistantEntry(uuid(5), "done", uuid(4)),
+      assistantEntry(entryId(5), "done", entryId(4)),
     ],
-    leaf: { uuid: uuid(5) },
+    leaf: { entryId: entryId(5) },
   };
   for (const show of [["conversation"], USER_ONLY]) {
     const rows = render(input, { show }).split("\n");
@@ -948,25 +920,25 @@ test("a steered prompt's queued_command attachment is a ❯ row with the prompt 
 // --- treeLines (the /tree rendering) ----------------------------------------------
 
 test("treeLines omitUuid drops the uuid column and the ~ marker", () => {
-  const boundaryUuid = uuid(2);
+  const boundaryEntryId = entryId(2);
   const entries: SessionEntry[] = [
-    userEntry(uuid(1), "hello"),
+    userEntry(entryId(1), "hello"),
     {
-      uuid: boundaryUuid,
+      uuid: boundaryEntryId,
       parentUuid: null,
-      logicalParentUuid: uuid(1),
+      logicalParentUuid: entryId(1),
       type: "system",
       subtype: "compact_boundary",
       compactMetadata: {
-        preservedMessages: { anchorUuid: boundaryUuid, uuids: [uuid(1)] },
+        preservedMessages: { anchorUuid: boundaryEntryId, uuids: [entryId(1)] },
       },
     },
   ];
-  const byUuid = entriesByUuid(entries);
+  const byEntryId = entriesById(entries);
   const fullTree = buildTree(entries, () => {});
   const toolCalls = new Map<string, ToolCall>();
   const labels = (omitUuids: boolean): string[] =>
-    treeLines(fullTree, byUuid, null, toolCalls, {
+    treeLines(fullTree, byEntryId, null, toolCalls, {
       levelOf: () => "one-line",
       style: PLAIN_STYLE,
       width: 100,
@@ -986,16 +958,16 @@ test("treeLines omitUuid drops the uuid column and the ~ marker", () => {
 
 test("treeLines rejects a row preceding its parent", () => {
   const entries = [
-    userEntry(uuid(1), "hello"),
-    userEntry(uuid(2), "reply", uuid(1)),
+    userEntry(entryId(1), "hello"),
+    userEntry(entryId(2), "reply", entryId(1)),
   ];
   const outOfOrder = new Map<string, string | null>([
-    [uuid(2), uuid(1)],
-    [uuid(1), null],
+    [entryId(2), entryId(1)],
+    [entryId(1), null],
   ]);
   assert.throws(
     () =>
-      treeLines(outOfOrder, entriesByUuid(entries), null, new Map(), {
+      treeLines(outOfOrder, entriesById(entries), null, new Map(), {
         levelOf: () => "one-line",
         style: PLAIN_STYLE,
         width: 100,
@@ -1013,10 +985,10 @@ test("treeLines rejects a row preceding its parent", () => {
 function askSession(): SnapshotDocument {
   return {
     entries: [
-      userEntry(uuid(1), "Pick"),
+      userEntry(entryId(1), "Pick"),
       {
-        uuid: uuid(2),
-        parentUuid: uuid(1),
+        uuid: entryId(2),
+        parentUuid: entryId(1),
         type: "assistant",
         message: {
           usage: {},
@@ -1035,8 +1007,8 @@ function askSession(): SnapshotDocument {
         },
       },
       {
-        uuid: uuid(3),
-        parentUuid: uuid(2),
+        uuid: entryId(3),
+        parentUuid: entryId(2),
         type: "user",
         message: {
           role: "user",
@@ -1044,14 +1016,14 @@ function askSession(): SnapshotDocument {
         },
       },
       {
-        uuid: uuid(4),
-        parentUuid: uuid(3),
+        uuid: entryId(4),
+        parentUuid: entryId(3),
         type: "attachment",
         attachment: { type: "date_change" },
       },
       {
-        uuid: uuid(5),
-        parentUuid: uuid(4),
+        uuid: entryId(5),
+        parentUuid: entryId(4),
         type: "assistant",
         message: {
           usage: {},
@@ -1065,7 +1037,7 @@ function askSession(): SnapshotDocument {
         },
       },
     ],
-    leaf: { uuid: uuid(5) },
+    leaf: { entryId: entryId(5) },
   };
 }
 
@@ -1096,7 +1068,7 @@ test("conversation shows AskUserQuestion's rows, summaries from shown elements o
     "▸  00000002 AskUserQue",
     "⤷  00000003 AskUserQue",
     "●  00000005 A it is",
-    `[cursor: ${uuid(5)}]`.slice(0, 22),
+    `[cursor: ${entryId(5)}]`.slice(0, 22),
     "",
   ]);
 });
@@ -1116,7 +1088,7 @@ test("tool:*=expanded shows tool bodies under their rows with intact graph colum
       ],
     },
   };
-  input.entries.push(assistantEntry(uuid(5), "Elsewhere", uuid(1)));
+  input.entries.push(assistantEntry(entryId(5), "Elsewhere", entryId(1)));
   // The wrapped continuation starts at the label column.
   assert.equal(
     render(input, { show: ["tool:*=expanded"], bodies: true, width: 34 }),
@@ -1129,15 +1101,15 @@ test("tool:*=expanded shows tool bodies under their rows with intact graph colum
       "│ │  enough to wrap\n" +
       "● │  00000004 Done\n" +
       "  ●  00000005 Elsewhere\n" +
-      `[cursor: ${uuid(4)}]\n`,
+      `[cursor: ${entryId(4)}]\n`,
   );
 });
 
 // Stage 3 criterion 6 (docs/specs/presentation-policy/stage-3-policy.md).
 test("--show conversation: summaries from shown elements, prompt and text bodies below their rows", () => {
   const thinkingAndText: SessionEntry = {
-    uuid: uuid(2),
-    parentUuid: uuid(1),
+    uuid: entryId(2),
+    parentUuid: entryId(1),
     type: "assistant",
     message: {
       usage: {},
@@ -1152,8 +1124,11 @@ test("--show conversation: summaries from shown elements, prompt and text bodies
   };
   const output = render(
     {
-      entries: [userEntry(uuid(1), "Question\nwith detail"), thinkingAndText],
-      leaf: { uuid: uuid(2) },
+      entries: [
+        userEntry(entryId(1), "Question\nwith detail"),
+        thinkingAndText,
+      ],
+      leaf: { entryId: entryId(2) },
     },
     { bodies: true },
   );
@@ -1164,17 +1139,20 @@ test("--show conversation: summaries from shown elements, prompt and text bodies
       "│  with detail\n" +
       "●  00000002 First line\n" +
       "   second line\n" +
-      `[cursor: ${uuid(2)}]\n`,
+      `[cursor: ${entryId(2)}]\n`,
   );
 });
 
 test("a thought's seconds run from its parent entry's timestamp", () => {
   const input: SnapshotDocument = {
     entries: [
-      { ...userEntry(uuid(1), "Think"), timestamp: "2026-11-15T10:00:00.000Z" },
       {
-        uuid: uuid(2),
-        parentUuid: uuid(1),
+        ...userEntry(entryId(1), "Think"),
+        timestamp: "2026-11-15T10:00:00.000Z",
+      },
+      {
+        uuid: entryId(2),
+        parentUuid: entryId(1),
         type: "assistant",
         timestamp: "2026-11-15T10:00:12.500Z",
         message: {
@@ -1186,7 +1164,7 @@ test("a thought's seconds run from its parent entry's timestamp", () => {
         },
       },
     ],
-    leaf: { uuid: uuid(2) },
+    leaf: { entryId: entryId(2) },
   };
   assert.match(
     render(input, { show: ALL }),
@@ -1200,8 +1178,8 @@ test("a message's thinking amounts show once down each parent chain", () => {
     parent: number,
     messageId: string,
   ): SessionEntry => ({
-    uuid: uuid(n),
-    parentUuid: uuid(parent),
+    uuid: entryId(n),
+    parentUuid: entryId(parent),
     type: "assistant",
     timestamp: `2026-11-15T10:00:${String(12 * n).padStart(2, "0")}.000Z`,
     message: {
@@ -1214,13 +1192,16 @@ test("a message's thinking amounts show once down each parent chain", () => {
   });
   const input: SnapshotDocument = {
     entries: [
-      { ...userEntry(uuid(1), "Think"), timestamp: "2026-11-15T10:00:00.000Z" },
+      {
+        ...userEntry(entryId(1), "Think"),
+        timestamp: "2026-11-15T10:00:00.000Z",
+      },
       thought(2, 1, "m1"),
       thought(3, 2, "m2"),
       // After m2 in the file, but its parent chain (1, 2) last counted m1.
       thought(4, 2, "m1"),
     ],
-    leaf: { uuid: uuid(4) },
+    leaf: { entryId: entryId(4) },
   };
   const output = render(input, { show: ALL });
   assert.match(output, /00000002 \(Thought for 24s\) t2/);
@@ -1230,8 +1211,8 @@ test("a message's thinking amounts show once down each parent chain", () => {
 
 test("a hidden row passes the thinking amounts on to the leaf it follows", () => {
   const thought = (n: number, parent: number): SessionEntry => ({
-    uuid: uuid(n),
-    parentUuid: uuid(parent),
+    uuid: entryId(n),
+    parentUuid: entryId(parent),
     type: "assistant",
     timestamp: `2026-11-15T10:00:${String(12 * n).padStart(2, "0")}.000Z`,
     message: {
@@ -1244,12 +1225,15 @@ test("a hidden row passes the thinking amounts on to the leaf it follows", () =>
   });
   const input: SnapshotDocument = {
     entries: [
-      { ...userEntry(uuid(1), "Think"), timestamp: "2026-11-15T10:00:00.000Z" },
+      {
+        ...userEntry(entryId(1), "Think"),
+        timestamp: "2026-11-15T10:00:00.000Z",
+      },
       thought(2, 1),
       // Shown although thinking is hidden: it is the leaf.
       thought(3, 2),
     ],
-    leaf: { uuid: uuid(3) },
+    leaf: { entryId: entryId(3) },
   };
   const output = render(input, { show: USER_ONLY });
   assert.doesNotMatch(output, /t2/);
@@ -1259,8 +1243,8 @@ test("a hidden row passes the thinking amounts on to the leaf it follows", () =>
 test("a user entry with text and a result shows both", () => {
   const session = toolSession();
   const mixed: SessionEntry = {
-    uuid: uuid(3),
-    parentUuid: uuid(2),
+    uuid: entryId(3),
+    parentUuid: entryId(2),
     type: "user",
     message: {
       role: "user",
@@ -1273,7 +1257,7 @@ test("a user entry with text and a result shows both", () => {
   const output = render(
     {
       entries: [session.entries[0]!, session.entries[1]!, mixed],
-      leaf: { uuid: uuid(3) },
+      leaf: { entryId: entryId(3) },
     },
     { show: ALL, bodies: true },
   );

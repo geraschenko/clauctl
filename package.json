@@ -38,7 +38,7 @@
     "build": "npm run clean && tsc -p tsconfig.build.json && node -e \"require('node:fs').chmodSync('dist/main.js', 0o755)\"",
     "prepare": "npm run build",
     "check": "tsc --noEmit",
-    "lint": "eslint src tests",
+    "lint": "eslint src tests scripts",
     "depcruise": "dependency-cruise src --include-only \"^src\"",
     "test": "PI_HYPERLINKS=0 node --test \"src/**/*.test.ts\"",
     "test:api": "node --test \"src/**/*.apitest.ts\"",

@@ -7,7 +7,7 @@
  *   node --expose-gc scripts/diagnostic/tracker-memory.ts <session.jsonl>...
  */
 
-import type { UUID } from "node:crypto";
+import { asSessionId } from "../../src/core/ids.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -17,7 +17,7 @@ import { EventHub } from "../../src/core/protocol-server/event-hub.ts";
 import { RwGate } from "../../src/core/protocol-server/rw-gate.ts";
 import { TrackedSessionLog } from "../../src/core/protocol-server/tracked-session-log.ts";
 
-const mb = (bytes: number): string => `${(bytes / 1e6).toFixed(1)} MB`;
+const megabytes = (bytes: number): string => `${(bytes / 1e6).toFixed(1)} MB`;
 
 const forceGc = globalThis.gc;
 const files = process.argv.slice(2);
@@ -45,7 +45,7 @@ for (const file of files) {
     anomalies: new AnomalyRecorder(bundleDir),
   });
   const trackedLog: TrackedSessionLog = new TrackedSessionLog({
-    hub,
+    eventHub: hub,
     gate: new RwGate(),
     sessionFilePath: () => file,
     onInvalid: (message) => console.error(`  invalid: ${message}`),
@@ -58,14 +58,14 @@ for (const file of files) {
     }
   });
   const started = performance.now();
-  trackedLog.start(basename(file, ".jsonl") as UUID);
+  trackedLog.start(asSessionId(basename(file, ".jsonl")));
   const elapsedMs = performance.now() - started;
   const resident = heapUsedAfterGc() - baseline;
   const tracker = trackedLog.tracker;
   console.log(file);
   console.log(
     `  ${tracker?.index.size ?? 0} entries, scan ${elapsedMs.toFixed(0)} ms, ` +
-      `resident ${mb(resident)} (heapUsed ${mb(baseline)} → ${mb(baseline + resident)})`,
+      `resident ${megabytes(resident)} (heapUsed ${megabytes(baseline)} → ${megabytes(baseline + resident)})`,
   );
   console.log(
     `  anomalies: ${anomalyCounts.size === 0 ? "none" : [...anomalyCounts].map(([kind, count]) => `${kind}=${count}`).join(", ")}`,

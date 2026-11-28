@@ -10,8 +10,8 @@
 // docs/derisk/echoed-message-placement/captures/. LIVE: one haiku
 // session, ~3 calls.
 
+import { asSessionId, type SessionId } from "../../src/core/ids.ts";
 import assert from "node:assert/strict";
-import type { UUID } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,7 +68,7 @@ async function runSession(): Promise<Capture> {
       await turnEnds[index];
     }
   }
-  const q = query({
+  const liveQuery = query({
     prompt: input(),
     options: {
       env: baseEnv(configDir),
@@ -80,15 +80,15 @@ async function runSession(): Promise<Capture> {
     },
   });
   const events: SDKMessage[] = [];
-  let sessionId: UUID | undefined;
+  let sessionId: SessionId | undefined;
   let results = 0;
   let streamingId: string | undefined;
   let interruptedId: string | undefined;
   try {
-    for await (const message of q) {
+    for await (const message of liveQuery) {
       events.push(message);
       if (message.type === "system" && message.subtype === "init") {
-        sessionId = message.session_id as UUID;
+        sessionId = asSessionId(message.session_id);
       }
       if (message.type === "stream_event" && results === 1) {
         const event = message.event;
@@ -100,7 +100,7 @@ async function runSession(): Promise<Capture> {
           event.delta.type === "text_delta"
         ) {
           interruptedId = streamingId;
-          await q.interrupt();
+          await liveQuery.interrupt();
         }
       }
       if (message.type === "result") {
@@ -110,7 +110,7 @@ async function runSession(): Promise<Capture> {
       }
     }
   } finally {
-    q.close();
+    liveQuery.close();
   }
   assert.ok(sessionId, "no system/init");
   assert.ok(interruptedId, "the second turn streamed no text");

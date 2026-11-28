@@ -6,10 +6,14 @@
  * primitives live in parent-map.ts.
  */
 
-import type { UUID } from "node:crypto";
+import {
+  isUuidPrefix,
+  parseEntryId,
+  resolveEntryIdPrefix,
+  type EntryId,
+} from "../ids.ts";
 import type { SessionEntry } from "../session/file.ts";
 import type { ParentMap, TreeNodeStr } from "./parent-map.ts";
-import { isUuidPrefix, resolveUuidPrefix, UUID_PATTERN } from "../uuid.ts";
 
 export type { ParentMap, TreeNodeStr };
 
@@ -17,8 +21,8 @@ export type { ParentMap, TreeNodeStr };
  *  boundary-substructure relinked node (viaBoundary = the boundary's
  *  uuid). */
 export interface TreeNodeRef {
-  uuid: UUID;
-  viaBoundary?: UUID;
+  entryId: EntryId;
+  viaBoundary?: EntryId;
 }
 
 /** The tree as its parent relation: child occurrence id → parent occurrence
@@ -34,26 +38,28 @@ export interface TreeNodeRef {
 /** "<uuid>" or "<uuid>@<viaBoundary>" ("@" cannot appear in a uuid). */
 export function formatTreeNodeRef(ref: TreeNodeRef): TreeNodeStr {
   return ref.viaBoundary === undefined
-    ? ref.uuid
-    : `${ref.uuid}@${ref.viaBoundary}`;
+    ? ref.entryId
+    : `${ref.entryId}@${ref.viaBoundary}`;
 }
 
 /** Inverse of formatTreeNodeRef; throws on malformed input. */
 export function parseTreeNodeRef(text: TreeNodeStr): TreeNodeRef {
-  const [uuid, viaBoundary, ...rest] = text.split("@");
+  const [uuidText, viaBoundaryText, ...rest] = text.split("@");
+  const entryId = uuidText === undefined ? undefined : parseEntryId(uuidText);
+  const viaBoundary =
+    viaBoundaryText === undefined ? undefined : parseEntryId(viaBoundaryText);
   if (
     rest.length > 0 ||
-    uuid === undefined ||
-    !UUID_PATTERN.test(uuid) ||
-    (viaBoundary !== undefined && !UUID_PATTERN.test(viaBoundary))
+    entryId === undefined ||
+    (viaBoundaryText !== undefined && viaBoundary === undefined)
   ) {
     throw new Error(
       `expected "<uuid>" or "<uuid>@<boundary-uuid>", got ${JSON.stringify(text)}`,
     );
   }
   return {
-    uuid: uuid as UUID,
-    ...(viaBoundary !== undefined && { viaBoundary: viaBoundary as UUID }),
+    entryId,
+    ...(viaBoundary !== undefined && { viaBoundary }),
   };
 }
 
@@ -61,10 +67,10 @@ export function parseTreeNodeRef(text: TreeNodeStr): TreeNodeRef {
  *  prefix of a session entry uuid; full uuids pass through unresolved (and
  *  unchecked — the daemon keeps membership validation). Throws on malformed
  *  input like parseTreeNodeRef, and on unresolvable prefixes like
- *  resolveUuidPrefix. */
+ *  resolveEntryIdPrefix. */
 export function resolveTreeNodeRef(
   text: string,
-  sessionUuids: ReadonlySet<UUID>,
+  entryIds: ReadonlySet<EntryId>,
 ): TreeNodeRef {
   const [uuid, viaBoundary, ...rest] = text.split("@");
   if (
@@ -78,19 +84,17 @@ export function resolveTreeNodeRef(
         `accepted), got ${JSON.stringify(text)}`,
     );
   }
-  const resolve = (half: string): UUID =>
-    UUID_PATTERN.test(half)
-      ? (half as UUID)
-      : resolveUuidPrefix(half, sessionUuids);
+  const resolve = (half: string): EntryId =>
+    parseEntryId(half) ?? resolveEntryIdPrefix(half, entryIds);
   return {
-    uuid: resolve(uuid),
+    entryId: resolve(uuid),
     ...(viaBoundary !== undefined && { viaBoundary: resolve(viaBoundary) }),
   };
 }
 
-/** Structural equality (uuid + viaBoundary); undefined equals undefined.
+/** Structural equality (entryId + viaBoundary); undefined equals undefined.
  *  Needed because refs are produced independently (the state fold,
- *  set-context, the session model, wire deserialization), so `===` reference
+ *  set-context, the session trees, wire deserialization), so `===` reference
  *  equality never holds between them. */
 export function treeNodeRefsEqual(
   a: TreeNodeRef | undefined,
@@ -99,17 +103,17 @@ export function treeNodeRefsEqual(
   if (a === undefined || b === undefined) {
     return a === b;
   }
-  return a.uuid === b.uuid && a.viaBoundary === b.viaBoundary;
+  return a.entryId === b.entryId && a.viaBoundary === b.viaBoundary;
 }
 
 /** Root-first path to the leaf occurrence; [] when leaf is null or absent
  *  from the tree. Iterative parent walk (no recursion). Throws on a parent
- *  cycle or an occurrence whose uuid is missing from byUuid — both are
- *  corruption, impossible from buildTree + entriesByUuid over the same
+ *  cycle or an occurrence whose uuid is missing from byEntryId — both are
+ *  corruption, impossible from buildTree + entriesById over the same
  *  entries. */
 export function pathToLeaf(
   parentMap: ParentMap,
-  byUuid: ReadonlyMap<UUID, SessionEntry>,
+  byEntryId: ReadonlyMap<EntryId, SessionEntry>,
   leaf: TreeNodeRef | null,
 ): TreeNodeRef[] {
   if (leaf === null || !parentMap.has(formatTreeNodeRef(leaf))) {
@@ -130,8 +134,8 @@ export function pathToLeaf(
       throw new Error(`pathToLeaf: parent ${current} names no tree occurrence`);
     }
     const ref = parseTreeNodeRef(current);
-    if (!byUuid.has(ref.uuid)) {
-      throw new Error(`pathToLeaf: no entry for uuid ${ref.uuid}`);
+    if (!byEntryId.has(ref.entryId)) {
+      throw new Error(`pathToLeaf: no entry for uuid ${ref.entryId}`);
     }
     path.push(ref);
     current = parent;

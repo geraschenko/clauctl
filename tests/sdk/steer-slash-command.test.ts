@@ -14,8 +14,15 @@
 // a `later` command and a command between two texts in one bucket pin
 // its placement. LIVE: one haiku session, ~12 calls.
 
+import type { UUID } from "node:crypto";
+import {
+  newEntryId,
+  asSessionId,
+  type EntryId,
+  type SessionId,
+  asEntryId,
+} from "../../src/core/ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID, type UUID } from "node:crypto";
 import {
   copyFileSync,
   mkdirSync,
@@ -33,7 +40,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import {
   queuedCommandPrompt,
-  queuedCommandSourceUuid,
+  queuedCommandSourceEntryId,
   readSessionEntries,
   type SessionEntry,
   sessionFilePath,
@@ -59,12 +66,12 @@ const INACTIVITY_MS = 60_000;
 
 function userMessage(
   content: SDKUserMessage["message"]["content"],
-  uuid: UUID,
+  entryId: EntryId,
   placement: Pick<SDKUserMessage, "priority"> = {},
 ): SDKUserMessage {
   return {
     type: "user",
-    uuid,
+    uuid: entryId,
     message: { role: "user", content },
     parent_tool_use_id: null,
     ...placement,
@@ -79,24 +86,24 @@ function hasToolUse(message: SDKMessage): boolean {
 }
 
 interface Stamped {
-  sleepTurn: UUID;
+  sleepTurn: EntryId;
   /** Pushed in the sleep turn's steer window. */
-  steer: UUID;
-  customSteer: UUID;
-  embeddedSteer: UUID;
-  unknownSteer: UUID;
-  blockSteer: UUID;
+  steer: EntryId;
+  customSteer: EntryId;
+  embeddedSteer: EntryId;
+  unknownSteer: EntryId;
+  blockSteer: EntryId;
   /** `[image, text "/cost"]` — clauctl's `--image` prompt shape. */
-  imageBlockSteer: UUID;
+  imageBlockSteer: EntryId;
   /** `[text "hello", text "/cost"]` — the command not in the first block. */
-  textTextBlockSteer: UUID;
-  laterSteer: UUID;
+  textTextBlockSteer: EntryId;
+  laterSteer: EntryId;
   /** Pushed at the sleep turn's result. */
-  turn: UUID;
-  customTurn: UUID;
-  textTurn: UUID;
+  turn: EntryId;
+  customTurn: EntryId;
+  textTurn: EntryId;
   /** Pushed into a text-only turn: text, command, text. */
-  split: [UUID, UUID, UUID];
+  split: [EntryId, EntryId, EntryId];
 }
 
 interface Capture {
@@ -105,7 +112,7 @@ interface Capture {
   /** The query stream in order. */
   events: SDKMessage[];
   /** Lifecycle states per uuid, in stream order. */
-  lifecycles: Map<UUID, CommandLifecycleMessage["state"][]>;
+  lifecycles: Map<EntryId, CommandLifecycleMessage["state"][]>;
 }
 
 /** A sleep turn; at its tool call, a built-in command, a custom command,
@@ -123,29 +130,29 @@ async function runSession(): Promise<Capture> {
   );
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
   const stamped: Stamped = {
-    sleepTurn: randomUUID(),
-    steer: randomUUID(),
-    customSteer: randomUUID(),
-    embeddedSteer: randomUUID(),
-    unknownSteer: randomUUID(),
-    blockSteer: randomUUID(),
-    imageBlockSteer: randomUUID(),
-    textTextBlockSteer: randomUUID(),
-    laterSteer: randomUUID(),
-    turn: randomUUID(),
-    customTurn: randomUUID(),
-    textTurn: randomUUID(),
-    split: [randomUUID(), randomUUID(), randomUUID()],
+    sleepTurn: newEntryId(),
+    steer: newEntryId(),
+    customSteer: newEntryId(),
+    embeddedSteer: newEntryId(),
+    unknownSteer: newEntryId(),
+    blockSteer: newEntryId(),
+    imageBlockSteer: newEntryId(),
+    textTextBlockSteer: newEntryId(),
+    laterSteer: newEntryId(),
+    turn: newEntryId(),
+    customTurn: newEntryId(),
+    textTurn: newEntryId(),
+    split: [newEntryId(), newEntryId(), newEntryId()],
   };
-  const lifecycles = new Map<UUID, CommandLifecycleMessage["state"][]>();
+  const lifecycles = new Map<EntryId, CommandLifecycleMessage["state"][]>();
   /** True once every uuid has a terminal lifecycle state. */
-  const allClosed = (uuids: UUID[]): boolean =>
-    uuids.every((uuid) => {
-      const last = lifecycles.get(uuid)?.at(-1);
+  const allClosed = (entryIds: EntryId[]): boolean =>
+    entryIds.every((entryId) => {
+      const last = lifecycles.get(entryId)?.at(-1);
       return last === "completed" || last === "cancelled";
     });
   const channel = inputChannel();
-  const q = query({
+  const liveQuery = query({
     prompt: channel.input,
     options: {
       env: baseEnv(configDir),
@@ -238,16 +245,16 @@ async function runSession(): Promise<Capture> {
     },
   ];
   const events: SDKMessage[] = [];
-  let sessionId: UUID | undefined;
+  let sessionId: SessionId | undefined;
   let inactivity = setTimeout(() => channel.end(), INACTIVITY_MS);
   channel.push(userMessage(SLEEP_TURN, stamped.sleepTurn));
   try {
-    for await (const message of q) {
+    for await (const message of liveQuery) {
       clearTimeout(inactivity);
       inactivity = setTimeout(() => channel.end(), INACTIVITY_MS);
       events.push(message);
       if (message.type === "system" && message.subtype === "init") {
-        sessionId = message.session_id as UUID;
+        sessionId = asSessionId(message.session_id);
       }
       // A cast, not an annotation: assignment narrows to SDKMessage, which
       // excludes the frame.
@@ -261,7 +268,7 @@ async function runSession(): Promise<Capture> {
     }
   } finally {
     clearTimeout(inactivity);
-    q.close();
+    liveQuery.close();
   }
   assert.ok(sessionId, "no system/init");
   const filePath = sessionFilePath(configDir, cwd, sessionId);
@@ -278,24 +285,24 @@ async function runSession(): Promise<Capture> {
 const capture = runSession();
 
 /** Each result frame's consumed prompt uuids, in stream order. */
-function resultUuidLists(events: SDKMessage[]): (string[] | undefined)[] {
+function resultEntryIdLists(events: SDKMessage[]): (string[] | undefined)[] {
   return events.flatMap((message) =>
     message.type === "result" ? [message.user_message_uuids] : [],
   );
 }
 
-function userEntryContent(entries: SessionEntry[], uuid: UUID): unknown {
+function userEntryContent(entries: SessionEntry[], entryId: EntryId): unknown {
   const entry = entries.find(
-    (candidate) => candidate.uuid === uuid && candidate.type === "user",
+    (candidate) => candidate.uuid === entryId && candidate.type === "user",
   );
   return (entry?.message as { content?: unknown } | undefined)?.content;
 }
 
 function userEntryText(
   entries: SessionEntry[],
-  uuid: UUID,
+  entryId: EntryId,
 ): string | undefined {
-  const content = userEntryContent(entries, uuid);
+  const content = userEntryContent(entries, entryId);
   return typeof content === "string" ? content : undefined;
 }
 
@@ -303,9 +310,9 @@ function userEntryText(
  *  text — undefined for string content. */
 function userEntryBlocks(
   entries: SessionEntry[],
-  uuid: UUID,
+  entryId: EntryId,
 ): string[] | undefined {
-  const content = userEntryContent(entries, uuid);
+  const content = userEntryContent(entries, entryId);
   return Array.isArray(content)
     ? (content as { type: string; text?: string }[]).map((block) =>
         block.type === "text" ? (block.text ?? "") : `<${block.type}>`,
@@ -313,16 +320,16 @@ function userEntryBlocks(
     : undefined;
 }
 
-function userEntryIndex(entries: SessionEntry[], uuid: UUID): number {
+function userEntryIndex(entries: SessionEntry[], entryId: EntryId): number {
   return entries.findIndex(
-    (candidate) => candidate.uuid === uuid && candidate.type === "user",
+    (candidate) => candidate.uuid === entryId && candidate.type === "user",
   );
 }
 
 /** Every queued_command attachment's prompt by source uuid, block-form
- *  prompts included (`queuedCommandSourceUuid` reads string prompts only). */
-function queuedCommandPrompts(entries: SessionEntry[]): Map<UUID, unknown> {
-  const prompts = new Map<UUID, unknown>();
+ *  prompts included (`queuedCommandSourceEntryId` reads string prompts only). */
+function queuedCommandPrompts(entries: SessionEntry[]): Map<EntryId, unknown> {
+  const prompts = new Map<EntryId, unknown>();
   for (const entry of entries) {
     const attachment = entry.attachment as
       { type?: unknown; prompt?: unknown; source_uuid?: unknown } | undefined;
@@ -331,7 +338,7 @@ function queuedCommandPrompts(entries: SessionEntry[]): Map<UUID, unknown> {
       attachment?.type === "queued_command" &&
       typeof attachment.source_uuid === "string"
     ) {
-      prompts.set(attachment.source_uuid as UUID, attachment.prompt);
+      prompts.set(asEntryId(attachment.source_uuid as UUID), attachment.prompt);
     }
   }
   return prompts;
@@ -355,7 +362,7 @@ test("a text mentioning a /command is steered verbatim: one attachment, unexpand
     [stamped.embeddedSteer],
   );
   const attachment = entries.find(
-    (entry) => queuedCommandSourceUuid(entry) === stamped.embeddedSteer,
+    (entry) => queuedCommandSourceEntryId(entry) === stamped.embeddedSteer,
   );
   assert.equal(queuedCommandPrompt(attachment!), "Also run /cost please.");
   assert.equal(userEntryText(entries, stamped.embeddedSteer), undefined);
@@ -364,16 +371,16 @@ test("a text mentioning a /command is steered verbatim: one attachment, unexpand
 test("a /command in a text block is a command whatever precedes it: its own turn, expanded in place, other blocks kept", async () => {
   const { entries, stamped } = await capture;
   const expanded = /^<command-name>\/usage<\/command-name>/u;
-  for (const uuid of [
+  for (const entryId of [
     stamped.blockSteer,
     stamped.imageBlockSteer,
     stamped.textTextBlockSteer,
   ]) {
-    assert.equal(queuedCommandPrompts(entries).has(uuid), false, uuid);
+    assert.equal(queuedCommandPrompts(entries).has(entryId), false, entryId);
   }
-  const blocksOf = (uuid: UUID): string[] => {
-    const blocks = userEntryBlocks(entries, uuid);
-    assert.ok(blocks !== undefined, `no block-form user entry for ${uuid}`);
+  const blocksOf = (entryId: EntryId): string[] => {
+    const blocks = userEntryBlocks(entries, entryId);
+    assert.ok(blocks !== undefined, `no block-form user entry for ${entryId}`);
     return blocks;
   };
   // A lone text block is written as string content.
@@ -389,29 +396,29 @@ test("a /command in a text block is a command whatever precedes it: its own turn
 test("a /command pushed in the steer window is not steered: it runs as its own expanded turn after the result", async () => {
   const { entries, stamped } = await capture;
   const attachmentAt = entries.findIndex(
-    (entry) => queuedCommandSourceUuid(entry) === stamped.embeddedSteer,
+    (entry) => queuedCommandSourceEntryId(entry) === stamped.embeddedSteer,
   );
-  for (const [uuid, expanded] of [
+  for (const [entryId, expanded] of [
     [stamped.steer, /<command-name>\/usage<\/command-name>/u],
     [stamped.customSteer, /<command-name>\/hello<\/command-name>/u],
   ] as const) {
-    const text = userEntryText(entries, uuid);
-    assert.ok(text !== undefined, `no user entry for ${uuid}`);
+    const text = userEntryText(entries, entryId);
+    assert.ok(text !== undefined, `no user entry for ${entryId}`);
     assert.match(text, expanded);
-    assert.ok(userEntryIndex(entries, uuid) > attachmentAt, "ran mid-turn");
+    assert.ok(userEntryIndex(entries, entryId) > attachmentAt, "ran mid-turn");
   }
 });
 
 test("queued /commands are not merged: each keeps its own entry, and each turn expands", async () => {
   const { entries, stamped } = await capture;
   // A merged run would leave only its last member's uuid in the file.
-  for (const uuid of [
+  for (const entryId of [
     stamped.steer,
     stamped.customSteer,
     stamped.turn,
     stamped.customTurn,
   ]) {
-    assert.notEqual(userEntryIndex(entries, uuid), -1, uuid);
+    assert.notEqual(userEntryIndex(entries, entryId), -1, entryId);
   }
   assert.match(
     userEntryText(entries, stamped.turn)!,
@@ -457,7 +464,7 @@ test("a `later` command runs expanded after the default-priority turns pushed af
 
 test("results list the folded-in steer with its turn and every command as a turn of its own", async () => {
   const { events, stamped } = await capture;
-  assert.deepEqual(resultUuidLists(events), [
+  assert.deepEqual(resultEntryIdLists(events), [
     [stamped.sleepTurn, stamped.embeddedSteer],
     [stamped.steer],
     [stamped.customSteer],
@@ -469,7 +476,7 @@ test("results list the folded-in steer with its turn and every command as a turn
     [stamped.customTurn],
     [stamped.laterSteer],
     [stamped.textTurn],
-    ...stamped.split.map((uuid) => [uuid]),
+    ...stamped.split.map((entryId) => [entryId]),
   ]);
 });
 

@@ -11,8 +11,13 @@
 // lifecycle states per uuid and the receipts land in the scratch dir.
 // LIVE: one haiku session, ~7 calls.
 
+import {
+  newEntryId,
+  asSessionId,
+  type EntryId,
+  type SessionId,
+} from "../../src/core/ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID, type UUID } from "node:crypto";
 import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +29,7 @@ import {
   query,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
-  queuedCommandSourceUuid,
+  queuedCommandSourceEntryId,
   readSessionEntries,
   type SessionEntry,
   sessionFilePath,
@@ -45,12 +50,12 @@ const INACTIVITY_MS = 60_000;
 
 function userMessage(
   content: string,
-  uuid: UUID,
+  entryId: EntryId,
   placement: Pick<SDKUserMessage, "priority"> = {},
 ): SDKUserMessage {
   return {
     type: "user",
-    uuid,
+    uuid: entryId,
     message: { role: "user", content },
     parent_tool_use_id: null,
     ...placement,
@@ -67,24 +72,24 @@ function hasToolUse(message: SDKMessage): boolean {
 interface Stamped {
   /** (a): a sleep turn, a `later` prompt pushed at its tool call, then
    *  `interrupt()`; a default prompt pushed at the aborted result. */
-  sleepA: UUID;
-  later: UUID;
-  afterA: UUID;
+  sleepA: EntryId;
+  later: EntryId;
+  afterA: EntryId;
   /** (b): a sleep turn; at its tool call a default prompt, then a `now`
    *  prompt. */
-  sleepB: UUID;
-  before: UUID;
-  now: UUID;
+  sleepB: EntryId;
+  before: EntryId;
+  now: EntryId;
   /** (c): a sleep turn; at its tool call `/cost` with `now`. */
-  sleepC: UUID;
-  commandNow: UUID;
+  sleepC: EntryId;
+  commandNow: EntryId;
 }
 
 interface Capture {
   entries: SessionEntry[];
   stamped: Stamped;
   /** Lifecycle states per uuid, in stream order. */
-  lifecycles: Map<UUID, CommandLifecycleMessage["state"][]>;
+  lifecycles: Map<EntryId, CommandLifecycleMessage["state"][]>;
   receipts: (SDKControlInterruptResponse | undefined)[];
   /** `result` subtypes in stream order. */
   results: string[];
@@ -95,20 +100,20 @@ async function runSession(): Promise<Capture> {
   const configDir = makeConfigDir("interrupt-queue");
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
   const stamped: Stamped = {
-    sleepA: randomUUID(),
-    later: randomUUID(),
-    afterA: randomUUID(),
-    sleepB: randomUUID(),
-    before: randomUUID(),
-    now: randomUUID(),
-    sleepC: randomUUID(),
-    commandNow: randomUUID(),
+    sleepA: newEntryId(),
+    later: newEntryId(),
+    afterA: newEntryId(),
+    sleepB: newEntryId(),
+    before: newEntryId(),
+    now: newEntryId(),
+    sleepC: newEntryId(),
+    commandNow: newEntryId(),
   };
-  const lifecycles = new Map<UUID, CommandLifecycleMessage["state"][]>();
+  const lifecycles = new Map<EntryId, CommandLifecycleMessage["state"][]>();
   const receipts: (SDKControlInterruptResponse | undefined)[] = [];
   const results: string[] = [];
   const channel = inputChannel();
-  const q = query({
+  const liveQuery = query({
     prompt: channel.input,
     options: {
       env: baseEnv(configDir),
@@ -120,9 +125,9 @@ async function runSession(): Promise<Capture> {
     },
   });
   /** True once every uuid has a terminal lifecycle state. */
-  const allClosed = (uuids: UUID[]): boolean =>
-    uuids.every((uuid) => {
-      const last = lifecycles.get(uuid)?.at(-1);
+  const allClosed = (entryIds: EntryId[]): boolean =>
+    entryIds.every((entryId) => {
+      const last = lifecycles.get(entryId)?.at(-1);
       return last === "completed" || last === "cancelled";
     });
   const steps: {
@@ -140,7 +145,7 @@ async function runSession(): Promise<Capture> {
       // Interrupting in the push's own tick races the CLI's enqueue.
       trigger: () => lifecycles.get(stamped.later)?.includes("queued") ?? false,
       run: () => {
-        void q.interrupt().then((receipt) => receipts.push(receipt));
+        void liveQuery.interrupt().then((receipt) => receipts.push(receipt));
       },
     },
     {
@@ -177,16 +182,16 @@ async function runSession(): Promise<Capture> {
     },
   ];
   const events: SDKMessage[] = [];
-  let sessionId: UUID | undefined;
+  let sessionId: SessionId | undefined;
   let inactivity = setTimeout(() => channel.end(), INACTIVITY_MS);
   channel.push(userMessage(SLEEP_TURN, stamped.sleepA));
   try {
-    for await (const message of q) {
+    for await (const message of liveQuery) {
       clearTimeout(inactivity);
       inactivity = setTimeout(() => channel.end(), INACTIVITY_MS);
       events.push(message);
       if (message.type === "system" && message.subtype === "init") {
-        sessionId = message.session_id as UUID;
+        sessionId = asSessionId(message.session_id);
       }
       if (message.type === "result") {
         results.push(message.subtype);
@@ -203,7 +208,7 @@ async function runSession(): Promise<Capture> {
     }
   } finally {
     clearTimeout(inactivity);
-    q.close();
+    liveQuery.close();
   }
   assert.ok(sessionId, "no system/init");
   const filePath = sessionFilePath(configDir, cwd, sessionId);
@@ -225,19 +230,19 @@ const capture = runSession();
 
 function userEntryText(
   entries: SessionEntry[],
-  uuid: UUID,
+  entryId: EntryId,
 ): string | undefined {
   const entry = entries.find(
-    (candidate) => candidate.uuid === uuid && candidate.type === "user",
+    (candidate) => candidate.uuid === entryId && candidate.type === "user",
   );
   const content = (entry?.message as { content?: unknown } | undefined)
     ?.content;
   return typeof content === "string" ? content : undefined;
 }
 
-function userEntryIndex(entries: SessionEntry[], uuid: UUID): number {
+function userEntryIndex(entries: SessionEntry[], entryId: EntryId): number {
   return entries.findIndex(
-    (candidate) => candidate.uuid === uuid && candidate.type === "user",
+    (candidate) => candidate.uuid === entryId && candidate.type === "user",
   );
 }
 
@@ -264,7 +269,9 @@ test("a `now` prompt interrupts; a default prompt queued before it survives and 
   assert.equal(userEntryText(entries, stamped.now), "Reply OMICRON.");
   assert.equal(userEntryText(entries, stamped.before), "Reply NU.");
   assert.equal(
-    entries.some((entry) => queuedCommandSourceUuid(entry) === stamped.before),
+    entries.some(
+      (entry) => queuedCommandSourceEntryId(entry) === stamped.before,
+    ),
     false,
     "the surviving prompt was steered",
   );

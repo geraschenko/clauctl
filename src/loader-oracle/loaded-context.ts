@@ -24,6 +24,7 @@
  */
 
 import type { UUID } from "node:crypto";
+import { asEntryId, type EntryId } from "../core/ids.ts";
 import type { SessionEntry } from "../core/session/file.ts";
 import {
   apiMessageIdOf,
@@ -71,15 +72,15 @@ function continuesGroupSpan(
  *  the previous one. Empty unless the whole chain is such entries down to
  *  a dead end — a loaded start, a non-tail entry or a fork drops it. */
 function tailChainFrom(
-  start: UUID,
+  start: EntryId,
   groupRow: SessionEntry,
-  childrenOf: ReadonlyMap<UUID, UUID[]>,
-  byUuid: ReadonlyMap<UUID, SessionEntry>,
-  loaded: ReadonlySet<UUID>,
-): UUID[] {
-  const chainUuids: UUID[] = [];
-  for (let current: UUID | undefined = start; current !== undefined;) {
-    const entry = byUuid.get(current)!;
+  childrenOf: ReadonlyMap<EntryId, EntryId[]>,
+  byEntryId: ReadonlyMap<EntryId, SessionEntry>,
+  loaded: ReadonlySet<EntryId>,
+): EntryId[] {
+  const chainEntryIds: EntryId[] = [];
+  for (let current: EntryId | undefined = start; current !== undefined;) {
+    const entry = byEntryId.get(current)!;
     if (
       loaded.has(current) ||
       entry.isSidechain !== groupRow.isSidechain ||
@@ -87,8 +88,8 @@ function tailChainFrom(
     ) {
       return [];
     }
-    chainUuids.push(current);
-    const unloadedChildren: UUID[] = (childrenOf.get(current) ?? []).filter(
+    chainEntryIds.push(current);
+    const unloadedChildren: EntryId[] = (childrenOf.get(current) ?? []).filter(
       (child) => !loaded.has(child),
     );
     if (unloadedChildren.length > 1) {
@@ -96,7 +97,7 @@ function tailChainFrom(
     }
     current = unloadedChildren[0];
   }
-  return chainUuids;
+  return chainEntryIds;
 }
 
 /** Stage 3 of the load pipeline, mirroring the binary's parallel-group
@@ -108,59 +109,59 @@ function tailChainFrom(
  *  on-chain member to the last, extended over continuesGroupSpan rows).
  *  On-chain refs keep their positions; a recovered entry enters as
  *  `refOf(uuid)`, its loaded occurrence (a preserved tail row the leaf climb
- *  cut off is relinked). byUuid, in file order, is both the entry-payload store and the recovery
+ *  cut off is relinked). byEntryId, in file order, is both the entry-payload store and the recovery
  *  universe — pass only entries that survived the relink + cut: an excluded
  *  pre-boundary sibling must NOT be recovered (p20-part1; see file
  *  comment). Precondition: chain is a root-first path, so its refs are
  *  unique. */
 function expandParallelToolGroups(
   chain: TreeNodeRef[],
-  byUuid: Map<UUID, SessionEntry>,
-  refOf: (uuid: UUID) => TreeNodeRef,
+  byEntryId: Map<EntryId, SessionEntry>,
+  refOf: (entryId: EntryId) => TreeNodeRef,
 ): TreeNodeRef[] {
-  const { entriesByApiMessageId, resultsByCallUuid } = apiMessageIndex([
-    ...byUuid.values(),
+  const { entriesByApiMessageId, resultsByCallEntryId } = apiMessageIndex([
+    ...byEntryId.values(),
   ]);
-  const fileIndexOf = new Map<UUID, number>();
-  const childrenOf = new Map<UUID, UUID[]>();
-  for (const [entryUuid, entry] of byUuid) {
-    fileIndexOf.set(entryUuid, fileIndexOf.size);
+  const fileIndexOf = new Map<EntryId, number>();
+  const childrenOf = new Map<EntryId, EntryId[]>();
+  for (const [entryId, entry] of byEntryId) {
+    fileIndexOf.set(entryId, fileIndexOf.size);
     if (entry.parentUuid != null) {
-      appendToIndex(childrenOf, entry.parentUuid, entryUuid);
+      appendToIndex(childrenOf, entry.parentUuid, entryId);
     }
   }
-  const byFileIndex = (a: UUID, b: UUID): number =>
+  const byFileIndex = (a: EntryId, b: EntryId): number =>
     (fileIndexOf.get(a) ?? Number.MAX_SAFE_INTEGER) -
     (fileIndexOf.get(b) ?? Number.MAX_SAFE_INTEGER);
-  const chainIndexOf = new Map(chain.map((ref, index) => [ref.uuid, index]));
+  const chainIndexOf = new Map(chain.map((ref, index) => [ref.entryId, index]));
   const loaded = new Set(chainIndexOf.keys());
   const seenGroups = new Set<string>();
-  const splices: { start: number; end: number; recovered: UUID[] }[] = [];
+  const splices: { start: number; end: number; recovered: EntryId[] }[] = [];
   for (const [index, ref] of chain.entries()) {
-    const entry = byUuid.get(ref.uuid);
+    const entry = byEntryId.get(ref.entryId);
     const apiMessageId =
       entry?.type === "assistant" ? apiMessageIdOf(entry) : undefined;
     if (apiMessageId === undefined || seenGroups.has(apiMessageId)) {
       continue;
     }
     seenGroups.add(apiMessageId);
-    const members = entriesByApiMessageId.get(apiMessageId) ?? [ref.uuid];
+    const members = entriesByApiMessageId.get(apiMessageId) ?? [ref.entryId];
     const groupRows = [
       ...members,
-      ...members.flatMap((member) => resultsByCallUuid.get(member) ?? []),
+      ...members.flatMap((member) => resultsByCallEntryId.get(member) ?? []),
     ];
     const recovered = groupRows.filter((row) => !loaded.has(row));
     for (const row of recovered) {
       loaded.add(row);
     }
-    if (members.some((member) => isToolCallEntry(byUuid.get(member)!))) {
+    if (members.some((member) => isToolCallEntry(byEntryId.get(member)!))) {
       for (const row of groupRows) {
         for (const child of childrenOf.get(row) ?? []) {
           for (const tail of tailChainFrom(
             child,
-            byUuid.get(row)!,
+            byEntryId.get(row)!,
             childrenOf,
-            byUuid,
+            byEntryId,
             loaded,
           )) {
             loaded.add(tail);
@@ -181,7 +182,7 @@ function expandParallelToolGroups(
     }
     while (
       end < chain.length &&
-      continuesGroupSpan(byUuid.get(chain[end]!.uuid)!, apiMessageId)
+      continuesGroupSpan(byEntryId.get(chain[end]!.entryId)!, apiMessageId)
     ) {
       end++;
     }
@@ -212,7 +213,7 @@ function expandParallelToolGroups(
       const ref = chain[index]!;
       while (
         next < recovered.length &&
-        byFileIndex(recovered[next]!, ref.uuid) < 0
+        byFileIndex(recovered[next]!, ref.entryId) < 0
       ) {
         expanded.push(refOf(recovered[next++]!));
       }
@@ -240,20 +241,20 @@ function expandParallelToolGroups(
  *  entry). */
 function sanitizeForResume(
   chain: TreeNodeRef[],
-  byUuid: Map<UUID, SessionEntry>,
+  byEntryId: Map<EntryId, SessionEntry>,
 ): TreeNodeRef[] {
-  const groupOf = (entry: SessionEntry, entryUuid: UUID): string =>
-    apiMessageIdOf(entry) ?? entryUuid;
+  const groupOf = (entry: SessionEntry, entryId: EntryId): string =>
+    apiMessageIdOf(entry) ?? entryId;
   const resolvedCallIds = new Set<string>();
   /** The last API response's group while no turn opener follows it. */
   let healedGroup: string | undefined;
   for (const ref of chain) {
-    const entry = byUuid.get(ref.uuid);
+    const entry = byEntryId.get(ref.entryId);
     if (entry === undefined) {
       continue;
     }
     if (entry.type === "assistant") {
-      healedGroup = groupOf(entry, ref.uuid);
+      healedGroup = groupOf(entry, ref.entryId);
     } else if (opensTurn(entry)) {
       healedGroup = undefined;
     }
@@ -261,7 +262,7 @@ function sanitizeForResume(
       resolvedCallIds.add(callId);
     }
   }
-  const isDeadCall = (entry: SessionEntry, entryUuid: UUID): boolean => {
+  const isDeadCall = (entry: SessionEntry, entryId: EntryId): boolean => {
     if (entry.type !== "assistant") {
       return false;
     }
@@ -270,32 +271,34 @@ function sanitizeForResume(
       blocks.length > 0 &&
       blocks.every((block) => block.type === "tool_use") &&
       !toolCallIdsOf(entry).some((callId) => resolvedCallIds.has(callId)) &&
-      groupOf(entry, entryUuid) !== healedGroup
+      groupOf(entry, entryId) !== healedGroup
     );
   };
   /** Remaining assistant members per API message id (id-less assistants
    *  are their own singleton group), collected while filtering. */
-  const groupMembers = new Map<string, UUID[]>();
+  const groupMembers = new Map<string, EntryId[]>();
   const afterCallDrop: TreeNodeRef[] = [];
   for (const ref of chain) {
-    const entry = byUuid.get(ref.uuid);
-    if (entry !== undefined && isDeadCall(entry, ref.uuid)) {
+    const entry = byEntryId.get(ref.entryId);
+    if (entry !== undefined && isDeadCall(entry, ref.entryId)) {
       continue;
     }
     if (entry?.type === "assistant") {
-      appendToIndex(groupMembers, groupOf(entry, ref.uuid), ref.uuid);
+      appendToIndex(groupMembers, groupOf(entry, ref.entryId), ref.entryId);
     }
     afterCallDrop.push(ref);
   }
-  const dropped = new Set<UUID>();
+  const dropped = new Set<EntryId>();
   for (const members of groupMembers.values()) {
-    if (members.every((member) => isThinkingOnlyEntry(byUuid.get(member)!))) {
+    if (
+      members.every((member) => isThinkingOnlyEntry(byEntryId.get(member)!))
+    ) {
       for (const member of members) {
         dropped.add(member);
       }
     }
   }
-  return afterCallDrop.filter((ref) => !dropped.has(ref.uuid));
+  return afterCallDrop.filter((ref) => !dropped.has(ref.entryId));
 }
 
 /** Our best estimate of the context the NEXT appended message will see:
@@ -315,12 +318,12 @@ export function loadedContext(
   entries: SessionEntry[],
   onInvalid: OnInvalid,
 ): TreeNodeRef[] {
-  const byUuid = new Map<UUID, SessionEntry>();
-  const firstIndexOf = new Map<UUID, number>();
-  const lastIndexOf = new Map<UUID, number>();
+  const byEntryId = new Map<EntryId, SessionEntry>();
+  const firstIndexOf = new Map<EntryId, number>();
+  const lastIndexOf = new Map<EntryId, number>();
   for (const [index, entry] of entries.entries()) {
     if (entry.uuid !== undefined) {
-      byUuid.set(entry.uuid, entry);
+      byEntryId.set(entry.uuid, entry);
       if (!firstIndexOf.has(entry.uuid)) {
         firstIndexOf.set(entry.uuid, index);
       }
@@ -340,12 +343,13 @@ export function loadedContext(
     // and the relink model needs re-deriving against the new binary.
     if (entries[cutIndex]!.parentUuid != null) {
       onInvalid(
-        `boundary ${boundary.uuid} has a raw parentUuid — unexpected producer behavior; the loaded context may be wrong`,
+        `boundary ${boundary.entryId} has a raw parentUuid — unexpected producer behavior; the loaded context may be wrong`,
       );
     }
     const invalidReason = invalidRelinkReason(
       {
-        has: (uuid) => (firstIndexOf.get(uuid as UUID) ?? Infinity) < cutIndex,
+        has: (uuid) =>
+          (firstIndexOf.get(asEntryId(uuid as UUID)) ?? Infinity) < cutIndex,
       },
       boundary,
     );
@@ -355,11 +359,11 @@ export function loadedContext(
       // resurrecting pre-boundary context; we treat the boundary as a full
       // wipe instead — the safe direction for a corrupt file.
       onInvalid(
-        `boundary ${boundary.uuid}: invalid preservedMessages (${invalidReason}) — treating the boundary as a full context wipe`,
+        `boundary ${boundary.entryId}: invalid preservedMessages (${invalidReason}) — treating the boundary as a full context wipe`,
       );
       boundary = {
-        uuid: boundary.uuid,
-        preservedMessages: { anchorUuid: boundary.uuid, uuids: [] },
+        entryId: boundary.entryId,
+        preservedMessages: { anchorUuid: boundary.entryId, uuids: [] },
       };
     }
   }
@@ -373,39 +377,41 @@ export function loadedContext(
     boundary === undefined
       ? undefined
       : preservedUuids.length > 0
-        ? { uuid: preservedUuids.at(-1)!, viaBoundary: boundary.uuid }
-        : { uuid: boundary.preservedMessages.anchorUuid };
+        ? { entryId: preservedUuids.at(-1)!, viaBoundary: boundary.entryId }
+        : { entryId: boundary.preservedMessages.anchorUuid };
 
   /** Cut away by the boundary: last occurrence before it and not preserved. */
-  const deleted = (uuid: UUID): boolean => {
-    const lastIndex = lastIndexOf.get(uuid);
+  const deleted = (entryId: EntryId): boolean => {
+    const lastIndex = lastIndexOf.get(entryId);
     return (
       lastIndex !== undefined &&
       lastIndex < cutIndex &&
-      !preservedIndex.has(uuid)
+      !preservedIndex.has(entryId)
     );
   };
 
   /** A ref's loaded occurrence: relinked when its uuid is preserved. */
-  const refOf = (uuid: UUID): TreeNodeRef =>
-    preservedIndex.has(uuid) ? { uuid, viaBoundary: boundary!.uuid } : { uuid };
+  const refOf = (entryId: EntryId): TreeNodeRef =>
+    preservedIndex.has(entryId)
+      ? { entryId, viaBoundary: boundary!.entryId }
+      : { entryId };
 
-  /** The transformed relation (ref.uuid must exist in byUuid). Boundaries
+  /** The transformed relation (ref.entryId must exist in byEntryId). Boundaries
    *  end chains: their logical anchoring is tree-domain placement, not a
    *  loaded edge. */
   const parentOf = (ref: TreeNodeRef): TreeNodeRef | undefined => {
-    const entry = byUuid.get(ref.uuid)!;
+    const entry = byEntryId.get(ref.entryId)!;
     if (entry.subtype === "compact_boundary") {
       return undefined;
     }
-    const index = preservedIndex.get(ref.uuid);
+    const index = preservedIndex.get(ref.entryId);
     if (index !== undefined) {
       return parentOfPreserved(boundary!, index);
     }
     const parent = effectiveParent(boundary, entry);
     if (
       parent !== undefined &&
-      deleted(parent.uuid) &&
+      deleted(parent.entryId) &&
       (entry.type === "user" || entry.type === "assistant")
     ) {
       // A surviving turn whose parent was cut is attached to the preserved
@@ -429,23 +435,23 @@ export function loadedContext(
   const chain: TreeNodeRef[] = [];
   // Cycle guard: raw parentUuid pointers are unvalidated, so a corrupt
   // file can loop the walk.
-  let walked = new Set<UUID>();
-  let appending = false;
-  let redirected = false;
+  let visitedEntryIds = new Set<EntryId>();
+  let isAppending = false;
+  let hasRedirected = false;
   const lastSurviving = entries.findLast(
     (entry) => entry.uuid !== undefined && !deleted(entry.uuid),
   )?.uuid;
   let current = lastSurviving === undefined ? undefined : refOf(lastSurviving);
   while (current !== undefined) {
-    if (walked.has(current.uuid)) {
+    if (visitedEntryIds.has(current.entryId)) {
       onInvalid(
-        `loadedContext walk revisited ${current.uuid} — parent cycle in the session file; stopping`,
+        `loadedContext walk revisited ${current.entryId} — parent cycle in the session file; stopping`,
       );
       break;
     }
-    walked.add(current.uuid);
-    const entry = byUuid.get(current.uuid);
-    if (entry === undefined || deleted(current.uuid)) {
+    visitedEntryIds.add(current.entryId);
+    const entry = byEntryId.get(current.entryId);
+    if (entry === undefined || deleted(current.entryId)) {
       // Known divergence from the 2.1.332 binary (corrupted files only):
       // its resume chain builder repairs a parent pointer that names no
       // file entry, or one the walk already visited, by splicing to the
@@ -457,26 +463,26 @@ export function loadedContext(
       break;
     }
     if (
-      !appending &&
-      !redirected &&
+      !isAppending &&
+      !hasRedirected &&
       (entry.subtype === "compact_boundary" ||
-        current.uuid === boundary?.preservedMessages.anchorUuid)
+        current.entryId === boundary?.preservedMessages.anchorUuid)
     ) {
       if (preservedUuids.length === 0) {
         break; // a wipe: nothing survives the boundary
       }
-      redirected = true;
+      hasRedirected = true;
       current = preservedTail;
-      walked = new Set();
+      visitedEntryIds = new Set();
       continue;
     }
     if (entry.subtype === "compact_boundary") {
       break;
     }
     if (entry.type === "user" || entry.type === "assistant") {
-      appending = true;
+      isAppending = true;
     }
-    if (appending) {
+    if (isAppending) {
       chain.push(current);
     }
     current = parentOf(current);
@@ -485,11 +491,11 @@ export function loadedContext(
   // Stages 3 + 4 over the entries that survived the cut: an entry a
   // boundary cut away must be neither recovered nor consulted (its
   // tool_result cannot revive a call the preserved list kept).
-  const survivingByUuid = new Map(
-    [...byUuid].filter(([entryUuid]) => !deleted(entryUuid)),
+  const survivingByEntryId = new Map(
+    [...byEntryId].filter(([entryId]) => !deleted(entryId)),
   );
   return sanitizeForResume(
-    expandParallelToolGroups(chain, survivingByUuid, refOf),
-    survivingByUuid,
+    expandParallelToolGroups(chain, survivingByEntryId, refOf),
+    survivingByEntryId,
   );
 }

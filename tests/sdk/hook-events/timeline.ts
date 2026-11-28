@@ -252,7 +252,7 @@ function systemFrameLines(
   started: StartedHooks,
   paths: RunPaths,
 ): string[] {
-  const f = (text: string): string => field(text, paths);
+  const pathField = (text: string): string => field(text, paths);
   switch (frame.subtype) {
     case "hook_started": {
       const earlier = started.get(frame.hook_id);
@@ -266,7 +266,7 @@ function systemFrameLines(
     }
     case "hook_progress":
       return [
-        `hook_progress ${frame.hook_event} ${f(frame.stdout)} ${f(frame.stderr)} ${f(frame.output)}`,
+        `hook_progress ${frame.hook_event} ${pathField(frame.stdout)} ${pathField(frame.stderr)} ${pathField(frame.output)}`,
       ];
     case "hook_response": {
       const start = started.get(frame.hook_id);
@@ -281,11 +281,11 @@ function systemFrameLines(
             ? startRun
             : `${startRun} answered-as ${responseRun}`;
       return [
-        `hook ${run} ${frame.outcome} ${frame.exit_code} ${f(frame.stdout)} ${f(frame.stderr)} ${f(frame.output)}`,
+        `hook ${run} ${frame.outcome} ${frame.exit_code} ${pathField(frame.stdout)} ${pathField(frame.stderr)} ${pathField(frame.output)}`,
       ];
     }
     case "informational":
-      return [`informational ${frame.level} ${f(frame.content)}`];
+      return [`informational ${frame.level} ${pathField(frame.content)}`];
     case "permission_denied":
       return [`permission_denied ${frame.tool_name} ${frame.tool_use_id}`];
     case "init":
@@ -321,17 +321,17 @@ function frameLines(
   started: StartedHooks,
   paths: RunPaths,
 ): string[] {
-  const f = (text: string): string => field(text, paths);
+  const pathField = (text: string): string => field(text, paths);
   switch (frame.type) {
     case "system":
       return systemFrameLines(frame, started, paths);
     case "user": {
       const text = textOf(frame.message.content);
-      return HOOK_TAG.test(text) ? [`user ${f(text)}`] : [];
+      return HOOK_TAG.test(text) ? [`user ${pathField(text)}`] : [];
     }
     case "result":
       return frame.subtype === "success"
-        ? [`result success ${frame.is_error} ${f(frame.result)}`]
+        ? [`result success ${frame.is_error} ${pathField(frame.result)}`]
         : [
             `result ${frame.subtype} ${frame.is_error} ${normalize(JSON.stringify(frame.errors), paths)}`,
           ];

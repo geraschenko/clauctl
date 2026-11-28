@@ -6,9 +6,9 @@
  * scripts/check-context-at.ts and tests/sdk/resumable-session.ts.
  */
 
-import type { UUID } from "node:crypto";
+import type { EntryId } from "../core/ids.ts";
 import {
-  entriesByUuid,
+  entriesById,
   hasUuid,
   type SessionEntry,
 } from "../core/session/file.ts";
@@ -38,7 +38,7 @@ import {
 export function* settledPrefixLengths(
   entries: SessionEntry[],
 ): Generator<number> {
-  const pendingAnchors = new Set<UUID>();
+  const pendingAnchors = new Set<EntryId>();
   let toolGroupLinearizer: ToolGroupLinearizer | undefined;
   for (const [index, entry] of entries.entries()) {
     if (hasUuid(entry)) {
@@ -87,7 +87,7 @@ export interface ContextMismatch {
  *  tip (docs/specs/context-tree.md, Edge cases); the tree does not. */
 function presentedOrder(
   context: string[],
-  byUuid: ReadonlyMap<UUID, SessionEntry>,
+  byEntryId: ReadonlyMap<EntryId, SessionEntry>,
 ): string[] {
   const presented: string[] = [];
   let toolGroupLinearizer: ToolGroupLinearizer | undefined;
@@ -97,7 +97,7 @@ function presentedOrder(
     groupResults = [];
   };
   for (const id of context) {
-    const entry = byUuid.get(parseTreeNodeRef(id).uuid)!;
+    const entry = byEntryId.get(parseTreeNodeRef(id).entryId)!;
     if (!hasUuid(entry)) {
       throw new Error(`presentedOrder: ${id} names no uuid entry`);
     }
@@ -123,10 +123,10 @@ export function contextAtMismatches(entries: SessionEntry[]): {
   checked: number;
   mismatches: ContextMismatch[];
 } {
-  const byUuid = entriesByUuid(entries);
+  const byEntryId = entriesById(entries);
   const contextTree = toContextTree(
     buildTree(entries, () => {}),
-    byUuid,
+    byEntryId,
   );
   let checked = 0;
   const mismatches: ContextMismatch[] = [];
@@ -143,7 +143,7 @@ export function contextAtMismatches(entries: SessionEntry[]): {
     const actual = contextTree
       .contextAt(parseTreeNodeRef(tip))
       .map(formatTreeNodeRef);
-    if (!presentsAlike(actual, expected, byUuid)) {
+    if (!presentsAlike(actual, expected, byEntryId)) {
       mismatches.push({ prefixLength, expected, actual });
     }
   }
@@ -158,16 +158,16 @@ export function contextAtMismatches(entries: SessionEntry[]): {
  *  `leafPath` is the leaf's whole path, excluded rows included. */
 function loadedLeafContext(
   leafPath: TreeNodeRef[],
-  excluded: ReadonlySet<UUID>,
-  byUuid: ReadonlyMap<UUID, SessionEntry>,
+  excluded: ReadonlySet<EntryId>,
+  byEntryId: ReadonlyMap<EntryId, SessionEntry>,
 ): TreeNodeRef[] {
   let keptLength = 0;
   let toolGroupLinearizer: ToolGroupLinearizer | undefined;
   let groupMadeCall = false;
   for (const [index, ref] of leafPath.entries()) {
-    const entry = byUuid.get(ref.uuid)!;
+    const entry = byEntryId.get(ref.entryId)!;
     if (!hasUuid(entry)) {
-      throw new Error(`loadedLeafContext: ${ref.uuid} names no uuid entry`);
+      throw new Error(`loadedLeafContext: ${ref.entryId} names no uuid entry`);
     }
     const inGroup = toolGroupLinearizer?.push(entry) !== undefined;
     if (!inGroup) {
@@ -184,7 +184,9 @@ function loadedLeafContext(
       keptLength = index + 1;
     }
   }
-  return leafPath.slice(0, keptLength).filter((ref) => !excluded.has(ref.uuid));
+  return leafPath
+    .slice(0, keptLength)
+    .filter((ref) => !excluded.has(ref.entryId));
 }
 
 /** The whole file's `contextAt(leaf)`, as the loader presents it
@@ -198,18 +200,18 @@ function loadedLeafContext(
 export function leafContextMismatch(
   entries: SessionEntry[],
 ): Pick<ContextMismatch, "expected" | "actual"> | undefined {
-  const byUuid = entriesByUuid(entries);
+  const byEntryId = entriesById(entries);
   const contextTree = toContextTree(
     buildTree(entries, () => {}),
-    byUuid,
+    byEntryId,
   );
   const actual = loadedLeafContext(
-    pathToLeaf(contextTree.parentMap, byUuid, contextTree.leaf),
-    contextTree.excluded,
-    byUuid,
+    pathToLeaf(contextTree.parentMap, byEntryId, contextTree.leaf),
+    contextTree.excludedIds,
+    byEntryId,
   ).map(formatTreeNodeRef);
   const expected = loadedContext(entries, () => {}).map(formatTreeNodeRef);
-  return presentsAlike(actual, expected, byUuid)
+  return presentsAlike(actual, expected, byEntryId)
     ? undefined
     : { expected, actual };
 }
@@ -217,10 +219,10 @@ export function leafContextMismatch(
 function presentsAlike(
   actual: string[],
   expected: string[],
-  byUuid: ReadonlyMap<UUID, SessionEntry>,
+  byEntryId: ReadonlyMap<EntryId, SessionEntry>,
 ): boolean {
-  const expectedPresented = presentedOrder(expected, byUuid);
-  const actualPresented = presentedOrder(actual, byUuid);
+  const expectedPresented = presentedOrder(expected, byEntryId);
+  const actualPresented = presentedOrder(actual, byEntryId);
   return (
     actualPresented.length === expectedPresented.length &&
     actualPresented.every((id, index) => id === expectedPresented[index])

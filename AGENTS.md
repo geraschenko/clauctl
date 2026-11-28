@@ -23,6 +23,8 @@ No spawned claude or clauctl instance (derisk probes, `tests/sdk/`, the `scripts
 ## Naming
 
 - Generic words that collide in this codebase: `model` (the assistant model, `SessionModel`, `QueueModel`) and `state` (`AgentState`).
+- An id is typed by its role (`src/core/ids.ts`): `SessionId`, `NodeId` (a stream-merge node) and `EntryId` (accepted wherever a `NodeId` is). Only that file's functions brand a value; tests use `src/core/id-fixtures.ts`.
+- Our names say `entryId`, `nodeId`, `sessionId`. "uuid" stays only in names the SDK or the session file defines (`entry.uuid`, `parentUuid`), names about a uuid's text form (`UUID_PATTERN`), and values typed plain `UUID`.
 - A type named `…View` has a method named `render` returning its rendering; parsed data is a part, not a view. Transcript views and who may use entry rows: `src/view/AGENTS.md`.
 - Directory instructions go in `AGENTS.md`; `npm run ready` symlinks `CLAUDE.md` to it (`scripts/normalize-agent-files.sh`).
 

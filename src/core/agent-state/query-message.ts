@@ -1,11 +1,10 @@
-import type { UUID } from "node:crypto";
+import { asEntryId, asSessionId, type EntryId } from "../ids.ts";
 import type {
   NonNullableUsage,
   SDKMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
   type AgentEvent,
-  eventUuid,
   type AgentState,
   type SessionState,
 } from "../protocol/index.ts";
@@ -13,13 +12,12 @@ import { isSubagentTraffic } from "./stream-classification.ts";
 import { withSession } from "./with-session.ts";
 import { toNonNullableUsage } from "../to-non-nullable-usage.ts";
 
-/** A leaf-eligible query message: the file entry it becomes is a tree
- *  row (user/assistant with a uuid). */
-function isLeafEligible(message: SDKMessage): boolean {
-  return (
-    (message.type === "user" || message.type === "assistant") &&
-    message.uuid !== undefined
-  );
+/** The entry id of a leaf-eligible query message: the file entry it
+ *  becomes is a tree row (user/assistant with a uuid). */
+function leafEntryId(message: SDKMessage): EntryId | undefined {
+  return message.type === "user" || message.type === "assistant"
+    ? asEntryId(message.uuid)
+    : undefined;
 }
 
 /** The session a query message's evidence belongs to: its `session_id`
@@ -30,7 +28,7 @@ function announcedSession(
   state: AgentState,
   message: SDKMessage,
 ): SessionState | undefined {
-  const sessionId = message.session_id as UUID;
+  const sessionId = asSessionId(message.session_id!);
   return sessionId === state.querySessionId
     ? state.sessions[sessionId]
     : undefined;
@@ -45,16 +43,12 @@ export function withPendingLeaf(
 ): AgentState {
   const message = event.message;
   const session = announcedSession(state, message);
-  if (
-    session === undefined ||
-    isSubagentTraffic(message) ||
-    !isLeafEligible(message)
-  ) {
-    return state;
-  }
-  return withSession(state, message.session_id as UUID, {
+  if (session === undefined || isSubagentTraffic(message)) return state;
+  const pendingLeaf = leafEntryId(message);
+  if (pendingLeaf === undefined) return state;
+  return withSession(state, asSessionId(message.session_id!), {
     ...session,
-    pendingLeaf: eventUuid(event),
+    pendingLeaf,
   });
 }
 
@@ -68,7 +62,7 @@ export function withModelAndUsage(
   const session = announcedSession(state, message);
   if (session === undefined || isSubagentTraffic(message)) return state;
   if (message.type === "assistant") {
-    return withSession(state, message.session_id as UUID, {
+    return withSession(state, asSessionId(message.session_id!), {
       ...session,
       lastUsage: toNonNullableUsage(message.message.usage),
       model: message.message.model,
@@ -77,7 +71,7 @@ export function withModelAndUsage(
   if (message.type === "system" && message.subtype === "compact_boundary") {
     return withSession(
       state,
-      message.session_id as UUID,
+      asSessionId(message.session_id!),
       withPostTokens(session, message.compact_metadata.post_tokens),
     );
   }

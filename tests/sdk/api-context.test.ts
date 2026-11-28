@@ -13,8 +13,9 @@
 // carries the new prompt; "system" = a `role: "system"` message
 // (mid-conversation system).
 
+import { newEntryId, type EntryId } from "../../src/core/ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID, type UUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -87,7 +88,7 @@ interface FixtureOptions {
   /** Rows the CLI drops by a loader quirk the product does not duplicate
    *  (docs/specs/context-tree.md, Edge cases): asserted kept in the leaf
    *  context, and both comparisons run with exactly these rows removed. */
-  quirkDropped?: readonly UUID[];
+  quirkDropped?: readonly EntryId[];
 }
 
 function attachmentEntry(
@@ -112,7 +113,7 @@ function userPrompt(text: string, parentIndex?: number): FixtureEntry {
  *  oracle drops. With quirk rows the check is order-insensitive. */
 function assertContextTreeMatchesOracle(
   entries: SessionEntry[],
-  quirkDropped: ReadonlySet<UUID>,
+  quirkDropped: ReadonlySet<EntryId>,
 ): void {
   const mismatch = leafContextMismatch(entries);
   if (quirkDropped.size === 0) {
@@ -120,17 +121,17 @@ function assertContextTreeMatchesOracle(
     return;
   }
   assert.ok(mismatch !== undefined, "the loader oracle drops the quirk rows");
-  const actualUuids = new Set(
-    mismatch.actual.map((ref) => parseTreeNodeRef(ref).uuid),
+  const actualEntryIds = new Set(
+    mismatch.actual.map((ref) => parseTreeNodeRef(ref).entryId),
   );
   assert.deepEqual(
-    [...quirkDropped].filter((uuid) => !actualUuids.has(uuid)),
+    [...quirkDropped].filter((entryId) => !actualEntryIds.has(entryId)),
     [],
     "the context tree keeps every quirk-dropped row",
   );
   assert.deepEqual(
     mismatch.actual
-      .filter((ref) => !quirkDropped.has(parseTreeNodeRef(ref).uuid))
+      .filter((ref) => !quirkDropped.has(parseTreeNodeRef(ref).entryId))
       .toSorted(),
     mismatch.expected.toSorted(),
     "context tree vs loader oracle, quirk rows removed",
@@ -173,7 +174,7 @@ async function captureFixture(
   const { request, all, entriesBeforePrompt } = captured;
   assert.ok(
     request !== undefined,
-    `no /v1/messages request carried the prompt; saw ${all.map((r) => r.path).join(", ")}`,
+    `no /v1/messages request carried the prompt; saw ${all.map((capturedRequest) => capturedRequest.path).join(", ")}`,
   );
   const body = request.body as WireBody;
   assert.equal(body.model, model);
@@ -265,7 +266,7 @@ test("todo_reminder: renders nothing (a RENDERS_NOTHING type)", async () => {
 });
 
 test("credential_org: renders nothing (a RENDERS_NOTHING type the CLI filters out)", async () => {
-  const organizationUuid = randomUUID();
+  const organizationUuid = newEntryId();
   const body = await captureWith({ type: "credential_org", organizationUuid });
   assert.equal(occurrences(body, organizationUuid), 0);
 });
@@ -734,14 +735,14 @@ test("quirk: the CLI drops a forked tail chain; the context tree keeps it", asyn
   const leftMarker = nonce("left");
   const rightMarker = nonce("right");
   const bodyIndex = GROUP_INDEX.skillResult + 1;
-  const chainUuids = [randomUUID(), randomUUID(), randomUUID()] as const;
+  const chainEntryIds = [newEntryId(), newEntryId(), newEntryId()] as const;
   const { body } = await captureFixture(
     skillGroup([
-      { ...skillBody(bodyMarker), uuid: chainUuids[0] },
-      { ...tokensAttachment(leftMarker, bodyIndex), uuid: chainUuids[1] },
-      { ...tokensAttachment(rightMarker, bodyIndex), uuid: chainUuids[2] },
+      { ...skillBody(bodyMarker), uuid: chainEntryIds[0] },
+      { ...tokensAttachment(leftMarker, bodyIndex), uuid: chainEntryIds[1] },
+      { ...tokensAttachment(rightMarker, bodyIndex), uuid: chainEntryIds[2] },
     ]),
-    { quirkDropped: chainUuids },
+    { quirkDropped: chainEntryIds },
   );
   assertWireOrder(body, groupResults);
   for (const marker of [bodyMarker, leftMarker, rightMarker]) {
@@ -753,7 +754,7 @@ test("quirk: the CLI recovers no tails of a same-id group without a tool call; t
   const partMarker = nonce("part");
   const attachmentMarker = nonce("off-path");
   const firstPartIndex = 2;
-  const attachmentUuid = randomUUID();
+  const attachmentEntryId = newEntryId();
   const { body } = await captureFixture(
     [
       assistantReply(
@@ -763,7 +764,7 @@ test("quirk: the CLI recovers no tails of a same-id group without a tool call; t
       ),
       {
         ...tokensAttachment(attachmentMarker, firstPartIndex),
-        uuid: attachmentUuid,
+        uuid: attachmentEntryId,
       },
       {
         ...assistantReply(
@@ -780,7 +781,7 @@ test("quirk: the CLI recovers no tails of a same-id group without a tool call; t
         "msg_fixture_done",
       ),
     ],
-    { quirkDropped: [attachmentUuid] },
+    { quirkDropped: [attachmentEntryId] },
   );
   assert.equal(occurrences(body, partMarker), 1);
   assert.equal(occurrences(body, attachmentMarker), 0);
@@ -794,34 +795,35 @@ test("compaction: a preserved tail row after the leaf goes out after its result"
   const summaryMarker = nonce("summary");
   const attachmentMarker = nonce("preserved-tail");
   const toolUseId = "toolu_fixture_preserved";
-  const preserved = [randomUUID(), randomUUID(), randomUUID()];
-  const [callUuid, resultUuid, attachmentUuid] = preserved as [
-    UUID,
-    UUID,
-    UUID,
-  ];
-  const boundaryUuid = randomUUID();
-  const summaryUuid = randomUUID();
+  const callEntryId = newEntryId();
+  const resultEntryId = newEntryId();
+  const attachmentEntryId = newEntryId();
+  const preserved = [callEntryId, resultEntryId, attachmentEntryId];
+  const boundaryEntryId = newEntryId();
+  const summaryEntryId = newEntryId();
   const { body } = await captureFixture([
-    { ...toolCall(toolUseId, "Bash", "msg_fixture_preserved"), uuid: callUuid },
-    { ...toolResult(toolUseId), uuid: resultUuid },
-    { ...tokensAttachment(attachmentMarker), uuid: attachmentUuid },
+    {
+      ...toolCall(toolUseId, "Bash", "msg_fixture_preserved"),
+      uuid: callEntryId,
+    },
+    { ...toolResult(toolUseId), uuid: resultEntryId },
+    { ...tokensAttachment(attachmentMarker), uuid: attachmentEntryId },
     {
       type: "system",
       subtype: "compact_boundary",
       content: "Conversation compacted",
       isMeta: false,
       level: "info",
-      uuid: boundaryUuid,
+      uuid: boundaryEntryId,
       parentIndex: null,
-      logicalParentUuid: attachmentUuid,
+      logicalParentUuid: attachmentEntryId,
       compactMetadata: {
         trigger: "auto",
         preTokens: 40000,
         durationMs: 1,
         postTokens: 1000,
         preservedMessages: {
-          anchorUuid: summaryUuid,
+          anchorUuid: summaryEntryId,
           uuids: preserved,
           allUuids: preserved,
         },
@@ -829,7 +831,7 @@ test("compaction: a preserved tail row after the leaf goes out after its result"
     },
     {
       type: "user",
-      uuid: summaryUuid,
+      uuid: summaryEntryId,
       message: { role: "user", content: `Summary ${summaryMarker}` },
       isCompactSummary: true,
       isVisibleInTranscriptOnly: true,

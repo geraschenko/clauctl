@@ -1,0 +1,389 @@
+# The renames of task 0455's second round ("uuid" leaves our names), as
+# applied with scripts/code-transformation/rename.ts. Review this list
+# instead of the mechanical part of the diff.
+#
+# It is a record, not a script to replay: the sections were applied in
+# order with hand edits between them, so later line numbers refer to the
+# tree as it stood then.
+#
+# Rule for section 3 (generated from the declared type of each variable,
+# parameter and field): "Uuid" becomes "EntryId" when the type mentions
+# EntryId and "NodeId" when it mentions NodeId; a name that already says
+# "entry" gets "Id" alone. Names kept: SDK and session-file terms
+# (parentUuid, logicalParentUuid, anchorUuid, preservedUuids, allUuids,
+# leafUuid, snake_case fields), names about the text form of a uuid
+# (UUID_PATTERN, isUuidPrefix, displayUuid, uuidText, ...), names about
+# an entry having the file's `uuid` field (hasUuid, UuidEntry), CLI
+# options (uuidsOnly, omitUuids), and values typed plain UUID or string.
+#
+# Not in this list, because a property rename through the language
+# service spreads to unrelated types through unions: these fields were
+# renamed at their declaration and every use the type checker then
+# rejected was rewritten (uses in untyped test literals by hand):
+#   AgentEvent stamp            uuid  -> nodeId
+#   userMessageDequeued         uuids -> entryIds
+#   AgentState.queuedMessages[] uuid  -> entryId
+#   SetContextRequest, GetEntriesResponse, GetEntriesByIdsRequest,
+#   NormalizePreservedUuidsResult, buildBoundaryEntries params,
+#   AttributedMessage           uuids -> entryIds
+#   SetContextResponse, NormalizePreservedUuidsResult
+#                               added -> completionEntryIds
+#   CompactBoundary, PendingEntry, QueuedMessage, AcceptTransition,
+#   PendingUser, pendingSystemTexts  uuid -> entryId
+#   ItemKey, AssistantFrame, UserFrame, PlacedMessage  uuid -> nodeId
+# Also by hand: eventUuid -> eventNodeId at importers behind the protocol
+# barrel, uuidsAfter -> entryIdsAfter (a method),
+# sessionEntryUuids -> fetchSessionEntryIds (the plain name collided),
+# GetEntriesByUuidsRequest -> GetEntriesByIdsRequest,
+# isGetEntriesByUuids -> isGetEntriesByIds, isLeafEligible -> leafEntryId,
+# and the files uuid.ts -> ids.ts, uuid-fixtures.ts -> id-fixtures.ts,
+# uuid.test.ts -> ids.test.ts.
+
+# 1. Settled names
+src/core/uuid.ts:*:EntryUuid:EntryId
+src/core/uuid.ts:*:entryUuidBrand:entryIdBrand
+src/core/uuid.ts:*:parseEntryUuid:parseEntryId
+src/core/uuid.ts:*:newEntryUuid:newEntryId
+src/core/uuid.ts:*:sdkEntryUuid:asEntryId
+src/core/uuid.ts:*:sdkSessionId:asSessionId
+src/core/uuid.ts:*:sessionNode:sessionStartNodeId
+src/core/uuid.ts:*:sessionIds:sessionIdKeys
+src/core/uuid.ts:*:resolveUuidPrefix:resolveEntryIdPrefix
+src/core/uuid-fixtures.ts:*:entryUuidN:entryIdN
+src/core/uuid-fixtures.ts:*:testEntryUuid:testEntryId
+src/core/session/file.ts:*:entriesByUuid:entriesById
+src/core/protocol/agent-event.ts:*:eventUuid:eventNodeId
+src/core/protocol-server/set-context.ts:131:placed:normalizedEntryIds
+src/core/protocol-server/set-context.ts:132:added:completionEntryIds
+src/loader-oracle/loaded-context.ts:434:walked:visitedEntryIds
+src/loader-oracle/loaded-context.ts:435:appending:isAppending
+src/loader-oracle/loaded-context.ts:436:redirected:hasRedirected
+src/core/agent-state/observe-event/observe-event.ts:67:observedSessionIds:sessionIds
+
+# 2. Functions
+src/core/session/file.ts:*:queuedCommandSourceUuid:queuedCommandSourceEntryId
+src/core/protocol-server/request-handlers.test.ts:*:contextUuids:contextEntryIds
+src/tail.test.ts:*:outputUuids:outputEntryIds
+tests/sdk/queued-batches.test.ts:*:resultUuidLists:resultEntryIdLists
+tests/sdk/steer-slash-command.test.ts:*:resultUuidLists:resultEntryIdLists
+tests/sdk/clear-session.test.ts:*:userEntryUuids:userEntryIds
+src/core/protocol/messages.ts:*:assertUuid:assertEntryId
+
+# 3. Variables, parameters and fields, by declared type
+src/core/ids.ts:123:sessionUuids:sessionEntryIds
+src/core/ids.ts:126:uuid:entryId
+src/core/session/file.ts:361:byUuid:byEntryId
+src/core/tree/nodes.ts:48:uuid:entryId
+src/core/tree/nodes.ts:73:sessionUuids:sessionEntryIds
+src/core/tree/nodes.ts:116:byUuid:byEntryId
+src/core/protocol/messages.ts:206:boundaryUuid:boundaryEntryId
+src/core/protocol/messages.ts:207:summaryUuid:summaryEntryId
+src/core/protocol/messages.ts:253:entryUuid:entryId
+src/core/agent-state/observe-event/observe-on.ts:43:uuid:nodeId
+src/core/agent-state/observe-event/observe-on.ts:104:uuid:nodeId
+src/core/agent-state/observe-event/observe-on.ts:136:uuid:nodeId
+src/core/agent-state/observe-event/observe-on.ts:161:uuid:nodeId
+src/core/agent-state/observe-event/rescan-session.ts:25:uuid:nodeId
+src/core/agent-state/observe-event/exclude-reset-prompt.ts:14:promptUuid:promptEntryId
+src/core/agent-state/selectors.ts:46:uuid:nodeId
+src/core/agent-state/fold-session-entry.ts:13:entryUuid:entryId
+src/core/agent-state/with-queued-message.ts:8:uuid:entryId
+src/core/session/entry-stream.ts:35:seenUuids:seenEntryIds
+src/core/session/entry-stream.ts:55:uuid:entryId
+src/core/tree/relink.ts:94:unknownUuid:unknownEntryId
+src/core/tree/relink.ts:94:uuid:entryId
+src/core/tree/build-tree.ts:68:boundaryUuid:boundaryEntryId
+src/tui/components/pending-messages.ts:21:uuid:entryId
+src/tui/components/pending-messages.ts:27:uuids:entryIds
+src/tui/components/pending-messages.ts:29:uuid:entryId
+src/core/tree/context-tree.ts:61:uuid:entryId
+src/core/tree/context-tree.ts:110:byUuid:byEntryId
+src/core/tree/context-tree.ts:123:boundaryUuids:boundaryEntryIds
+src/core/tree/context-tree.ts:132:byUuid:byEntryId
+src/core/tree/context-tree.ts:184:uuid:entryId
+src/core/tree/context-tree.ts:202:uuid:entryId
+src/core/tree/context-tree.ts:286:byUuid:byEntryId
+src/core/tree/context-tree.ts:320:uuid:entryId
+src/core/tree/display-tree.ts:65:byUuid:byEntryId
+src/core/tree/display-tree.ts:86:byUuid:byEntryId
+src/core/tree/display-tree.ts:200:byUuid:byEntryId
+src/view/tree/tree-lines.ts:87:byUuid:byEntryId
+src/tui/components/tree-selector.ts:70:summaryUuid:summaryEntryId
+src/tui/components/tree-selector.ts:107:byUuid:byEntryId
+src/tui/components/tree-selector.ts:166:byUuid:byEntryId
+src/tui/components/tree-selector.ts:175:byUuid:byEntryId
+src/tui/components/tree-selector.ts:260:byUuid:byEntryId
+src/tui/session-trees/session-trees.ts:40:byUuid:byEntryId
+src/tui/session-trees/session-trees.ts:56:byUuid:byEntryId
+src/tui/transcript/message-streams.ts:34:finalizedUuids:finalizedNodeIds
+src/tui/transcript/transcript-items.ts:139:uuid:nodeId
+src/tui/transcript/transcript.ts:149:renderedUuids:renderedNodeIds
+src/tui/transcript/transcript.ts:154:itemsByUuid:itemsByNodeId
+src/tui/transcript/transcript.ts:165:expectedSummaryUuid:expectedSummaryNodeId
+src/tui/transcript/transcript.ts:309:uuid:nodeId
+src/tui/transcript/transcript.ts:338:uuid:nodeId
+src/tui/transcript/transcript.ts:354:expectedSummaryUuid:expectedSummaryNodeId
+src/tui/transcript/transcript.ts:481:uuid:nodeId
+src/tui/transcript/transcript.ts:485:itemUuid:itemNodeId
+src/tui/transcript/transcript.ts:578:uuid:nodeId
+src/tui/transcript/transcript.ts:659:entryUuid:entryId
+src/tui/transcript/transcript.ts:679:uuid:nodeId
+src/tui/transcript/transcript.ts:959:uuid:nodeId
+src/tui/transcript/transcript.ts:965:uuid:nodeId
+src/tui/transcript/transcript.ts:989:uuid:nodeId
+src/tui/interactive-mode/interactive-mode.ts:186:uuid:entryId
+src/tui/interactive-mode/interactive-mode.ts:369:uuid:entryId
+src/core/protocol-server/queue-model.ts:109:uuids:entryIds
+src/core/protocol-server/queue-model.ts:131:uuid:entryId
+src/core/protocol-server/session-tracker.ts:43:byUuid:byEntryId
+src/core/protocol-server/session-tracker.ts:139:uuids:entryIds
+src/core/protocol-server/session-tracker.ts:141:uuid:entryId
+src/core/protocol-server/session-tracker.ts:153:uuids:entryIds
+src/core/protocol-server/session-tracker.ts:156:uuid:entryId
+src/core/protocol-server/event-hub.ts:263:uuid:entryId
+src/core/tree/api-message-index.ts:25:resultsByCallUuid:resultsByCallEntryId
+src/core/tree/api-message-index.ts:31:entryUuid:entryId
+src/core/tree/api-message-index.ts:43:resultsByCallUuid:resultsByCallEntryId
+src/core/tree/api-message-index.ts:44:seenUuids:seenEntryIds
+src/core/protocol-server/set-context.ts:68:byUuid:byEntryId
+src/core/protocol-server/set-context.ts:90:resultsByCallUuid:resultsByCallEntryId
+src/core/protocol-server/set-context.ts:99:entryUuid:entryId
+src/core/protocol-server/set-context.ts:102:callUuid:callEntryId
+src/core/protocol-server/set-context.ts:138:entryUuid:entryId
+src/core/protocol-server/set-context.ts:144:callUuid:callEntryId
+src/core/protocol-server/set-context.ts:161:entryUuid:entryId
+src/core/protocol-server/set-context.ts:188:entryUuid:entryId
+src/core/protocol-server/set-context.ts:236:boundaryUuid:boundaryEntryId
+src/core/protocol-server/set-context.ts:237:summaryUuid:summaryEntryId
+src/core/protocol-server/set-context.ts:356:byUuid:byEntryId
+src/core/protocol-server/request-handlers.ts:387:uuids:entryIds
+src/core/protocol-server/request-handlers.ts:393:uuids:entryIds
+src/format/events.ts:111:uuid:entryId
+src/format/events.ts:185:promptUuid:promptEntryId
+src/format/events.ts:197:uuid:entryId
+src/core/api-messages/to-api-messages.ts:53:entryUuidsByMessage:entryIdsByMessage
+src/core/api-messages/to-api-messages.ts:215:entryUuidsByMessage:entryIdsByMessage
+src/core/api-messages/to-api-messages.ts:243:uuids:entryIds
+src/core/api-messages/to-api-messages.ts:254:uuid:entryId
+src/core/api-messages/to-api-messages.ts:593:entryUuidsByMessage:entryIdsByMessage
+src/core/api-messages/to-api-messages.ts:598:uuids:entryIds
+src/core/api-messages/to-api-messages.ts:601:uuid:entryId
+src/core/api-messages/to-api-messages.ts:611:uuids:entryIds
+src/core/api-messages/to-api-messages.ts:655:uuids:entryIds
+src/format/tree.ts:48:byUuid:byEntryId
+src/commands/format.ts:240:byUuid:byEntryId
+src/commands/sdk-commands.ts:140:sessionUuids:sessionEntryIds
+src/commands/sdk-commands.ts:571:sessionUuids:sessionEntryIds
+src/commands/tail.ts:309:emittedUuids:emittedEntryIds
+src/commands/tail.ts:319:uuid:entryId
+src/commands/prompt.ts:158:promptUuid:promptEntryId
+src/core/session/entry-fixtures.ts:14:uuid:entryId
+src/core/session/entry-fixtures.ts:29:uuid:entryId
+src/core/session/entry-fixtures.ts:43:uuid:entryId
+src/core/session/entry-fixtures.ts:65:uuid:entryId
+src/prompt.test.ts:48:UUID_A:ENTRY_ID_A
+src/prompt.test.ts:49:UUID_B:ENTRY_ID_B
+src/prompt.test.ts:50:UUID_H:ENTRY_ID_H
+src/prompt.test.ts:91:uuid:entryId
+src/tail.test.ts:44:UUID_A:ENTRY_ID_A
+src/tail.test.ts:45:UUID_B:ENTRY_ID_B
+src/tail.test.ts:46:UUID_C:ENTRY_ID_C
+src/tail.test.ts:47:UUID_MISSING:ENTRY_ID_MISSING
+src/tail.test.ts:67:uuid:entryId
+src/tail.test.ts:85:uuid:entryId
+src/tail.test.ts:138:uuids:entryIds
+src/tail.test.ts:281:UUID_P1:ENTRY_ID_P1
+src/tail.test.ts:282:UUID_P2:ENTRY_ID_P2
+src/tail.test.ts:396:UUID_P1:ENTRY_ID_P1
+src/tail.test.ts:397:UUID_P2:ENTRY_ID_P2
+src/commands/format.test.ts:7:uuids:entryIds
+src/commands/lifecycle.test.ts:97:queuedUuid:queuedEntryId
+src/core/ids.test.ts:12:UUID_A:ENTRY_ID_A
+src/core/ids.test.ts:13:UUID_B:ENTRY_ID_B
+src/core/stream-pair.test.ts:40:fileUuids:fileEntryIds
+src/core/api-messages/compare-api-messages.ts:90:uuid:entryId
+src/core/api-messages/compare-api-messages.test.ts:47:byUuid:byEntryId
+src/core/api-messages/compare-api-messages.test.ts:48:entryUuidsByMessage:entryIdsByMessage
+src/core/api-messages/compare-api-messages.test.ts:51:uuid:entryId
+src/core/protocol/messages.test.ts:28:uuid:entryId
+src/core/protocol-server/anomaly-bundle.test.ts:29:uuid:entryId
+src/core/protocol-server/event-hub.test.ts:151:uuid:entryId
+src/core/protocol-server/event-hub.test.ts:365:uuid:entryId
+src/core/tree/chained-entry-fixtures.ts:18:uuid:entryId
+src/core/tree/chained-entry-fixtures.ts:61:boundaryUuid:boundaryEntryId
+src/core/tree/chained-entry-fixtures.ts:110:boundaryUuid:boundaryEntryId
+src/core/tree/chained-entry-fixtures.ts:112:presetUuid:presetEntryId
+src/core/protocol-server/request-handlers.test.ts:65:uuid:entryId
+src/core/protocol-server/request-handlers.test.ts:923:promptUuid:promptEntryId
+src/core/protocol-server/request-handlers.test.ts:937:promptUuid:promptEntryId
+src/core/protocol-server/request-handlers.test.ts:993:boundaryUuid:boundaryEntryId
+src/core/protocol-server/request-handlers.test.ts:993:summaryUuid:summaryEntryId
+src/core/protocol-server/request-handlers.test.ts:1033:boundaryUuid:boundaryEntryId
+src/core/protocol-server/request-handlers.test.ts:1033:summaryUuid:summaryEntryId
+src/core/protocol-server/request-handlers.test.ts:1076:boundaryUuid:boundaryEntryId
+src/core/protocol-server/request-handlers.test.ts:1103:boundaryUuid:boundaryEntryId
+src/core/protocol-server/request-handlers.test.ts:1103:summaryUuid:summaryEntryId
+src/core/protocol-server/request-handlers.test.ts:1149:boundaryUuid:boundaryEntryId
+src/core/protocol-server/request-handlers.test.ts:1224:boundaryUuid:boundaryEntryId
+src/core/protocol-server/request-handlers.test.ts:1224:summaryUuid:summaryEntryId
+src/core/protocol-server/request-handlers.test.ts:1492:summaryUuid:summaryEntryId
+src/core/protocol-server/request-handlers.test.ts:1741:boundaryUuid:boundaryEntryId
+src/core/protocol-server/request-handlers.test.ts:1771:boundaryUuid:boundaryEntryId
+src/core/protocol-server/session-tracker.test.ts:100:uuid:entryId
+src/core/protocol-server/session-tracker.test.ts:134:uuid:entryId
+src/core/protocol-server/session-tracker.test.ts:152:uuid:entryId
+src/core/protocol-server/session-tracker.test.ts:152:boundaryUuid:boundaryEntryId
+src/core/protocol-server/set-context.test.ts:34:uuid:entryId
+src/core/protocol-server/set-context.test.ts:102:byUuid:byEntryId
+src/core/protocol-server/set-context.test.ts:209:uuids:entryIds
+src/core/protocol-server/tracked-session-log.test.ts:22:uuid:entryId
+src/core/protocol-server/tracked-session-log.test.ts:39:uuid:entryId
+src/core/protocol-server/tracked-session-log.test.ts:40:uuids:entryIds
+src/core/protocol-server/tracked-session-log.test.ts:57:uuid:entryId
+src/core/protocol-server/tracked-session-log.test.ts:57:boundaryUuid:boundaryEntryId
+src/core/session/entry-predicates.test.ts:18:uuid:entryId
+src/core/session/entry-stream.test.ts:15:uuid:entryId
+src/core/session/file.test.ts:36:uuid:entryId
+src/core/session/file.test.ts:39:sourceUuid:sourceEntryId
+src/core/session/file.test.ts:215:byUuid:byEntryId
+src/core/session/file.test.ts:222:entryUuid:entryId
+src/core/session/messages.test.ts:7:uuid:entryId
+src/core/session/messages.test.ts:74:boundaryUuid:boundaryEntryId
+src/core/tree/build-tree.test.ts:19:uuid:entryId
+src/core/tree/build-tree.test.ts:34:summaryUuid:summaryEntryId
+src/core/tree/build-tree.test.ts:106:s1Uuid:s1EntryId
+src/core/tree/build-tree.test.ts:116:s2Uuid:s2EntryId
+src/core/tree/build-tree.test.ts:305:summaryUuid:summaryEntryId
+src/core/tree/context-tree.test.ts:34:uuid:entryId
+src/core/tree/context-tree.test.ts:74:contextUuidsAt:contextEntryIdsAt
+src/core/tree/context-tree.test.ts:111:summaryUuid:summaryEntryId
+src/core/tree/context-tree.test.ts:198:sUuid:sEntryId
+src/core/tree/context-tree.test.ts:327:s1Uuid:s1EntryId
+src/core/tree/context-tree.test.ts:335:s2Uuid:s2EntryId
+src/core/tree/context-tree.test.ts:415:sUuid:sEntryId
+src/core/tree/context-tree.test.ts:483:byUuid:byEntryId
+src/core/tree/display-tree.test.ts:28:uuid:entryId
+src/core/tree/display-tree.test.ts:40:byUuid:byEntryId
+src/core/tree/display-tree.test.ts:52:summaryUuid:summaryEntryId
+src/core/tree/display-tree.test.ts:98:s1Uuid:s1EntryId
+src/core/tree/display-tree.test.ts:108:s2Uuid:s2EntryId
+src/core/tree/display-tree.test.ts:136:rowUuid:rowEntryId
+src/core/tree/display-tree.test.ts:275:summaryUuid:summaryEntryId
+src/core/tree/display-tree.test.ts:354:bUuid:bEntryId
+src/core/tree/display-tree.test.ts:599:s1Uuid:s1EntryId
+src/core/tree/display-tree.test.ts:607:s2Uuid:s2EntryId
+src/core/tree/nodes.test.ts:17:uuid:entryId
+src/core/tree/nodes.test.ts:46:sessionUuids:sessionEntryIds
+src/core/tree/nodes.test.ts:73:firstUuid:firstEntryId
+src/core/tree/nodes.test.ts:74:secondUuid:secondEntryId
+src/core/tree/nodes.test.ts:116:byUuid:byEntryId
+src/core/tree/nodes.test.ts:140:byUuid:byEntryId
+src/core/tree/nodes.test.ts:159:byUuid:byEntryId
+src/core/tree/relink.test.ts:22:uuid:entryId
+src/format/entries.test.ts:15:ENTRY_UUID:ENTRY_ID
+src/format/events.test.ts:276:uuid:entryId
+src/format/tree.test.ts:26:uuid:entryId
+src/format/tree.test.ts:137:boundaryUuid:boundaryEntryId
+src/format/tree.test.ts:178:boundaryUuid:boundaryEntryId
+src/format/tree.test.ts:352:boundaryUuid:boundaryEntryId
+src/format/tree.test.ts:909:boundaryUuid:boundaryEntryId
+src/format/tree.test.ts:923:byUuid:byEntryId
+src/loader-oracle/loaded-context.ts:77:byUuid:byEntryId
+src/loader-oracle/loaded-context.ts:80:chainUuids:chainEntryIds
+src/loader-oracle/loaded-context.ts:118:byUuid:byEntryId
+src/loader-oracle/loaded-context.ts:119:uuid:entryId
+src/loader-oracle/loaded-context.ts:121:resultsByCallUuid:resultsByCallEntryId
+src/loader-oracle/loaded-context.ts:126:entryUuid:entryId
+src/loader-oracle/loaded-context.ts:243:byUuid:byEntryId
+src/loader-oracle/loaded-context.ts:245:entryUuid:entryId
+src/loader-oracle/loaded-context.ts:264:entryUuid:entryId
+src/loader-oracle/loaded-context.ts:318:byUuid:byEntryId
+src/loader-oracle/loaded-context.ts:381:uuid:entryId
+src/loader-oracle/loaded-context.ts:391:uuid:entryId
+src/loader-oracle/loaded-context.ts:490:survivingByUuid:survivingByEntryId
+src/loader-oracle/loaded-context.ts:491:entryUuid:entryId
+src/loader-oracle/context-check.ts:90:byUuid:byEntryId
+src/loader-oracle/context-check.ts:126:byUuid:byEntryId
+src/loader-oracle/context-check.ts:162:byUuid:byEntryId
+src/loader-oracle/context-check.ts:201:byUuid:byEntryId
+src/loader-oracle/context-check.ts:220:byUuid:byEntryId
+src/loader-oracle/context-check.test.ts:27:uuid:entryId
+src/loader-oracle/context-check.test.ts:44:s1Uuid:s1EntryId
+src/loader-oracle/context-check.test.ts:54:s2Uuid:s2EntryId
+src/loader-oracle/context-check.test.ts:220:byUuid:byEntryId
+src/loader-oracle/loaded-context.test.ts:31:loadedContextUuids:loadedContextEntryIds
+src/loader-oracle/loaded-context.test.ts:36:uuid:entryId
+src/loader-oracle/loaded-context.test.ts:114:summaryUuid:summaryEntryId
+src/loader-oracle/loaded-context.test.ts:144:summaryUuid:summaryEntryId
+src/loader-oracle/loaded-context.test.ts:193:summaryUuid:summaryEntryId
+src/loader-oracle/loaded-context.test.ts:316:summaryUuid:summaryEntryId
+src/loader-oracle/loaded-context.test.ts:355:summaryUuid:summaryEntryId
+src/loader-oracle/loaded-context.test.ts:413:uuids:entryIds
+src/loader-oracle/loaded-context.test.ts:465:uuids:entryIds
+src/loader-oracle/loaded-context.test.ts:475:entryUuid:entryId
+src/loader-oracle/loaded-context.test.ts:536:summaryUuid:summaryEntryId
+src/loader-oracle/loaded-context.test.ts:727:summary1Uuid:summary1EntryId
+src/loader-oracle/loaded-context.test.ts:745:summary2Uuid:summary2EntryId
+src/tui/components/tree-selector.test.ts:81:byUuid:byEntryId
+src/tui/session-trees/tests/fixtures.ts:105:byUuid:byEntryId
+src/tui/session-trees/tests/fixtures.ts:109:byUuid:byEntryId
+src/tui/transcript/transcript-items.test.ts:15:uuid:entryId
+src/tui/transcript/transcript.test.ts:105:uuid:entryId
+src/view/element/notice-builders.test.ts:16:UUID_1:ENTRY_ID_1
+scripts/tui-parity/render-session.ts:33:byUuid:byEntryId
+tests/sdk/session-fixture.ts:103:uuids:entryIds
+tests/sdk/session-fixture.ts:105:presetUuid:presetEntryId
+tests/sdk/session-fixture.ts:106:uuid:entryId
+tests/sdk/api-context.test.ts:124:actualUuids:actualEntryIds
+tests/sdk/api-context.test.ts:128:uuid:entryId
+tests/sdk/api-context.test.ts:738:chainUuids:chainEntryIds
+tests/sdk/api-context.test.ts:757:attachmentUuid:attachmentEntryId
+tests/sdk/api-context.test.ts:799:callUuid:callEntryId
+tests/sdk/api-context.test.ts:799:resultUuid:resultEntryId
+tests/sdk/api-context.test.ts:799:attachmentUuid:attachmentEntryId
+tests/sdk/api-context.test.ts:804:boundaryUuid:boundaryEntryId
+tests/sdk/api-context.test.ts:805:summaryUuid:summaryEntryId
+tests/sdk/clear-session.test.ts:42:uuid:entryId
+tests/sdk/clear-session.test.ts:55:uuid:entryId
+tests/sdk/clear-session.test.ts:167:uuid:entryId
+tests/sdk/clear-session.test.ts:265:oldUuids:oldEntryIds
+tests/sdk/clear-session.test.ts:266:newUuids:newEntryIds
+tests/sdk/interrupt-marker.test.ts:159:uuid:entryId
+tests/sdk/interrupt-queue.test.ts:53:uuid:entryId
+tests/sdk/interrupt-queue.test.ts:128:uuids:entryIds
+tests/sdk/interrupt-queue.test.ts:129:uuid:entryId
+tests/sdk/interrupt-queue.test.ts:233:uuid:entryId
+tests/sdk/interrupt-queue.test.ts:243:uuid:entryId
+tests/sdk/queued-batches.test.ts:54:uuid:entryId
+tests/sdk/queued-batches.test.ts:88:uuid:entryId
+tests/sdk/queued-batches.test.ts:234:uuid:entryId
+tests/sdk/queued-batches.test.ts:279:uuid:entryId
+tests/sdk/queued-batches.test.ts:288:uuid:entryId
+tests/sdk/queued-batches.test.ts:294:uuid:entryId
+tests/sdk/queued-batches.test.ts:313:uuid:entryId
+tests/sdk/queued-batches.test.ts:357:uuid:entryId
+tests/sdk/steer-parallel-tools.test.ts:46:uuid:entryId
+tests/sdk/steer-slash-command.test.ts:67:uuid:entryId
+tests/sdk/steer-slash-command.test.ts:147:uuids:entryIds
+tests/sdk/steer-slash-command.test.ts:148:uuid:entryId
+tests/sdk/steer-slash-command.test.ts:292:uuid:entryId
+tests/sdk/steer-slash-command.test.ts:301:uuid:entryId
+tests/sdk/steer-slash-command.test.ts:311:uuid:entryId
+tests/sdk/steer-slash-command.test.ts:321:uuid:entryId
+tests/sdk/steer-slash-command.test.ts:374:uuid:entryId
+tests/sdk/steer-slash-command.test.ts:381:uuid:entryId
+tests/sdk/steer-slash-command.test.ts:401:uuid:entryId
+tests/sdk/steer-slash-command.test.ts:415:uuid:entryId
+tests/sdk/steer-slash-command.test.ts:479:uuid:entryId
+tests/sdk/stream-classification.test.ts:42:uuid:entryId
+tests/sdk/stream-classification.test.ts:144:fileUuids:fileEntryIds
+tests/sdk/stream-classification.test.ts:165:fileUuids:fileEntryIds
+tests/sdk/stream-classification.test.ts:208:uuid:entryId
+tests/sdk/stream-classification.test.ts:224:uuid:entryId
+tests/sdk/stream-classification.test.ts:297:fileUuids:fileEntryIds
+tests/sdk/stream-classification.test.ts:309:uuid:entryId
+src/core/tree/nodes.ts:24:uuid:entryId
+src/core/ids.ts:*:sessionEntryIds:entryIds
+src/core/tree/nodes.ts:*:sessionEntryIds:entryIds
+src/commands/sdk-commands.ts:*:sessionEntryIds:entryIds
+src/commands/sdk-commands.ts:117:fetchSessionEntryIds:fetchEntryIds

@@ -1,4 +1,4 @@
-import type { UserTurnPart } from "../element/index.ts";
+import type { NoticeElement, UserTurnPart } from "../element/index.ts";
 import type { UserTextKind } from "../../core/session/entry-predicates.ts";
 import type { HookOutputKind } from "../../core/session/hook-output.ts";
 
@@ -34,6 +34,8 @@ export type ElementKind =
   /** A call with what it absorbed: its result and hook outputs. */
   | { readonly kind: "tool"; readonly name: string }
   | { readonly kind: "attachment"; readonly type: string }
+  /** A notice, by its `notice` name. */
+  | { readonly kind: "notice"; readonly notice: NoticeElement["notice"] }
   /** A hook output other than allow feedback, by its `hookEvent`. */
   | {
       readonly kind: "hook";
@@ -50,6 +52,9 @@ export function sameElementKind(a: ElementKind, b: ElementKind): boolean {
   }
   if (a.kind === "attachment" && b.kind === "attachment") {
     return a.type === b.type;
+  }
+  if (a.kind === "notice" && b.kind === "notice") {
+    return a.notice === b.notice;
   }
   if (a.kind === "hook" && b.kind === "hook") {
     return a.event === b.event && a.output === b.output;

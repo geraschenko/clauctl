@@ -1,5 +1,5 @@
+import { newEntryId, newSessionId, type EntryId } from "../ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID, type UUID } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,12 +7,12 @@ import { test } from "node:test";
 import { LineReader } from "line-follower";
 import { err, ok, type Result } from "neverthrow";
 import {
-  entriesByUuid,
+  entriesById,
   entryOrThrow,
   entryToSessionMessage,
   projectKey,
   queuedCommandPrompt,
-  queuedCommandSourceUuid,
+  queuedCommandSourceEntryId,
   readEntriesAt,
   readSessionEntries,
   parseEntryLine,
@@ -33,30 +33,34 @@ function entryParser(): {
   };
 }
 
-const uuid = (): UUID => randomUUID();
+const entryId = (): EntryId => newEntryId();
 
 test("queuedCommandPrompt/SourceUuid read string and block-form attachments alike", () => {
-  const sourceUuid = uuid();
+  const sourceEntryId = entryId();
   const attachment = (prompt: unknown): SessionEntry =>
     ({
       type: "attachment",
-      uuid: uuid(),
-      attachment: { type: "queued_command", prompt, source_uuid: sourceUuid },
+      uuid: entryId(),
+      attachment: {
+        type: "queued_command",
+        prompt,
+        source_uuid: sourceEntryId,
+      },
     }) as unknown as SessionEntry;
   const stringForm = attachment("also say QUEUED");
   assert.equal(queuedCommandPrompt(stringForm), "also say QUEUED");
-  assert.equal(queuedCommandSourceUuid(stringForm), sourceUuid);
+  assert.equal(queuedCommandSourceEntryId(stringForm), sourceEntryId);
   const blockForm = attachment([
     { type: "text", text: "first block" },
     { type: "image", source: {} },
     { type: "text", text: "second block" },
   ]);
   assert.equal(queuedCommandPrompt(blockForm), "first block\nsecond block");
-  assert.equal(queuedCommandSourceUuid(blockForm), sourceUuid);
+  assert.equal(queuedCommandSourceEntryId(blockForm), sourceEntryId);
   const malformed = attachment(42);
   assert.equal(queuedCommandPrompt(malformed), undefined);
-  assert.equal(queuedCommandSourceUuid(malformed), undefined);
-  const user = { type: "user", uuid: uuid() } as unknown as SessionEntry;
+  assert.equal(queuedCommandSourceEntryId(malformed), undefined);
+  const user = { type: "user", uuid: entryId() } as unknown as SessionEntry;
   assert.equal(queuedCommandPrompt(user), undefined);
 });
 
@@ -65,7 +69,7 @@ test("projectKey replaces every non-alphanumeric character", () => {
 });
 
 test("sessionFilePath composes configDir, projectKey, and session id", () => {
-  const sessionId = uuid();
+  const sessionId = newSessionId();
   assert.equal(
     sessionFilePath("/cfg", "/work/repo", sessionId),
     `/cfg/projects/-work-repo/${sessionId}.jsonl`,
@@ -74,18 +78,22 @@ test("sessionFilePath composes configDir, projectKey, and session id", () => {
 
 test("readSessionEntries preserves order and unknown fields, skips a torn tail", () => {
   const file = join(mkdtempSync(join(tmpdir(), "clauctl-sf-")), "s.jsonl");
-  const a = { uuid: uuid(), type: "user", custom: { nested: true } };
-  const b = { uuid: uuid(), type: "assistant" };
+  const firstEntry = {
+    uuid: entryId(),
+    type: "user",
+    custom: { nested: true },
+  };
+  const secondEntry = { uuid: entryId(), type: "assistant" };
   writeFileSync(
     file,
-    `${JSON.stringify(a)}\n${JSON.stringify(b)}\n{"uuid":"torn`,
+    `${JSON.stringify(firstEntry)}\n${JSON.stringify(secondEntry)}\n{"uuid":"torn`,
   );
-  assert.deepEqual(readSessionEntries(file), [a, b]);
+  assert.deepEqual(readSessionEntries(file), [firstEntry, secondEntry]);
 });
 
 test("readSessionEntries throws on malformed non-final lines and non-object values", () => {
   const dir = mkdtempSync(join(tmpdir(), "clauctl-sf-"));
-  const entry = { uuid: uuid(), type: "user" };
+  const entry = { uuid: entryId(), type: "user" };
 
   const tornMiddle = join(dir, "torn-middle.jsonl");
   writeFileSync(tornMiddle, `{"uuid":"torn\n${JSON.stringify(entry)}\n`);
@@ -110,15 +118,15 @@ test("readSessionEntries throws on malformed non-final lines and non-object valu
 
 test("parseEntryLine yields multiple entries from one chunk with their byte ranges", () => {
   const parser = entryParser();
-  const a = { uuid: uuid(), type: "user", text: "héllo → 🚀" };
-  const b = { type: "summary", note: "no uuid" };
-  const aLine = `${JSON.stringify(a)}\n`;
-  const bLine = `${JSON.stringify(b)}\r\n`;
+  const firstEntry = { uuid: entryId(), type: "user", text: "héllo → 🚀" };
+  const secondEntry = { type: "summary", note: "no uuid" };
+  const aLine = `${JSON.stringify(firstEntry)}\n`;
+  const bLine = `${JSON.stringify(secondEntry)}\r\n`;
   const aLength = Buffer.byteLength(aLine);
   assert.deepEqual(parser.push(Buffer.from(aLine + bLine)), [
-    ok({ entry: a, range: { offset: 0, length: aLength } }),
+    ok({ entry: firstEntry, range: { offset: 0, length: aLength } }),
     ok({
-      entry: b,
+      entry: secondEntry,
       range: { offset: aLength, length: Buffer.byteLength(bLine) },
     }),
   ]);
@@ -126,23 +134,23 @@ test("parseEntryLine yields multiple entries from one chunk with their byte rang
 
 test("parseEntryLine ranges skip blank lines and span a line torn across pushes", () => {
   const parser = entryParser();
-  const a = { uuid: uuid(), type: "user" };
-  const b = { uuid: uuid(), type: "assistant" };
-  const aLine = `${JSON.stringify(a)}\n`;
-  const bLine = `${JSON.stringify(b)}\n`;
+  const firstEntry = { uuid: entryId(), type: "user" };
+  const secondEntry = { uuid: entryId(), type: "assistant" };
+  const aLine = `${JSON.stringify(firstEntry)}\n`;
+  const bLine = `${JSON.stringify(secondEntry)}\n`;
   const bStart = aLine.length + 1;
   const first = Buffer.from(`${aLine}\n${bLine.slice(0, 5)}`);
   assert.deepEqual(parser.push(first), [
-    ok({ entry: a, range: { offset: 0, length: aLine.length } }),
+    ok({ entry: firstEntry, range: { offset: 0, length: aLine.length } }),
   ]);
   assert.deepEqual(parser.push(Buffer.from(bLine.slice(5))), [
-    ok({ entry: b, range: { offset: bStart, length: bLine.length } }),
+    ok({ entry: secondEntry, range: { offset: bStart, length: bLine.length } }),
   ]);
 });
 
 test("parseEntryLine counts blank lines toward error line numbers", () => {
   const parser = entryParser();
-  const entry = { uuid: uuid() };
+  const entry = { uuid: entryId() };
   const firstChunk = `${JSON.stringify(entry)}\n\n`;
   const range = { offset: 0, length: firstChunk.length - 1 };
   assert.deepEqual(parser.push(Buffer.from(firstChunk)), [
@@ -164,7 +172,7 @@ test("parseEntryLine counts blank lines toward error line numbers", () => {
 
 test("parseEntryLine reports malformed lines in file order and keeps parsing", () => {
   const parser = entryParser();
-  const entry = { uuid: uuid() };
+  const entry = { uuid: entryId() };
   const entryLine = `${JSON.stringify(entry)}\n`;
   assert.deepEqual(parser.push(Buffer.from(`bad\n[1]\n${entryLine}`)), [
     err({ range: { offset: 0, length: 4 }, lineNumber: 1, reason: "not-json" }),
@@ -180,11 +188,11 @@ test("parseEntryLine reports malformed lines in file order and keeps parsing", (
 test("readEntriesAt reads entries by range without the rest of the file; a stale range throws", () => {
   const file = join(mkdtempSync(join(tmpdir(), "clauctl-sf-")), "s.jsonl");
   const entries = [
-    { uuid: uuid(), type: "user", text: "🚀" },
-    { uuid: uuid(), type: "assistant" },
-    { uuid: uuid(), type: "user" },
+    { uuid: entryId(), type: "user", text: "🚀" },
+    { uuid: entryId(), type: "assistant" },
+    { uuid: entryId(), type: "user" },
   ];
-  const content = entries.map((e) => `${JSON.stringify(e)}\n`).join("");
+  const content = entries.map((entry) => `${JSON.stringify(entry)}\n`).join("");
   writeFileSync(file, content);
   const ranges = entryParser()
     .push(Buffer.from(content))
@@ -206,49 +214,49 @@ test("readEntriesAt reads entries by range without the rest of the file; a stale
   );
 });
 
-test("entriesByUuid keeps the first occurrence of a duplicated uuid and skips uuid-less entries", () => {
-  const duplicated = uuid();
+test("entriesById keeps the first occurrence of a duplicated uuid and skips uuid-less entries", () => {
+  const duplicated = entryId();
   const first = { uuid: duplicated, type: "user", payload: "original" };
   const rePersisted = { uuid: duplicated, type: "user", payload: "mutated" };
   const uuidLess = { type: "summary" };
-  const other = { uuid: uuid(), type: "assistant" };
-  const byUuid = entriesByUuid([first, uuidLess, rePersisted, other]);
-  assert.equal(byUuid.size, 2);
-  assert.equal(byUuid.get(duplicated), first);
-  assert.equal(byUuid.get(other.uuid), other);
+  const other = { uuid: entryId(), type: "assistant" };
+  const byEntryId = entriesById([first, uuidLess, rePersisted, other]);
+  assert.equal(byEntryId.size, 2);
+  assert.equal(byEntryId.get(duplicated), first);
+  assert.equal(byEntryId.get(other.uuid), other);
 });
 
 test("entryToSessionMessage maps user/assistant entries and drops the rest", () => {
-  const entryUuid = uuid();
-  const sid = uuid();
+  const entryUuid = entryId();
+  const sessionId = newSessionId();
   const entry = {
     uuid: entryUuid,
     parentUuid: null,
     type: "user",
-    sessionId: sid,
+    sessionId,
     message: { role: "user", content: "hi" },
     timestamp: "2026-07-18T00:00:00.000Z",
   };
   assert.deepEqual(entryToSessionMessage(entry), {
     type: "user",
     uuid: entryUuid,
-    session_id: sid,
+    session_id: sessionId,
     message: { role: "user", content: "hi" },
     parent_tool_use_id: null,
     parent_agent_id: null,
     timestamp: "2026-07-18T00:00:00.000Z",
   });
   assert.equal(
-    entryToSessionMessage({ uuid: uuid(), type: "system" }),
+    entryToSessionMessage({ uuid: entryId(), type: "system" }),
     undefined,
   );
   assert.equal(
-    entryToSessionMessage({ uuid: uuid(), type: "user", isMeta: true }),
+    entryToSessionMessage({ uuid: entryId(), type: "user", isMeta: true }),
     undefined,
   );
   assert.equal(
     entryToSessionMessage({
-      uuid: uuid(),
+      uuid: entryId(),
       type: "assistant",
       isSidechain: true,
     }),

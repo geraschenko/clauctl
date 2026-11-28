@@ -3,13 +3,13 @@
  * and --no-query fire-and-forget, the usage errors, the dequeue gate on both
  * the events and messages legs, the ungated /compact path, and the exit-code
  * classification (timeout → 3, close before condition → 1). The harness is
- * tail.test.ts's live-server pattern (the fake daemon's session id is "s1")
+ * tail.test.ts's live-server pattern (the fake daemon's session is SESSION_S1)
  * plus a prompt responder returning the acceptance receipt; the daemon side
  * of the receipt is covered in request-handlers.test.ts.
  */
 
+import { newEntryId, type EntryId } from "./core/ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID, type UUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -24,7 +24,6 @@ import type {
   AgentState,
   AgentEvent,
   ProtocolRequestRecord,
-  TwinExpectation,
 } from "./core/protocol/index.ts";
 import { app } from "./app.ts";
 import {
@@ -38,15 +37,17 @@ import {
 } from "./core/generated/test-util.ts";
 import { agentSocketPath, writeAgentRecord } from "./core/registry.ts";
 import type { SessionEntry } from "./core/session/file.ts";
-import { uuidN } from "./test-support/uuids.ts";
+import { entryIdN, sessionIdN, testEntryId } from "./core/id-fixtures.ts";
+import { entryEvent } from "./core/agent-state/agent-event-fixtures.ts";
+import { assistantEntry, userEntry } from "./core/session/entry-fixtures.ts";
 
-const UUID_A = "00000000-0000-4000-8000-00000000000a" as UUID;
-const UUID_B = "00000000-0000-4000-8000-00000000000b" as UUID;
-const UUID_H = "00000000-0000-4000-8000-00000000000e" as UUID;
+const ENTRY_ID_A = testEntryId("00000000-0000-4000-8000-00000000000a");
+const ENTRY_ID_B = testEntryId("00000000-0000-4000-8000-00000000000b");
+const ENTRY_ID_H = testEntryId("00000000-0000-4000-8000-00000000000e");
 
-const SESSION_S1 = "s1" as UUID;
+const SESSION_S1 = sessionIdN(1);
 
-/** Working, with s1 as the query and tracked file. */
+/** Working, with SESSION_S1 as the query and tracked file. */
 const BUSY_STATE: AgentState = {
   ...initialAgentState(),
   activity: "working",
@@ -56,7 +57,10 @@ const BUSY_STATE: AgentState = {
 
 const RESULT_EVENT: AgentEvent = {
   kind: "sdkMessage",
-  message: { type: "result", session_id: "s1" } as unknown as SDKMessage,
+  message: {
+    type: "result",
+    session_id: SESSION_S1,
+  } as unknown as SDKMessage,
 };
 
 function userMessage(text: string): SDKUserMessage {
@@ -70,8 +74,8 @@ function userMessage(text: string): SDKUserMessage {
 function queuedEvent(n: number, text: string): AgentEvent {
   return {
     kind: "userMessageQueued",
-    uuid: uuidN(n),
-    message: { ...userMessage(text), uuid: uuidN(n) },
+    nodeId: entryIdN(n),
+    message: { ...userMessage(text), uuid: entryIdN(n) },
   };
 }
 
@@ -79,50 +83,19 @@ function dequeuedEvent([first, ...rest]: [number, ...number[]]): AgentEvent {
   return {
     kind: "userMessageDequeued",
     delivery: "turn",
-    uuids: [uuidN(first), ...rest.map(uuidN)],
+    entryIds: [entryIdN(first), ...rest.map(entryIdN)],
   };
 }
 
-function assistantEvent(uuid: UUID): AgentEvent {
+function assistantEvent(entryId: EntryId): AgentEvent {
   return {
     kind: "sdkMessage",
     message: {
       type: "assistant",
-      uuid,
-      session_id: "s1",
+      uuid: entryId,
+      session_id: SESSION_S1,
       message: { role: "assistant", content: [], usage: {} },
     } as unknown as SDKMessage,
-  };
-}
-
-function assistantEntry(uuid: UUID): SessionEntry {
-  return {
-    type: "assistant",
-    uuid,
-    sessionId: "test-session",
-    message: { role: "assistant", content: [] },
-  };
-}
-
-function entryEvent(
-  entry: SessionEntry,
-  twinExpectation: TwinExpectation,
-): AgentEvent {
-  return {
-    kind: "sessionEntry",
-    entry,
-    twinExpectation: twinExpectation,
-    leaf: entry.uuid === undefined ? null : { uuid: entry.uuid },
-    awaitingAnchors: [],
-  };
-}
-
-function userEntry(uuid: UUID, text: string): SessionEntry {
-  return {
-    type: "user",
-    uuid,
-    sessionId: "test-session",
-    message: { role: "user", content: text },
   };
 }
 
@@ -156,7 +129,7 @@ async function withPromptAgent(
   const projectDir = join(dir, "project");
   await mkdir(agentDir);
   await mkdir(projectDir);
-  const sessionFile = join(projectDir, "s1.jsonl");
+  const sessionFile = join(projectDir, `${SESSION_S1}.jsonl`);
   await writeFile(
     sessionFile,
     (options.sessionEntries ?? [])
@@ -168,7 +141,7 @@ async function withPromptAgent(
     createdAt: "2026-01-01T00:00:00.000Z",
     cwd: "/tmp",
     persistedOptions: {},
-    sessions: [{ sessionId: "s1", sessionFile }],
+    sessions: [{ sessionId: SESSION_S1, sessionFile }],
     daemonPid: process.pid,
     attachments: [],
     agentDir,
@@ -185,7 +158,7 @@ async function withPromptAgent(
             JSON.stringify({
               id: request.id,
               ok: true,
-              data: options.seed ?? initialAgentState(),
+              data: { seed: options.seed ?? initialAgentState() },
             }),
             ...(options.events ?? []).map((event) => JSON.stringify({ event })),
             "",
@@ -226,7 +199,7 @@ test("--detach submits and prints nothing", async () => {
     {
       onPrompt: (request) => {
         seen.push(request);
-        return Promise.resolve({ id: uuidN(1) });
+        return Promise.resolve({ id: entryIdN(1) });
       },
     },
     async (agentId) => {
@@ -245,7 +218,7 @@ test("--no-query implies detach and sends shouldQuery: false", async () => {
     {
       onPrompt: (request) => {
         seen.push(request);
-        return Promise.resolve({ id: uuidN(1) });
+        return Promise.resolve({ id: entryIdN(1) });
       },
     },
     async (agentId) => {
@@ -300,12 +273,12 @@ test("events leg starts at our dequeue, inclusive, and ends at the result", asyn
       // Pre-gate noise (another turn's activity and our queued echo) must be
       // suppressed; the window opens at the dequeue carrying our id.
       events: [
-        assistantEvent(UUID_A),
+        assistantEvent(ENTRY_ID_A),
         queuedEvent(1, "hi"),
         dequeuedEvent([1]),
         RESULT_EVENT,
       ],
-      onPrompt: () => Promise.resolve({ id: uuidN(1) }),
+      onPrompt: () => Promise.resolve({ id: entryIdN(1) }),
     },
     async (agentId) => {
       const result = await runCommand([
@@ -331,7 +304,7 @@ test("a dequeue without our id does not open the gate; --timeout exits 3", async
     {
       seed: BUSY_STATE,
       events: [queuedEvent(1, "hi"), dequeuedEvent([7]), RESULT_EVENT],
-      onPrompt: () => Promise.resolve({ id: uuidN(1) }),
+      onPrompt: () => Promise.resolve({ id: entryIdN(1) }),
     },
     async (agentId) => {
       const result = await runCommand([
@@ -362,13 +335,13 @@ test("messages leg renders only our turn's entries, not history", async () => {
       events: [
         queuedEvent(1, "hi"),
         dequeuedEvent([1]),
-        entryEvent(userEntry(UUID_A, "our user"), "none"),
-        assistantEvent(UUID_B),
-        entryEvent(assistantEntry(UUID_B), "expected"),
+        entryEvent(userEntry(ENTRY_ID_A, "our user"), "none"),
+        assistantEvent(ENTRY_ID_B),
+        entryEvent(assistantEntry(ENTRY_ID_B, "reply"), "expected"),
         RESULT_EVENT,
       ],
-      sessionEntries: [userEntry(UUID_H, "history")],
-      onPrompt: () => Promise.resolve({ id: uuidN(1) }),
+      sessionEntries: [userEntry(ENTRY_ID_H, "history")],
+      onPrompt: () => Promise.resolve({ id: entryIdN(1) }),
     },
     async (agentId) => {
       const result = await runCommand([
@@ -383,7 +356,7 @@ test("messages leg renders only our turn's entries, not history", async () => {
         .split("\n")
         .filter((line) => line !== "")
         .map((line) => (JSON.parse(line) as { uuid?: string }).uuid);
-      assert.deepEqual(uuids, [UUID_A, UUID_B]);
+      assert.deepEqual(uuids, [ENTRY_ID_A, ENTRY_ID_B]);
     },
   );
 });
@@ -391,7 +364,7 @@ test("messages leg renders only our turn's entries, not history", async () => {
 test("/compact has no receipt and streams ungated until the result", async () => {
   const compactSent: AgentEvent = {
     kind: "compactSent",
-    uuid: randomUUID(),
+    nodeId: newEntryId(),
     message: userMessage("/compact"),
   };
   await withPromptAgent(
@@ -426,7 +399,7 @@ test("a stream close before the condition is met fails", async () => {
       seed: BUSY_STATE,
       events: [queuedEvent(1, "hi")],
       hangUp: true,
-      onPrompt: () => Promise.resolve({ id: uuidN(1) }),
+      onPrompt: () => Promise.resolve({ id: entryIdN(1) }),
     },
     async (agentId) => {
       const result = await runCommand(["prompt", "-t", agentId, "hi"]);
@@ -480,7 +453,7 @@ test("stopped on an ask at the seed: the prompt is not submitted and exits 4 lis
       seed: ASKING_STATE,
       onPrompt: () => {
         submitted = true;
-        return Promise.resolve({ id: uuidN(1) });
+        return Promise.resolve({ id: entryIdN(1) });
       },
     },
     async (agentId) => {
@@ -515,8 +488,8 @@ test("an ask after the gate opens stops the events leg with exit 4", async () =>
           kind: "sdkMessage",
           message: {
             type: "assistant",
-            uuid: UUID_A,
-            session_id: "s1",
+            uuid: ENTRY_ID_A,
+            session_id: SESSION_S1,
             parent_tool_use_id: null,
             message: {
               role: "assistant",
@@ -529,11 +502,11 @@ test("an ask after the gate opens stops the events leg with exit 4", async () =>
         },
         {
           kind: "permissionRequested",
-          uuid: UUID_B,
+          nodeId: ENTRY_ID_B,
           request: ASKING_STATE.pendingPermissions[0]!,
         },
       ],
-      onPrompt: () => Promise.resolve({ id: uuidN(1) }),
+      onPrompt: () => Promise.resolve({ id: entryIdN(1) }),
     },
     async (agentId) => {
       const result = await runCommand([
@@ -561,8 +534,8 @@ test("an ask before our prompt is dequeued exits 5: the prompt stays queued", as
           kind: "sdkMessage",
           message: {
             type: "assistant",
-            uuid: UUID_A,
-            session_id: "s1",
+            uuid: ENTRY_ID_A,
+            session_id: SESSION_S1,
             parent_tool_use_id: null,
             message: {
               role: "assistant",
@@ -575,11 +548,11 @@ test("an ask before our prompt is dequeued exits 5: the prompt stays queued", as
         },
         {
           kind: "permissionRequested",
-          uuid: UUID_B,
+          nodeId: ENTRY_ID_B,
           request: ASKING_STATE.pendingPermissions[0]!,
         },
       ],
-      onPrompt: () => Promise.resolve({ id: uuidN(1) }),
+      onPrompt: () => Promise.resolve({ id: entryIdN(1) }),
     },
     async (agentId) => {
       for (const type of ["messages", "events"]) {

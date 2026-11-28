@@ -196,7 +196,7 @@ export function excludeFrom<Id extends string, S extends StreamName>(
 }
 
 /** Observed on `stream` and unresolved, in `stream`'s order. */
-export function pending<Id extends string, S extends StreamName>(
+export function pendingIds<Id extends string, S extends StreamName>(
   state: MergeState<Id, S>,
   stream: NoInfer<S>,
 ): readonly Id[] {
@@ -234,8 +234,12 @@ const toMutable = <Id extends string, S extends StreamName>(
   node: MergeNode<Id, S>,
 ): MutableMergeNode<Id, S> => ({
   id: node.id,
-  predecessors: new Map(node.predecessors.map((r) => [r.stream, r.id])),
-  successors: new Map(node.successors.map((r) => [r.stream, r.id])),
+  predecessors: new Map(
+    node.predecessors.map((neighbor) => [neighbor.stream, neighbor.id]),
+  ),
+  successors: new Map(
+    node.successors.map((neighbor) => [neighbor.stream, neighbor.id]),
+  ),
   seenOn: new Set(node.seenOn),
   closedOn: new Set(node.closedOn),
   excludedFrom: new Set(node.excludedFrom),

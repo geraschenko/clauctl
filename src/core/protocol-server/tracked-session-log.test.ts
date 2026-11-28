@@ -1,5 +1,10 @@
+import {
+  newEntryId,
+  newSessionId,
+  type EntryId,
+  type SessionId,
+} from "../ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID, type UUID } from "node:crypto";
 import { appendFileSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -12,26 +17,12 @@ import { AnomalyRecorder } from "./anomaly-bundle.ts";
 import { EventHub } from "./event-hub.ts";
 import { RwGate } from "./rw-gate.ts";
 import { TrackedSessionLog } from "./tracked-session-log.ts";
+import { assistantEntry, userEntry } from "../session/entry-fixtures.ts";
 
-function assistantEntry(uuid: UUID, parentUuid: UUID | null): SessionEntry {
-  return {
-    uuid,
-    parentUuid,
-    type: "assistant",
-    message: {
-      role: "assistant",
-      id: "msg_1",
-      model: "m",
-      usage: { input_tokens: 1, output_tokens: 2 },
-      content: [{ type: "text", text: "reply" }],
-    },
-  };
-}
-
-function assistantMessage(uuid: UUID, sessionId: UUID): SDKMessage {
+function assistantMessage(entryId: EntryId, sessionId: SessionId): SDKMessage {
   return {
     type: "assistant",
-    uuid,
+    uuid: entryId,
     session_id: sessionId,
     parent_tool_use_id: null,
     message: {
@@ -42,40 +33,34 @@ function assistantMessage(uuid: UUID, sessionId: UUID): SDKMessage {
   } as unknown as SDKMessage;
 }
 
-function userEntry(uuid: UUID, parentUuid: UUID | null): SessionEntry {
-  return {
-    uuid,
-    parentUuid,
-    type: "user",
-    message: { role: "user", content: "hi" },
-  };
-}
-
 /** A boundary preserving `uuids` under `anchorUuid` (the summary that
  *  follows it in a CLI-written log). */
 function boundaryEntry(
-  uuid: UUID,
-  uuids: UUID[],
-  anchorUuid: UUID,
-  logicalParentUuid: UUID,
+  entryId: EntryId,
+  entryIds: EntryId[],
+  anchorUuid: EntryId,
+  logicalParentUuid: EntryId,
 ): SessionEntry {
   return {
-    uuid,
+    uuid: entryId,
     parentUuid: null,
     logicalParentUuid,
     type: "system",
     subtype: "compact_boundary",
     compactMetadata: {
       trigger: "manual",
-      preservedMessages: { anchorUuid, uuids, allUuids: uuids },
+      preservedMessages: { anchorUuid, uuids: entryIds, allUuids: entryIds },
     },
   };
 }
 
-function summaryEntry(uuid: UUID, boundaryUuid: UUID): SessionEntry {
+function summaryEntry(
+  entryId: EntryId,
+  boundaryEntryId: EntryId,
+): SessionEntry {
   return {
-    uuid,
-    parentUuid: boundaryUuid,
+    uuid: entryId,
+    parentUuid: boundaryEntryId,
     type: "user",
     message: { role: "user", content: "summary" },
     isCompactSummary: true,
@@ -93,7 +78,7 @@ function anomalies(events: readonly AgentEvent[]): TrackerAnomaly[] {
 
 function harness(t: TestContext): {
   dir: string;
-  hub: EventHub;
+  eventHub: EventHub;
   trackedLog: TrackedSessionLog;
   /** The events received since the last drain. */
   drain: () => AgentEvent[];
@@ -101,7 +86,7 @@ function harness(t: TestContext): {
   whenNext: (kind: AgentEvent["kind"]) => Promise<void>;
 } {
   const dir = tempDir("tracked-log", t);
-  const hub: EventHub = new EventHub({
+  const eventHub: EventHub = new EventHub({
     seed: initialAgentState(),
     deliver: () => {},
     tracker: () => trackedLog.tracker,
@@ -109,9 +94,9 @@ function harness(t: TestContext): {
     anomalies: new AnomalyRecorder(dir),
   });
   const received: AgentEvent[] = [];
-  hub.subscribe((event) => received.push(event));
+  eventHub.subscribe((event) => received.push(event));
   const trackedLog: TrackedSessionLog = new TrackedSessionLog({
-    hub,
+    eventHub,
     gate: new RwGate(),
     sessionFilePath: (sessionId) => join(dir, `${sessionId}.jsonl`),
     onInvalid: (message) => assert.fail(`unexpected onInvalid: ${message}`),
@@ -119,12 +104,12 @@ function harness(t: TestContext): {
   });
   return {
     dir,
-    hub,
+    eventHub,
     trackedLog,
     drain: () => received.splice(0),
     whenNext: (kind) =>
       new Promise((resolve) => {
-        const unsubscribe = hub.subscribe((event) => {
+        const unsubscribe = eventHub.subscribe((event) => {
           if (event.kind === kind) {
             unsubscribe();
             resolve();
@@ -138,18 +123,18 @@ function harness(t: TestContext): {
 // query message on another file switches the follower there once the old
 // file is settled and quiet, under the gate, announcing and scanning it.
 test("startup scan, then a switch to the query's file", async (t) => {
-  const { dir, hub, trackedLog, drain, whenNext } = harness(t);
-  const fileA = randomUUID();
-  const fileB = randomUUID();
-  const entryA = randomUUID();
-  const entryB = randomUUID();
+  const { dir, eventHub, trackedLog, drain, whenNext } = harness(t);
+  const fileA = newSessionId();
+  const fileB = newSessionId();
+  const entryA = newEntryId();
+  const entryB = newEntryId();
   writeFileSync(
     join(dir, `${fileA}.jsonl`),
-    line(assistantEntry(entryA, null)),
+    line(assistantEntry(entryA, "reply", null)),
   );
   writeFileSync(
     join(dir, `${fileB}.jsonl`),
-    line(assistantEntry(entryB, null)),
+    line(assistantEntry(entryB, "reply", null)),
   );
   try {
     trackedLog.start(fileA);
@@ -157,13 +142,13 @@ test("startup scan, then a switch to the query's file", async (t) => {
       drain().map((event) => event.kind),
       ["sessionFileChanged", "sessionEntry", "scanComplete"],
     );
-    assert.equal(hub.agentState.fileSessionId, fileA);
-    assert.deepEqual(trackedLog.tracker?.leaf, { uuid: entryA });
+    assert.equal(eventHub.agentState.fileSessionId, fileA);
+    assert.deepEqual(trackedLog.tracker?.leaf, { entryId: entryA });
 
     const scanned = whenNext("scanComplete");
-    hub.observeSdkMessage(assistantMessage(entryB, fileB));
-    assert.equal(hub.agentState.querySessionId, fileB);
-    assert.equal(settled(hub.agentState), false);
+    eventHub.observeSdkMessage(assistantMessage(entryB, fileB));
+    assert.equal(eventHub.agentState.querySessionId, fileB);
+    assert.equal(settled(eventHub.agentState), false);
     await scanned;
     assert.deepEqual(
       drain().map((event) => event.kind),
@@ -175,10 +160,10 @@ test("startup scan, then a switch to the query's file", async (t) => {
         "scanComplete",
       ],
     );
-    assert.equal(hub.agentState.fileSessionId, fileB);
-    assert.equal(settled(hub.agentState), true);
+    assert.equal(eventHub.agentState.fileSessionId, fileB);
+    assert.equal(settled(eventHub.agentState), true);
     assert.equal(trackedLog.tracker?.index.has(entryB), true);
-    await hub.whenSettled();
+    await eventHub.whenSettled();
   } finally {
     trackedLog.close();
   }
@@ -189,16 +174,16 @@ test("startup scan, then a switch to the query's file", async (t) => {
 // id survives the rescan (spec, Anomalies: recovery keeps the query side)
 // and settles when the rewritten file delivers it (criterion 11).
 test("follower failure: anomaly, then a same-file rescan; the tracker settles on the rewritten file", async (t) => {
-  const { dir, hub, trackedLog, drain, whenNext } = harness(t);
-  const fileA = randomUUID();
+  const { dir, eventHub, trackedLog, drain, whenNext } = harness(t);
+  const fileA = newSessionId();
   const path = join(dir, `${fileA}.jsonl`);
-  const reply = randomUUID();
-  writeFileSync(path, line(assistantEntry(randomUUID(), null)));
+  const reply = newEntryId();
+  writeFileSync(path, line(assistantEntry(newEntryId(), "reply", null)));
   try {
     trackedLog.start(fileA);
     drain();
-    hub.observeSdkMessage(assistantMessage(reply, fileA));
-    assert.equal(settled(hub.agentState), false);
+    eventHub.observeSdkMessage(assistantMessage(reply, fileA));
+    assert.equal(settled(eventHub.agentState), false);
     const rescanned = whenNext("scanComplete");
     truncateSync(path, 0);
     await rescanned;
@@ -214,16 +199,16 @@ test("follower failure: anomaly, then a same-file rescan; the tracker settles on
       ],
     );
     assert.equal(anomalies(events)[0]!.kind, "follower-failure");
-    assert.equal(hub.agentState.fileSessionId, fileA);
-    assert.deepEqual(trackedLog.tracker?.uuidsAfter(undefined), []);
-    assert.equal(settled(hub.agentState), false);
-    appendFileSync(path, line(assistantEntry(reply, null)));
+    assert.equal(eventHub.agentState.fileSessionId, fileA);
+    assert.deepEqual(trackedLog.tracker?.entryIdsAfter(undefined), []);
+    assert.equal(settled(eventHub.agentState), false);
+    appendFileSync(path, line(assistantEntry(reply, "reply", null)));
     trackedLog.drain();
     assert.deepEqual(
       drain().map((event) => event.kind),
       ["sessionEntry"],
     );
-    await hub.whenSettled();
+    await eventHub.whenSettled();
   } finally {
     trackedLog.close();
   }
@@ -232,15 +217,15 @@ test("follower failure: anomaly, then a same-file rescan; the tracker settles on
 // The follower skips a line that does not parse and continues; the entries
 // around it are tracked and the tracker settles (criterion 11).
 test("malformed line: anomaly naming the byte range; the entries around it are tracked", async (t) => {
-  const { dir, hub, trackedLog, drain } = harness(t);
-  const fileA = randomUUID();
+  const { dir, eventHub, trackedLog, drain } = harness(t);
+  const fileA = newSessionId();
   const path = join(dir, `${fileA}.jsonl`);
-  const [first, second] = [randomUUID(), randomUUID()];
-  const firstLine = line(assistantEntry(first, null));
+  const [first, second] = [newEntryId(), newEntryId()];
+  const firstLine = line(assistantEntry(first, "reply", null));
   const garbage = "{not json\n";
   writeFileSync(
     path,
-    `${firstLine}${garbage}${line(assistantEntry(second, first))}`,
+    `${firstLine}${garbage}${line(assistantEntry(second, "reply", first))}`,
   );
   try {
     trackedLog.start(fileA);
@@ -261,12 +246,12 @@ test("malformed line: anomaly naming the byte range; the entries around it are t
       anomaly!.detail,
       new RegExp(`bytes ${firstLine.length}\\+${garbage.length}`),
     );
-    assert.deepEqual(trackedLog.tracker?.uuidsAfter(undefined), [
+    assert.deepEqual(trackedLog.tracker?.entryIdsAfter(undefined), [
       first,
       second,
     ]);
-    assert.deepEqual(trackedLog.tracker?.leaf, { uuid: second });
-    await hub.whenSettled();
+    assert.deepEqual(trackedLog.tracker?.leaf, { entryId: second });
+    await eventHub.whenSettled();
   } finally {
     trackedLog.close();
   }
@@ -275,21 +260,21 @@ test("malformed line: anomaly naming the byte range; the entries around it are t
 // A boundary whose anchor (its summary) is not the next entry is reported;
 // the anchor still completes it when it arrives (criterion 11).
 test("awaiting-anchor: a boundary still awaiting after the next entry is reported; the anchor completes it", async (t) => {
-  const { dir, hub, trackedLog, drain } = harness(t);
-  const fileA = randomUUID();
+  const { dir, eventHub, trackedLog, drain } = harness(t);
+  const fileA = newSessionId();
   const path = join(dir, `${fileA}.jsonl`);
   const [prompt, reply, boundary, stray, summary] = [
-    randomUUID(),
-    randomUUID(),
-    randomUUID(),
-    randomUUID(),
-    randomUUID(),
+    newEntryId(),
+    newEntryId(),
+    newEntryId(),
+    newEntryId(),
+    newEntryId(),
   ];
   writeFileSync(
     path,
     [
-      userEntry(prompt, null),
-      assistantEntry(reply, prompt),
+      userEntry(prompt, "hi", null),
+      assistantEntry(reply, "reply", prompt),
       boundaryEntry(boundary, [prompt, reply], summary, reply),
     ]
       .map(line)
@@ -298,7 +283,7 @@ test("awaiting-anchor: a boundary still awaiting after the next entry is reporte
   try {
     trackedLog.start(fileA);
     assert.deepEqual(anomalies(drain()), []);
-    appendFileSync(path, line(userEntry(stray, reply)));
+    appendFileSync(path, line(userEntry(stray, "hi", reply)));
     trackedLog.drain();
     const events = drain();
     assert.deepEqual(
@@ -314,8 +299,8 @@ test("awaiting-anchor: a boundary still awaiting after the next entry is reporte
       drain().map((event) => event.kind),
       ["sessionEntry", "contextChanged"],
     );
-    assert.deepEqual(hub.agentState.sessions[fileA]?.awaitingAnchors, []);
-    await hub.whenSettled();
+    assert.deepEqual(eventHub.agentState.sessions[fileA]?.awaitingAnchors, []);
+    await eventHub.whenSettled();
   } finally {
     trackedLog.close();
   }

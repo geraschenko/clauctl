@@ -21,7 +21,12 @@
  * instead of going through ensureAgentRunning.
  */
 
-import type { UUID } from "node:crypto";
+import {
+  parseEntryId,
+  parseUuidPrefixFlag,
+  resolveEntryIdPrefix,
+  type EntryId,
+} from "../core/ids.ts";
 import { EventFormatter } from "../format/events.ts";
 import { DEFAULT_MESSAGE_FORMAT_OPTIONS } from "../format/messages.ts";
 import type { MessageFormatOptions, TailRecord } from "../format/types.ts";
@@ -69,7 +74,7 @@ import {
   agentSocketPath,
   type AgentRecord,
 } from "../core/registry.ts";
-import { sessionEntryUuids } from "./sdk-commands.ts";
+import { fetchEntryIds } from "./sdk-commands.ts";
 import { connectWithRetry } from "../core/protocol-client/index.ts";
 import { canonicalizeEntries } from "../core/session/entry-stream.ts";
 import { readSessionEntries, type SessionEntry } from "../core/session/file.ts";
@@ -79,11 +84,6 @@ import {
   untilStopReason,
   type UntilStopReason,
 } from "./stopped-on-ask.ts";
-import {
-  parseUuidPrefixFlag,
-  resolveUuidPrefix,
-  UUID_PATTERN,
-} from "../core/uuid.ts";
 
 const TAIL_TYPES = ["messages", "entries", "events"] as const;
 type TailType = (typeof TAIL_TYPES)[number];
@@ -240,12 +240,17 @@ function tailDormant(
   }
   const entries = readSessionEntries(sessionFile);
   const since =
-    sinceFlag === undefined || UUID_PATTERN.test(sinceFlag)
-      ? (sinceFlag as UUID | undefined)
-      : resolveUuidPrefix(
+    sinceFlag === undefined
+      ? undefined
+      : (parseEntryId(sinceFlag) ??
+        resolveEntryIdPrefix(
           sinceFlag,
-          new Set(entries.map((entry) => entry.uuid).filter(hasStringUuid)),
-        );
+          new Set(
+            entries.flatMap((entry) =>
+              entry.uuid === undefined ? [] : [entry.uuid],
+            ),
+          ),
+        ));
   let canonical: SessionEntry[];
   try {
     canonical = canonicalizeEntries(entries, since);
@@ -261,8 +266,6 @@ function tailDormant(
   }
   sink.end();
 }
-
-const hasStringUuid = (uuid: unknown): uuid is UUID => typeof uuid === "string";
 
 /** Live messages/entries on the agent event stream: subscribe (events
  *  buffer), fetch the snapshot, print it, skip the `sessionEntry` events
@@ -289,9 +292,10 @@ async function tailLive(
     // A full --since uuid passes through unchecked (the daemon's cursor
     // error keeps that job); a prefix resolves against the daemon's uuids.
     const since =
-      sinceFlag === undefined || UUID_PATTERN.test(sinceFlag)
-        ? (sinceFlag as UUID | undefined)
-        : resolveUuidPrefix(sinceFlag, await sessionEntryUuids(client));
+      sinceFlag === undefined
+        ? undefined
+        : (parseEntryId(sinceFlag) ??
+          resolveEntryIdPrefix(sinceFlag, await fetchEntryIds(client)));
     const subscription = await client.subscribe();
     const { data, eventsBefore } = await client.requestWithEventCount({
       type: "get-entries",
@@ -303,7 +307,7 @@ async function tailLive(
     for (const entry of snapshot.entries!) {
       sink.push(entry);
     }
-    const emittedUuids = new Set<UUID>(snapshot.uuids);
+    const emittedEntryIds = new Set<EntryId>(snapshot.entryIds);
     let position = 0;
     await Promise.race([
       runStream(
@@ -313,10 +317,10 @@ async function tailLive(
           onEvent: (event, state) => {
             position += 1;
             if (event.kind === "sessionEntry" && position > eventsBefore) {
-              const uuid = event.entry.uuid;
-              if (uuid === undefined || !emittedUuids.has(uuid)) {
-                if (uuid !== undefined) {
-                  emittedUuids.add(uuid);
+              const entryId = event.entry.uuid;
+              if (entryId === undefined || !emittedEntryIds.has(entryId)) {
+                if (entryId !== undefined) {
+                  emittedEntryIds.add(entryId);
                 }
                 sink.push(event.entry);
               }

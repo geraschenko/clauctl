@@ -22,7 +22,7 @@ import { spacedBlock } from "./spacing.ts";
 const ELEMENT_INDENT = 2;
 
 export class ElementComponent extends CachedLinesComponent {
-  private readonly element: Element;
+  readonly element: Element;
   private levelOf: (elementKind: ElementKind) => ExpansionLevel;
 
   constructor(

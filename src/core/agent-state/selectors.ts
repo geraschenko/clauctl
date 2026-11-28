@@ -1,9 +1,9 @@
-import type { UUID } from "node:crypto";
+import { sessionStartNodeId, type SessionId } from "../ids.ts";
 import type {
   NonNullableUsage,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import { pending } from "../stream-merge.ts";
+import { pendingIds } from "../stream-merge.ts";
 import type { TreeNodeRef } from "../tree/nodes.ts";
 import type {
   AgentState,
@@ -24,7 +24,9 @@ export const leaf = (state: AgentState): TreeNodeRef | null => {
   if (file === undefined) {
     return null;
   }
-  return file.pendingLeaf === null ? file.treeLeaf : { uuid: file.pendingLeaf };
+  return file.pendingLeaf === null
+    ? file.treeLeaf
+    : { entryId: file.pendingLeaf };
 };
 
 /** Usage of the last assistant message on the query file's context (its
@@ -35,13 +37,18 @@ export const lastUsage = (state: AgentState): NonNullableUsage | undefined =>
 /** "The file has caught up to the query": no query observation awaits
  *  the log, except the session start itself (`sessionId`, pending until
  *  the file exists and is followed; it cannot lag a file that is not
- *  there) and what is queued behind it that the file never carries. */
-export const sessionSettled = (file: SessionState, sessionId: UUID): boolean =>
+ *  there), what is queued behind it that the file never carries, and what
+ *  the file may skip (`skipTolerated`: no entry may ever come). */
+export const sessionSettled = (
+  file: SessionState,
+  sessionId: SessionId,
+): boolean =>
   file.awaitingAnchors.length === 0 &&
-  pending(file.merge, "query").every(
-    (uuid) =>
-      uuid === sessionId ||
-      file.merge.nodes[uuid]!.excludedFrom.includes("session"),
+  pendingIds(file.merge, "query").every(
+    (nodeId) =>
+      nodeId === sessionStartNodeId(sessionId) ||
+      file.merge.nodes[nodeId]!.excludedFrom.includes("session") ||
+      file.skipTolerated.includes(nodeId),
   );
 
 /** Vacuously true before the query has a session. */
@@ -63,7 +70,7 @@ export const SETTLE_TIMEOUT_MS = 10_000;
 export const describeSession = (session: SessionState | undefined): string =>
   session === undefined
     ? "no such file"
-    : `pending on query: [${pending(session.merge, "query").join(", ")}]; awaiting anchors: [${session.awaitingAnchors.join(", ")}]`;
+    : `pending on query: [${pendingIds(session.merge, "query").join(", ")}]; awaiting anchors: [${session.awaitingAnchors.join(", ")}]`;
 
 /** `shouldQuery !== false` — whether this message predicts a future result. */
 export function isQuerying(message: SDKUserMessage): boolean {

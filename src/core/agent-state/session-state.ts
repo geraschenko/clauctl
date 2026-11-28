@@ -1,4 +1,4 @@
-import type { UUID } from "node:crypto";
+import type { NodeId } from "../ids.ts";
 import { createMerge, type MergeState } from "../stream-merge.ts";
 import {
   MERGE_STREAMS,
@@ -6,8 +6,8 @@ import {
   type SessionState,
 } from "../protocol/index.ts";
 
-const EMPTY_MERGE: MergeState<UUID, MergeStream> = createMerge<
-  UUID,
+const EMPTY_MERGE: MergeState<NodeId, MergeStream> = createMerge<
+  NodeId,
   MergeStream
 >(MERGE_STREAMS).match(
   (merge) => merge,
@@ -26,6 +26,7 @@ export function freshSessionState(): SessionState {
     awaitingAnchors: [],
     scanExcluded: true,
     skipTolerated: [],
-    resolved: [],
+    resolvedNodes: [],
+    observedNodes: [],
   };
 }

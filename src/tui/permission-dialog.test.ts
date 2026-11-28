@@ -9,13 +9,12 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
 import { permissionRequestOf } from "../core/protocol-server/index.ts";
-import type { PermissionRequest } from "../core/protocol/index.ts";
-import { PLAIN_STYLE } from "../view/style/index.ts";
 import {
   PLAIN_DENY_MESSAGE,
-  permissionDialog,
-  suggestionsLabel,
-} from "./permission-dialog.ts";
+  type PermissionRequest,
+} from "../core/protocol/index.ts";
+import { PLAIN_STYLE } from "../view/style/index.ts";
+import { permissionDialog, suggestionsLabel } from "./permission-dialog.ts";
 import { DASHED_RULE } from "./permission-views.ts";
 
 interface Probe {

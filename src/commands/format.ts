@@ -13,7 +13,7 @@ import { readInputFile } from "../core/generated/read-input.ts";
 import type { CommandContext } from "../core/generated/targets.ts";
 import { UsageError } from "../core/generated/util.ts";
 import { CanonicalEntryFilter } from "../core/session/entry-stream.ts";
-import { entriesByUuid, type SessionEntry } from "../core/session/file.ts";
+import { entriesById, type SessionEntry } from "../core/session/file.ts";
 import { projectEntries } from "../core/session/messages.ts";
 import { readSettings, settingsPath } from "../core/settings.ts";
 import { buildTree } from "../core/tree/build-tree.ts";
@@ -237,15 +237,15 @@ export function leafContext(entries: readonly SessionEntry[]): SessionEntry[] {
     const accepted = filter.accept(entry);
     return accepted === undefined ? [] : [accepted];
   });
-  const byUuid = entriesByUuid(canonical);
+  const byEntryId = entriesById(canonical);
   const contextTree = toContextTree(
     buildTree(canonical, () => {}),
-    byUuid,
+    byEntryId,
   );
   return contextTree.leaf === null
     ? []
     : contextTree.contextAt(contextTree.leaf).flatMap((ref) => {
-        const entry = byUuid.get(ref.uuid);
+        const entry = byEntryId.get(ref.entryId);
         return entry === undefined ? [] : [entry];
       });
 }

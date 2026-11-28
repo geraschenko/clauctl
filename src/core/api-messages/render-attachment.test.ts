@@ -1,3 +1,4 @@
+import { testEntryId } from "../id-fixtures.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionEntry } from "../session/file.ts";
@@ -11,7 +12,7 @@ function attachmentEntry(
     type: "attachment",
     attachment,
     rendered,
-    uuid: "00000000-0000-4000-8000-000000000001",
+    uuid: testEntryId("00000000-0000-4000-8000-000000000001"),
     parentUuid: null,
     timestamp: "2026-09-26T10:00:00.000Z",
   };

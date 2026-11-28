@@ -26,7 +26,7 @@ function shape(items: readonly Item[]): string[] {
     (segment: RunSegment<Item>) => {
       switch (segment.kind) {
         case "run":
-          return `run(${segment.run.map((c) => c.phrase(1, PLAIN_STYLE)).join(",")})`;
+          return `run(${segment.run.map((runMember) => runMember.phrase(1, PLAIN_STYLE)).join(",")})`;
         case "item":
           return segment.item.name;
       }

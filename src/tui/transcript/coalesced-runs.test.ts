@@ -11,7 +11,7 @@ import type { ElementItem, PlainItem } from "./transcript-item.ts";
 function attachmentItem(level: ExpansionLevel): ElementItem {
   return {
     kind: "element",
-    uuid: undefined,
+    nodeId: undefined,
     component: new ElementComponent(
       {
         kind: "attachment",
@@ -29,7 +29,7 @@ function attachmentItem(level: ExpansionLevel): ElementItem {
 function plainItem(lines: readonly string[]): PlainItem {
   return {
     kind: "plain",
-    uuid: undefined,
+    nodeId: undefined,
     component: { render: () => [...lines], invalidate() {} },
   };
 }

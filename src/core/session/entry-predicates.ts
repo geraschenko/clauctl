@@ -157,10 +157,10 @@ function writtenBefore(writerVersion: unknown, version: string): boolean {
     return true;
   }
   for (let i = 0; i < Math.max(written.length, since.length); i += 1) {
-    const a = written[i] ?? 0;
-    const b = since[i] ?? 0;
-    if (a !== b) {
-      return a < b;
+    const writtenPart = written[i] ?? 0;
+    const sincePart = since[i] ?? 0;
+    if (writtenPart !== sincePart) {
+      return writtenPart < sincePart;
     }
   }
   return false;

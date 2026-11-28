@@ -255,3 +255,13 @@ under the old call, out of time order. The alternative, placing activity
 where it arrives, interleaves two agents' calls in one column. The
 direction above (one `SessionModel` per subagent, switching to its
 transcript) may make the question moot.
+
+## `format` hides subagent activity (2026-11-29)
+
+Formatted messages (`format messages`, the messages leg of `tail` and
+`prompt`) never print subagent activity (elements-as-data.md, "Step 6
+derisk"; Anton). Decided: when this follow-up is implemented, revisit
+whether and how `format` shows it. Known constraint: `format`'s output
+is append-only, and a subagent's activity can arrive long after its
+Agent call, so it cannot nest under the call without holding the call,
+which would stop the stream at every Agent call.

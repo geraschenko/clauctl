@@ -43,7 +43,7 @@ async function observeAsk(
   );
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
   let observed: ObservedAsk | undefined;
-  const q = query({
+  const liveQuery = query({
     prompt,
     options: {
       env: baseEnv(configDir),
@@ -63,12 +63,12 @@ async function observeAsk(
     },
   });
   try {
-    for await (const msg of q) {
+    for await (const message of liveQuery) {
       if (observed !== undefined) break;
-      if (msg.type === "result") break;
+      if (message.type === "result") break;
     }
   } finally {
-    q.close();
+    liveQuery.close();
     rmSync(cwd, { recursive: true, force: true });
   }
   if (observed === undefined) {

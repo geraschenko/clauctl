@@ -10,7 +10,7 @@
  * sibling module set-context.ts (boundary/rewind semantics).
  */
 
-import type { UUID } from "node:crypto";
+import type { EntryId } from "../ids.ts";
 import type { Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { isIdle, settled } from "../agent-state/index.ts";
 import { settingsSeed, type PersistedOptions } from "../options.ts";
@@ -27,13 +27,15 @@ import {
   parseSetContextRequest,
   type GetContextResponse,
   type EntryPayload,
-  isGetEntriesByUuids,
+  isGetEntriesByIds,
   type SdkControlApplied,
   type SdkControlMutation,
   type ProtocolRequestRecord,
   type ProtocolResponse,
   type GetEntriesResponse,
   type SubscribeAttachment,
+  type SubscribeResponse,
+  type SubscribeWithHistoryResponse,
 } from "../protocol/index.ts";
 import type { EventHub } from "./event-hub.ts";
 import {
@@ -129,7 +131,7 @@ export function createRequestHandler(
   request: ProtocolRequestRecord,
   connection: ProtocolConnection,
 ) => Promise<unknown> {
-  const { events, gate } = deps;
+  const { eventHub, gate } = deps;
   // The gate serializes set-context (the writer) against everything
   // Query-bound. Request dispatch is deliberately concurrent, so an idle
   // check alone is a moment-in-time read; the gate guarantees no request
@@ -148,7 +150,7 @@ export function createRequestHandler(
 
   const handleSetContext = createSetContextHandler(deps, {
     acquireSettledExclusive: () =>
-      acquireSettled(events, () => gate.awaitExclusive()),
+      acquireSettled(eventHub, () => gate.awaitExclusive()),
     setQueryAvailable: (available) => {
       queryAvailable = available;
     },
@@ -176,7 +178,7 @@ export function createRequestHandler(
     const { id: _id, ...request } = mutation as SdkControlMutation & {
       id?: string;
     };
-    events.emit({
+    eventHub.emit({
       kind: "controlApplied",
       request: await appliedRequest(
         request as SdkControlMutation,
@@ -194,6 +196,53 @@ export function createRequestHandler(
   // property for mutations only; they never wait on daemon state, so the
   // chain cannot deadlock.
   let mutationChain: Promise<unknown> = Promise.resolve();
+
+  /** Answers a subscribe request and attaches the connection's event
+   *  sink. Capturing the response data, writing the response and
+   *  attaching the sink happen in one synchronous section, so the
+   *  subscriber gets every event after the seed exactly once.
+   *
+   *  It writes the response itself and returns RESPONSE_SENT. The generic
+   *  respond path runs in a later microtask, and an event emitted before
+   *  then would reach the wire ahead of the response. The attachment is
+   *  registered last, so a failed capture leaves nothing registered. */
+  const subscribeConnection = (
+    request: { id: string; attachment?: unknown },
+    connection: ProtocolConnection,
+    captureResponseData: () => SubscribeResponse,
+  ): typeof RESPONSE_SENT => {
+    // The socket casts untrusted JSON; validate the optional attachment
+    // before any side effect (a malformed one rejects the request).
+    let attachment: SubscribeAttachment | undefined;
+    if (request.attachment !== undefined) {
+      const { pid, client } = request.attachment as {
+        pid?: unknown;
+        client?: unknown;
+      };
+      if (typeof pid !== "number" || typeof client !== "string") {
+        throw new Error(
+          "subscribe: attachment must be { pid: number, client: string }",
+        );
+      }
+      attachment = { pid, client };
+    }
+    const response: ProtocolResponse = {
+      id: request.id,
+      ok: true,
+      data: captureResponseData(),
+    };
+    connection.write(`${JSON.stringify(response)}\n`);
+    const unsubscribe = eventHub.subscribe((event) =>
+      connection.write(`${JSON.stringify({ event })}\n`),
+    );
+    connection.onClose(unsubscribe);
+    // Connection close counts as detach — the daemon-side registration is
+    // what catches kill -9'd attachers.
+    if (attachment !== undefined) {
+      connection.onClose(deps.registerAttachment(attachment));
+    }
+    return RESPONSE_SENT;
+  };
 
   return async (
     request: ProtocolRequestRecord,
@@ -245,7 +294,7 @@ export function createRequestHandler(
           const trimmed = typeof content === "string" ? content.trim() : "";
           if (trimmed === "/compact" || trimmed.startsWith("/compact ")) {
             // Compaction is only valid while Idle; never queued behind turns.
-            if (!isIdle(events.agentState)) {
+            if (!isIdle(eventHub.agentState)) {
               throw new Error("/compact requires an idle assistant");
             }
             const message: SDKUserMessage = {
@@ -259,7 +308,7 @@ export function createRequestHandler(
             // Compaction deliberately bypasses the queue model: pushed to the
             // TurnQueue directly and announced via its own event.
             deps.getTurnQueue().push(message);
-            events.emit({ kind: "compactSent", message });
+            eventHub.emit({ kind: "compactSent", message });
             return undefined;
           }
           const message: SDKUserMessage = {
@@ -279,7 +328,7 @@ export function createRequestHandler(
           // next boundary could hang for minutes. The queued/dequeued events
           // on the stream are the truth; the id lets the submitter recognize
           // its own dequeue there.
-          return { id: events.deliverUserMessage(message) };
+          return { id: eventHub.deliverUserMessage(message) };
         } finally {
           releaseQuery();
         }
@@ -288,7 +337,7 @@ export function createRequestHandler(
         const releaseQuery = acquireQuery();
         try {
           const receipt = await deps.getQuery().interrupt();
-          events.emit({ kind: "interruptSent" });
+          eventHub.emit({ kind: "interruptSent" });
           // The SDK (0.3.250 through 0.3.332, tests/sdk/interrupt-queue.test.ts)
           // returns the still-queued receipt when the bundled CLI advertises
           // interrupt_receipt_v1; preserve the Query passthrough.
@@ -326,23 +375,25 @@ export function createRequestHandler(
         // The socket casts untrusted JSON: the payload selector is checked
         // before anything is served.
         const includeEntries =
-          !isGetEntriesByUuids(request) &&
+          !isGetEntriesByIds(request) &&
           parseEntryPayload(request.payload) === "full";
         // No tracker: nothing announced or scanned yet (a fresh agent, or a
         // resume whose file is missing) — nothing to serve.
-        const release = await acquireSettled(events, () => gate.awaitShared());
+        const release = await acquireSettled(eventHub, () =>
+          gate.awaitShared(),
+        );
         try {
           const tracker = deps.trackedLog.tracker;
-          const entriesFor = (uuids: readonly UUID[]): SessionEntry[] =>
-            tracker === undefined ? [] : tracker.payloads(uuids);
-          if (isGetEntriesByUuids(request)) {
-            return entriesFor(request.uuids);
+          const entriesFor = (entryIds: readonly EntryId[]): SessionEntry[] =>
+            tracker === undefined ? [] : tracker.payloads(entryIds);
+          if (isGetEntriesByIds(request)) {
+            return entriesFor(request.entryIds);
           }
           if (request.type === "get-entries") {
-            const uuids = tracker?.uuidsAfter(request.since) ?? [];
+            const entryIds = tracker?.entryIdsAfter(request.since) ?? [];
             const snapshot: GetEntriesResponse = {
-              uuids: [...uuids],
-              ...(includeEntries && { entries: entriesFor(uuids) }),
+              entryIds: [...entryIds],
+              ...(includeEntries && { entries: entriesFor(entryIds) }),
               leaf: tracker?.leaf ?? null,
             };
             return snapshot;
@@ -352,7 +403,7 @@ export function createRequestHandler(
           const slice: GetContextResponse = {
             refs: [...refs],
             ...(includeEntries && {
-              entries: entriesFor(refs.map((ref) => ref.uuid)),
+              entries: entriesFor(refs.map((ref) => ref.entryId)),
             }),
           };
           return slice;
@@ -376,45 +427,30 @@ export function createRequestHandler(
           contextChangeInProgress = false;
         }
       }
-      case "subscribe": {
-        // The socket casts untrusted JSON; validate the optional attachment
-        // before any side effect (a malformed one rejects the request).
-        let deregister: (() => void) | undefined;
-        if (request.attachment !== undefined) {
-          const { pid, client } = request.attachment as {
-            pid?: unknown;
-            client?: unknown;
-          };
-          if (typeof pid !== "number" || typeof client !== "string") {
-            throw new Error(
-              "subscribe: attachment must be { pid: number, client: string }",
-            );
-          }
-          deregister = deps.registerAttachment({ pid, client });
-        }
-        // State capture, response write, and sink attach happen in one
-        // synchronous section, so the seed is exact: no event is lost or
-        // duplicated between the response line and the first pushed event.
-        // The generic respond path runs in a later microtask — an event
-        // emitted in between would hit the wire before the response — so this
-        // handler writes its own response and returns RESPONSE_SENT.
-        const response: ProtocolResponse = {
-          id: request.id,
-          ok: true,
-          data: events.agentState,
-        };
-        connection.write(`${JSON.stringify(response)}\n`);
-        const unsubscribe = events.subscribe((event) =>
-          connection.write(`${JSON.stringify({ event })}\n`),
+      case "subscribe":
+        return subscribeConnection(request, connection, () => ({
+          seed: eventHub.agentState,
+        }));
+      case "subscribe-with-history":
+        // At every synchronous point, the tracker's entries are exactly
+        // those the state's file session has observed, so this needs no
+        // settle wait and no gate. Pinned by "subscribe-with-history
+        // returns exactly the entries already emitted as events, at every
+        // event of a scan and a drain" (request-handlers.test.ts).
+        return subscribeConnection(
+          request,
+          connection,
+          (): SubscribeWithHistoryResponse => {
+            const tracker = deps.trackedLog.tracker;
+            return {
+              seed: eventHub.agentState,
+              historyEntries:
+                tracker === undefined
+                  ? []
+                  : tracker.payloads(tracker.entryIdsAfter(undefined)),
+            };
+          },
         );
-        connection.onClose(unsubscribe);
-        // Connection close counts as detach — the daemon-side registration is
-        // what catches kill -9'd attachers.
-        if (deregister !== undefined) {
-          connection.onClose(deregister);
-        }
-        return RESPONSE_SENT;
-      }
     }
     // The socket casts untrusted JSON, so an unrecognized type (e.g. a legacy
     // request from an old CLI) reaches this point despite the exhaustive

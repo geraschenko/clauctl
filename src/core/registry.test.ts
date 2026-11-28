@@ -131,9 +131,10 @@ test("socketPathLengthError: counts bytes, not characters", () => {
 });
 
 test("socketPathLengthError: message names the path and a remedy", () => {
-  const msg = socketPathLengthError(agentDirOfLength(200), "linux") ?? "";
-  assert.match(msg, /\/socket"/);
-  assert.match(msg, /--id|CLAUCTL_DIR/);
+  const errorMessage =
+    socketPathLengthError(agentDirOfLength(200), "linux") ?? "";
+  assert.match(errorMessage, /\/socket"/);
+  assert.match(errorMessage, /--id|CLAUCTL_DIR/);
 });
 
 test("spawn options: write/read round-trips", async () => {

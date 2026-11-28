@@ -9,7 +9,7 @@ import {
   type MergeState,
   type MergeStep,
   observe,
-  pending,
+  pendingIds,
   type MergeError,
   type MergeErrorKind,
 } from "./stream-merge.ts";
@@ -45,7 +45,7 @@ class Runner {
     return this.apply(excludeFrom(this.state, streams, id));
   }
   pending(stream: string): readonly string[] {
-    return pending(this.state, stream);
+    return pendingIds(this.state, stream);
   }
   hasPending(stream: string): boolean {
     return hasPending(this.state, stream);
@@ -273,8 +273,8 @@ const instanceArb = fc
         for (const pick of picks) {
           if (queues[pick]!.length > 0) emit(pick);
         }
-        for (let s = 0; s < streams.length; s++) {
-          while (queues[s]!.length > 0) emit(s);
+        for (let streamIndex = 0; streamIndex < streams.length; streamIndex++) {
+          while (queues[streamIndex]!.length > 0) emit(streamIndex);
         }
         return { streams, arrivals, order };
       });
@@ -310,7 +310,9 @@ function run(
     if (!arrival.excludeBefore) exclude();
     for (const id of resolved) hooks.onResolved?.(id);
     resolvedPerArrival.push(resolved);
-    pendingPerArrival.push(instance.streams.map((s) => [...merge.pending(s)]));
+    pendingPerArrival.push(
+      instance.streams.map((stream) => [...merge.pending(stream)]),
+    );
   });
   return { resolvedPerArrival, pendingPerArrival };
 }
@@ -337,11 +339,15 @@ function ancestors(
   }
   const result = new Set<string>();
   const stack = [id];
-  for (let cur = stack.pop(); cur !== undefined; cur = stack.pop()) {
-    for (const pred of predecessors.get(cur) ?? []) {
-      if (!result.has(pred)) {
-        result.add(pred);
-        stack.push(pred);
+  for (
+    let currentId = stack.pop();
+    currentId !== undefined;
+    currentId = stack.pop()
+  ) {
+    for (const predecessorId of predecessors.get(currentId) ?? []) {
+      if (!result.has(predecessorId)) {
+        result.add(predecessorId);
+        stack.push(predecessorId);
       }
     }
   }

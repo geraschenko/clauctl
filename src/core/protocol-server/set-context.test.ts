@@ -7,15 +7,16 @@
  * p20-part1) cite docs/derisk/compact-boundary-injection/FINDINGS.md.
  */
 
+import { newEntryId, newSessionId, type EntryId } from "../ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID, type UUID } from "node:crypto";
+import type { UUID } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
   appendSessionEntries,
-  entriesByUuid,
+  entriesById,
   readSessionEntries,
   type SessionEntry,
 } from "../session/file.ts";
@@ -23,148 +24,67 @@ import {
   buildBoundaryEntries,
   normalizePreservedUuids,
 } from "./set-context.ts";
+import {
+  assistantEntry,
+  callEntry,
+  resultEntry,
+  thinkingEntry,
+  userEntry,
+} from "../tree/chained-entry-fixtures.ts";
 
-const uuid = (): UUID => randomUUID();
-
-// --- entry builders --------------------------------------------------------
-
-function userEntry(
-  parentUuid: UUID | null,
-  sessionId: UUID,
-  text = "hi",
-): SessionEntry & { uuid: UUID } {
-  return {
-    uuid: uuid(),
-    parentUuid,
-    type: "user",
-    sessionId,
-    message: { role: "user", content: text },
-  };
-}
-
-function textEntry(
-  parentUuid: UUID | null,
-  sessionId: UUID,
-  apiMessageId: string,
-): SessionEntry & { uuid: UUID } {
-  return {
-    uuid: uuid(),
-    parentUuid,
-    type: "assistant",
-    sessionId,
-    message: {
-      role: "assistant",
-      id: apiMessageId,
-      content: [{ type: "text", text: "ok" }],
-    },
-  };
-}
-
-function callEntry(
-  parentUuid: UUID | null,
-  sessionId: UUID,
-  apiMessageId: string,
-  callId: string,
-): SessionEntry & { uuid: UUID } {
-  return {
-    uuid: uuid(),
-    parentUuid,
-    type: "assistant",
-    sessionId,
-    message: {
-      role: "assistant",
-      id: apiMessageId,
-      content: [{ type: "tool_use", id: callId, name: "Bash", input: {} }],
-    },
-  };
-}
-
-function resultEntry(
-  call: SessionEntry & { uuid: UUID },
-  sessionId: UUID,
-): SessionEntry & { uuid: UUID } {
-  const callId = (call.message as { content: { id: string }[] }).content[0]!.id;
-  return {
-    uuid: uuid(),
-    parentUuid: call.uuid,
-    type: "user",
-    sessionId,
-    message: {
-      role: "user",
-      content: [{ type: "tool_result", tool_use_id: callId, content: "ok" }],
-    },
-  };
-}
-
-function thinkingEntry(
-  parentUuid: UUID | null,
-  sessionId: UUID,
-  apiMessageId: string,
-): SessionEntry & { uuid: UUID } {
-  return {
-    uuid: uuid(),
-    parentUuid,
-    type: "assistant",
-    sessionId,
-    message: {
-      role: "assistant",
-      id: apiMessageId,
-      content: [{ type: "thinking", thinking: "hm", signature: "sig" }],
-    },
-  };
-}
+const entryId = (): EntryId => newEntryId();
 
 // --- completion ------------------------------------------------------------
 
 test("a missing result is inserted immediately after its call and reported", () => {
-  const sid = uuid();
-  const u1 = userEntry(null, sid);
-  const call = callEntry(u1.uuid, sid, "msg_1", "toolu_1");
-  const result = resultEntry(call, sid);
-  const u2 = userEntry(result.uuid, sid);
+  const sessionId = newSessionId();
+  const u1 = userEntry(null, sessionId);
+  const call = callEntry(u1.uuid, sessionId, "msg_1", "toolu_1");
+  const result = resultEntry(call, sessionId);
+  const u2 = userEntry(result.uuid, sessionId);
   const normalized = normalizePreservedUuids(
     [u1.uuid, call.uuid, u2.uuid],
-    entriesByUuid([u1, call, result, u2]),
+    entriesById([u1, call, result, u2]),
   );
   assert.deepEqual(normalized, {
     ok: true,
-    uuids: [u1.uuid, call.uuid, result.uuid, u2.uuid],
-    added: [result.uuid],
+    entryIds: [u1.uuid, call.uuid, result.uuid, u2.uuid],
+    completionEntryIds: [result.uuid],
   });
 });
 
 test("a missing call is inserted immediately before its result and reported", () => {
-  const sid = uuid();
-  const u1 = userEntry(null, sid);
-  const call = callEntry(u1.uuid, sid, "msg_1", "toolu_1");
-  const result = resultEntry(call, sid);
+  const sessionId = newSessionId();
+  const u1 = userEntry(null, sessionId);
+  const call = callEntry(u1.uuid, sessionId, "msg_1", "toolu_1");
+  const result = resultEntry(call, sessionId);
   const normalized = normalizePreservedUuids(
     [u1.uuid, result.uuid],
-    entriesByUuid([u1, call, result]),
+    entriesById([u1, call, result]),
   );
   assert.deepEqual(normalized, {
     ok: true,
-    uuids: [u1.uuid, call.uuid, result.uuid],
-    added: [call.uuid],
+    entryIds: [u1.uuid, call.uuid, result.uuid],
+    completionEntryIds: [call.uuid],
   });
 });
 
 test("a complete list passes through with nothing added", () => {
-  const sid = uuid();
-  const u1 = userEntry(null, sid);
-  const call = callEntry(u1.uuid, sid, "msg_1", "toolu_1");
-  const result = resultEntry(call, sid);
+  const sessionId = newSessionId();
+  const u1 = userEntry(null, sessionId);
+  const call = callEntry(u1.uuid, sessionId, "msg_1", "toolu_1");
+  const result = resultEntry(call, sessionId);
   const requested = [u1.uuid, call.uuid, result.uuid];
   assert.deepEqual(
-    normalizePreservedUuids(requested, entriesByUuid([u1, call, result])),
-    { ok: true, uuids: requested, added: [] },
+    normalizePreservedUuids(requested, entriesById([u1, call, result])),
+    { ok: true, entryIds: requested, completionEntryIds: [] },
   );
   // The empty list (deliberate context reset, P10; see file comment) is
   // also complete.
-  assert.deepEqual(normalizePreservedUuids([], entriesByUuid([u1])), {
+  assert.deepEqual(normalizePreservedUuids([], entriesById([u1])), {
     ok: true,
-    uuids: [],
-    added: [],
+    entryIds: [],
+    completionEntryIds: [],
   });
 });
 
@@ -172,30 +92,30 @@ test("only the requested calls' pairs are completed — an omitted sibling pair 
   // Parallel group thinking + callA + callB; the list keeps only
   // callA's pair. Legal: the cut removes callB and resultB from the
   // recovery universe, so the exclusion is presented as-is.
-  const sid = uuid();
+  const sessionId = newSessionId();
   const messageId = "msg_par";
-  const u1 = userEntry(null, sid);
-  const thinking = thinkingEntry(u1.uuid, sid, messageId);
-  const callA = callEntry(thinking.uuid, sid, messageId, "toolu_A");
-  const callB = callEntry(callA.uuid, sid, messageId, "toolu_B");
-  const resultB = resultEntry(callB, sid);
-  const resultA = resultEntry(callA, sid);
-  const byUuid = entriesByUuid([u1, thinking, callA, callB, resultB, resultA]);
+  const u1 = userEntry(null, sessionId);
+  const thinking = thinkingEntry(u1.uuid, sessionId, messageId);
+  const callA = callEntry(thinking.uuid, sessionId, messageId, "toolu_A");
+  const callB = callEntry(callA.uuid, sessionId, messageId, "toolu_B");
+  const resultB = resultEntry(callB, sessionId);
+  const resultA = resultEntry(callA, sessionId);
+  const byEntryId = entriesById([u1, thinking, callA, callB, resultB, resultA]);
   assert.deepEqual(
-    normalizePreservedUuids([u1.uuid, thinking.uuid, callA.uuid], byUuid),
+    normalizePreservedUuids([u1.uuid, thinking.uuid, callA.uuid], byEntryId),
     {
       ok: true,
-      uuids: [u1.uuid, thinking.uuid, callA.uuid, resultA.uuid],
-      added: [resultA.uuid],
+      entryIds: [u1.uuid, thinking.uuid, callA.uuid, resultA.uuid],
+      completionEntryIds: [resultA.uuid],
     },
   );
   // Likewise excluding a thinking sibling while keeping a pair is legal.
   assert.deepEqual(
-    normalizePreservedUuids([u1.uuid, callA.uuid, resultA.uuid], byUuid),
+    normalizePreservedUuids([u1.uuid, callA.uuid, resultA.uuid], byEntryId),
     {
       ok: true,
-      uuids: [u1.uuid, callA.uuid, resultA.uuid],
-      added: [],
+      entryIds: [u1.uuid, callA.uuid, resultA.uuid],
+      completionEntryIds: [],
     },
   );
 });
@@ -203,11 +123,11 @@ test("only the requested calls' pairs are completed — an omitted sibling pair 
 // --- rejections ------------------------------------------------------------
 
 test("reject: duplicated uuid, with the clobbering mechanism in the reason", () => {
-  const sid = uuid();
-  const u1 = userEntry(null, sid);
+  const sessionId = newSessionId();
+  const u1 = userEntry(null, sessionId);
   const normalized = normalizePreservedUuids(
     [u1.uuid, u1.uuid],
-    entriesByUuid([u1]),
+    entriesById([u1]),
   );
   assert.equal(normalized.ok, false);
   assert.match((normalized as { reason: string }).reason, /duplicated uuid/);
@@ -215,12 +135,12 @@ test("reject: duplicated uuid, with the clobbering mechanism in the reason", () 
 });
 
 test("reject: a uuid naming no file entry", () => {
-  const sid = uuid();
-  const u1 = userEntry(null, sid);
-  const stranger = uuid();
+  const sessionId = newSessionId();
+  const u1 = userEntry(null, sessionId);
+  const stranger = entryId();
   const normalized = normalizePreservedUuids(
     [u1.uuid, stranger],
-    entriesByUuid([u1]),
+    entriesById([u1]),
   );
   assert.equal(normalized.ok, false);
   assert.match(
@@ -230,12 +150,12 @@ test("reject: a uuid naming no file entry", () => {
 });
 
 test("reject: a call with no tool_result anywhere in the file (killed turn, p20; see file comment)", () => {
-  const sid = uuid();
-  const u1 = userEntry(null, sid);
-  const call = callEntry(u1.uuid, sid, "msg_1", "toolu_1");
+  const sessionId = newSessionId();
+  const u1 = userEntry(null, sessionId);
+  const call = callEntry(u1.uuid, sessionId, "msg_1", "toolu_1");
   const normalized = normalizePreservedUuids(
     [u1.uuid, call.uuid],
-    entriesByUuid([u1, call]),
+    entriesById([u1, call]),
   );
   assert.equal(normalized.ok, false);
   assert.match(
@@ -245,12 +165,12 @@ test("reject: a call with no tool_result anywhere in the file (killed turn, p20;
 });
 
 test("reject: a result whose call entry is missing from the file", () => {
-  const sid = uuid();
-  const phantomCall = callEntry(null, sid, "msg_1", "toolu_1");
-  const orphan = resultEntry(phantomCall, sid);
+  const sessionId = newSessionId();
+  const phantomCall = callEntry(null, sessionId, "msg_1", "toolu_1");
+  const orphan = resultEntry(phantomCall, sessionId);
   const normalized = normalizePreservedUuids(
     [orphan.uuid],
-    entriesByUuid([orphan]),
+    entriesById([orphan]),
   );
   assert.equal(normalized.ok, false);
   assert.match(
@@ -260,14 +180,14 @@ test("reject: a result whose call entry is missing from the file", () => {
 });
 
 test("reject: a list keeping only thinking entries of a group (p19; see file comment)", () => {
-  const sid = uuid();
+  const sessionId = newSessionId();
   const messageId = "msg_think";
-  const u1 = userEntry(null, sid);
-  const thinking = thinkingEntry(u1.uuid, sid, messageId);
-  const text = textEntry(thinking.uuid, sid, messageId);
+  const u1 = userEntry(null, sessionId);
+  const thinking = thinkingEntry(u1.uuid, sessionId, messageId);
+  const text = assistantEntry(thinking.uuid, sessionId, messageId);
   const normalized = normalizePreservedUuids(
     [u1.uuid, thinking.uuid],
-    entriesByUuid([u1, thinking, text]),
+    entriesById([u1, thinking, text]),
   );
   assert.equal(normalized.ok, false);
   assert.match((normalized as { reason: string }).reason, /thinking-only/);
@@ -275,24 +195,24 @@ test("reject: a list keeping only thinking entries of a group (p19; see file com
   assert.deepEqual(
     normalizePreservedUuids(
       [u1.uuid, thinking.uuid, text.uuid],
-      entriesByUuid([u1, thinking, text]),
+      entriesById([u1, thinking, text]),
     ),
     {
       ok: true,
-      uuids: [u1.uuid, thinking.uuid, text.uuid],
-      added: [],
+      entryIds: [u1.uuid, thinking.uuid, text.uuid],
+      completionEntryIds: [],
     },
   );
 });
 
 test("buildBoundaryEntries with summary, anchor summary (up_to shape)", () => {
-  const sessionId = uuid();
-  const uuids = [uuid(), uuid()];
-  const leaf = uuid();
+  const sessionId = newSessionId();
+  const entryIds = [entryId(), entryId()];
+  const leaf = entryId();
   const { entries, response } = buildBoundaryEntries({
     sessionId,
     cwd: "/work",
-    uuids,
+    entryIds,
     summaryText: "the summary",
     logicalParentUuid: leaf,
     version: "2.2.7",
@@ -304,12 +224,16 @@ test("buildBoundaryEntries with summary, anchor summary (up_to shape)", () => {
   assert.equal(boundary.subtype, "compact_boundary");
   assert.equal(boundary.parentUuid, null);
   assert.equal(boundary.logicalParentUuid, leaf);
-  assert.equal(boundary.uuid, response.boundaryUuid);
+  assert.equal(boundary.uuid, response.boundaryEntryId);
   assert.equal(boundary.sessionId, sessionId);
   assert.equal(boundary.cwd, "/work");
   const metadata = boundary.compactMetadata as {
     trigger: string;
-    preservedMessages: { anchorUuid: UUID; uuids: UUID[]; allUuids: UUID[] };
+    preservedMessages: {
+      anchorUuid: UUID;
+      uuids: UUID[];
+      allUuids: UUID[];
+    };
   };
   assert.equal(metadata.trigger, "manual");
   assert.equal(boundary.version, "2.2.7");
@@ -317,21 +241,21 @@ test("buildBoundaryEntries with summary, anchor summary (up_to shape)", () => {
     (boundary.compactMetadata as { preTokens: number }).preTokens,
     12345,
   );
-  assert.equal(metadata.preservedMessages.anchorUuid, response.summaryUuid);
-  assert.deepEqual(metadata.preservedMessages.uuids, uuids);
-  assert.deepEqual(metadata.preservedMessages.allUuids, uuids);
+  assert.equal(metadata.preservedMessages.anchorUuid, response.summaryEntryId);
+  assert.deepEqual(metadata.preservedMessages.uuids, entryIds);
+  assert.deepEqual(metadata.preservedMessages.allUuids, entryIds);
   assert.equal(summary.type, "user");
-  assert.equal(summary.uuid, response.summaryUuid);
-  assert.equal(summary.parentUuid, response.boundaryUuid);
+  assert.equal(summary.uuid, response.summaryEntryId);
+  assert.equal(summary.parentUuid, response.boundaryEntryId);
   assert.equal(summary.isCompactSummary, true);
   assert.deepEqual(summary.message, { role: "user", content: "the summary" });
 });
 
 test("buildBoundaryEntries without summary writes only the boundary", () => {
   const { entries, response } = buildBoundaryEntries({
-    sessionId: uuid(),
+    sessionId: newSessionId(),
     cwd: "/work",
-    uuids: [uuid()],
+    entryIds: [entryId()],
     logicalParentUuid: null,
     version: undefined,
     preTokens: 0,
@@ -339,21 +263,21 @@ test("buildBoundaryEntries without summary writes only the boundary", () => {
   assert.equal(entries.length, 1);
   // An unobserved version falls back to the recipe's proven constant.
   assert.equal(entries[0]!.version, "2.1.211");
-  assert.equal(response.summaryUuid, undefined);
+  assert.equal(response.summaryEntryId, undefined);
   const metadata = entries[0]!.compactMetadata as {
     preservedMessages: { anchorUuid: UUID };
   };
-  assert.equal(metadata.preservedMessages.anchorUuid, response.boundaryUuid);
+  assert.equal(metadata.preservedMessages.anchorUuid, response.boundaryEntryId);
 });
 
 test("appendSessionEntries round-trips through readSessionEntries", () => {
   const file = join(mkdtempSync(join(tmpdir(), "clauctl-sf-")), "s.jsonl");
-  const existing = { uuid: uuid(), type: "user" };
+  const existing = { uuid: entryId(), type: "user" };
   writeFileSync(file, `${JSON.stringify(existing)}\n`);
   const { entries } = buildBoundaryEntries({
-    sessionId: uuid(),
+    sessionId: newSessionId(),
     cwd: "/work",
-    uuids: [existing.uuid],
+    entryIds: [existing.uuid],
     summaryText: "s",
     logicalParentUuid: existing.uuid,
     version: undefined,

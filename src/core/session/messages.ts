@@ -8,7 +8,7 @@
  * diverge.
  */
 
-import type { UUID } from "node:crypto";
+import type { EntryId } from "../ids.ts";
 import { CanonicalEntryFilter } from "./entry-stream.ts";
 import {
   compactionMetadata,
@@ -29,8 +29,10 @@ export type ControlRecord = Readonly<{
   control: MessageControl;
   /** Source entry uuid when that entry carries one. A model_changed control
    *  shares its uuid with the assistant message record that follows — both
-   *  derive from the same entry. */
-  uuid?: UUID;
+   *  derive from the same entry. Named `uuid` like the SDK-shaped message
+   *  records it is interleaved with, so a reader of the stream finds every
+   *  line's id under one key. */
+  uuid?: EntryId;
   /** Source entry timestamp when present. */
   timestamp?: string;
 }>;

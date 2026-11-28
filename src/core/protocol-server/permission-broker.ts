@@ -4,7 +4,7 @@
  * CLI aborts the ask (interrupt), or the daemon tears down. Every
  * transition is published through the hub (`permissionRequested` /
  * `permissionResolved`), so `AgentState.pendingPermissions` is the
- * observable projection of the resolver map (docs/specs/permission-prompt.md).
+ * observable projection of the pending asks (docs/specs/permission-prompt.md).
  */
 
 import type {
@@ -67,9 +67,9 @@ const CANCELLED_RESULT: PermissionResult = {
 };
 
 export class PermissionBroker {
-  private readonly resolvers = new Map<
+  private readonly pendingAsks = new Map<
     string,
-    (decision: PermissionResult) => void
+    { toolName: string; resolve: (decision: PermissionResult) => void }
   >();
 
   /** Allow feedback by toolUseId, recorded by respond() and taken once by
@@ -119,14 +119,17 @@ export class PermissionBroker {
     request: PermissionRequest,
     signal: AbortSignal,
   ): Promise<PermissionResult> {
-    if (this.resolvers.has(request.toolUseId)) {
+    if (this.pendingAsks.has(request.toolUseId)) {
       throw new Error(`permission ${request.toolUseId} already pending`);
     }
     if (signal.aborted) {
       return Promise.resolve(CANCELLED_RESULT);
     }
     return new Promise<PermissionResult>((resolve) => {
-      this.resolvers.set(request.toolUseId, resolve);
+      this.pendingAsks.set(request.toolUseId, {
+        toolName: request.toolName,
+        resolve,
+      });
       signal.addEventListener(
         "abort",
         () => this.settle(request.toolUseId, { behavior: "cancelled" }),
@@ -144,7 +147,7 @@ export class PermissionBroker {
     decision: PermissionResult,
     feedback?: string,
   ): void {
-    if (!this.resolvers.has(toolUseId)) {
+    if (!this.pendingAsks.has(toolUseId)) {
       throw new Error(NOT_PENDING_ERROR);
     }
     if (feedback !== undefined) {
@@ -157,23 +160,28 @@ export class PermissionBroker {
    *  Also drops unconsumed feedback. */
   cancelAll(): void {
     this.feedbackByToolUseId.clear();
-    for (const toolUseId of [...this.resolvers.keys()]) {
+    for (const toolUseId of [...this.pendingAsks.keys()]) {
       this.settle(toolUseId, { behavior: "cancelled" });
     }
   }
 
-  /** Remove the resolver, emit, settle — in that order, so an observer
+  /** Remove the pending ask, emit, settle — in that order, so an observer
    *  sees the resolution before the CLI can act on it. False when the
    *  ask is not pending. */
   private settle(
     toolUseId: string,
     resolution: PermissionResult | { behavior: "cancelled" },
   ): boolean {
-    const resolve = this.resolvers.get(toolUseId);
-    if (resolve === undefined) return false;
-    this.resolvers.delete(toolUseId);
-    this.events.emit({ kind: "permissionResolved", toolUseId, resolution });
-    resolve(
+    const pendingAsk = this.pendingAsks.get(toolUseId);
+    if (pendingAsk === undefined) return false;
+    this.pendingAsks.delete(toolUseId);
+    this.events.emit({
+      kind: "permissionResolved",
+      toolUseId,
+      toolName: pendingAsk.toolName,
+      resolution,
+    });
+    pendingAsk.resolve(
       resolution.behavior === "cancelled" ? CANCELLED_RESULT : resolution,
     );
     return true;

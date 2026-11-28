@@ -75,7 +75,7 @@ function referencePath(suiteCase: SuiteCase): string {
 function testFile(
   file: string,
   cases: readonly SuiteCase[],
-  body: (c: SuiteCase) => string,
+  body: (suiteCase: SuiteCase) => string,
 ): string {
   const depth = file.split("/").length;
   const toGenerated = "../".repeat(depth - 1) || "./";

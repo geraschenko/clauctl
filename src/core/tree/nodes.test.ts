@@ -1,7 +1,8 @@
+import { testEntryId } from "../id-fixtures.ts";
+import { newEntryId, type EntryId } from "../ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID, type UUID } from "node:crypto";
 import { test } from "node:test";
-import { entriesByUuid, type SessionEntry } from "../session/file.ts";
+import { entriesById, type SessionEntry } from "../session/file.ts";
 import { treeChildren } from "./parent-map.ts";
 import {
   formatTreeNodeRef,
@@ -13,19 +14,19 @@ import {
   type TreeNodeRef,
 } from "./nodes.ts";
 
-const uuid = (): UUID => randomUUID();
+const entryId = (): EntryId => newEntryId();
 
 test("formatTreeNodeRef/parseTreeNodeRef round-trip", () => {
-  const raw = { uuid: uuid() };
-  const via = { uuid: uuid(), viaBoundary: uuid() };
+  const raw = { entryId: entryId() };
+  const via = { entryId: entryId(), viaBoundary: entryId() };
   assert.deepEqual(parseTreeNodeRef(formatTreeNodeRef(raw)), raw);
   assert.deepEqual(parseTreeNodeRef(formatTreeNodeRef(via)), via);
-  assert.equal(formatTreeNodeRef(raw), raw.uuid);
-  assert.equal(formatTreeNodeRef(via), `${via.uuid}@${via.viaBoundary}`);
+  assert.equal(formatTreeNodeRef(raw), raw.entryId);
+  assert.equal(formatTreeNodeRef(via), `${via.entryId}@${via.viaBoundary}`);
 });
 
 test("parseTreeNodeRef rejects malformed input", () => {
-  const good = uuid();
+  const good = entryId();
   for (const bad of [
     "",
     "not-a-uuid",
@@ -40,45 +41,56 @@ test("parseTreeNodeRef rejects malformed input", () => {
 });
 
 test("resolveTreeNodeRef resolves prefixes per half, passes full uuids through", () => {
-  const target = "aaaaaaaa-0000-4000-8000-000000000001" as UUID;
-  const boundary = "bbbbbbbb-0000-4000-8000-000000000002" as UUID;
-  const sessionUuids = new Set([target, boundary]);
-  assert.deepEqual(resolveTreeNodeRef("aa", sessionUuids), { uuid: target });
-  assert.deepEqual(resolveTreeNodeRef("aa@bb", sessionUuids), {
-    uuid: target,
+  const target = testEntryId("aaaaaaaa-0000-4000-8000-000000000001");
+  const boundary = testEntryId("bbbbbbbb-0000-4000-8000-000000000002");
+  const entryIds = new Set([target, boundary]);
+  assert.deepEqual(resolveTreeNodeRef("aa", entryIds), { entryId: target });
+  assert.deepEqual(resolveTreeNodeRef("aa@bb", entryIds), {
+    entryId: target,
     viaBoundary: boundary,
   });
-  assert.deepEqual(resolveTreeNodeRef(`${target}@bb`, sessionUuids), {
-    uuid: target,
+  assert.deepEqual(resolveTreeNodeRef(`${target}@bb`, entryIds), {
+    entryId: target,
     viaBoundary: boundary,
   });
   // A full uuid is never checked against the session (the daemon keeps
   // membership validation).
-  const absent = "cccccccc-0000-4000-8000-000000000003" as UUID;
-  assert.deepEqual(resolveTreeNodeRef(absent, sessionUuids), { uuid: absent });
+  const absent = testEntryId("cccccccc-0000-4000-8000-000000000003");
+  assert.deepEqual(resolveTreeNodeRef(absent, entryIds), {
+    entryId: absent,
+  });
   assert.throws(
-    () => resolveTreeNodeRef("dd", sessionUuids),
+    () => resolveTreeNodeRef("dd", entryIds),
     /no session entry uuid matches 'dd'/,
   );
   for (const bad of ["", "aa@", "@bb", "aa@bb@cc", "zz"]) {
-    assert.throws(
-      () => resolveTreeNodeRef(bad, sessionUuids),
-      /expected "<uuid>"/,
-    );
+    assert.throws(() => resolveTreeNodeRef(bad, entryIds), /expected "<uuid>"/);
   }
 });
 
 test("treeNodeRefsEqual is structural", () => {
-  const a = uuid();
-  const b = uuid();
-  assert.ok(treeNodeRefsEqual({ uuid: a }, { uuid: a }));
+  const firstEntryId = entryId();
+  const secondEntryId = entryId();
   assert.ok(
-    treeNodeRefsEqual({ uuid: a, viaBoundary: b }, { uuid: a, viaBoundary: b }),
+    treeNodeRefsEqual({ entryId: firstEntryId }, { entryId: firstEntryId }),
   );
-  assert.ok(!treeNodeRefsEqual({ uuid: a }, { uuid: a, viaBoundary: b }));
-  assert.ok(!treeNodeRefsEqual({ uuid: a }, { uuid: b }));
+  assert.ok(
+    treeNodeRefsEqual(
+      { entryId: firstEntryId, viaBoundary: secondEntryId },
+      { entryId: firstEntryId, viaBoundary: secondEntryId },
+    ),
+  );
+  assert.ok(
+    !treeNodeRefsEqual(
+      { entryId: firstEntryId },
+      { entryId: firstEntryId, viaBoundary: secondEntryId },
+    ),
+  );
+  assert.ok(
+    !treeNodeRefsEqual({ entryId: firstEntryId }, { entryId: secondEntryId }),
+  );
   assert.ok(treeNodeRefsEqual(undefined, undefined));
-  assert.ok(!treeNodeRefsEqual({ uuid: a }, undefined));
+  assert.ok(!treeNodeRefsEqual({ entryId: firstEntryId }, undefined));
 });
 
 /** A hand-built parent map from (ref, parent) pairs, keyed like buildTree. */
@@ -94,33 +106,33 @@ function treeOf(
 }
 
 test("pathToLeaf: root-first path, null leaf, absent leaf", () => {
-  const rootEntry: SessionEntry = { uuid: uuid(), type: "user" };
-  const childEntry: SessionEntry = { uuid: uuid(), type: "assistant" };
-  const otherEntry: SessionEntry = { uuid: uuid(), type: "assistant" };
-  const root: TreeNodeRef = { uuid: rootEntry.uuid! };
-  const child: TreeNodeRef = { uuid: childEntry.uuid! };
+  const rootEntry: SessionEntry = { uuid: entryId(), type: "user" };
+  const childEntry: SessionEntry = { uuid: entryId(), type: "assistant" };
+  const otherEntry: SessionEntry = { uuid: entryId(), type: "assistant" };
+  const root: TreeNodeRef = { entryId: rootEntry.uuid! };
+  const child: TreeNodeRef = { entryId: childEntry.uuid! };
   const tree = treeOf([
     { ref: root, parent: null },
-    { ref: { uuid: otherEntry.uuid! }, parent: root },
+    { ref: { entryId: otherEntry.uuid! }, parent: root },
     { ref: child, parent: root },
   ]);
-  const byUuid = entriesByUuid([rootEntry, childEntry, otherEntry]);
-  assert.deepEqual(pathToLeaf(tree, byUuid, child), [root, child]);
-  assert.deepEqual(pathToLeaf(tree, byUuid, null), []);
-  assert.deepEqual(pathToLeaf(tree, byUuid, { uuid: uuid() }), []);
+  const byEntryId = entriesById([rootEntry, childEntry, otherEntry]);
+  assert.deepEqual(pathToLeaf(tree, byEntryId, child), [root, child]);
+  assert.deepEqual(pathToLeaf(tree, byEntryId, null), []);
+  assert.deepEqual(pathToLeaf(tree, byEntryId, { entryId: entryId() }), []);
 });
 
 test("pathToLeaf distinguishes occurrences by viaBoundary", () => {
-  const entry: SessionEntry = { uuid: uuid(), type: "user" };
+  const entry: SessionEntry = { uuid: entryId(), type: "user" };
   const boundary: SessionEntry = {
-    uuid: uuid(),
+    uuid: entryId(),
     type: "system",
     subtype: "compact_boundary",
   };
-  const raw: TreeNodeRef = { uuid: entry.uuid! };
-  const boundaryRef: TreeNodeRef = { uuid: boundary.uuid! };
+  const raw: TreeNodeRef = { entryId: entry.uuid! };
+  const boundaryRef: TreeNodeRef = { entryId: boundary.uuid! };
   const relinked: TreeNodeRef = {
-    uuid: entry.uuid!,
+    entryId: entry.uuid!,
     viaBoundary: boundary.uuid!,
   };
   const tree = treeOf([
@@ -128,12 +140,12 @@ test("pathToLeaf distinguishes occurrences by viaBoundary", () => {
     { ref: boundaryRef, parent: raw },
     { ref: relinked, parent: boundaryRef },
   ]);
-  const byUuid = entriesByUuid([entry, boundary]);
+  const byEntryId = entriesById([entry, boundary]);
 
   // A bare ref stops at the raw occurrence; the via ref walks into the
   // substructure.
-  assert.deepEqual(pathToLeaf(tree, byUuid, raw), [raw]);
-  assert.deepEqual(pathToLeaf(tree, byUuid, relinked), [
+  assert.deepEqual(pathToLeaf(tree, byEntryId, raw), [raw]);
+  assert.deepEqual(pathToLeaf(tree, byEntryId, relinked), [
     raw,
     boundaryRef,
     relinked,
@@ -141,29 +153,29 @@ test("pathToLeaf distinguishes occurrences by viaBoundary", () => {
 });
 
 test("pathToLeaf throws on a parent cycle and on a missing entry", () => {
-  const a: TreeNodeRef = { uuid: uuid() };
-  const b: TreeNodeRef = { uuid: uuid() };
+  const firstRef: TreeNodeRef = { entryId: entryId() };
+  const secondRef: TreeNodeRef = { entryId: entryId() };
   const cyclic = treeOf([
-    { ref: a, parent: b },
-    { ref: b, parent: a },
+    { ref: firstRef, parent: secondRef },
+    { ref: secondRef, parent: firstRef },
   ]);
-  const byUuid = entriesByUuid([
-    { uuid: a.uuid, type: "user" },
-    { uuid: b.uuid, type: "user" },
+  const byEntryId = entriesById([
+    { uuid: firstRef.entryId, type: "user" },
+    { uuid: secondRef.entryId, type: "user" },
   ]);
-  assert.throws(() => pathToLeaf(cyclic, byUuid, a), /parent cycle/);
+  assert.throws(() => pathToLeaf(cyclic, byEntryId, firstRef), /parent cycle/);
 
-  const lone = treeOf([{ ref: a, parent: null }]);
+  const lone = treeOf([{ ref: firstRef, parent: null }]);
   assert.throws(
-    () => pathToLeaf(lone, entriesByUuid([]), a),
+    () => pathToLeaf(lone, entriesById([]), firstRef),
     /no entry for uuid/,
   );
 });
 
 test("treeChildren inverts the parent relation, roots under null", () => {
-  const root: TreeNodeRef = { uuid: uuid() };
-  const childA: TreeNodeRef = { uuid: uuid() };
-  const childB: TreeNodeRef = { uuid: uuid() };
+  const root: TreeNodeRef = { entryId: entryId() };
+  const childA: TreeNodeRef = { entryId: entryId() };
+  const childB: TreeNodeRef = { entryId: entryId() };
   const tree = treeOf([
     { ref: root, parent: null },
     { ref: childA, parent: root },

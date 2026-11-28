@@ -1171,6 +1171,127 @@ so the spec can say where it moves:
 - Supersedes the "Steps 4–5" sketch in Data flow, whose hook-context
   wording phase B already superseded (policy-keys.md).
 
+## Step 6 derisk (Anton, 2026-11-29)
+
+Supersedes the WORK LOG's step 6 "Source" bullet and open question.
+Usage sketch: elements-as-data/step-6.sketch.ts (with its friction list).
+
+Revised 2026-11-30 after Anton's review of the first sketch (ed3cf2f).
+
+- **Renamed: `format transcript`**, `tail`/`prompt --type transcript`
+  (was `messages`). The output is a plain-text TUI transcript; it no
+  longer formats SDK messages. `MessageFormatter` → `TranscriptFormatter`.
+- **Source: resolved nodes.** Live, the transcript renders every resolved
+  node, entries and the nodes no entry records (an SDK `result`, the
+  daemon's stamped events) alike; a replay shows only what the file
+  records (accepted). The formatter takes `ResolvedNode`s, not
+  AgentEvents: a file replay is each entry resolving at once in file
+  order; live (and over events JSONL), the resolution buffers turn
+  AgentEvents into resolved nodes. So `tail --type events --json |
+  format transcript` matches live `tail` from the attach on, and
+  `format transcript` reads entries JSONL and events JSONL.
+- **A resolved node** is a final position of a session's transcript, a
+  sum type over the two phases (Anton, 2026-11-30): `history { entry }`
+  for an entry of the history or a replayed file (no `sessionEntry`
+  event exists for it: its `leaf`, `lastAssistant`, `expectsSdkMessage`
+  are daemon-computed), and `subscription { id, events, state }` for a node the
+  merge resolved, with every event observed under it (an event belongs
+  to its identity node, `eventUuid`; at most one per stream, so twins
+  arrive together and the query twin is kept; `state` is the resolving
+  step's, which history entries never need). A node pending in the
+  seed has no events: the merge keeps ids, not payloads. The merge
+  holds only ids and streams, which is why the buffer exists beside it.
+- **The resolution buffer** (core), designed from what its users bring
+  and expect back: `new ResolutionBuffer(seed, history, onResolvedNode,
+  onInvalid)` reports the history's entries from the constructor, then
+  each `observe(event, state)` reports the nodes its step resolved, so
+  nothing live can precede the history. `OnResolvedNode(sessionId,
+  resolvedNode)`; the caller filters on the query session
+  (`isQuerySessionNode`: a history entry by the state at the cut).
+  `pendingEvents(sessionId)` serves the TUI, which renders query frames
+  before they resolve and redraws the unresolved tail on a rebuild
+  (kept, Anton). Events that arrive while the history is in flight wait in
+  `HeldLiveEvents` (moved from src/tui to core; `subscribeWithHistory`
+  for `tail`). One merge per session inside. `subscriptionEntry(node)` is
+  the shared twins rule; renderers switch on the variant first. The TUI's `SessionModels`/`SessionModel`
+  shrink to the trees.
+- **Twins render once, from the entry.** A history node, or a
+  subscription node whose `subscriptionEntry` exists, renders
+  `entryElements(entry)`; a subscription node without one renders
+  `subscriptionNodeElements` (the TUI's banners as `NoticeElement`s; most event nodes render
+  nothing: stream events, init, controls, queue events, shutdown,
+  subagent frames). Twins the merge can't pair (a `controlApplied` and
+  the `permission-mode` entry it causes, each stamped and excluded from
+  the other stream) follow the same rule: the entry renders,
+  `controlApplied` renders nothing.
+- **Uuid-less entries enter the merge**: the hub stamps a `sessionEntry`
+  whose entry has no uuid (`eventNodes`), on `session` only, so it
+  resolves right behind its predecessors. No file-order queue and no
+  flush. Only snapshot and file entries lack a stamp (they resolve in
+  file order anyway).
+- **Element unions split.** `entryElements` returns `EntryElement`; the
+  tree and entry rows take only that. `Element = EntryElement |
+  NoticeElement`; `NoticeElement` is a union of variants
+  (`kind: "notice"`, discriminated by `notice`), not a wrapper.
+- **The live leg follows the query session**, as the TUI does; uuids
+  already printed stay deduplicated across a rollover; `contextChanged`
+  prints nothing (append-only).
+- **Hold each tool until it settles** (option A). A tool is settled once
+  its result has arrived and an entry follows that is neither a result
+  nor a hook output of an unsettled tool (the batch closes): PreToolUse
+  output is written before its result, PostToolUse output after it
+  (tests/sdk/hook-events/README.md, "The hook model"), and parallel
+  calls' hook chains interleave. It then prints once with its result and
+  hook outputs, as in the TUI; the repeated call header goes. `end()`
+  prints unsettled tools as pending. Cost: a slow call, or one awaiting
+  a permission ask, shows only once the batch closes.
+- **Results and hook outputs without an unsettled call** print as the
+  elements `entryElements` gives (`toolResult`, the tree's result row;
+  `hookOutput` at its own level).
+- **Controls from entries, not from a fold.** A file replay has no
+  seed state and its entries lack the daemon-computed fields, so
+  entries can't be folded through `nextAgentState`; and the fold's
+  `model`/`permissionMode` predict the next query rather than record
+  the transcript. The session file records no model change, only each
+  assistant entry's model, and writes a `permission-mode` entry at every
+  turn start, changed or not (session 01f093c3, native CLI, sonnet →
+  opus; to be pinned by an SDK test). So the transcript formatter keeps
+  the last model and permission mode as rendering state and builds a
+  `modelChanged` or `permissionModeChanged` notice when one changes; the
+  `permission-mode` entry itself stays `other`. `ControlElement`,
+  `MessageControl`, `ControlFacts` go. Queued input is
+  dropped from the transcript (the TUI shows it outside it; the text
+  prints when dequeued).
+- **Banners become `NoticeElement`s.** The TUI's transcript notices
+  (`compacting…`, a permission resolution, a tracker anomaly, `turn
+  failed`, system banners) become `Notice` variants with policy keys,
+  rendered by `ElementComponent` in the TUI and printed by `format`.
+  `Notice` is element data, not the event: it carries the asked call,
+  and `turnFailed` comes from an SDK `result`. State-only events
+  (`userMessageQueued`, `controlApplied`, `querySessionChanged`,
+  `contextChanged`, `permissionRequested`, `shutdown`) build no
+  elements.
+- **Subagent activity is never printed by `format`** (Anton: even the
+  TUI doesn't show it properly; docs/follow-ups/subagent-activity.md
+  revisits it). Nesting under the Agent call is infeasible: activity
+  arrives long after the call, and holding the call would stop the
+  stream.
+- **`--json` picks the type.** `prompt`/`tail` default `--type` to
+  `transcript`, or `entries` under `--json`; `--json --type transcript`
+  is a usage error (`tailType` returns it; the command throws).
+  Dormant output equals `--type entries --json | format transcript`;
+  live output equals `--type events --json | format transcript`.
+  `FormatInput`'s `messages` variant, `MessageRecord` and
+  `ControlRecord` go.
+- **Thinking seconds**: `entryThinkingSeconds` (the parent rule the TUI
+  and the tree use). **Spacing**: as the WORK LOG's step 6 item.
+  **Bookkeeping** (`other`, attachments) prints only where the policy
+  shows it.
+- **Phases** (approved, Anton 2026-11-30): (1) the resolution buffer in
+  core, the TUI's `SessionModels` on it, banners as notices (no
+  visible TUI change but the banner look); (2) the transcript formatter
+  on resolved nodes, the rename and the `--json` rule.
+
 # WORK LOG
 
 **Instructions**: Update this section during each work session. Add new tasks, mark completed ones with [x], document decisions and problems encountered.
@@ -1499,6 +1620,20 @@ so the spec can say where it moves:
   - Open for the derisk: what `--type messages --json` emits once the
     projector is gone, and who reads it. docs/session-views.md and
     docs/stream-merging.md are the background.
+  - [x] 2026-11-29: derisked with Anton (IMPLEMENTATION IDEAS, "Step 6
+        derisk"); subagent note in docs/follow-ups/subagent-activity.md.
+  - [ ] Usage sketch elements-as-data/step-6.sketch.ts: drafted
+        2026-11-29; review rounds ed3cf2f, b2cfd8d, ba76e4a addressed
+        2026-11-30 (ATTENTION LOG 1–13). Round 2c39e4a addressed
+        (ATTENTION LOG 14–15). Phasing approved (Anton,
+        2026-11-30): (1) the resolution buffer in core, the TUI on it,
+        banners as notices; (2) the transcript formatter, the `format
+        transcript` rename, the `--json` rule. Type design approved for
+        writing the spec.
+  - [ ] Step 6 spec: overview step-6.md and phase spec step-6a.md
+        written and critiqued 2026-11-30 (step-6b.md waits for 6a);
+        step-6a.md's Open 1–5 await Anton, then his review. Work log
+        continues in step-6.md.
 - [ ] Critical review (spec skill's review.md)
 
 ## Tensions
@@ -1521,3 +1656,93 @@ so the spec can say where it moves:
   belongs in a library, not in element/) and
   `UserTurnPart`'s fields are readonly; compile-time only, the builders
   still share references with their input.
+
+# ATTENTION LOG
+
+Step 6 derisk, rounds of 2026-11-29/30 (chat; sketch TDCs in ed3cf2f,
+b2cfd8d, ba76e4a).
+
+1. **Catch: uuid-less entries "never resolve" / "never enter the
+   merge".** Stated twice; Anton corrected the first, the second he
+   accepted and built on until the agent found `eventNodes` stamps them
+   (`event.uuid`, session stream only). Cause: `SessionModel.enqueueEntry`'s
+   comment ("uuid-less entries never reach the trees") read as a fact
+   about resolution. Fix: phase 1 states it where the trees take entries
+   (`SessionTrees`): "uuid-less entries resolve through the hub's stamp;
+   the trees skip them only because a tree node needs an entry uuid".
+2. **Catch: types rebuilding what `AgentEvent`/`AgentState` already
+   own.** `Resolution`, `NoticeEvent` beside `Notice`, `ControlFacts` +
+   `entryControls` (a second fold), `MessageControl` (comments on F4,
+   `Resolution`, `NoticeEvent`/`Notice`, `ControlFacts`, `entryControls`,
+   `MessageControl`, the call site "not obvious it's a fold"). Fix: spec
+   skill, usage sketch: for each new type, name the existing type that
+   carries the same information and why it can't serve; reviewer lens
+   checks the sketch for it.
+3. **Catch: a union wider than its producers.** Notices in the tree's
+   `Element` (F7 of the first sketch); `ResolvedNode`'s optional `id`
+   and its `entry` field (sum types in disguise); `SessionResolvedNode`
+   allowing a history node that is not an entry. CLAUDE.md already has
+   the rules (context-dependent field, total functions). Fix: reviewer
+   lens on every new type in a sketch against CLAUDE.md's type rules
+   before it is shown.
+4. **Catch: unverified claim presented as fact.** F5: "`format
+   messages` rejects events JSONL as today", and the byte-equality
+   guarantee built on it; `tail --type events --json` exists. Fix: a
+   friction states its facts with the file they come from.
+5. **Catch: interface copied from the abstraction being replaced.** The
+   buffer mirrored `SessionModels` (hold/release, then return values
+   with no ordering, a history field a caller may skip); Anton: design
+   from what the caller brings and expects back, and let the constructor
+   take the callback so history comes first. Cause: the spec skill says
+   to start from the existing abstractions, which pulled toward their
+   shape even though the work exists because that shape is unsatisfying.
+   Fix: spec skill, type design: "when a change exists because an
+   abstraction is unsatisfying, write the caller's expectation first
+   (what it brings, what it gets back, in what order), then the type".
+6. **Catch: information dropped by a variant.** `EntryResolvedNode`
+   dropped the query twin, `unseen` was a separate variant for an empty
+   node. CLAUDE.md's "YAGNI cuts behaviour, not information" covers it.
+   Fix: the reviewer lens of 3.
+7. **Catch: names.** `Resolver` (it doesn't resolve), `Resolution`,
+   `queryMessageElements` → `sdkMessageElements`, `live`,
+   `ModelChangedElement` outside `NoticeElement`, `Notice` wrapped in
+   `NoticeElement`. CLAUDE.md naming rules cover each. Fix: the
+   reviewer lens of 3, extended to names.
+8. **Catch: friction entries that asked nothing.** F3 (explained a
+   choice, no decision), F5 of the second sketch ("what's the
+   question?"). Fix: spec skill, friction list: "each friction ends in a
+   question with options; an explanation with no decision goes in the
+   sketch's comments".
+9. **Understanding: why the TUI needs the pending events** ("is this
+   flush? lookahead?"). The TUI renders query frames before they
+   resolve and swaps in the entry at resolution; nothing in the sketch
+   said so. Fix: F9 in the sketch; phase 1 documents it on
+   `pendingEvents` and at `renderHistory`.
+10. **Understanding: `controlApplied` vs the `permission-mode` entry**
+    (F4: "conceptually they should be matched up?"). Yes; the merge
+    can't pair stamped events. Fix: recorded in the Step 6 derisk
+    (twins rule).
+11. **Decision: the live leg folds AgentEvents; the transcript shows
+    events no entry records.** Raised as a question (reading 1 vs 2).
+12. **Decision: rename `format messages` → `format transcript`, `--type
+    transcript`; `--json` picks `entries`.** The rename could have been
+    raised when the input stopped being SDK messages.
+13. **Decision: subagent activity hidden in `format`; controls from
+    entries, shown on change; the TUI keeps its prompt-text map; the
+    session followed is the query session.** Raised as questions.
+14. **Catch: structural questions answered with edits.** Several
+    comments asked to think a structure through (the buffer's shape,
+    `ResolvedNode`'s variants); the agent edited the sketch each time,
+    turning a discussion into slow review rounds. Fix (to settle in the
+    end-of-spec review of this log): a spec-skill line, "a comment that
+    asks to think a structure through gets options in chat; edit after
+    converging". An agent's "from now on" promise is not a fix: only
+    the environment persists.
+15. **Catch: a callback argument needed by one variant only.** `state`
+    beside `ResolvedNode`, with `stateAtCut` as filler for history
+    entries; and `resolvedEntry` merging both variants, which forced an
+    unreachable branch when the renderer split them again. Fix: landed
+    during this round as CLAUDE.md's second "sum type in disguise"
+    bullet (beside an existing sum type); a reviewer lens per entry 3.
+16. **Decision: variant names `history` / `subscription`** (Anton), for
+    the phase each comes from.

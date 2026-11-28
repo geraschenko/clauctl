@@ -5,8 +5,12 @@
  * user's own ~/.claude with the file restored afterwards.
  */
 
+import {
+  asSessionId,
+  type EntryId,
+  type SessionId,
+} from "../../src/core/ids.ts";
 import { spawnSync } from "node:child_process";
-import type { UUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -35,7 +39,7 @@ export interface ResumableSession {
    *  dir). */
   env: NodeJS.ProcessEnv;
   cwd: string;
-  sessionId: UUID;
+  sessionId: SessionId;
   /** The file the CLI resumes and appends to. */
   sessionFile: string;
   entries: SessionEntry[];
@@ -47,7 +51,7 @@ export interface ResumableSession {
 /** The session's cwd and id, from the first entry carrying them. */
 export function sessionIdentity(entries: SessionEntry[]): {
   cwd: string;
-  sessionId: UUID;
+  sessionId: SessionId;
 } {
   const entry = entries.find(
     (candidate) =>
@@ -57,7 +61,10 @@ export function sessionIdentity(entries: SessionEntry[]): {
   if (entry === undefined) {
     throw new Error("no entry carries cwd and sessionId");
   }
-  return { cwd: entry.cwd as string, sessionId: entry.sessionId as UUID };
+  return {
+    cwd: entry.cwd as string,
+    sessionId: asSessionId(entry.sessionId as string),
+  };
 }
 
 /** The file's non-empty lines through the first one whose uuid is `at`
@@ -65,7 +72,7 @@ export function sessionIdentity(entries: SessionEntry[]): {
  *  byte-faithful. */
 export function prefixLines(
   sessionFile: string,
-  at: UUID | undefined,
+  at: EntryId | undefined,
 ): string[] {
   const lines = fs
     .readFileSync(sessionFile, "utf8")
@@ -113,7 +120,7 @@ function copyIfExists(source: string, target: string): string | undefined {
 export function mirrorConfig(
   configDir: string,
   cwd: string,
-  sessionId: UUID,
+  sessionId: SessionId,
 ): string[] {
   const mirrored: (string | undefined)[] = MIRRORED_PATHS.map((relative) =>
     copyIfExists(
@@ -154,7 +161,7 @@ export function mirrorConfig(
  *  Mirrored paths are logged on stderr. */
 export function scratchResumableSession(
   sessionFile: string,
-  at: UUID | undefined,
+  at: EntryId | undefined,
 ): ResumableSession {
   const lines = prefixLines(sessionFile, at);
   const { cwd, sessionId } = sessionIdentity(

@@ -1,3 +1,4 @@
+import { newEntryId } from "../core/ids.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -93,13 +94,13 @@ test("archive interrupts a pending ask, and a re-ask after it, then stops once q
   mkdirSync(agentDir);
   // The main agent's own tool call waits on its ask, a prompt queued behind
   // it: input-needed with an ask.
-  const queuedUuid = crypto.randomUUID();
+  const queuedEntryId = newEntryId();
   const asking: AgentState = {
     ...initialAgentState(),
     activity: "working",
     queuedMessages: [
       {
-        uuid: queuedUuid,
+        entryId: queuedEntryId,
         message: {
           type: "user",
           message: { role: "user", content: "next" },
@@ -120,15 +121,16 @@ test("archive interrupts a pending ask, and a re-ask after it, then stops once q
   };
   const sdkMessage = (message: Record<string, unknown>): AgentEvent => ({
     kind: "sdkMessage",
-    uuid: crypto.randomUUID(),
+    nodeId: newEntryId(),
     message: message as unknown as SDKMessage,
   });
   // An interrupt cancels the ask and ends the turn.
   const cancelled = (toolUseId: string): AgentEvent[] => [
     {
       kind: "permissionResolved",
-      uuid: crypto.randomUUID(),
+      nodeId: newEntryId(),
       toolUseId,
+      toolName: "Bash",
       resolution: { behavior: "cancelled" },
     },
     sdkMessage({ type: "result" }),
@@ -138,7 +140,11 @@ test("archive interrupts a pending ask, and a re-ask after it, then stops once q
   const afterInterrupt: AgentEvent[][] = [
     [
       ...cancelled("toolu_ask"),
-      { kind: "userMessageDequeued", delivery: "turn", uuids: [queuedUuid] },
+      {
+        kind: "userMessageDequeued",
+        delivery: "turn",
+        entryIds: [queuedEntryId],
+      },
       sdkMessage({
         type: "assistant",
         parent_tool_use_id: null,
@@ -148,7 +154,7 @@ test("archive interrupts a pending ask, and a re-ask after it, then stops once q
       }),
       {
         kind: "permissionRequested",
-        uuid: crypto.randomUUID(),
+        nodeId: newEntryId(),
         request: {
           toolUseId: "toolu_reask",
           toolName: "Bash",
@@ -167,7 +173,7 @@ test("archive interrupts a pending ask, and a re-ask after it, then stops once q
       requests.push(request.type);
       if (request.type === "subscribe") {
         connection.write(
-          `${JSON.stringify({ id: request.id, ok: true, data: asking })}\n`,
+          `${JSON.stringify({ id: request.id, ok: true, data: { seed: asking } })}\n`,
         );
         return Promise.resolve(RESPONSE_SENT);
       }

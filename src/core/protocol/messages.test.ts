@@ -1,46 +1,46 @@
+import { newEntryId } from "../ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { parseSetContextRequest } from "./messages.ts";
 
 test("parseSetContextRequest accepts boundary mode with all fields", () => {
-  const uuids = [randomUUID(), randomUUID()];
+  const entryIds = [newEntryId(), newEntryId()];
   assert.deepEqual(
     parseSetContextRequest({
       type: "set-context",
       id: "r1",
-      uuids,
+      entryIds,
       summaryText: "s",
     }),
-    { type: "set-context", uuids, summaryText: "s" },
+    { type: "set-context", entryIds, summaryText: "s" },
   );
 });
 
-test("parseSetContextRequest accepts bare uuids", () => {
-  const uuids = [randomUUID()];
-  assert.deepEqual(parseSetContextRequest({ uuids }), {
+test("parseSetContextRequest accepts bare entryIds", () => {
+  const entryIds = [newEntryId()];
+  assert.deepEqual(parseSetContextRequest({ entryIds }), {
     type: "set-context",
-    uuids,
+    entryIds,
   });
 });
 
 test("parseSetContextRequest accepts rewind mode (raw and viaBoundary refs)", () => {
-  const uuid = randomUUID();
-  const viaBoundary = randomUUID();
-  assert.deepEqual(parseSetContextRequest({ rewindTo: { uuid } }), {
+  const entryId = newEntryId();
+  const viaBoundary = newEntryId();
+  assert.deepEqual(parseSetContextRequest({ rewindTo: { entryId } }), {
     type: "set-context",
-    rewindTo: { uuid },
+    rewindTo: { entryId },
   });
   assert.deepEqual(
-    parseSetContextRequest({ rewindTo: { uuid, viaBoundary } }),
-    { type: "set-context", rewindTo: { uuid, viaBoundary } },
+    parseSetContextRequest({ rewindTo: { entryId, viaBoundary } }),
+    { type: "set-context", rewindTo: { entryId, viaBoundary } },
   );
 });
 
-test("parseSetContextRequest accepts an empty uuids array", () => {
-  assert.deepEqual(parseSetContextRequest({ uuids: [] }), {
+test("parseSetContextRequest accepts an empty entryIds array", () => {
+  assert.deepEqual(parseSetContextRequest({ entryIds: [] }), {
     type: "set-context",
-    uuids: [],
+    entryIds: [],
   });
 });
 
@@ -48,8 +48,8 @@ test("parseSetContextRequest rejects both and neither mode", () => {
   assert.throws(
     () =>
       parseSetContextRequest({
-        uuids: [randomUUID()],
-        rewindTo: { uuid: randomUUID() },
+        entryIds: [newEntryId()],
+        rewindTo: { entryId: newEntryId() },
       }),
     /mutually exclusive/,
   );
@@ -58,50 +58,56 @@ test("parseSetContextRequest rejects both and neither mode", () => {
 
 test("parseSetContextRequest rejects malformed fields", () => {
   assert.throws(
-    () => parseSetContextRequest({ uuids: "not-an-array" }),
+    () => parseSetContextRequest({ entryIds: "not-an-array" }),
     /array/,
   );
   assert.throws(
-    () => parseSetContextRequest({ uuids: ["not-a-uuid"] }),
+    () => parseSetContextRequest({ entryIds: ["not-a-uuid"] }),
     /must be a uuid/,
   );
   assert.throws(
     () => parseSetContextRequest({ rewindTo: "nope" }),
-    /must be a \{uuid, viaBoundary\?\} object/,
+    /must be an \{entryId, viaBoundary\?\} object/,
   );
   assert.throws(
     () => parseSetContextRequest({ rewindTo: {} }),
-    /rewindTo.uuid must be a uuid/,
+    /rewindTo.entryId must be a uuid/,
   );
   assert.throws(
     () =>
       parseSetContextRequest({
-        rewindTo: { uuid: randomUUID(), viaBoundary: "nope" },
+        rewindTo: { entryId: newEntryId(), viaBoundary: "nope" },
       }),
     /rewindTo.viaBoundary must be a uuid/,
   );
   assert.throws(
-    () => parseSetContextRequest({ uuids: [randomUUID()], summaryText: "" }),
+    () => parseSetContextRequest({ entryIds: [newEntryId()], summaryText: "" }),
     /non-empty string/,
   );
   assert.throws(
-    () => parseSetContextRequest({ uuids: [randomUUID()], summaryText: 3 }),
+    () => parseSetContextRequest({ entryIds: [newEntryId()], summaryText: 3 }),
     /non-empty string/,
   );
   assert.throws(
     () =>
-      parseSetContextRequest({ uuids: [randomUUID()], append: [randomUUID()] }),
+      parseSetContextRequest({
+        entryIds: [newEntryId()],
+        append: [newEntryId()],
+      }),
     /append requires rewindTo/,
   );
   assert.throws(
     () =>
-      parseSetContextRequest({ rewindTo: { uuid: randomUUID() }, append: "x" }),
+      parseSetContextRequest({
+        rewindTo: { entryId: newEntryId() },
+        append: "x",
+      }),
     /append must be an array/,
   );
   assert.throws(
     () =>
       parseSetContextRequest({
-        rewindTo: { uuid: randomUUID() },
+        rewindTo: { entryId: newEntryId() },
         summaryText: "s",
       }),
     /mutually exclusive/,

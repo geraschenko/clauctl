@@ -39,7 +39,7 @@ export function entryThinkingSeconds(
 }
 
 /** Records the entry's timestamp under its uuid (first wins, as
- *  entriesByUuid), for `entryThinkingSeconds` of its children; the
+ *  entriesById), for `entryThinkingSeconds` of its children; the
  *  counterpart of trackToolCalls. */
 export function trackTimestamps(
   entry: SessionEntry,

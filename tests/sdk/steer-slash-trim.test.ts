@@ -8,8 +8,8 @@
 // its `enqueue` queue-operation precedes the tool_result entry. FREE:
 // answering shim.
 
+import { asSessionId, type SessionId } from "../../src/core/ids.ts";
 import assert from "node:assert/strict";
-import type { UUID } from "node:crypto";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -88,11 +88,11 @@ async function runWithPushedText(
     timedOut = true;
     session.close();
   }, TIMEOUT_MS);
-  let sessionId: UUID | undefined;
+  let sessionId: SessionId | undefined;
   try {
     for await (const message of session) {
       if (message.type === "system" && message.subtype === "init") {
-        sessionId ??= message.session_id as UUID;
+        sessionId ??= asSessionId(message.session_id);
       }
       if (message.type === "result") {
         // The pushed text is queued by now; ending the input lets the CLI

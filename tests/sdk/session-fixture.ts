@@ -4,7 +4,7 @@
  * session-wide fields the CLI expects.
  */
 
-import { randomUUID, type UUID } from "node:crypto";
+import { newEntryId, newSessionId, type EntryId } from "../../src/core/ids.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -18,7 +18,7 @@ export /** A fixture entry before chaining: the helper supplies parentUuid,
  *  `parentIndex` (into the whole fixture, the two prefix entries included)
  *  branches off the linear chain; null makes the entry a root. */
 type FixtureEntry = Omit<SessionEntry, "uuid" | "parentUuid" | "timestamp"> & {
-  uuid?: UUID;
+  uuid?: EntryId;
   parentIndex?: number | null;
 };
 
@@ -76,7 +76,7 @@ export function writeFixture(
   tail: FixtureEntry[],
   model: string,
 ): string {
-  const sessionId = randomUUID();
+  const sessionId = newSessionId();
   const common = {
     isSidechain: false,
     userType: "external",
@@ -96,23 +96,23 @@ export function writeFixture(
     assistantReply([{ type: "text", text: "alpha" }], model),
     ...tail,
   ];
-  const uuids: UUID[] = [];
+  const entryIds: EntryId[] = [];
   const entries = fixture.map(
-    ({ parentIndex, uuid: presetUuid, ...entry }, index): SessionEntry => {
-      const uuid = presetUuid ?? randomUUID();
+    ({ parentIndex, uuid: presetEntryId, ...entry }, index): SessionEntry => {
+      const entryId = presetEntryId ?? newEntryId();
       const chained = {
         parentUuid:
           parentIndex === undefined
-            ? (uuids.at(-1) ?? null)
+            ? (entryIds.at(-1) ?? null)
             : parentIndex === null
               ? null
-              : uuids[parentIndex]!,
+              : entryIds[parentIndex]!,
         ...common,
         ...entry,
-        uuid,
+        uuid: entryId,
         timestamp: `2026-09-26T10:00:${String(index).padStart(2, "0")}.000Z`,
       };
-      uuids.push(uuid);
+      entryIds.push(entryId);
       return chained;
     },
   );

@@ -8,6 +8,11 @@ import type {
   BetaUsage,
 } from "@anthropic-ai/sdk/resources/beta/messages/messages.mjs";
 import type { ReadonlyDeep } from "type-fest";
+import type {
+  PermissionRequest,
+  PermissionResolution,
+  TrackerAnomaly,
+} from "../../core/protocol/index.ts";
 import type { UserTextKind } from "../../core/session/entry-predicates.ts";
 import type {
   HookOutput,
@@ -39,7 +44,11 @@ export interface ToolResult {
 /** One piece of a conversation a presentation can show, as data: every
  *  fact any input (SDK messages, session entries) offers about it. A
  *  streaming update replaces an element; nothing mutates one. */
-export type Element =
+export type Element = EntryElement | NoticeElement | ControlElement;
+
+/** What a session entry builds (`entryElements`). The tree and entry rows
+ *  take only these. */
+export type EntryElement =
   | ThinkingElement
   | AssistantTextElement
   | ToolElement
@@ -50,8 +59,125 @@ export type Element =
   | HookOutputElement
   | CompactSummaryElement
   | CompactBoundaryElement
-  | ControlElement
   | OtherElement;
+
+/** A transcript line no entry's content gives: what an event reports
+ *  (`eventNotices`) or a change `TranscriptElements` notices between
+ *  entries. Policy key `{ kind: "notice", notice }`. */
+export type NoticeElement =
+  | CompactingNoticeElement
+  | PermissionRequestedNoticeElement
+  | PermissionResolvedNoticeElement
+  | TrackerAnomalyNoticeElement
+  | TurnFailedNoticeElement
+  | ConversationResetNoticeElement
+  | NotificationNoticeElement
+  | InformationalNoticeElement
+  | ModelRefusalNoticeElement
+  | ModelChangedNoticeElement
+  | PermissionModeChangedNoticeElement;
+
+/** Every notice name, as `--show notice:<name>` takes them. */
+export const NOTICE_NAMES = [
+  "compacting",
+  "permissionRequested",
+  "permissionResolved",
+  "trackerAnomaly",
+  "turnFailed",
+  "conversationReset",
+  "notification",
+  "informational",
+  "modelRefusal",
+  "modelChanged",
+  "permissionModeChanged",
+] as const satisfies readonly NoticeElement["notice"][];
+// Fails to compile when NOTICE_NAMES misses a name.
+const everyNoticeNameListed: NoticeElement["notice"] extends (typeof NOTICE_NAMES)[number]
+  ? true
+  : never = true;
+void everyNoticeNameListed;
+
+export interface CompactingNoticeElement {
+  readonly kind: "notice";
+  readonly notice: "compacting";
+}
+
+/** An ask is open. `format transcript` holds a tool until it settles, so
+ *  without this line a reader could not tell the agent waits on them. */
+export interface PermissionRequestedNoticeElement {
+  readonly kind: "notice";
+  readonly notice: "permissionRequested";
+  readonly request: PermissionRequest;
+}
+
+export interface PermissionResolvedNoticeElement {
+  readonly kind: "notice";
+  readonly notice: "permissionResolved";
+  readonly toolUseId: string;
+  readonly toolName: string;
+  readonly resolution: PermissionResolution;
+}
+
+export interface TrackerAnomalyNoticeElement {
+  readonly kind: "notice";
+  readonly notice: "trackerAnomaly";
+  readonly anomaly: TrackerAnomaly;
+  readonly bundlePath: string;
+}
+
+/** An SDK `result` of an error subtype: the turn stopped early (turn
+ *  or budget limit, an error during execution). No entry records it. */
+export interface TurnFailedNoticeElement {
+  readonly kind: "notice";
+  readonly notice: "turnFailed";
+  readonly subtype: string;
+}
+
+export interface ConversationResetNoticeElement {
+  readonly kind: "notice";
+  readonly notice: "conversationReset";
+}
+
+/** A `system` frame of subtype `notification`. */
+export interface NotificationNoticeElement {
+  readonly kind: "notice";
+  readonly notice: "notification";
+  readonly text: string;
+}
+
+/** A `system` frame or entry of subtype `informational`, of a level
+ *  other than info. */
+export interface InformationalNoticeElement {
+  readonly kind: "notice";
+  readonly notice: "informational";
+  readonly content: string;
+}
+
+/** A `system` frame or entry of subtype `model_refusal_fallback` or
+ *  `model_refusal_no_fallback`. */
+export interface ModelRefusalNoticeElement {
+  readonly kind: "notice";
+  readonly notice: "modelRefusal";
+  readonly content: string;
+  readonly category: string | undefined;
+  readonly explanation: string | undefined;
+  /** Undefined when the CLI falls back to no model. */
+  readonly fallbackModel: string | undefined;
+}
+
+export interface ModelChangedNoticeElement {
+  readonly kind: "notice";
+  readonly notice: "modelChanged";
+  readonly from: string;
+  readonly to: string;
+}
+
+export interface PermissionModeChangedNoticeElement {
+  readonly kind: "notice";
+  readonly notice: "permissionModeChanged";
+  readonly from: string;
+  readonly to: string;
+}
 
 /** Facts of the API message an element came from, the same on each of
  *  its elements (the CLI files one content block per entry, each with
@@ -86,6 +212,7 @@ export function isAssistantElement(
     case "compactSummary":
     case "other":
     case "control":
+    case "notice":
       return false;
   }
 }

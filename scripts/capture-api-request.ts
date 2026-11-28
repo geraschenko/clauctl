@@ -19,7 +19,8 @@
  * failing one.
  */
 
-import { randomUUID, type UUID } from "node:crypto";
+import { parseEntryId, type EntryId } from "../src/core/ids.ts";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { leafContext } from "../src/commands/format.ts";
@@ -38,7 +39,7 @@ import {
 
 interface Options {
   sessionFile: string;
-  at: UUID | undefined;
+  at: EntryId | undefined;
   prompt: string | undefined;
   out: string | undefined;
   realConfig: boolean;
@@ -66,7 +67,8 @@ function parseArgs(argv: string[]): Options {
     const arg = argv[index]!;
     const value = (): string => argv[++index] ?? usage(`${arg} needs a value`);
     if (arg === "--at") {
-      options.at = value() as UUID;
+      options.at =
+        parseEntryId(value()) ?? usage(`${arg} needs a full entry uuid`);
     } else if (arg === "--prompt") {
       options.prompt = value();
     } else if (arg === "--out") {

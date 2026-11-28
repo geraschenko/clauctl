@@ -1,5 +1,5 @@
-import type { UUID } from "node:crypto";
-import { pending } from "../../stream-merge.ts";
+import type { NodeId } from "../../ids.ts";
+import { pendingIds } from "../../stream-merge.ts";
 import { freshSessionState } from "../session-state.ts";
 import type {
   SessionState,
@@ -22,13 +22,13 @@ export function rescanSession(trackedSession: SessionState): Observation {
     ...(trackedSession.model !== undefined && { model: trackedSession.model }),
   };
   const anomalies: TrackerAnomaly[] = [];
-  for (const uuid of pending(trackedSession.merge, "query")) {
+  for (const nodeId of pendingIds(trackedSession.merge, "query")) {
     const observation = observeOn(
       session,
       "query",
-      uuid,
+      nodeId,
       "rescan",
-      sessionTwinExpectation(trackedSession, uuid),
+      sessionTwinExpectation(trackedSession, nodeId),
     );
     session = observation.session;
     anomalies.push(...observation.anomalies);
@@ -36,14 +36,14 @@ export function rescanSession(trackedSession: SessionState): Observation {
   return { session, anomalies };
 }
 
-/** What `session`'s merge recorded about `uuid`'s session twin. */
+/** What `session`'s merge recorded about `nodeId`'s session twin. */
 function sessionTwinExpectation(
   session: SessionState,
-  uuid: UUID,
+  nodeId: NodeId,
 ): TwinExpectation {
-  if (session.merge.nodes[uuid]!.excludedFrom.includes("session")) {
+  if (session.merge.nodes[nodeId]!.excludedFrom.includes("session")) {
     return "none";
   }
-  if (session.skipTolerated.includes(uuid)) return "possible";
+  if (session.skipTolerated.includes(nodeId)) return "possible";
   return "expected";
 }

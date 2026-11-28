@@ -6,7 +6,7 @@
  * (see docs/specs/context-tree.md).
  */
 
-import type { UUID } from "node:crypto";
+import type { EntryId } from "../ids.ts";
 import type { SessionEntry } from "../session/file.ts";
 import { finishedFullTree, type FullTree } from "./build-tree.ts";
 import {
@@ -54,7 +54,7 @@ export class DisplayTree {
 }
 
 /** The display tree of a full tree and its context tree as they grow,
- *  both over the same entries as byUuid — mismatches throw where detected.
+ *  both over the same entries as byEntryId — mismatches throw where detected.
  *  Display rules in docs/specs/context-tree.md. A row's visibility is
  *  final by its own push (a boundary hides only itself and its own block
  *  rows, which the full tree materializes after it), so each row's
@@ -62,7 +62,7 @@ export class DisplayTree {
 export class DisplayTreeBuilder {
   private readonly fullTree: FullTree;
   private readonly contextTree: Pick<ContextTreeBuilder, "tree">;
-  private readonly byUuid: ReadonlyMap<UUID, SessionEntry>;
+  private readonly byEntryId: ReadonlyMap<EntryId, SessionEntry>;
   /** The display relation over every occurrence, hidden rows included. */
   private readonly displayParent = new Map<TreeNodeStr, TreeNodeStr | null>();
   private readonly hidden = new Set<TreeNodeStr>();
@@ -83,11 +83,11 @@ export class DisplayTreeBuilder {
   constructor(
     fullTree: FullTree,
     contextTree: Pick<ContextTreeBuilder, "tree">,
-    byUuid: ReadonlyMap<UUID, SessionEntry>,
+    byEntryId: ReadonlyMap<EntryId, SessionEntry>,
   ) {
     this.fullTree = fullTree;
     this.contextTree = contextTree;
-    this.byUuid = byUuid;
+    this.byEntryId = byEntryId;
     this.tree = new DisplayTree(this.parentMap, this.visibleRowOf);
   }
 
@@ -107,7 +107,7 @@ export class DisplayTreeBuilder {
 
   private place(id: TreeNodeStr): void {
     const fullParent = this.fullTree.parentMap.get(id) ?? null;
-    const entry = this.byUuid.get(parseTreeNodeRef(id).uuid);
+    const entry = this.byEntryId.get(parseTreeNodeRef(id).entryId);
     if (entry === undefined) {
       throw new Error(`DisplayTreeBuilder: ${id} names no entry`);
     }
@@ -153,7 +153,10 @@ export class DisplayTreeBuilder {
     }
     for (const preservedUuid of preservedUuids.slice(0, match.remainderFrom)) {
       this.hidden.add(
-        formatTreeNodeRef({ uuid: preservedUuid, viaBoundary: boundary.uuid }),
+        formatTreeNodeRef({
+          entryId: preservedUuid,
+          viaBoundary: boundary.entryId,
+        }),
       );
     }
     this.displayParent.set(id, match.branchPoint);
@@ -193,16 +196,16 @@ export class DisplayTreeBuilder {
 }
 
 /** The display tree of a whole-file tree and its context tree, both built
- *  from the same entries as byUuid. */
+ *  from the same entries as byEntryId. */
 export function toDisplayTree(
   fullTree: ParentMap,
   contextTree: ContextTree,
-  byUuid: ReadonlyMap<UUID, SessionEntry>,
+  byEntryId: ReadonlyMap<EntryId, SessionEntry>,
 ): DisplayTree {
   const builder = new DisplayTreeBuilder(
     finishedFullTree(fullTree),
     { tree: contextTree },
-    byUuid,
+    byEntryId,
   );
   builder.push();
   return builder.tree;

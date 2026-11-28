@@ -8,6 +8,7 @@
  */
 
 import type { UUID } from "node:crypto";
+import { parseEntryId, type EntryId, type SessionId } from "../ids.ts";
 import {
   appendFileSync,
   closeSync,
@@ -26,16 +27,16 @@ import { isRecord } from "../generated/util.ts";
 
 /** One parsed jsonl line, verbatim. Known fields typed, everything else kept. */
 export interface SessionEntry {
-  uuid?: UUID;
-  parentUuid?: UUID | null;
-  logicalParentUuid?: UUID | null;
+  uuid?: EntryId;
+  parentUuid?: EntryId | null;
+  logicalParentUuid?: EntryId | null;
   type?: string;
   subtype?: string;
   [key: string]: unknown;
 }
 
-/** An entry that carries a uuid: what tree rows and byUuid values are. */
-export type UuidEntry = SessionEntry & { uuid: UUID };
+/** An entry that carries a uuid: what tree rows and byEntryId values are. */
+export type UuidEntry = SessionEntry & { uuid: EntryId };
 
 export function hasUuid(entry: SessionEntry): entry is UuidEntry {
   return entry.uuid !== undefined;
@@ -106,7 +107,7 @@ export function appendedEntryToSdkMessage(entry: SessionEntry): SDKMessage {
     return {
       type: "system",
       subtype: "compact_boundary",
-      uuid: entry.uuid as UUID,
+      uuid: entry.uuid!,
       session_id: entry.sessionId as string,
       compact_metadata: {
         trigger: "manual",
@@ -170,9 +171,11 @@ export function queuedCommandPrompt(entry: SessionEntry): string | undefined {
 
 /** The uuid of the prompt a `queued_command` attachment records (the
  *  steer's own transcript identity); undefined for every other entry. */
-export function queuedCommandSourceUuid(entry: SessionEntry): UUID | undefined {
+export function queuedCommandSourceEntryId(
+  entry: SessionEntry,
+): EntryId | undefined {
   const sourceUuid = queuedCommandAttachment(entry)?.source_uuid;
-  return typeof sourceUuid === "string" ? (sourceUuid as UUID) : undefined;
+  return typeof sourceUuid === "string" ? parseEntryId(sourceUuid) : undefined;
 }
 
 /** The boundary fields readers use: `MessageControl`'s compaction variant
@@ -219,7 +222,7 @@ export function projectKey(cwd: string): string {
 export function sessionFilePath(
   configDir: string,
   cwd: string,
-  sessionId: UUID,
+  sessionId: SessionId,
 ): string {
   return join(configDir, "projects", projectKey(cwd), `${sessionId}.jsonl`);
 }
@@ -352,16 +355,16 @@ export function readEntriesAt(
  *  docs/derisk/cli-history-repersistence/FINDINGS.md). The loader model
  *  (src/loader-oracle/loaded-context.ts) deliberately stays last-wins: it mirrors
  *  Claude's actual uuid-keyed loading, not canonical display. */
-export function entriesByUuid(
+export function entriesById(
   entries: readonly SessionEntry[],
-): Map<UUID, SessionEntry> {
-  const byUuid = new Map<UUID, SessionEntry>();
+): Map<EntryId, SessionEntry> {
+  const byEntryId = new Map<EntryId, SessionEntry>();
   for (const entry of entries) {
-    if (entry.uuid !== undefined && !byUuid.has(entry.uuid)) {
-      byUuid.set(entry.uuid, entry);
+    if (entry.uuid !== undefined && !byEntryId.has(entry.uuid)) {
+      byEntryId.set(entry.uuid, entry);
     }
   }
-  return byUuid;
+  return byEntryId;
 }
 
 /** All entries in ONE write() call, boundary line first (native file order,

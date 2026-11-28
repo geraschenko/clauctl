@@ -8,6 +8,12 @@
  * keybindings and the AgentEvent → component dispatch.
  */
 
+import {
+  asEntryId,
+  type EntryId,
+  type NodeId,
+  type SessionId,
+} from "../../core/ids.ts";
 import { DEFAULT_POLICY } from "../../view/presentation-policy/index.ts";
 import {
   Container,
@@ -21,22 +27,22 @@ import type {
   EffortLevel,
   ModelInfo,
   SDKControlInitializeResponse,
+  SDKUserMessage,
   PermissionResult,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
   allPendingAsks,
-  anomalyReport,
   isIdle,
+  joinedPrompt,
   type PendingAsk,
 } from "../../core/agent-state/index.ts";
-import type {
-  AgentState,
-  AgentEvent,
-  GetEntriesResponse,
+import {
+  type AgentState,
+  type AgentEvent,
+  eventNodeId,
 } from "../../core/protocol/index.ts";
-import type { UUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import type { SessionEntry } from "../../core/session/file.ts";
+import { readFileSync } from "node:fs";
 import type { TreeNodeRef } from "../../core/tree/nodes.ts";
 import type { ProtocolClient } from "../../core/protocol-client/index.ts";
 import { findFd, TuiAutocompleteProvider } from "../autocomplete.ts";
@@ -56,9 +62,17 @@ import {
   externalEditorCommand,
 } from "../external-editor.ts";
 import { VERSION } from "../../core/generated/version.ts";
-import { userText } from "../../view/element/index.ts";
-import type { SessionModel } from "../session-model.ts";
-import { SessionModels } from "../session-models.ts";
+import { eventNotices, userText } from "../../view/element/index.ts";
+import {
+  ResolutionBuffer,
+  type ResolvedNode,
+  type PendingAtSeedResolvedNode,
+  type SubscriptionResolvedNode,
+} from "../../core/resolution-buffer/index.ts";
+import {
+  type SessionTree,
+  SessionTrees,
+} from "../session-trees/session-trees.ts";
 import { type ClauctlSettings } from "../../core/settings.ts";
 import { Transcript, type Banner } from "../transcript/index.ts";
 import { getEditorTheme, theme } from "../theme.ts";
@@ -66,14 +80,12 @@ import { mountParts } from "./layout.ts";
 import { parseEffortCommand, parseModelCommand } from "./local-commands.ts";
 import { nextPermissionMode } from "./permission-mode-cycle.ts";
 import { effortLevelsOf } from "./effort-levels.ts";
-import { HeldLiveEvents } from "./held-live-events.ts";
 import { editKeybindings, reloadKeybindings } from "./keybindings-commands.ts";
 import {
   occupantComponent,
   type InputSlotOccupant,
 } from "./input-slot-occupant.ts";
 import { askPromptOccupant, type AskPromptHandlers } from "./ask-prompt.ts";
-import { resolutionBanner } from "./resolution-banner.ts";
 
 /** How an interactive session ended; attach.ts turns this into the exit
  *  message and code. */
@@ -91,16 +103,21 @@ export class InteractiveMode {
   /**
    * Seeded from the subscribe response and assigned the post-fold state the
    * client delivers with each live event — the client runs the same fold the
-   * daemon does, so this always matches the daemon's state. Historical
-   * replay renders transcript messages but must not advance this state
-   * (they predate the seed).
+   * daemon does, so this always matches the daemon's state.
    */
   private agentState: AgentState;
-  /** Per-session entries, pending lists and trees, fed every event in
-   *  socket order; the transcript and `/tree` read them instead of
-   *  fetching. */
-  private readonly sessionModels: SessionModels;
-
+  /** Pairs each resolved node with its events. */
+  private readonly resolutionBuffer: ResolutionBuffer;
+  /** Per-session resolved entries and trees, fed by the resolution
+   *  buffer; the transcript and `/tree` read them instead of fetching. */
+  private readonly sessionTrees: SessionTrees;
+  /** Accepted prompts by stamped uuid, from `userMessageQueued` and the
+   *  seed state; a dequeue takes its uuids out. */
+  private readonly queuedPrompts = new Map<EntryId, SDKUserMessage>();
+  /** Each dequeued run's joined prompt under its run key (`eventNodeId`),
+   *  until the run's node resolves: what arrival rendering and a rebuild
+   *  draw for the dequeue. */
+  private readonly dequeuedPrompts = new Map<NodeId, SDKUserMessage>();
   private readonly chatContainer = new Container();
   private readonly pendingMessages = new PendingMessagesComponent();
   private readonly statusContainer = new Container();
@@ -131,12 +148,16 @@ export class InteractiveMode {
   private showThinking = false;
   private readonly settings: ClauctlSettings;
 
-  /** Defined while history replays; undefined afterwards. */
-  private heldLiveEvents: HeldLiveEvents | undefined = new HeldLiveEvents();
   /** Between `sessionFileChanged` and `scanComplete` the transcript is
    *  blank and nothing renders live: the scan's entries and the query
-   *  messages arriving meanwhile reach it through the rebuild at the end. */
+   *  messages arriving meanwhile reach it through the rebuild at the end.
+   *  A scan window opens during the subscription too (a rescan, a
+   *  rollover), so subscription nodes resolve inside one. */
   private scanning = false;
+  /** The nodes the event being handled has resolved so far in the session
+   *  the transcript shows (`querySessionId`), for `updateTranscript`. Empty
+   *  between events. */
+  private newlyResolvedNodes: NewlyResolvedNode[] = [];
 
   private readonly autocomplete: TuiAutocompleteProvider;
   /** The token of the latest selector command whose fetch is in flight.
@@ -151,6 +172,7 @@ export class InteractiveMode {
     ui: TUI,
     client: ProtocolClient,
     seedState: AgentState,
+    historyEntries: readonly SessionEntry[],
     startupWarnings: string[],
     settings: ClauctlSettings,
   ) {
@@ -160,12 +182,10 @@ export class InteractiveMode {
     this.keybindings = getKeybindings();
     this.settings = settings;
     this.transcript = this.freshTranscript();
-    this.sessionModels = new SessionModels(
-      (message) => this.transcript.addBanner({ text: message }),
-      (sessionId, uuid, entry) => this.onResolved(sessionId, uuid, entry),
-      (sessionId) => this.onContextChanged(sessionId),
-    );
-    this.sessionModels.seed(seedState);
+    this.sessionTrees = new SessionTrees(this.onInvalid);
+    for (const { entryId, message } of seedState.queuedMessages) {
+      this.queuedPrompts.set(entryId, message);
+    }
     this.done = new Promise((resolve) => {
       this.finish = resolve;
     });
@@ -223,20 +243,26 @@ export class InteractiveMode {
     });
     ui.setFocus(this.editor);
     ui.addInputListener((data) => this.handleGlobalKey(data));
-    // An agent already blocked at attach shows its dialog before the
-    // history replay fills the transcript.
     this.syncAskPrompt(seedState);
 
     // The seed state fills the pending area (the footer reads it via
-    // syncActivity below); the transcript fills asynchronously via
-    // reloadHistory.
+    // syncActivity below).
     for (const entry of seedState.queuedMessages) {
       this.pendingMessages.add(
-        entry.uuid,
+        entry.entryId,
         userText(entry.message.message.content),
       );
     }
-    void this.reloadHistory(startupWarnings);
+    for (const warning of startupWarnings) {
+      this.transcript.addBanner({ text: warning, color: "warning" });
+    }
+    this.resolutionBuffer = new ResolutionBuffer(
+      seedState,
+      historyEntries,
+      (sessionId, resolvedNode) => this.onResolvedNode(sessionId, resolvedNode),
+      this.onInvalid,
+    );
+    this.drawTranscript();
 
     this.autocomplete = new TuiAutocompleteProvider(
       seedState.cwd ?? null,
@@ -267,54 +293,6 @@ export class InteractiveMode {
     this.syncActivity();
   }
 
-  /**
-   * The attach-time history fetch: `get-entries {payload: "full"}` seeds
-   * the session models (the response's event count is its snapshot cut,
-   * and the state at that cut is the one the daemon answered against —
-   * read from the held live events once the pump has delivered that far),
-   * the held live events release their state effects, then the transcript
-   * fills from the models below the startup banners — unless the release
-   * left a scan window open, whose `scanComplete` rebuilds instead.
-   * `startupWarnings` describe the keybindings and settings as read at
-   * start, so only this first transcript shows them; rebuilds do not.
-   */
-  private async reloadHistory(startupWarnings: string[]): Promise<void> {
-    for (const warning of startupWarnings) {
-      this.transcript.addBanner({ text: warning, color: "warning" });
-    }
-    const heldLiveEvents = this.heldLiveEvents!;
-    try {
-      const { data, eventsBefore } = await this.client.requestWithEventCount({
-        type: "get-entries",
-        payload: "full",
-      });
-      const snapshot = data as GetEntriesResponse;
-      // Nothing folds into agentState while events are held: it is the seed.
-      const cutState = await heldLiveEvents.stateAtCut(
-        eventsBefore,
-        this.agentState,
-      );
-      this.sessionModels.applySnapshot(
-        snapshot.entries!,
-        eventsBefore,
-        cutState,
-      );
-    } catch (error) {
-      this.transcript.addBanner({
-        text: `history fetch failed: ${String(error)}`,
-      });
-      this.sessionModels.applySnapshot([], 0, this.agentState);
-    }
-    this.heldLiveEvents = undefined;
-    for (const [event, state] of heldLiveEvents.events) {
-      this.applyState(event, state);
-    }
-    if (!this.scanning) {
-      this.renderHistory();
-    }
-    this.ui.requestRender();
-  }
-
   private resetTranscript(): void {
     this.chatContainer.clear();
     this.transcript = this.freshTranscript();
@@ -341,112 +319,134 @@ export class InteractiveMode {
     return transcript;
   }
 
-  /** The rebuild for a resolved `contextChanged` and `scanComplete`; attach
-   *  renders the history into the fresh transcript directly. */
+  /** Replaces the transcript with a fresh one (`drawTranscript`). */
   private rebuildTranscript(): void {
     this.resetTranscript();
-    this.renderHistory();
+    this.drawTranscript();
   }
 
-  /**
-   * The one history path (attach, `contextChanged`, `scanComplete`), all
-   * of it the query session's: its display path — the trees hold resolved
-   * entries only, so the whole path is the resolved part — then its
-   * pending query messages (dequeued prompts among them).
-   */
-  private renderHistory(): void {
-    const querySessionModel = this.querySessionModel();
-    if (querySessionModel === undefined) {
+  /** Fills an empty transcript with the session `querySessionId` names:
+   *  its display path from the session trees as the resolved part, then
+   *  its pending events as they render on arrival. */
+  private drawTranscript(): void {
+    const { querySessionId } = this.agentState;
+    if (querySessionId === undefined) {
       return;
     }
+    const querySessionTree = this.sessionTrees.get(querySessionId);
     this.transcript.batch(() => {
-      for (const ref of querySessionModel.pathToLeaf()) {
-        // pathToLeaf validated every path uuid against byUuid, so the
+      for (const ref of querySessionTree?.pathToLeaf() ?? []) {
+        // pathToLeaf validated every path uuid against byEntryId, so the
         // lookup cannot miss.
-        this.transcript.appendEntry(querySessionModel.byUuid.get(ref.uuid)!);
+        this.transcript.appendResolvedEntry(
+          querySessionTree!.byEntryId.get(ref.entryId)!,
+        );
       }
-      for (const message of querySessionModel.queryMessages.values()) {
-        if (message !== undefined) {
-          this.transcript.append(message);
-        }
+      for (const event of this.resolutionBuffer.pendingEvents(querySessionId)) {
+        this.renderArrival(event);
       }
     });
   }
 
-  private querySessionModel(): SessionModel | undefined {
-    const { querySessionId } = this.agentState;
-    return querySessionId === undefined
-      ? undefined
-      : this.sessionModels.get(querySessionId);
-  }
+  private readonly onInvalid = (message: string): void =>
+    this.transcript.addBanner({ text: message });
 
-  private fileSessionModel(): SessionModel | undefined {
+  private fileSessionTree(): SessionTree | undefined {
     const { fileSessionId } = this.agentState;
     return fileSessionId === undefined
       ? undefined
-      : this.sessionModels.get(fileSessionId);
+      : this.sessionTrees.get(fileSessionId);
+  }
+
+  /** The prompt-text map: a queued prompt's message is kept until its
+   *  dequeue, which joins its run's prompts under the run key. A run none
+   *  of whose prompts this process held (queued before an attach whose
+   *  seed lacked them) draws nothing until its entry resolves. */
+  private trackPrompts(event: AgentEvent): void {
+    if (event.kind === "userMessageQueued") {
+      this.queuedPrompts.set(asEntryId(event.message.uuid!), event.message);
+    } else if (event.kind === "userMessageDequeued") {
+      const messages = event.entryIds.flatMap((entryId) => {
+        const message = this.queuedPrompts.get(entryId);
+        this.queuedPrompts.delete(entryId);
+        return message === undefined ? [] : [message];
+      });
+      const prompt = joinedPrompt(messages);
+      if (prompt !== undefined) {
+        this.dequeuedPrompts.set(eventNodeId(event), prompt);
+      }
+    }
   }
 
   handleEvent(event: AgentEvent, state: AgentState): void {
-    // Terminal and order-independent, so it must not wait out a history
-    // replay: the socket may close right behind it, and a held shutdown
-    // would then misreport as connectionLost.
     if (event.kind === "shutdown") {
       this.finish({ kind: "shutdown", reason: event.reason });
       return;
     }
-    // The session models see every event as it arrives — their snapshot
-    // cut is a socket position — while state and rendering wait out the
-    // history replay. Live, the state (and its scan gate) updates before
-    // the models fire `onResolved`, so the callback reads the current gate.
-    if (this.heldLiveEvents !== undefined) {
-      this.sessionModels.observe(event, state);
-      this.heldLiveEvents.hold(event, state);
-      return;
-    }
     this.applyState(event, state);
-    this.sessionModels.observe(event, state);
-    this.renderEvent(event);
+    this.trackPrompts(event);
+    // Arrival, then resolution: a node the event itself resolves moves
+    // what the event just drew. A scan window draws nothing until its
+    // rebuild.
+    if (!this.scanning) {
+      this.renderArrival(event);
+    }
+    this.resolutionBuffer.observe(event, state);
+    const newlyResolvedNodes = this.newlyResolvedNodes;
+    this.newlyResolvedNodes = [];
+    this.updateTranscript(event, newlyResolvedNodes);
     this.ui.requestRender();
+  }
+
+  /** Brings the transcript up to date with one event. `event` is already
+   *  drawn as an arrival. `newlyResolvedNodes` are the nodes it resolved in
+   *  the session the transcript shows; they are already in the session
+   *  trees. Exactly one case applies:
+   *  - The event opens a scan window: the transcript goes blank.
+   *  - The event falls inside a scan window: nothing is drawn.
+   *  - The event closes a scan window, or a node moved the display path
+   *    (`movesDisplayPath`): one rebuild from the trees.
+   *  - Otherwise each node's items join the resolved part and are redrawn
+   *    from its entry, which holds the canonical content (`stop_reason`,
+   *    the persisted text). */
+  private updateTranscript(
+    event: AgentEvent,
+    newlyResolvedNodes: readonly NewlyResolvedNode[],
+  ): void {
+    if (event.kind === "sessionFileChanged") {
+      this.resetTranscript();
+    } else if (this.scanning) {
+      return;
+    } else if (
+      event.kind === "scanComplete" ||
+      newlyResolvedNodes.some(movesDisplayPath)
+    ) {
+      this.rebuildTranscript();
+    } else {
+      for (const resolvedNode of newlyResolvedNodes) {
+        this.transcript.resolve(resolvedNode);
+      }
+    }
   }
 
   /** The event's effects outside the transcript — the state itself, the
    *  scan gate, and the components that read the state: the pending area,
-   *  the command list, the footer — plus the anomaly banner, the one
-   *  transcript effect that must survive the release of held events. Runs for every
-   *  event, including the ones released after attach. */
+   *  the command list, the footer. */
   private applyState(event: AgentEvent, state: AgentState): void {
-    const priorState = this.agentState;
     this.agentState = state;
     this.syncAskPrompt(state);
-    if (event.kind === "permissionResolved") {
-      const resolvedRequest = allPendingAsks(priorState).find(
-        ({ request }) => request.toolUseId === event.toolUseId,
-      )?.request;
-      const banner = resolutionBanner(event.resolution, resolvedRequest);
-      if (banner !== undefined) this.transcript.addBanner({ text: banner });
-    }
     if (event.kind === "sessionFileChanged") {
       this.scanning = true;
     } else if (event.kind === "scanComplete") {
       this.scanning = false;
     }
-    // The daemon reports every anomaly it detects, its own fold's included,
-    // so `state.anomaly` (the TUI's fold detecting the same thing) is not
-    // read: the report names the bundle.
-    if (event.kind === "trackerAnomaly") {
-      this.transcript.addBanner({
-        text: anomalyReport(event.anomaly, event.bundlePath),
-        color: "warning",
-      });
-    }
     if (event.kind === "userMessageQueued") {
       this.pendingMessages.add(
-        event.message.uuid as UUID,
+        asEntryId(event.message.uuid!),
         userText(event.message.message.content),
       );
     } else if (event.kind === "userMessageDequeued") {
-      this.pendingMessages.take(event.uuids);
+      this.pendingMessages.take(event.entryIds);
     } else if (event.kind === "contextChanged") {
       // An open selector keeps its now-stale tree; the warning tells the
       // attached user some other process changed the context under them.
@@ -465,45 +465,24 @@ export class InteractiveMode {
     this.syncActivity();
   }
 
-  /** The event's transcript effect: query-side content, into the pending
-   *  part as it arrives (the render-once guard in the transcript keeps a
-   *  message rendered from one stream from rendering again from the
-   *  other). File-side content reaches the transcript through `onResolved`
-   *  and `onContextChanged` only. A scan window renders nothing until its
-   *  rebuild. */
-  private renderEvent(event: AgentEvent): void {
-    if (event.kind === "sessionFileChanged") {
-      this.resetTranscript();
-      return;
-    }
-    if (event.kind === "scanComplete") {
-      this.rebuildTranscript();
-      return;
-    }
-    if (this.scanning) {
-      return;
-    }
+  /** What an event draws when it arrives, into the pending part: a query
+   *  frame, a dequeued prompt, its notices (the render-once guard in the
+   *  transcript keeps a message rendered from one stream from rendering
+   *  again from the other). File-side content reaches the transcript
+   *  through resolved nodes only (`updateTranscript`). A rebuild replays the pending events
+   *  through it. */
+  private renderArrival(event: AgentEvent): void {
     switch (event.kind) {
       case "userMessageDequeued": {
-        // The dequeue's stream position is the correct transcript position;
-        // the session model just recorded the run's joined prompt under the
-        // run key — absent when the step already resolved it (its entry
-        // rendered it) or there is no query session yet (its entry will).
-        const prompt = this.querySessionModel()?.queryMessages.get(
-          event.uuids.at(-1)!,
-        );
+        // The dequeue's stream position is the correct transcript position.
+        // No prompt when the run's node already resolved (its entry
+        // rendered it) or this process never held its prompts.
+        const prompt = this.dequeuedPrompts.get(eventNodeId(event));
         if (prompt !== undefined) {
           this.transcript.append(prompt);
         }
         break;
       }
-      case "compactSent":
-        this.addEventBanner("compacting…", event.uuid);
-        break;
-      case "interruptSent":
-        // The CLI's interrupt marker renders the interrupt, from the session
-        // file too, so a late attacher sees it (interruptMarkerText).
-        break;
       case "sdkMessage":
         if (
           event.message.type !== "system" ||
@@ -515,64 +494,47 @@ export class InteractiveMode {
       case "sessionAppended":
         this.transcript.append(event.message);
         break;
-      case "contextChanged":
-        // The transcript is rebuilt when the context change _resolves_, not
-        // when it arrives. Otherwise the display tree will not have registered
-        // the context update yet.
+      case "compactSent":
+      case "trackerAnomaly":
+      case "permissionRequested":
+      case "permissionResolved":
+        this.transcript.addNotices(eventNotices(event), eventNodeId(event));
         break;
+      // The CLI's interrupt marker renders an interrupt, from the session
+      // file too, so a late attacher sees it (interruptMarkerText). The
+      // transcript is rebuilt when a context change resolves, not when it
+      // arrives: the display tree has not registered it yet.
+      case "interruptSent":
+      case "contextChanged":
       case "sessionEntry":
       case "userMessageQueued":
       case "controlApplied":
-      case "trackerAnomaly":
       case "querySessionChanged":
-      case "permissionRequested":
-      case "permissionResolved":
+      case "sessionFileChanged":
+      case "scanComplete":
       case "shutdown":
         break;
     }
   }
 
-  /** A resolution on the query session moves its items into the resolved
-   *  part and renders from the entry — the canonical content
-   *  (`stop_reason`, the persisted text). Nothing to do while the
-   *  transcript is not showing live events: the rebuild renders the trees. */
-  private onResolved(
-    sessionId: UUID,
-    uuid: UUID,
-    entry: SessionEntry | undefined,
+  /** Applies a resolved node to the session trees. A node resolved after
+   *  the seed, in the session the transcript shows (`querySessionId`), is
+   *  also kept for `updateTranscript`. */
+  private onResolvedNode(
+    sessionId: SessionId,
+    resolvedNode: ResolvedNode,
   ): void {
-    if (
-      this.heldLiveEvents !== undefined ||
-      this.scanning ||
-      sessionId !== this.agentState.querySessionId
-    ) {
-      return;
-    }
-    this.transcript.resolve(uuid, entry);
-  }
-
-  /** The query session's path changed under a boundary that is now in the
-   *  trees (with its anchor, for a relink): rebuild from it. Gated like
-   *  `onResolved`. */
-  private onContextChanged(sessionId: UUID): void {
-    if (
-      this.heldLiveEvents !== undefined ||
-      this.scanning ||
-      sessionId !== this.agentState.querySessionId
-    ) {
-      return;
-    }
-    this.rebuildTranscript();
-  }
-
-  /** A banner rendering the query-side event `uuid`, keyed so the
-   *  event's resolution moves it. The event folds (and the session models
-   *  observe) before it renders, so a resolution in its own step has
-   *  already fired: then the banner is resolved here. */
-  private addEventBanner(text: string, uuid: UUID): void {
-    this.transcript.addBanner({ text }, uuid);
-    if (this.querySessionModel()?.queryMessages.has(uuid) !== true) {
-      this.transcript.resolve(uuid, undefined);
+    this.sessionTrees.apply(sessionId, resolvedNode);
+    switch (resolvedNode.kind) {
+      case "history":
+        break;
+      case "pendingAtSeed":
+      case "subscription":
+        this.dequeuedPrompts.delete(resolvedNode.id);
+        if (sessionId === resolvedNode.state.querySessionId) {
+          this.newlyResolvedNodes.push(resolvedNode);
+        }
+        break;
     }
   }
 
@@ -926,8 +888,8 @@ export class InteractiveMode {
 
   private openTreeSelector(): void {
     this.pendingSelectorRequest = undefined;
-    const fileSessionModel = this.fileSessionModel();
-    if (fileSessionModel === undefined) {
+    const fileSessionTree = this.fileSessionTree();
+    if (fileSessionTree === undefined) {
       this.transcript.addBanner({
         text: "no session file to navigate yet",
         color: "warning",
@@ -938,25 +900,25 @@ export class InteractiveMode {
     // The rows come from the file session's display tree, rendered once at
     // open; picks resolve on the context tree (a picked row's parent — e.g.
     // of a post-compaction user row — is a relinked occurrence the display
-    // tree hides). The marker is the session model's leaf, not leaf(agentState):
+    // tree hides). The marker is the session tree's leaf, not leaf(agentState):
     // the state's is the query-side leaf, which names an entry not yet in
     // the tree while the query leads the file.
     const selector = new TreeSelectorComponent(
-      fileSessionModel.leaf,
-      fileSessionModel.displayTree,
-      fileSessionModel.byUuid,
-      fileSessionModel.toolCalls,
+      fileSessionTree.leaf,
+      fileSessionTree.displayTree,
+      fileSessionTree.byEntryId,
+      fileSessionTree.toolCalls,
       this.settings.tree,
-      (pick) => this.confirmTreePick(fileSessionModel, pick),
+      (pick) => this.confirmTreePick(fileSessionTree, pick),
       () => this.occupyInputSlot({ kind: "editor" }),
     );
     this.occupyInputSlot({ kind: "treeSelector", selector });
   }
 
   /** The selector stays dumb; the busy gate and the request live here. The
-   *  pick resolves on the session model the selector showed. */
+   *  pick resolves on the session tree the selector showed. */
   private confirmTreePick(
-    fileSessionModel: SessionModel,
+    fileSessionTree: SessionTree,
     pick: TreeNodeRef,
   ): void {
     if (!isIdle(this.agentState)) {
@@ -967,14 +929,14 @@ export class InteractiveMode {
       return;
     }
     const action = resolveTreePick(
-      fileSessionModel.contextTree,
-      fileSessionModel.byUuid,
+      fileSessionTree.contextTree,
+      fileSessionTree.byEntryId,
       pick,
     );
     this.occupyInputSlot({ kind: "editor" });
     const request =
       action.rewindTo === null
-        ? { type: "set-context" as const, uuids: [] }
+        ? { type: "set-context" as const, entryIds: [] }
         : { type: "set-context" as const, rewindTo: action.rewindTo };
     // The redraw follows from the contextChanged event; only the pick's
     // editorText is applied here (only the initiating TUI prefills).
@@ -1069,5 +1031,32 @@ export class InteractiveMode {
     } else {
       this.loader.setMessage(this.agentState.activity);
     }
+  }
+}
+
+/** A node an event of this subscription resolved. */
+type NewlyResolvedNode = PendingAtSeedResolvedNode | SubscriptionResolvedNode;
+
+/** Whether resolving the node may have moved its session's display
+ *  path. True for a `contextChanged`, and for a `pendingAtSeed` node of
+ *  which the subscriber holds nothing: no history entry and no event.
+ *
+ *  Such a node may have been a `contextChanged`. The daemon emits a
+ *  `contextChanged` right behind the entry that completes a boundary.
+ *  While that entry awaits its query echo, the `contextChanged` pends
+ *  behind it, and a subscriber attaching then never receives it. */
+function movesDisplayPath(resolvedNode: NewlyResolvedNode): boolean {
+  if (resolvedNode.sessionEvent?.kind === "contextChanged") {
+    return true;
+  }
+  switch (resolvedNode.kind) {
+    case "pendingAtSeed":
+      return (
+        resolvedNode.historyEntry === undefined &&
+        resolvedNode.queryEvent === undefined &&
+        resolvedNode.sessionEvent === undefined
+      );
+    case "subscription":
+      return false;
   }
 }

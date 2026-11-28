@@ -10,7 +10,7 @@
  * FINDINGS.md); uuid-less occurrences are always retained in position.
  */
 
-import type { UUID } from "node:crypto";
+import type { EntryId } from "../ids.ts";
 import {
   followLines,
   type FollowEvent,
@@ -32,16 +32,16 @@ import {
  *  `uuid` field is not a string has no stable cursor identity and is treated
  *  like a uuid-less occurrence. */
 export class CanonicalEntryFilter {
-  readonly seenUuids = new Set<UUID>();
-  private currentLeaf: UUID | undefined;
+  readonly seenEntryIds = new Set<EntryId>();
+  private currentLeaf: EntryId | undefined;
   /** The `since` cursor, until its first occurrence is consumed. */
-  private pendingCursor: UUID | undefined;
+  private pendingCursor: EntryId | undefined;
 
-  constructor(since?: UUID) {
+  constructor(since?: EntryId) {
     this.pendingCursor = since;
   }
 
-  get leaf(): UUID | undefined {
+  get leaf(): EntryId | undefined {
     return this.currentLeaf;
   }
 
@@ -52,17 +52,17 @@ export class CanonicalEntryFilter {
   /** The canonical entry to output, or undefined when suppressed (a
    *  duplicated uuid, or at/before the `since` cursor). */
   accept(entry: SessionEntry): SessionEntry | undefined {
-    const uuid = typeof entry.uuid === "string" ? entry.uuid : undefined;
-    if (uuid === undefined) {
+    const entryId = typeof entry.uuid === "string" ? entry.uuid : undefined;
+    if (entryId === undefined) {
       return this.pendingCursor === undefined ? entry : undefined;
     }
-    if (this.seenUuids.has(uuid)) {
+    if (this.seenEntryIds.has(entryId)) {
       return undefined;
     }
-    this.seenUuids.add(uuid);
-    this.currentLeaf = uuid;
+    this.seenEntryIds.add(entryId);
+    this.currentLeaf = entryId;
     if (this.pendingCursor !== undefined) {
-      if (uuid === this.pendingCursor) {
+      if (entryId === this.pendingCursor) {
         this.pendingCursor = undefined;
       }
       return undefined;
@@ -237,7 +237,7 @@ export class SessionLogFollower {
  *  dormant agents: canonicalizeEntries(readSessionEntries(path), since). */
 export function canonicalizeEntries(
   entries: readonly SessionEntry[],
-  since?: UUID,
+  since?: EntryId,
 ): SessionEntry[] {
   const filter = new CanonicalEntryFilter(since);
   const canonical: SessionEntry[] = [];

@@ -537,8 +537,8 @@ async function captureClauctlInTmux(
 
 /** CSI sequences and OSC …BEL sequences (the components' OSC 133 markers). */
 function stripAnsi(text: string): string {
-  // eslint-disable-next-line no-control-regex
   return text.replaceAll(
+    // eslint-disable-next-line no-control-regex
     /\u001b\][^\u0007]*\u0007|\u001b\[[0-9;?]*[A-Za-z]/g,
     "",
   );

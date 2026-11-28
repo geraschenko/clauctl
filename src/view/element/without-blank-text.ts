@@ -29,6 +29,7 @@ function isBlankText(element: Element): boolean {
     case "interruptMarker":
     case "compactBoundary":
     case "control":
+    case "notice":
     case "other":
       return false;
   }

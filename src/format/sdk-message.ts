@@ -6,7 +6,7 @@
  * output is consumed by LLMs); escapes inside tool output pass through.
  */
 
-import type { UUID } from "node:crypto";
+import type { EntryId } from "../core/ids.ts";
 import type { BetaMessage } from "@anthropic-ai/sdk/resources/beta/messages/messages.mjs";
 import type {
   SDKAssistantMessage,
@@ -50,10 +50,10 @@ export interface FormatState {
   toolCalls: Map<string, ToolCall>;
   /** Full text of queued prompts, rendered at their dequeue (events mode);
    * seeded from a snapshot record's queued messages. */
-  queuedMessages: Map<UUID, SDKUserMessage>;
+  queuedMessages: Map<EntryId, SDKUserMessage>;
   /** Each `compact_boundary` entry's metadata by boundary uuid, rendered
    *  at its `contextChanged` (events mode). */
-  boundaryMetadata: Map<UUID, CompactionMetadata>;
+  boundaryMetadata: Map<EntryId, CompactionMetadata>;
 }
 
 export function newFormatState(): FormatState {

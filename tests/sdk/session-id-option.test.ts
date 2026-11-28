@@ -7,8 +7,13 @@
 // first turn (docs/claude-agent-sdk.md, "The session id is chosen by the
 // caller"). LIVE: one haiku session, ~1 call.
 
+import {
+  newEntryId,
+  newSessionId,
+  asSessionId,
+  type SessionId,
+} from "../../src/core/ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID, type UUID } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,8 +26,8 @@ import { inputChannel } from "./stamped-input.ts";
 const HAIKU = "claude-haiku-4-5-20251001";
 
 interface Capture {
-  seededSessionId: UUID;
-  initSessionId: UUID | undefined;
+  seededSessionId: SessionId;
+  initSessionId: SessionId | undefined;
   /** The session file's existence once the CLI answered a control request
    *  (up, no prompt yet), at its first `system/init`, and at its `result`. */
   fileExists: { beforePrompt: boolean; atInit: boolean; atResult: boolean };
@@ -33,10 +38,10 @@ async function runSession(): Promise<Capture> {
   assertVersions();
   const configDir = makeConfigDir("session-id-option");
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
-  const seededSessionId = randomUUID();
+  const seededSessionId = newSessionId();
   const filePath = sessionFilePath(configDir, cwd, seededSessionId);
   const channel = inputChannel();
-  const q = query({
+  const liveQuery = query({
     prompt: channel.input,
     options: {
       env: baseEnv(configDir),
@@ -47,26 +52,26 @@ async function runSession(): Promise<Capture> {
     },
   });
   // A control round trip proves the CLI is up without sending a prompt.
-  await q.supportedCommands();
+  await liveQuery.supportedCommands();
   const fileExists = {
     beforePrompt: existsSync(filePath),
     atInit: false,
     atResult: false,
   };
-  let initSessionId: UUID | undefined;
+  let initSessionId: SessionId | undefined;
   let slashCommands: readonly string[] = [];
   const events: SDKMessage[] = [];
   channel.push({
     type: "user",
-    uuid: randomUUID(),
+    uuid: newEntryId(),
     message: { role: "user", content: "Reply with the single word PONG." },
     parent_tool_use_id: null,
   });
   try {
-    for await (const message of q) {
+    for await (const message of liveQuery) {
       events.push(message);
       if (message.type === "system" && message.subtype === "init") {
-        initSessionId = message.session_id as UUID;
+        initSessionId = asSessionId(message.session_id);
         slashCommands = message.slash_commands;
         fileExists.atInit = existsSync(filePath);
       }
@@ -76,7 +81,7 @@ async function runSession(): Promise<Capture> {
       }
     }
   } finally {
-    q.close();
+    liveQuery.close();
   }
   rmSync(cwd, { recursive: true, force: true });
   writeFileSync(

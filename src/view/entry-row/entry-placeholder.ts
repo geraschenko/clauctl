@@ -6,7 +6,7 @@ import type { SessionEntry } from "../../core/session/file.ts";
 import {
   apiMessageFactsOf,
   entryApiMessage,
-  type Element,
+  type EntryElement,
   UNKNOWN_TOOL_CALL,
 } from "../element/index.ts";
 
@@ -16,13 +16,13 @@ import {
  *  reads only the facts each default needs: an entry with no elements is
  *  an assistant message with no blocks, a user turn with nothing in it,
  *  or a user entry with no results. */
-export function entryPlaceholder(entry: SessionEntry): Element {
-  const emptyPart = (textKind: UserTextKind): Element => ({
+export function entryPlaceholder(entry: SessionEntry): EntryElement {
+  const emptyPart = (textKind: UserTextKind): EntryElement => ({
     kind: "userTurnPart",
     part: { kind: "prompt", text: "" },
     textKind,
   });
-  const emptyResult: Element = {
+  const emptyResult: EntryElement = {
     kind: "toolResult",
     call: UNKNOWN_TOOL_CALL,
     cwd: typeof entry.cwd === "string" ? entry.cwd : undefined,

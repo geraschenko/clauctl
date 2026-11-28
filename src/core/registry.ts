@@ -5,6 +5,7 @@
  * a tombstone file marking the dir for gc.
  */
 
+import type { SessionId } from "./ids.ts";
 import { open, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import envPaths from "env-paths";
@@ -20,7 +21,7 @@ export interface AttachmentInfo {
 }
 
 export interface SessionHistoryEntry {
-  sessionId: string;
+  sessionId: SessionId;
   /** $CLAUDE_CONFIG_DIR/projects/<cwd>/<sessionId>.jsonl — for Phase-3 tail. */
   sessionFile: string;
 }
@@ -275,15 +276,15 @@ export async function readAgentRecord(
 export async function writeAgentRecord(record: AgentRecord): Promise<void> {
   const { agentDir, ...persisted } = record;
   const target = agentJsonPath(agentDir);
-  const tmp = `${target}.tmp`;
-  const handle = await open(tmp, "w");
+  const temporaryPath = `${target}.tmp`;
+  const handle = await open(temporaryPath, "w");
   try {
     await handle.writeFile(`${JSON.stringify(persisted, null, "\t")}\n`);
     await handle.sync();
   } finally {
     await handle.close();
   }
-  await rename(tmp, target);
+  await rename(temporaryPath, target);
 }
 
 export async function listAgentIds(prefix = ""): Promise<string[]> {
@@ -292,8 +293,10 @@ export async function listAgentIds(prefix = ""): Promise<string[]> {
     // completion still scans the flat registry directory and filters locally.
     const entries = await readdir(clauctlBaseDir(), { withFileTypes: true });
     return entries
-      .filter((e) => e.isDirectory() && e.name.startsWith(prefix))
-      .map((e) => e.name);
+      .filter(
+        (dirent) => dirent.isDirectory() && dirent.name.startsWith(prefix),
+      )
+      .map((dirent) => dirent.name);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       return [];

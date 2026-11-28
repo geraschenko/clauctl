@@ -8,9 +8,9 @@
 // a separate entry. Free: the answering shim stands in for the API and
 // makes the model's first reply a Bash call.
 
+import { asSessionId, type SessionId } from "../../src/core/ids.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import type { UUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,10 +33,8 @@ import {
   type SessionEntry,
   sessionFilePath,
 } from "../../src/core/session/file.ts";
-import {
-  CANCEL_DENY,
-  PLAIN_DENY_MESSAGE,
-} from "../../src/tui/permission-dialog.ts";
+import { PLAIN_DENY_MESSAGE } from "../../src/core/protocol/index.ts";
+import { CANCEL_DENY } from "../../src/tui/permission-dialog.ts";
 import { startAnsweringShim, toolUseStream } from "./answering-shim.ts";
 import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
 
@@ -94,7 +92,7 @@ async function runBashTurn(
   }
   const { endAsk } = call;
   const userFrames: SDKUserMessage[] = [];
-  let sessionId: UUID | undefined;
+  let sessionId: SessionId | undefined;
   let resultSubtype: string | undefined;
   try {
     const turn = query({
@@ -117,7 +115,7 @@ async function runBashTurn(
     });
     for await (const message of turn) {
       if (message.type === "system" && message.subtype === "init") {
-        sessionId = message.session_id as UUID;
+        sessionId = asSessionId(message.session_id);
       }
       if (message.type === "assistant") await call.onCall?.(turn);
       if (message.type === "user") userFrames.push(message);
@@ -158,7 +156,7 @@ function assertMarkerAndTurnEnd(ended: EndedTurn): void {
       entry.type === "user" && interruptMarkerText(entry) !== undefined,
   );
   assert.deepEqual(
-    markerEntries.map(({ uuid }) => uuid),
+    markerEntries.map(({ uuid: entryId }) => entryId),
     [markerFrames[0]!.uuid],
     "the marker's entry shares its frame's uuid",
   );

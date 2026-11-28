@@ -10,7 +10,14 @@
  * response data as JSON if there is any.
  */
 
-import type { UUID } from "node:crypto";
+import {
+  UUID_PATTERN,
+  isUuidPrefix,
+  parseEntryId,
+  parseUuidPrefixFlag,
+  resolveEntryIdPrefix,
+  type EntryId,
+} from "../core/ids.ts";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
@@ -53,12 +60,6 @@ import {
   resolveTreeNodeRef,
   type TreeNodeRef,
 } from "../core/tree/nodes.ts";
-import {
-  isUuidPrefix,
-  parseUuidPrefixFlag,
-  resolveUuidPrefix,
-  UUID_PATTERN,
-} from "../core/uuid.ts";
 import { oneOf, UsageError } from "../core/generated/util.ts";
 import { SOCKET_CONNECT_DEADLINE_MS } from "../core/generated/constants.ts";
 
@@ -113,14 +114,14 @@ async function sendRequest(
 /** The current session's entry uuids (one get-entries request) — the
  *  resolution universe for unique uuid prefixes. Prefix acceptance is CLI
  *  ergonomics only: the wire protocol carries full uuids. */
-export async function sessionEntryUuids(
+export async function fetchEntryIds(
   client: ProtocolClient,
-): Promise<ReadonlySet<UUID>> {
+): Promise<ReadonlySet<EntryId>> {
   const snapshot = (await client.request({
     type: "get-entries",
     payload: "uuids",
   })) as GetEntriesResponse;
-  return new Set(snapshot.uuids);
+  return new Set(snapshot.entryIds);
 }
 
 const payloadFlag = booleanFlag(
@@ -131,15 +132,15 @@ const entryPayload = (uuidsOnly: boolean | undefined): EntryPayload =>
   uuidsOnly === true ? "uuids" : "full";
 
 /** `text` as a node ref (`<uuid>` or `<uuid>@<boundary-uuid>`, unique
- *  prefixes resolved against `sessionUuids`); a UsageError names `flagName`
+ *  prefixes resolved against `entryIds`); a UsageError names `flagName`
  *  on any failure. */
 function resolveNodeRefText(
   text: string,
   flagName: string,
-  sessionUuids: ReadonlySet<UUID>,
+  entryIds: ReadonlySet<EntryId>,
 ): TreeNodeRef {
   try {
-    return resolveTreeNodeRef(text, sessionUuids);
+    return resolveTreeNodeRef(text, entryIds);
   } catch (error) {
     throw new UsageError(
       `${flagName}: ${error instanceof Error ? error.message : String(error)}`,
@@ -398,7 +399,7 @@ async function rewindFiles(
   await withClient(this, async (client) => {
     const resolved = UUID_PATTERN.test(userMessageId)
       ? userMessageId
-      : resolveUuidPrefix(userMessageId, await sessionEntryUuids(client));
+      : resolveEntryIdPrefix(userMessageId, await fetchEntryIds(client));
     printData(
       this,
       await client.request({
@@ -567,13 +568,13 @@ async function setContext(
     return;
   }
   await withClient(this, async (client) => {
-    const sessionUuids = await sessionEntryUuids(client);
+    const entryIds = await fetchEntryIds(client);
     const request = buildRequest(
       flags.rewindTo === undefined
         ? undefined
-        : resolveNodeRefText(flags.rewindTo, "--rewind-to", sessionUuids),
+        : resolveNodeRefText(flags.rewindTo, "--rewind-to", entryIds),
       uuids.map((uuid) =>
-        UUID_PATTERN.test(uuid) ? uuid : resolveUuidPrefix(uuid, sessionUuids),
+        UUID_PATTERN.test(uuid) ? uuid : resolveEntryIdPrefix(uuid, entryIds),
       ),
     );
     printData(this, await client.request(request));
@@ -605,7 +606,7 @@ async function getContext(
             "--at",
             flags.at.split("@").every((half) => UUID_PATTERN.test(half))
               ? new Set()
-              : await sessionEntryUuids(client),
+              : await fetchEntryIds(client),
           );
     const slice = (await client.request({
       type: "get-context",
@@ -648,9 +649,8 @@ async function getEntries(
     const since =
       flags.since === undefined
         ? undefined
-        : UUID_PATTERN.test(flags.since)
-          ? (flags.since as UUID)
-          : resolveUuidPrefix(flags.since, await sessionEntryUuids(client));
+        : (parseEntryId(flags.since) ??
+          resolveEntryIdPrefix(flags.since, await fetchEntryIds(client)));
     printData(
       this,
       await client.request({

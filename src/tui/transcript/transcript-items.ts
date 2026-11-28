@@ -1,4 +1,4 @@
-import type { UUID } from "node:crypto";
+import type { NodeId } from "../../core/ids.ts";
 import type { Component } from "@earendil-works/pi-tui";
 import type { ToolExecutionComponent } from "../components/tool-execution.ts";
 import { coalescedRunsComponent } from "./coalesced-runs.ts";
@@ -27,8 +27,8 @@ function markContinuedThinking(items: readonly TranscriptItem[]): void {
  * (docs/specs/query-pending-list/phase-1.5-render-at-resolution.md). A
  * query message renders into the pending part; an entry, which the caller
  * delivers only once the merge resolved its uuid, into the resolved part.
- * `resolveThrough(uuid)` moves the pending prefix through the items keyed
- * `uuid` — items of one `append` call share its uuid and are contiguous —
+ * `resolveThrough(nodeId)` moves the pending prefix through the items keyed
+ * `nodeId` — items of one `append` call share its node id and are contiguous —
  * and the unkeyed items after them (banners: query-side notices that
  * resolve as soon as nothing unresolved precedes them; they join the
  * resolved part directly when the pending part is empty), stopping at the
@@ -133,11 +133,13 @@ export class TranscriptItems {
     }
   }
 
-  /** The pending prefix through the last item keyed `uuid`, plus the
+  /** The pending prefix through the last item keyed `nodeId`, plus the
    *  unkeyed items after it up to the next keyed item or open stream,
-   *  joins resolved. No-op when no pending item is keyed `uuid`. */
-  resolveThrough(uuid: UUID): void {
-    const last = this.pendingItems.findLastIndex((item) => item.uuid === uuid);
+   *  joins resolved. No-op when no pending item is keyed `nodeId`. */
+  resolveThrough(nodeId: NodeId): void {
+    const last = this.pendingItems.findLastIndex(
+      (item) => item.nodeId === nodeId,
+    );
     if (last !== -1) {
       this.resolvePrefix(last + 1);
     }
@@ -168,7 +170,13 @@ export class TranscriptItems {
     const boundaryPart: readonly TranscriptItem[] =
       this.pendingBoundary === undefined
         ? []
-        : [{ kind: "plain", uuid: undefined, component: this.pendingBoundary }];
+        : [
+            {
+              kind: "plain",
+              nodeId: undefined,
+              component: this.pendingBoundary,
+            },
+          ];
     return coalescedRunsComponent(
       [this.resolvedItems, boundaryPart, this.pendingItems],
       this.hint,
@@ -187,7 +195,7 @@ export class TranscriptItems {
     item: TranscriptItem,
     part: ItemPart,
   ): TranscriptItem[] {
-    if (item.uuid !== undefined) {
+    if (item.nodeId !== undefined) {
       return part === "resolved" ? this.resolvedItems : this.pendingItems;
     }
     return this.pendingItems.length > 0 || isOpenStream(item)
@@ -210,7 +218,7 @@ export class TranscriptItems {
   private resolvePrefix(end: number): void {
     while (
       end < this.pendingItems.length &&
-      this.pendingItems[end]!.uuid === undefined &&
+      this.pendingItems[end]!.nodeId === undefined &&
       !isOpenStream(this.pendingItems[end]!)
     ) {
       end += 1;

@@ -3,7 +3,7 @@
 
 import type { SessionEntry } from "../../core/session/file.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
-import { type Element, entryElements } from "../element/index.ts";
+import { type EntryElement, entryElements } from "../element/index.ts";
 import {
   type ElementKind,
   type ExpansionLevel,
@@ -32,7 +32,7 @@ export function entryRow(
   lastThoughtMessageId: string | undefined,
 ): EntryRow | undefined {
   const [first, ...rest] = entryElements(entry, thinkingSeconds, callOf);
-  const elements: readonly [Element, ...Element[]] =
+  const elements: readonly [EntryElement, ...EntryElement[]] =
     first === undefined ? [entryPlaceholder(entry)] : [first, ...rest];
   const marked = markContinuedThinkingShown(
     shownElements(elements, levelOf),

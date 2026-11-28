@@ -1,5 +1,6 @@
+import { sessionIdN, testEntryId } from "../id-fixtures.ts";
+import type { EntryId } from "../ids.ts";
 import assert from "node:assert/strict";
-import type { UUID } from "node:crypto";
 import { test } from "node:test";
 import type { SessionEntry } from "./file.ts";
 import {
@@ -8,70 +9,44 @@ import {
   userTextKind,
 } from "./entry-predicates.ts";
 import { entryToSessionMessage } from "./file.ts";
+import {
+  assistantEntry,
+  nonHumanUserEntry,
+  userEntry,
+} from "./entry-fixtures.ts";
 
-const uuid = (n: number): UUID =>
-  `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000` as UUID;
-
-/** A user entry with text that the CLI did not attribute to the human
- *  (command echo, isMeta expansion, task notification): origin-era writer,
- *  no `origin`. */
-function nonHumanUserEntry(entryUuid: UUID, text: string): SessionEntry {
-  return {
-    uuid: entryUuid,
-    parentUuid: null,
-    type: "user",
-    version: "2.1.258",
-    message: { role: "user", content: text },
-  };
-}
-
-/** A prompt the human typed, as an origin-era CLI records it. */
-function userEntry(entryUuid: UUID, text: string): SessionEntry {
-  return { ...nonHumanUserEntry(entryUuid, text), origin: { kind: "human" } };
-}
-
-function assistantEntry(entryUuid: UUID, text: string): SessionEntry {
-  return {
-    uuid: entryUuid,
-    parentUuid: null,
-    type: "assistant",
-    message: {
-      role: "assistant",
-      content: [{ type: "text", text }],
-      stop_reason: "end_turn",
-    },
-  };
-}
+const entryId = (n: number): EntryId =>
+  testEntryId(`${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`);
 
 test("userTextKind on origin-era entries is the CLI's origin verdict", () => {
-  assert.ok(userTextKind(userEntry(uuid(1), "typed")) === "prompt");
+  assert.ok(userTextKind(userEntry(entryId(1), "typed")) === "prompt");
   assert.ok(
     userTextKind(
       userEntry(
-        uuid(1),
+        entryId(1),
         "<command-message>spec</command-message><command-args>x</command-args>",
       ),
     ) === "prompt",
   );
   for (const entry of [
-    nonHumanUserEntry(uuid(1), "<command-name>/compact</command-name>"),
+    nonHumanUserEntry(entryId(1), "<command-name>/compact</command-name>"),
     nonHumanUserEntry(
-      uuid(1),
+      entryId(1),
       "<local-command-stdout>Compacted</local-command-stdout>",
     ),
-    nonHumanUserEntry(uuid(1), "[Request interrupted by user]"),
-    nonHumanUserEntry(uuid(1), "plain text without origin"),
-    { ...nonHumanUserEntry(uuid(1), "meta text"), isMeta: true },
-    { ...nonHumanUserEntry(uuid(1), "recap"), isCompactSummary: true },
+    nonHumanUserEntry(entryId(1), "[Request interrupted by user]"),
+    nonHumanUserEntry(entryId(1), "plain text without origin"),
+    { ...nonHumanUserEntry(entryId(1), "meta text"), isMeta: true },
+    { ...nonHumanUserEntry(entryId(1), "recap"), isCompactSummary: true },
     {
-      ...nonHumanUserEntry(uuid(1), "done"),
+      ...nonHumanUserEntry(entryId(1), "done"),
       origin: { kind: "task-notification" },
     },
-    { ...nonHumanUserEntry(uuid(1), "done"), origin: { kind: "robot" } },
-    { ...nonHumanUserEntry(uuid(1), "done"), origin: "human" },
-    { ...assistantEntry(uuid(1), "reply"), origin: { kind: "human" } },
+    { ...nonHumanUserEntry(entryId(1), "done"), origin: { kind: "robot" } },
+    { ...nonHumanUserEntry(entryId(1), "done"), origin: "human" },
+    { ...assistantEntry(entryId(1), "reply"), origin: { kind: "human" } },
     {
-      ...nonHumanUserEntry(uuid(1), ""),
+      ...nonHumanUserEntry(entryId(1), ""),
       message: {
         role: "user",
         content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }],
@@ -85,7 +60,7 @@ test("userTextKind on origin-era entries is the CLI's origin verdict", () => {
 // TEMPORARY with the fallback (entry-predicates.ts PRE_ORIGIN_NON_HUMAN_PREFIXES).
 test("userTextKind before 2.1.190 falls back to isMeta and the echo prefixes", () => {
   const old = (text: string, version?: string): SessionEntry => ({
-    ...nonHumanUserEntry(uuid(1), text),
+    ...nonHumanUserEntry(entryId(1), text),
     ...(version === undefined ? { version: undefined } : { version }),
   });
   assert.ok(userTextKind(old("typed", "2.1.126")) === "prompt");
@@ -112,8 +87,8 @@ test("a stored record keeps origin and version, so it classifies like its entry"
   for (const kind of ["human", "task-notification"]) {
     const stored: SessionEntry = {
       type: "user",
-      uuid: uuid(1),
-      sessionId: "s1",
+      uuid: entryId(1),
+      sessionId: sessionIdN(1),
       version: "2.1.200",
       origin: { kind },
       message: { role: "user", content: "text" },
@@ -138,7 +113,7 @@ test("a live frame is human only by origin, never the pre-origin fallback", () =
 test("toolResultOnly is a tool result entry without text", () => {
   const result = { type: "tool_result", tool_use_id: "toolu_1", content: "ok" };
   const withContent = (content: unknown[]): SessionEntry => ({
-    uuid: uuid(1),
+    uuid: entryId(1),
     type: "user",
     message: { role: "user", content },
   });
@@ -147,5 +122,5 @@ test("toolResultOnly is a tool result entry without text", () => {
     toolResultOnly(withContent([result, { type: "text", text: "and text" }])),
     false,
   );
-  assert.equal(toolResultOnly(nonHumanUserEntry(uuid(2), "text")), false);
+  assert.equal(toolResultOnly(nonHumanUserEntry(entryId(2), "text")), false);
 });

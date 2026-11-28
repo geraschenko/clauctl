@@ -1,5 +1,6 @@
+import { sessionIdN } from "../id-fixtures.ts";
+import { newEntryId } from "../ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,15 +27,15 @@ test("the ring skips stream events and subagent traffic; assistant frames and en
   const dir = mkdtempSync(join(tmpdir(), "clauctl-anomaly-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const recorder = new AnomalyRecorder(dir);
-  const uuid = randomUUID();
-  const parentUuid = randomUUID();
+  const entryId = newEntryId();
+  const parentUuid = newEntryId();
   recorder.record(
     sdkMessage({ type: "stream_event", parent_tool_use_id: null }),
   );
   recorder.record(
     sdkMessage({
       type: "assistant",
-      uuid: randomUUID(),
+      uuid: newEntryId(),
       parent_tool_use_id: "toolu_task",
       message: { id: "msg_sub" },
     }),
@@ -42,7 +43,7 @@ test("the ring skips stream events and subagent traffic; assistant frames and en
   recorder.record(
     sdkMessage({
       type: "user",
-      uuid: randomUUID(),
+      uuid: newEntryId(),
       parent_tool_use_id: "toolu_task",
       message: { role: "user", content: [] },
     }),
@@ -50,20 +51,20 @@ test("the ring skips stream events and subagent traffic; assistant frames and en
   recorder.record(
     sdkMessage({
       type: "assistant",
-      uuid,
-      session_id: "s",
+      uuid: entryId,
+      session_id: sessionIdN(1),
       parent_tool_use_id: null,
       message: { id: "msg_1" },
     }),
   );
   recorder.record({
     kind: "sessionEntry",
-    uuid,
+    nodeId: entryId,
     twinExpectation: "expected",
     leaf: null,
     awaitingAnchors: [],
     entry: {
-      uuid,
+      uuid: entryId,
       parentUuid,
       type: "assistant",
       message: { id: "msg_1", role: "assistant", content: [] },
@@ -76,14 +77,14 @@ test("the ring skips stream events and subagent traffic; assistant frames and en
     {
       kind: "sdkMessage",
       type: "assistant",
-      uuid,
-      session_id: "s",
+      uuid: entryId,
+      session_id: sessionIdN(1),
       apiMessageId: "msg_1",
     },
     {
       kind: "sessionEntry",
       type: "assistant",
-      uuid,
+      uuid: entryId,
       apiMessageId: "msg_1",
       parentUuid,
     },

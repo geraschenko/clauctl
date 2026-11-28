@@ -7,8 +7,8 @@
 // file records: shared. `expectsSdkTwin` must agree with both. LIVE: two
 // short haiku sessions plus one failing query, ~4 calls.
 
+import { newSessionId } from "../../src/core/ids.ts";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,7 +68,7 @@ test("resume turn closer: session-only; API-error synthetic: shared", async () =
   assertVersions();
   const configDir = makeConfigDir("synthetic-assistant");
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
-  const sessionId = randomUUID();
+  const sessionId = newSessionId();
   const options = {
     env: baseEnv(configDir),
     cwd,
@@ -81,31 +81,31 @@ test("resume turn closer: session-only; API-error synthetic: shared", async () =
     const first = openInput(
       userMessage("Count slowly from 1 to 200, one number per line."),
     );
-    const q1 = query({
+    const interruptedQuery = query({
       prompt: first.input,
       options: { ...options, sessionId, includePartialMessages: true },
     });
     // Interrupt once: a control request still pending when the CLI exits is
-    // rejected with the error described at the q3 loop below.
+    // rejected with the error described at the failedQuery loop below.
     let interrupted = false;
-    for await (const message of q1) {
+    for await (const message of interruptedQuery) {
       if (message.type === "stream_event" && !interrupted) {
         interrupted = true;
-        await q1.interrupt();
+        await interruptedQuery.interrupt();
         first.end();
       }
       if (message.type === "result") break;
     }
-    q1.close();
+    interruptedQuery.close();
 
     // Turn 2: resume and prompt. The CLI writes the closer with this prompt.
     const resumed: SDKMessage[] = [];
-    const q2 = query({
+    const resumedQuery = query({
       prompt: "Reply with exactly the word pong.",
       options: { ...options, resume: sessionId },
     });
-    for await (const message of q2) resumed.push(message);
-    q2.close();
+    for await (const message of resumedQuery) resumed.push(message);
+    resumedQuery.close();
 
     const entries = readSessionEntries(
       sessionFilePath(configDir, cwd, sessionId),
@@ -129,9 +129,9 @@ test("resume turn closer: session-only; API-error synthetic: shared", async () =
 
     // A query against a model that does not exist yields an API-error
     // synthetic on the stream, and the file records it under the same uuid.
-    const failedSessionId = randomUUID();
+    const failedSessionId = newSessionId();
     const failed: SDKMessage[] = [];
-    const q3 = query({
+    const failedQuery = query({
       prompt: "hi",
       options: {
         ...options,
@@ -143,14 +143,14 @@ test("resume turn closer: session-only; API-error synthetic: shared", async () =
     // query iterator throw `errorClass: "error_result"` after it has
     // delivered every message, so the messages are all in `failed`.
     try {
-      for await (const message of q3) failed.push(message);
+      for await (const message of failedQuery) failed.push(message);
     } catch (error) {
       assert.equal(
         (error as { errorClass?: string }).errorClass,
         "error_result",
       );
     }
-    q3.close();
+    failedQuery.close();
     const failedEntries = readSessionEntries(
       sessionFilePath(configDir, cwd, failedSessionId),
     );

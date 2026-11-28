@@ -1,3 +1,4 @@
+import { testEntryId } from "../core/id-fixtures.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CanonicalEntryFilter } from "../core/session/entry-stream.ts";
@@ -11,8 +12,8 @@ const OPTIONS: EntryFormatOptions = {
   width: 120,
 };
 
-const UUID = "7f3f2c9e-93d1-4b8a-b1a2-000000000001";
-/** What displayUuid renders for UUID. */
+const ENTRY_ID = testEntryId("7f3f2c9e-93d1-4b8a-b1a2-000000000001");
+/** What displayUuid renders for ENTRY_ID. */
 const UUID_DISPLAY = "7f3f2c9e";
 
 /** The entry's line, first in its stream, without the newline. */
@@ -33,7 +34,7 @@ function withSize(body: string, size: string, width = OPTIONS.width): string {
 test("uuid column shows the uuid, type is padded, summary and size follow", () => {
   assert.equal(
     line({
-      uuid: UUID,
+      uuid: ENTRY_ID,
       type: "user",
       message: { role: "user", content: "Fix the torn-tail bug" },
     }),
@@ -56,7 +57,7 @@ test("uuid-less entries blank-pad the uuid column; a 0 size shows no column", ()
 test("an assistant entry prints its first element's line", () => {
   assert.equal(
     line({
-      uuid: UUID,
+      uuid: ENTRY_ID,
       type: "assistant",
       message: {
         stop_reason: null,
@@ -76,7 +77,7 @@ test("an assistant entry prints its first element's line", () => {
 
 test("tool results name their tool once the stream carried the call", () => {
   const call = {
-    uuid: UUID,
+    uuid: ENTRY_ID,
     type: "assistant",
     message: {
       stop_reason: null,
@@ -86,7 +87,7 @@ test("tool results name their tool once the stream carried the call", () => {
     },
   } as SessionEntry;
   const resultEntry = {
-    uuid: UUID,
+    uuid: ENTRY_ID,
     type: "user",
     message: {
       role: "user",
@@ -104,11 +105,11 @@ test("tool results name their tool once the stream carried the call", () => {
 
 test("bookkeeping types get concise summaries", () => {
   assert.match(
-    line({ uuid: UUID, type: "system", subtype: "compact_boundary" }),
+    line({ uuid: ENTRY_ID, type: "system", subtype: "compact_boundary" }),
     / system {5}context compacted *$/u,
   );
   assert.match(
-    line({ uuid: UUID, type: "system", subtype: "local_command" }),
+    line({ uuid: ENTRY_ID, type: "system", subtype: "local_command" }),
     / system {5}system: local_command *$/u,
   );
   assert.match(
@@ -156,7 +157,7 @@ test("unknown types render as their type rather than disappearing", () => {
 test("summaries are one-lined and truncated to the width budget", () => {
   const rendered = line(
     {
-      uuid: UUID,
+      uuid: ENTRY_ID,
       type: "user",
       message: { role: "user", content: `multi\nline ${"x".repeat(200)}` },
     },
@@ -168,7 +169,7 @@ test("summaries are one-lined and truncated to the width budget", () => {
 
 test("the size column is aligned by code points", () => {
   const rendered = line({
-    uuid: UUID,
+    uuid: ENTRY_ID,
     type: "user",
     message: { role: "user", content: "😀 hi" },
   });
@@ -179,7 +180,7 @@ test("the size column is aligned by code points", () => {
 test("--timestamps prefixes the entry timestamp", () => {
   const rendered = line(
     {
-      uuid: UUID,
+      uuid: ENTRY_ID,
       type: "user",
       timestamp: "2026-07-29T00:00:00.000Z",
       message: { role: "user", content: "hi" },
@@ -193,7 +194,7 @@ test("--timestamps prefixes the entry timestamp", () => {
 });
 
 test("--full appends the raw entry JSON", () => {
-  const entry = { uuid: UUID, type: "mode", mode: "normal" };
+  const entry = { uuid: ENTRY_ID, type: "mode", mode: "normal" };
   assert.equal(
     line(entry, { full: true }),
     `${UUID_DISPLAY} mode       normal ${JSON.stringify(entry)}`,
@@ -220,9 +221,17 @@ async function formatEntriesInput(input: FormatInput): Promise<string> {
 test("get-entries document and raw JSONL of the same session format identically", async () => {
   // Duplicate-heavy: the re-persisted copy must never render.
   const entries = [
-    { uuid: UUID, type: "user", message: { role: "user", content: "hi" } },
+    {
+      uuid: ENTRY_ID,
+      type: "user",
+      message: { role: "user", content: "hi" },
+    },
     { type: "queue-operation", operation: "dequeue" },
-    { uuid: UUID, type: "user", message: { role: "user", content: "mutated" } },
+    {
+      uuid: ENTRY_ID,
+      type: "user",
+      message: { role: "user", content: "mutated" },
+    },
     {
       uuid: "7f3f2c9e-93d1-4b8a-b1a2-000000000002",
       type: "assistant",
@@ -236,7 +245,11 @@ test("get-entries document and raw JSONL of the same session format identically"
     },
   ];
   const jsonl = entries.map((entry) => `${JSON.stringify(entry)}\n`).join("");
-  const document = JSON.stringify({ entries, leaf: { uuid: UUID } }, null, 2);
+  const document = JSON.stringify(
+    { entries, leaf: { entryId: ENTRY_ID } },
+    null,
+    2,
+  );
   const feed = (text: string) =>
     decodeFormatInput(
       (async function* () {
@@ -252,14 +265,14 @@ test("get-entries document and raw JSONL of the same session format identically"
 
 test("a thought's seconds run from its parent entry's timestamp in the stream", () => {
   const parent = {
-    uuid: UUID,
+    uuid: ENTRY_ID,
     type: "user",
     timestamp: "2026-11-15T10:00:00.000Z",
     message: { role: "user", content: "Think" },
   } as SessionEntry;
   const thought = {
-    uuid: "7f3f2c9e-93d1-4b8a-b1a2-000000000002",
-    parentUuid: UUID,
+    uuid: testEntryId("7f3f2c9e-93d1-4b8a-b1a2-000000000002"),
+    parentUuid: ENTRY_ID,
     type: "assistant",
     timestamp: "2026-11-15T10:00:12.500Z",
     message: {

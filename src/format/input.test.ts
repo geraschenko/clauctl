@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { UsageError } from "../core/generated/util.ts";
+import { entryIdN, sessionIdN } from "../core/id-fixtures.ts";
 import {
   decodeFormatInput,
   parseSnapshotDocument,
@@ -13,8 +14,8 @@ const ENTRY_LINE = JSON.stringify({
 });
 const MESSAGE_LINE = JSON.stringify({
   type: "user",
-  uuid: "00000001-0000-4000-8000-000000000000",
-  session_id: "s1",
+  uuid: entryIdN(1),
+  session_id: sessionIdN(1),
   message: { role: "user", content: "hi" },
   parent_tool_use_id: null,
   parent_agent_id: null,
@@ -27,8 +28,8 @@ const TAIL_LINE = JSON.stringify({ event: { kind: "interruptSent" } });
 // Pretty-printed like real get-entries output, so the first line is just "{".
 const SNAPSHOT_DOCUMENT = JSON.stringify(
   {
-    entries: [{ uuid: "u1", type: "user" }],
-    leaf: { uuid: "u1" },
+    entries: [{ uuid: entryIdN(1), type: "user" }],
+    leaf: { entryId: entryIdN(1) },
   },
   null,
   2,
@@ -70,10 +71,10 @@ test("an entry carrying snake_case session_id is still a session entry", async (
   // and `session_id`; only parent_tool_use_id marks a canonical message.
   const line = JSON.stringify({
     type: "assistant",
-    uuid: "00000001-0000-4000-8000-000000000000",
+    uuid: entryIdN(1),
     parentUuid: null,
-    sessionId: "s1",
-    session_id: "s1",
+    sessionId: sessionIdN(1),
+    session_id: sessionIdN(1),
     message: { role: "assistant", content: [] },
   });
   const input = await decode(`${line}\n`);
@@ -129,7 +130,7 @@ test("the get-entries document classifies as entries", async () => {
     SNAPSHOT_DOCUMENT,
     `${SNAPSHOT_DOCUMENT}\n`,
     // Minified: parses as one JSONL record but is snapshot-shaped.
-    '{"entries":[{"uuid":"u1","type":"user"}],"leaf":null}\n',
+    `{"entries":[{"uuid":"${entryIdN(1)}","type":"user"}],"leaf":null}\n`,
   ]) {
     const input = await decode(text);
     assert.equal(input.kind, "entries");
@@ -227,7 +228,7 @@ test("classification and iteration pull chunks lazily", async () => {
 test("parseSessionSnapshot accepts a pretty-printed snapshot document", () => {
   const snapshot = parseSnapshotDocument(SNAPSHOT_DOCUMENT);
   assert.equal(snapshot.entries.length, 1);
-  assert.deepEqual(snapshot.leaf, { uuid: "u1" });
+  assert.deepEqual(snapshot.leaf, { entryId: entryIdN(1) });
   assert.equal(
     parseSnapshotDocument('{"entries": [], "leaf": null}').leaf,
     null,
@@ -242,7 +243,9 @@ test("parseSessionSnapshot validates the leaf and entry shapes", () => {
   );
   assert.throws(
     () =>
-      parseSnapshotDocument('{"entries": [], "leaf": {"viaBoundary": "b"}}'),
+      parseSnapshotDocument(
+        `{"entries": [], "leaf": {"viaBoundary": "${entryIdN(1)}"}}`,
+      ),
     UsageError,
   );
   assert.throws(
@@ -253,21 +256,21 @@ test("parseSessionSnapshot validates the leaf and entry shapes", () => {
 
 test("parseSessionSnapshot derives the leaf from raw session JSONL", () => {
   const user = JSON.stringify({
-    uuid: "00000001-0000-4000-8000-000000000000",
+    uuid: entryIdN(1),
     parentUuid: null,
     type: "user",
     message: { role: "user", content: "hi" },
   });
   const assistant = JSON.stringify({
-    uuid: "00000002-0000-4000-8000-000000000000",
-    parentUuid: "00000001-0000-4000-8000-000000000000",
+    uuid: entryIdN(2),
+    parentUuid: entryIdN(1),
     type: "assistant",
     message: { role: "assistant", content: [] },
   });
   const snapshot = parseSnapshotDocument(`${user}\n${assistant}\n`);
   assert.equal(snapshot.entries.length, 2);
   assert.deepEqual(snapshot.leaf, {
-    uuid: "00000002-0000-4000-8000-000000000000",
+    entryId: entryIdN(2),
   });
 });
 

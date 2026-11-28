@@ -5,7 +5,7 @@
  * entries in, `messages` array out, plus what each entry contributed.
  */
 
-import type { UUID } from "node:crypto";
+import type { EntryId } from "../ids.ts";
 import { isRecord } from "../generated/util.ts";
 import { syntheticAssistantKind } from "../session/entry-predicates.ts";
 import type { SessionEntry } from "../session/file.ts";
@@ -48,9 +48,9 @@ export type WireContribution =
 
 export interface ApiConversion {
   messages: ApiMessage[];
-  contributions: Map<UUID, WireContribution>;
+  contributions: Map<EntryId, WireContribution>;
   /** The entries behind each message, aligned with `messages`. */
-  entryUuidsByMessage: UUID[][];
+  entryIdsByMessage: EntryId[][];
 }
 
 /** The wrapper the CLI puts around attachment text in user messages
@@ -203,16 +203,16 @@ function mergeAttachmentTexts(
 
 interface PendingUser {
   blocks: ApiContentBlock[];
-  uuid: UUID | undefined;
+  entryId: EntryId | undefined;
 }
 
 /** The forward build: messages in wire order with the placement and merge
  *  rules that only need the entries seen so far. */
 class WireBuilder {
   readonly messages: ApiMessage[] = [];
-  readonly contributions = new Map<UUID, WireContribution>();
+  readonly contributions = new Map<EntryId, WireContribution>();
   /** The entries behind each message, for tail fix-up bookkeeping. */
-  readonly entryUuidsByMessage: UUID[][] = [];
+  readonly entryIdsByMessage: EntryId[][] = [];
   /** Prompts and local-command outputs since the latest anchor (assistant
    *  or tool-result user); the CLI moves attachments before them, so they
    *  reach the wire only at the next anchor or the end. */
@@ -224,7 +224,8 @@ class WireBuilder {
    *  "some tool_result" predicate next to `uuid:e.isMeta?n.uuid:e.uuid`).
    * */
   private assistantIndexByMessageId = new Map<unknown, number>();
-  private pendingSystemTexts: { text: string; uuid: UUID | undefined }[] = [];
+  private pendingSystemTexts: { text: string; entryId: EntryId | undefined }[] =
+    [];
   private readonly inputs: ApiConversionInputs;
 
   constructor(inputs: ApiConversionInputs) {
@@ -239,30 +240,33 @@ class WireBuilder {
   private push(
     role: ApiMessage["role"],
     content: ApiContentBlock[],
-    uuids: UUID[],
+    entryIds: EntryId[],
   ): void {
     this.messages.push({ role, content });
-    this.entryUuidsByMessage.push(uuids);
+    this.entryIdsByMessage.push(entryIds);
     if (role === "user" && !content.some(isToolResult)) {
       this.assistantIndexByMessageId.clear();
     }
   }
 
-  private mergeOrPushUser(blocks: ApiContentBlock[], uuid: UUID | undefined) {
+  private mergeOrPushUser(
+    blocks: ApiContentBlock[],
+    entryId: EntryId | undefined,
+  ) {
     const trailing = this.trailingUser();
     if (trailing === undefined) {
-      this.push("user", blocks, uuid === undefined ? [] : [uuid]);
+      this.push("user", blocks, entryId === undefined ? [] : [entryId]);
       return;
     }
     trailing.content = mergeUserContent(trailing.content, blocks);
-    if (uuid !== undefined) {
-      this.entryUuidsByMessage.at(-1)!.push(uuid);
+    if (entryId !== undefined) {
+      this.entryIdsByMessage.at(-1)!.push(entryId);
     }
   }
 
   private flushPendingUsers(): void {
     for (const pending of this.pendingUsers) {
-      this.mergeOrPushUser(pending.blocks, pending.uuid);
+      this.mergeOrPushUser(pending.blocks, pending.entryId);
     }
     this.pendingUsers = [];
   }
@@ -273,9 +277,17 @@ class WireBuilder {
     if (this.pendingSystemTexts.length > 0) {
       this.push(
         "system",
-        [textBlock(this.pendingSystemTexts.map((p) => p.text).join("\n\n"))],
-        this.pendingSystemTexts.flatMap((p) =>
-          p.uuid === undefined ? [] : [p.uuid],
+        [
+          textBlock(
+            this.pendingSystemTexts
+              .map((pendingSystemText) => pendingSystemText.text)
+              .join("\n\n"),
+          ),
+        ],
+        this.pendingSystemTexts.flatMap((pendingSystemText) =>
+          pendingSystemText.entryId === undefined
+            ? []
+            : [pendingSystemText.entryId],
         ),
       );
       this.pendingSystemTexts = [];
@@ -293,7 +305,7 @@ class WireBuilder {
       this.flushPendingUsers();
       this.mergeOrPushUser(blocks, entry.uuid);
     } else {
-      this.pendingUsers.push({ blocks, uuid: entry.uuid });
+      this.pendingUsers.push({ blocks, entryId: entry.uuid });
     }
   }
 
@@ -319,7 +331,7 @@ class WireBuilder {
     const regroupIndex = this.assistantIndexByMessageId.get(message.id);
     if (regroupIndex !== undefined) {
       this.messages[regroupIndex]!.content.push(...blocks);
-      this.entryUuidsByMessage[regroupIndex]!.push(
+      this.entryIdsByMessage[regroupIndex]!.push(
         ...(entry.uuid === undefined ? [] : [entry.uuid]),
       );
       return;
@@ -342,7 +354,10 @@ class WireBuilder {
       texts: [content],
       renderedBy: "snapshot",
     });
-    this.pendingUsers.push({ blocks: [textBlock(content)], uuid: entry.uuid });
+    this.pendingUsers.push({
+      blocks: [textBlock(content)],
+      entryId: entry.uuid,
+    });
   }
 
   pushAttachment(entry: SessionEntry): void {
@@ -398,7 +413,7 @@ class WireBuilder {
     if (steer) {
       this.pendingUsers.push({
         blocks: wireTexts.map(textBlock),
-        uuid: entry.uuid,
+        entryId: entry.uuid,
       });
       return;
     }
@@ -409,7 +424,7 @@ class WireBuilder {
       // 2.1.280 session (docs/specs/api-messages.md WORK LOG 2026-09-29).
       this.pendingSystemTexts.push({
         text: wireTexts.join("\n"),
-        uuid: entry.uuid,
+        entryId: entry.uuid,
       });
       return;
     }
@@ -428,7 +443,7 @@ class WireBuilder {
     }
     trailing.content = mergeAttachmentTexts(trailing.content, wireTexts);
     if (entry.uuid !== undefined) {
-      this.entryUuidsByMessage.at(-1)!.push(entry.uuid);
+      this.entryIdsByMessage.at(-1)!.push(entry.uuid);
     }
   }
 
@@ -467,8 +482,8 @@ const TAIL_REMINDER_TYPES: ReadonlySet<string> = new Set([
  *  trailing the last non-attachment entry (binary: the backwards walk
  *  over `clearAt==="next_user_message"` next to `batching_reminder_sent`;
  *  virtual entries are skipped, any other entry ends the walk). */
-function tailReminders(context: readonly SessionEntry[]): Map<UUID, string> {
-  const reminders = new Map<UUID, string>();
+function tailReminders(context: readonly SessionEntry[]): Map<EntryId, string> {
+  const reminders = new Map<EntryId, string>();
   const seenTypes = new Set<string>();
   for (let index = context.length - 1; index >= 0; index--) {
     const entry = context[index]!;
@@ -526,7 +541,7 @@ export function toApiMessages(
   return {
     ...fixUpTail(
       builder.messages,
-      builder.entryUuidsByMessage,
+      builder.entryIdsByMessage,
       builder.contributions,
       inputs.forceMidConversationSystem,
     ),
@@ -548,7 +563,9 @@ function withEmptyTextsRemoved(blocks: ApiContentBlock[]): ApiContentBlock[] {
       return [block];
     }
     const before = blocks[index - 1];
-    const after = blocks.slice(index + 1).find((b) => !isEmptyText(b));
+    const after = blocks
+      .slice(index + 1)
+      .find((laterBlock) => !isEmptyText(laterBlock));
     return before !== undefined &&
       after !== undefined &&
       isThinking(before) &&
@@ -561,7 +578,7 @@ function withEmptyTextsRemoved(blocks: ApiContentBlock[]): ApiContentBlock[] {
 /** A wire message with the entries behind it, through the tail fix-up. */
 interface AttributedMessage {
   message: ApiMessage;
-  uuids: UUID[];
+  entryIds: EntryId[];
 }
 
 /** The passes that need the whole list: thinking-only assistants dropped
@@ -576,13 +593,16 @@ interface AttributedMessage {
  *  fixture in tests/sdk/api-context.test.ts. */
 function fixUpTail(
   messages: ApiMessage[],
-  entryUuidsByMessage: UUID[][],
-  contributions: Map<UUID, WireContribution>,
+  entryIdsByMessage: EntryId[][],
+  contributions: Map<EntryId, WireContribution>,
   alwaysMergeUsers: boolean,
-): Pick<ApiConversion, "messages" | "entryUuidsByMessage"> {
-  const drop = (uuids: UUID[], reason: "thinking-only" | "empty-content") => {
-    for (const uuid of uuids) {
-      contributions.set(uuid, { kind: "none", reason });
+): Pick<ApiConversion, "messages" | "entryIdsByMessage"> {
+  const drop = (
+    entryIds: EntryId[],
+    reason: "thinking-only" | "empty-content",
+  ) => {
+    for (const entryId of entryIds) {
+      contributions.set(entryId, { kind: "none", reason });
     }
   };
   let dropped = false;
@@ -591,17 +611,17 @@ function fixUpTail(
       message.role === "assistant"
         ? withEmptyTextsRemoved(message.content)
         : message.content;
-    const uuids = entryUuidsByMessage[index]!;
+    const entryIds = entryIdsByMessage[index]!;
     if (
       message.role === "assistant" &&
       content.length > 0 &&
       content.every(isThinking)
     ) {
-      drop(uuids, "thinking-only");
+      drop(entryIds, "thinking-only");
       dropped = true;
       return [];
     }
-    return [{ message: { role: message.role, content }, uuids }];
+    return [{ message: { role: message.role, content }, entryIds }];
   });
   const kept: AttributedMessage[] = [];
   let lastAssistant: ApiMessage | undefined;
@@ -616,7 +636,7 @@ function fixUpTail(
         previous.message.content,
         attributed.message.content,
       );
-      previous.uuids.push(...attributed.uuids);
+      previous.entryIds.push(...attributed.entryIds);
       continue;
     }
     kept.push(attributed);
@@ -631,11 +651,11 @@ function fixUpTail(
   ) {
     lastAssistant.content.pop();
   }
-  const result: Pick<ApiConversion, "messages" | "entryUuidsByMessage"> = {
+  const result: Pick<ApiConversion, "messages" | "entryIdsByMessage"> = {
     messages: [],
-    entryUuidsByMessage: [],
+    entryIdsByMessage: [],
   };
-  for (const { message, uuids } of kept) {
+  for (const { message, entryIds } of kept) {
     const whitespaceOnly =
       message.role === "assistant" &&
       message.content.length > 0 &&
@@ -646,7 +666,7 @@ function fixUpTail(
           block.text.trim() === "",
       );
     if (whitespaceOnly) {
-      drop(uuids, "empty-content");
+      drop(entryIds, "empty-content");
       continue;
     }
     result.messages.push(
@@ -654,7 +674,7 @@ function fixUpTail(
         ? { role: message.role, content: [textBlock("(no content)")] }
         : message,
     );
-    result.entryUuidsByMessage.push(uuids);
+    result.entryIdsByMessage.push(entryIds);
   }
   return result;
 }

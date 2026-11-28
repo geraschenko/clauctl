@@ -229,7 +229,7 @@ export class FooterDataProvider {
   }
 
   private notifyBranchChange(): void {
-    for (const cb of this.branchChangeCallbacks) cb();
+    for (const callback of this.branchChangeCallbacks) callback();
   }
 
   private scheduleRefresh(): void {

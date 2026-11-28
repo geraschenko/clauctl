@@ -13,7 +13,10 @@ import {
   type AgentState,
   type ProtocolRequest,
   type ProtocolResponse,
+  type SessionEntry,
   type SubscribeAttachment,
+  type SubscribeResponse,
+  type SubscribeWithHistoryResponse,
 } from "../protocol/index.ts";
 
 /** A response paired with the subscription queue's pushed count at its
@@ -33,9 +36,14 @@ interface PendingRequest {
  *  event, plus the queue of (event, post-fold state) pairs. */
 export type AgentEventSubscription = StreamSubscription<AgentEvent, AgentState>;
 
+/** A subscription whose seed comes with the history entries it reflects. */
+export interface AgentEventSubscriptionWithHistory extends AgentEventSubscription {
+  readonly historyEntries: readonly SessionEntry[];
+}
+
 export class ProtocolClient {
   private readonly socket: Socket;
-  private readonly pending = new Map<string, PendingRequest>();
+  private readonly pendingRequests = new Map<string, PendingRequest>();
   private readonly closedPromise: Promise<void>;
   private requestCounter = 0;
   private closed = false;
@@ -45,6 +53,8 @@ export class ProtocolClient {
   // The client-owned fold: seeded from the subscribe response at dispatch,
   // advanced by nextAgentState per event line. undefined until subscribed.
   private foldedState: AgentState | undefined;
+  // The id of the request that opened the subscription: its response
+  // carries the fold's seed.
   private subscribeRequestId: string | undefined;
 
   private constructor(socket: Socket) {
@@ -53,10 +63,10 @@ export class ProtocolClient {
       socket.on("close", () => {
         this.closed = true;
         const error = new Error("agent socket closed");
-        for (const pending of this.pending.values()) {
-          pending.reject(error);
+        for (const pendingRequest of this.pendingRequests.values()) {
+          pendingRequest.reject(error);
         }
-        this.pending.clear();
+        this.pendingRequests.clear();
         // close, not cancel: the daemon is gone, but events already received
         // are still real and a consumer must see them.
         this.events?.close();
@@ -69,12 +79,12 @@ export class ProtocolClient {
    *  or a daemon speaking another protocol version. */
   static async connect(socketPath: string): Promise<ProtocolClient> {
     const socket = await new Promise<Socket>((resolve, reject) => {
-      const s = connect(socketPath);
-      s.once("connect", () => {
-        s.off("error", reject);
-        resolve(s);
+      const connectingSocket = connect(socketPath);
+      connectingSocket.once("connect", () => {
+        connectingSocket.off("error", reject);
+        resolve(connectingSocket);
       });
-      s.once("error", reject);
+      connectingSocket.once("error", reject);
     });
 
     const client = new ProtocolClient(socket);
@@ -144,15 +154,15 @@ export class ProtocolClient {
       }
       return;
     }
-    const pending =
-      record.id === undefined ? undefined : this.pending.get(record.id);
-    if (pending) {
-      this.pending.delete(record.id!);
+    const pendingRequest =
+      record.id === undefined ? undefined : this.pendingRequests.get(record.id);
+    if (pendingRequest) {
+      this.pendingRequests.delete(record.id!);
       const response = record as unknown as ProtocolResponse;
       if (record.id === this.subscribeRequestId && response.ok) {
-        this.foldedState = response.data as AgentState;
+        this.foldedState = (response.data as SubscribeResponse).seed;
       }
-      pending.resolve({
+      pendingRequest.resolve({
         response,
         eventsBefore: this.events?.pushedCount ?? 0,
       });
@@ -188,7 +198,7 @@ export class ProtocolClient {
     }
     const id = `clauctl-${++this.requestCounter}`;
     const response = new Promise<PositionedResponse>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      this.pendingRequests.set(id, { resolve, reject });
       this.socket.write(`${JSON.stringify({ ...request, id })}\n`);
     });
     return { id, response };
@@ -213,15 +223,45 @@ export class ProtocolClient {
   async subscribe(
     attachment?: SubscribeAttachment,
   ): Promise<AgentEventSubscription> {
+    const { subscribeResponse, events } = await this.openSubscription({
+      type: "subscribe",
+      ...(attachment !== undefined && { attachment }),
+    });
+    return { seed: subscribeResponse.seed, events };
+  }
+
+  /** Like `subscribe`, and also returns the tracked file's entries that
+   *  the seed's file session has observed (`subscribe-with-history`).
+   *  Single-use, and exclusive with `subscribe`. */
+  async subscribeWithHistory(
+    attachment?: SubscribeAttachment,
+  ): Promise<AgentEventSubscriptionWithHistory> {
+    const { subscribeResponse, events } = await this.openSubscription({
+      type: "subscribe-with-history",
+      ...(attachment !== undefined && { attachment }),
+    });
+    const { seed, historyEntries } =
+      subscribeResponse as SubscribeWithHistoryResponse;
+    return { seed, historyEntries, events };
+  }
+
+  /** Sends `request` and resolves with its response data and the queue of
+   *  the events that follow it. */
+  private async openSubscription(
+    request: Extract<
+      ProtocolRequest,
+      { type: "subscribe" | "subscribe-with-history" }
+    >,
+  ): Promise<{
+    subscribeResponse: SubscribeResponse;
+    events: AsyncQueue<StreamEvent<AgentEvent, AgentState>>;
+  }> {
     if (this.events !== undefined) {
       throw new Error("protocol client is already subscribed");
     }
     const events = new AsyncQueue<StreamEvent<AgentEvent, AgentState>>();
     this.events = events;
-    const { id, response } = this.sendRequest({
-      type: "subscribe",
-      ...(attachment !== undefined && { attachment }),
-    });
+    const { id, response } = this.sendRequest(request);
     this.subscribeRequestId = id;
     let result: ProtocolResponse;
     try {
@@ -234,9 +274,12 @@ export class ProtocolClient {
         : error;
     }
     if (!result.ok) {
-      throw new Error(`daemon rejected subscribe: ${result.error}`);
+      throw new Error(`daemon rejected ${request.type}: ${result.error}`);
     }
-    return { seed: result.data as AgentState, events };
+    return {
+      subscribeResponse: result.data as SubscribeResponse,
+      events,
+    };
   }
 
   /** Resolves when the daemon closes the socket. */
