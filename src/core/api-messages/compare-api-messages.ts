@@ -80,38 +80,6 @@ function textOf(block: ApiContentBlock | undefined): string | undefined {
     : undefined;
 }
 
-const TOOL_BLOCK_ID_FIELDS = {
-  tool_use: "id",
-  tool_result: "tool_use_id",
-} as const;
-
-/** `type:id` of each tool block, in content order. */
-function toolBlockKeys(content: ApiContentBlock[]): string[] {
-  return content.flatMap((block) =>
-    block.type === "tool_use" || block.type === "tool_result"
-      ? [`${block.type}:${String(block[TOOL_BLOCK_ID_FIELDS[block.type]])}`]
-      : [],
-  );
-}
-
-/** tool_use blocks sorted by id among the positions tool_use blocks
- *  occupy, tool_result blocks likewise; other blocks stay put. */
-function sortToolBlocks(content: ApiContentBlock[]): ApiContentBlock[] {
-  const sorted = [...content];
-  for (const [type, idField] of Object.entries(TOOL_BLOCK_ID_FIELDS)) {
-    const positions = sorted.flatMap((block, index) =>
-      block.type === type ? [index] : [],
-    );
-    const blocks = positions
-      .map((index) => sorted[index]!)
-      .sort((a, b) => String(a[idField]).localeCompare(String(b[idField])));
-    positions.forEach((index, rank) => {
-      sorted[index] = blocks[rank]!;
-    });
-  }
-  return sorted;
-}
-
 /** The non-empty texts the entries behind message `index` put on the
  *  wire through a `renderedBy` rendering, in entry order. */
 function contributionTexts(
@@ -379,38 +347,6 @@ export const TOLERANCES = {
         return true;
       });
       return { captured: kept, synthesized, tolerated };
-    },
-  },
-  "parallel-order": {
-    why: "contextAt orders the tool_use blocks of parallel calls (and their tool_result blocks) by uuid, the CLI by arrival; the file does not record arrival order.",
-    removeWhen: "never — the order is not recoverable from the file.",
-    normalize: (captured, synthesized) => {
-      const tolerated: JsonDifference[] = [];
-      const sortSide = (messages: ApiMessage[]) =>
-        messages.map((message) => ({
-          ...message,
-          content: sortToolBlocks(message.content),
-        }));
-      captured.forEach((message, index) => {
-        const other = synthesized[index];
-        if (other === undefined) {
-          return;
-        }
-        const capturedKeys = toolBlockKeys(message.content);
-        const synthesizedKeys = toolBlockKeys(other.content);
-        if (!sameJson(capturedKeys, synthesizedKeys)) {
-          tolerated.push({
-            path: `messages[${index}].content`,
-            captured: capturedKeys,
-            synthesized: synthesizedKeys,
-          });
-        }
-      });
-      return {
-        captured: sortSide(captured),
-        synthesized: sortSide(synthesized),
-        tolerated,
-      };
     },
   },
   "external-state-text": {

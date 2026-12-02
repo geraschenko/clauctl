@@ -111,17 +111,19 @@ get-context | clauctl format api-request` prints the same
    equality — after the tolerances of the `TOLERANCES` registry have
    rewritten both sides (each entry: `why`, `removeWhen`, `normalize`;
    the name is the key). A tolerance removes exactly the difference it
-   covers and nothing else, so tolerances compose (a permuted
-   `tool_use` next to an external-state text in one message) and every
-   remaining difference is failing. Entries: `parallel-order` (within
-   one message, `tool_use` blocks sorted by id on both sides, likewise
-   `tool_result` blocks; nothing else moves), `external-state-text` (the
+   covers and nothing else, so tolerances compose (an empty system
+   message before an external-state text) and every remaining difference
+   is failing. Entries: `external-state-text` (the
    span of a block holding a `renderedBy: "external-state"` contribution
    replaced by a placeholder on both sides) and `empty-system-message` (a
    captured `role: "system"` message with `content: []` dropped). The
    report lists every rewrite with its tolerance and path, so a
    maintainer sees what was excused. Negative unit tests: a dropped user
-   message, a reordered text block, an altered snapshot text, an extra
+   message, a reordered text block, permuted `tool_use` and `tool_result`
+   blocks (block order within a message is compared: the context tree and
+   the CLI both keep a parallel group in file order, and no fixture of
+   tests/sdk/api-context.test.ts differs in it, checked 2026-12-02 on CLI
+   2.1.332), an altered snapshot text, an extra
    non-empty `system` message, and a fallback text next to an altered
    sibling block are reported failing.
 4. Per-entry contributions: every uuid of the context maps to exactly one
@@ -366,9 +368,8 @@ export interface Tolerance {
 }
 /** The registry: the key is the tolerance's name in reports. */
 export const TOLERANCES = {
-  "parallel-order": { why: "…", removeWhen: "…", normalize: … },
+  "empty-system-message": { why: "…", removeWhen: "…", normalize: … },
   "external-state-text": { … },
-  "empty-system-message": { … },
 } as const satisfies Record<string, Tolerance>;
 export type ToleranceName = keyof typeof TOLERANCES;
 
@@ -404,9 +405,7 @@ export function compareApiMessages(
 ): ApiComparison;
 ```
 
-`why`/`removeWhen` per entry: parallel-order — `contextAt` orders
-parallel calls by uuid, the CLI by arrival; never removable.
-external-state-text — the type carries a snapshot but the CLI
+`why`/`removeWhen` per entry: external-state-text — the type carries a snapshot but the CLI
 re-renders it from request-time state (`deferred_tools_delta` from the
 current tool set); removable only if the CLI starts replaying the
 snapshot. empty-system-message — the CLI emits its deferred-tools
@@ -1005,3 +1004,14 @@ undefined`) and `assistantThinkingOnlyView` in `entryViewFor`;
 - **Tail fix-up is one rebuild pass plus the last-assistant strip**: the
   strip needs the whole list, and the whitespace-only/empty-assistant
   fillers must run after it, hence a second short pass over the kept list.
+- **The `parallel-order` tolerance is removed** (Anton, 2026-12-02). It
+  sorted `tool_use` and `tool_result` blocks by id on both sides, from
+  when `contextAt` ordered a parallel group by uuid. The context tree now
+  keeps file order, as the CLI's loader does (docs/specs/context-tree.md,
+  Edge cases, "Group order is file order, almost always"), and a live run
+  of tests/sdk/api-context.test.ts on CLI 2.1.332 excused nothing through
+  it in any of its 27 captures. A block-order difference is now a failing
+  difference. The one known shape where the loader leaves file order (a
+  refusal branch under a call, with the leaf on that branch) has no
+  fixture; a manual `scripts/capture-api-request.ts` run on such a
+  session would report it.

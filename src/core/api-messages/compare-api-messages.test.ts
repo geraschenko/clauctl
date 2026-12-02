@@ -148,7 +148,7 @@ test("a system text that is a prefix but not followed by the separator fails", (
   assert.equal(comparison.failing[0]!.path, "messages[2].content[0]");
 });
 
-test("parallel-order: tool_use and tool_result permutations are tolerated and reported; other blocks stay put", () => {
+test("permuted tool_use and tool_result blocks fail: block order within a message is compared", () => {
   const comparison = compareApiMessages(
     capture([
       user(text("a")),
@@ -161,15 +161,14 @@ test("parallel-order: tool_use and tool_result permutations are tolerated and re
       user(toolResult("a"), toolResult("b"), text("r")),
     ]),
   );
-  assert.deepEqual(comparison.failing, []);
+  assert.deepEqual(comparison.tolerated, []);
   assert.deepEqual(
-    comparison.tolerated.map((difference) => [
-      difference.tolerance,
-      difference.path,
-    ]),
+    comparison.failing.map((difference) => difference.path),
     [
-      ["parallel-order", "messages[1].content"],
-      ["parallel-order", "messages[2].content"],
+      "messages[1].content[1]",
+      "messages[1].content[2]",
+      "messages[2].content[0]",
+      "messages[2].content[1]",
     ],
   );
 });
@@ -377,15 +376,15 @@ test("system tail: an external-state text is a wildcard in the prefix match; the
   );
 });
 
-test("tolerances compose: a permuted tool_use next to an external-state text in one message", () => {
+test("tolerances compose: an empty system message before an external-state text", () => {
   const delta = "The following tools are available: x";
   const comparison = compareApiMessages(
     capture([
       user(text("a")),
-      assistant(toolUse("b"), toolUse("a")),
+      { role: "system", content: [] },
+      assistant(toolUse("a")),
       user(
         toolResult("a"),
-        toolResult("b"),
         text(
           "<system-reminder>\nThe following tools are available: y\n</system-reminder>",
         ),
@@ -394,10 +393,9 @@ test("tolerances compose: a permuted tool_use next to an external-state text in 
     conversion(
       [
         user(text("a")),
-        assistant(toolUse("a"), toolUse("b")),
+        assistant(toolUse("a")),
         user(
           toolResult("a"),
-          toolResult("b"),
           text(`<system-reminder>\n${delta}\n</system-reminder>`),
         ),
       ],
@@ -407,7 +405,7 @@ test("tolerances compose: a permuted tool_use next to an external-state text in 
   assert.deepEqual(comparison.failing, []);
   assert.deepEqual(
     comparison.tolerated.map((difference) => difference.tolerance),
-    ["parallel-order", "external-state-text"],
+    ["empty-system-message", "external-state-text"],
   );
 });
 
