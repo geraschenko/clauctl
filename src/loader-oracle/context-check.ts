@@ -15,12 +15,12 @@ import {
 import { buildTree } from "../core/tree/build-tree.ts";
 import { toContextTree } from "../core/tree/context-tree.ts";
 import { loadedContext } from "./loaded-context.ts";
+import { compactBoundaryOf } from "../core/tree/relink.ts";
 import {
-  compactBoundaryOf,
   isToolCallEntry,
   opensTurn,
-} from "../core/tree/loader.ts";
-import { ToolGroup } from "../core/tree/tool-group.ts";
+} from "../core/session/entry-predicates.ts";
+import { ToolGroupLinearizer } from "../core/tree/tool-group-linearizer.ts";
 import {
   formatTreeNodeRef,
   parseTreeNodeRef,
@@ -39,15 +39,18 @@ export function* settledPrefixLengths(
   entries: SessionEntry[],
 ): Generator<number> {
   const pendingAnchors = new Set<UUID>();
-  let group: ToolGroup | undefined;
+  let toolGroupLinearizer: ToolGroupLinearizer | undefined;
   for (const [index, entry] of entries.entries()) {
     if (hasUuid(entry)) {
       pendingAnchors.delete(entry.uuid);
       if (
-        group?.push(entry) === undefined &&
+        toolGroupLinearizer?.push(entry) === undefined &&
         (entry.type === "assistant" || opensTurn(entry))
       ) {
-        group = entry.type === "assistant" ? new ToolGroup(entry) : undefined;
+        toolGroupLinearizer =
+          entry.type === "assistant"
+            ? new ToolGroupLinearizer(entry)
+            : undefined;
       }
       if (entry.subtype === "compact_boundary") {
         // An anchor other than the boundary itself is the up_to summary,
@@ -62,7 +65,10 @@ export function* settledPrefixLengths(
         }
       }
     }
-    if (!(group?.awaitingResults() ?? false) && pendingAnchors.size === 0) {
+    if (
+      !(toolGroupLinearizer?.awaitingResults() ?? false) &&
+      pendingAnchors.size === 0
+    ) {
       yield index + 1;
     }
   }
@@ -84,7 +90,7 @@ function presentedOrder(
   byUuid: ReadonlyMap<UUID, SessionEntry>,
 ): string[] {
   const presented: string[] = [];
-  let group: ToolGroup | undefined;
+  let toolGroupLinearizer: ToolGroupLinearizer | undefined;
   let groupResults: string[] = [];
   const flushResults = (): void => {
     presented.push(...groupResults.sort());
@@ -95,12 +101,13 @@ function presentedOrder(
     if (!hasUuid(entry)) {
       throw new Error(`presentedOrder: ${id} names no uuid entry`);
     }
-    if (group?.push(entry) !== undefined) {
+    if (toolGroupLinearizer?.push(entry) !== undefined) {
       (entry.type === "assistant" ? presented : groupResults).push(id);
       continue;
     }
     flushResults();
-    group = entry.type === "assistant" ? new ToolGroup(entry) : undefined;
+    toolGroupLinearizer =
+      entry.type === "assistant" ? new ToolGroupLinearizer(entry) : undefined;
     presented.push(id);
   }
   flushResults();
@@ -155,16 +162,17 @@ function loadedLeafContext(
   byUuid: ReadonlyMap<UUID, SessionEntry>,
 ): TreeNodeRef[] {
   let keptLength = 0;
-  let group: ToolGroup | undefined;
+  let toolGroupLinearizer: ToolGroupLinearizer | undefined;
   let groupMadeCall = false;
   for (const [index, ref] of leafPath.entries()) {
     const entry = byUuid.get(ref.uuid)!;
     if (!hasUuid(entry)) {
       throw new Error(`loadedLeafContext: ${ref.uuid} names no uuid entry`);
     }
-    const inGroup = group?.push(entry) !== undefined;
+    const inGroup = toolGroupLinearizer?.push(entry) !== undefined;
     if (!inGroup) {
-      group = entry.type === "assistant" ? new ToolGroup(entry) : undefined;
+      toolGroupLinearizer =
+        entry.type === "assistant" ? new ToolGroupLinearizer(entry) : undefined;
       groupMadeCall = false;
     }
     groupMadeCall ||= isToolCallEntry(entry);

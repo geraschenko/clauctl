@@ -18,7 +18,7 @@ import type { DisplayTree } from "../../core/tree/display-tree.ts";
 import {
   compactBoundaryOf,
   type CompactBoundary,
-} from "../../core/tree/loader.ts";
+} from "../../core/tree/relink.ts";
 import type { SessionEntry } from "../../core/session/file.ts";
 import {
   formatTreeNodeRef,

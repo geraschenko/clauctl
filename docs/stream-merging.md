@@ -70,7 +70,7 @@ under `docs/derisk/stream-classification/` and `docs/derisk/uuid-stamping/`.
 relative order of shared uuids on both streams, and is where a new row
 goes when an anomaly report adds one.
 
-In code the table is two predicates in `src/core/agent-state/classification.ts`:
+In code the table is two predicates in `src/core/agent-state/stream-classification.ts`:
 `expectsSessionTwin(message)` and `expectsSdkTwin(entry)`, both
 three-valued (`expected` / `possible` / `none`). The `user`
 rule is the subtle one: a `user` entry is shared iff it has a

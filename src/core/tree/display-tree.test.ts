@@ -10,7 +10,7 @@ import { entriesByUuid, type SessionEntry } from "../session/file.ts";
 import { buildTree } from "./build-tree.ts";
 import { toContextTree } from "./context-tree.ts";
 import { toDisplayTree, type DisplayTree } from "./display-tree.ts";
-import type { OnInvalid } from "./loader.ts";
+import type { OnInvalid } from "./build-tree.ts";
 
 const uuid = (): UUID => randomUUID();
 

@@ -22,7 +22,7 @@ import {
 } from "../session/file.ts";
 import { SessionTreeBuilder } from "../tree/build-tree.ts";
 import { ContextTreeBuilder, type ContextTree } from "../tree/context-tree.ts";
-import type { OnInvalid } from "../tree/loader.ts";
+import type { OnInvalid } from "../tree/build-tree.ts";
 import { parseTreeNodeRef, type TreeNodeRef } from "../tree/nodes.ts";
 
 /** Unstamped: the hub assigns the events' own uuids at emit. */

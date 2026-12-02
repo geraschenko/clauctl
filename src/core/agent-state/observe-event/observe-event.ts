@@ -6,7 +6,11 @@ import {
   type AgentState,
   type TrackerAnomaly,
 } from "../../protocol/index.ts";
-import { eventClass, eventStream, twinOnOther } from "../classification.ts";
+import {
+  eventClass,
+  eventStream,
+  twinOnOther,
+} from "../stream-classification.ts";
 import { withSession } from "../with-session.ts";
 import { withAnomalies } from "../tracker-anomaly.ts";
 import { observeOn } from "./observe-on.ts";

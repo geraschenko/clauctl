@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { randomUUID, type UUID } from "node:crypto";
 import { test } from "node:test";
 import type { SessionEntry } from "../core/session/file.ts";
-import type { OnInvalid } from "../core/tree/loader.ts";
+import type { OnInvalid } from "../core/tree/build-tree.ts";
 import { loadedContext } from "./loaded-context.ts";
 import {
   assistantEntry,

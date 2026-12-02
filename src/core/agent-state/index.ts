@@ -12,7 +12,7 @@ export {
   expectsSdkTwin,
   expectsSessionTwin,
   isSubagentTraffic,
-} from "./classification.ts";
+} from "./stream-classification.ts";
 export { observedSessions } from "./observe-event/index.ts";
 export {
   allPendingAsks,

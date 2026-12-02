@@ -1,7 +1,7 @@
 import type { UUID } from "node:crypto";
 import type { SDKTaskUpdatedMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentEvent, AgentState, TaskState } from "../protocol/index.ts";
-import { isSubagentTraffic } from "./classification.ts";
+import { isSubagentTraffic } from "./stream-classification.ts";
 import { excludeResetPrompt } from "./observe-event/index.ts";
 import { withObservedPermissionMode } from "./observed-permission-mode.ts";
 import { withModelAndUsage } from "./query-message.ts";

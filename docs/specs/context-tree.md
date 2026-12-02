@@ -208,13 +208,13 @@ export class ContextTree {
   contextAt(ref: TreeNodeRef): TreeNodeRef[];
 }
 
-/** tool-group.ts — a parallel tool group as the rolling builders see it:
+/** tool-group-linearizer.ts — a parallel tool group as the rolling builders see it:
  *  the assistant entries sharing one API message id and the results
  *  answering their tool calls, in file order, each row the context parent
  *  of the next. Holds both loader judgements about groups: membership
  *  (expandParallelToolGroups) and dead calls (sanitizeForResume, by tool
  *  call id). */
-export class ToolGroup {
+export class ToolGroupLinearizer {
   /** Starts the group at its first row, an assistant entry. */
   constructor(entry: UuidEntry);
   /** Appends `entry` when it is the group's next row — a same-id
@@ -238,7 +238,7 @@ export function hasUuid(entry: SessionEntry): entry is UuidEntry;
  *  came from buildTree and byUuid from entriesByUuid over the same entries;
  *  throws when they disagree or a parent follows its child. One tool group
  *  is active at a time: it starts at an assistant row, continues through
- *  same-id assistants and answering results (`ToolGroup.push`), and ends at
+ *  same-id assistants and answering results (`ToolGroupLinearizer.push`), and ends at
  *  any other row, when its `excluded` contributions settle (calls without
  *  a result, thinking-only members without a surviving sibling). Revised
  *  in the 48536d3 and c767566 review rounds — see WORK LOG. */
@@ -277,7 +277,7 @@ export function matchPreservedList(
 ): PreservedListMatch | undefined;
 ```
 
-### `src/core/tree/loader.ts`
+### `src/core/tree/relink.ts`
 
 - Unchanged. The loader keeps reading the from-shape
   (`anchorUuid` = boundary uuid with a summary present) — the CLI wrote it
@@ -487,7 +487,7 @@ rewind-and-append.
   rows to a dead end; otherwise the whole chain, its first row included,
   stays off the context. The tree takes each tail row in as it arrives:
   deciding membership the loader's way needs the chain's future, which a
-  single-pass ToolGroup does not have. The shapes, against a scan of 397
+  single-pass ToolGroupLinearizer does not have. The shapes, against a scan of 397
   native files (54,056 groups with a tool call):
   - A chain reaching a non-tail row after the group's last row (the
     conversation continuing from a tail row): the non-tail row ends the
@@ -513,7 +513,7 @@ rewind-and-append.
   written before the call's result. The CLI drops the pair (a tail chain
   reaching a non-tail entry, the mid-group case of the previous item) and
   sends the call with its late result; an agent rewound past the refusal
-  on ba00041e saw neither row. ToolGroup linearizes the pair into the
+  on ba00041e saw neither row. ToolGroupLinearizer linearizes the pair into the
   group (the rule is specific to that subtype and to an assistant
   directly under such a row; a prompt under the API error still ends the
   group), and ContextTreeBuilder marks both `excluded` as they arrive.

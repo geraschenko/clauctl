@@ -1,48 +1,52 @@
 /**
- * A faithful reproduction of the CLI's session loader: what the next
+ * A faithful reproduction of the claude CLI's session loader: what the next
  * appended message sees after a resume. It is the oracle that verifies the
  * context tree (context-check.ts, scripts/check-context-at.ts) and is
  * never used for product decisions. It mirrors the binary, whole-file maps
- * and all, rather than being designed for incremental use. Stages: 1
- * boundary relink + cut, 2 root-to-leaf walk, 3 parallel-tool-group
- * expansion, 4 resume sanitization. Stage 5, wire normalization, happens
- * per request inside the CLI and is out of scope. Ported from the
- * decompiled 2.1.258 binary and re-read against 2.1.332
- * (docs/derisk/compact-boundary-injection/FINDINGS.md, "The load
- * pipeline"): stages 1–2 unchanged except a segment-walk fallback for
- * boundaries without preservedMessages and the flag-gated rewind
- * checkpoints, neither modeled (no writer this module meets produces
- * them); stage 3 ported from 2.1.280 (file-index splice and recovered
- * tails; README-20260922.md); stage 4's heal scope read from the 2.1.332
- * binary (p20-kill0, p20-kill1, p20-kill1-later,
- * p20-kill1-trailing-system). Wire behavior is
- * pinned by the probe suite (run-suite.mjs + check-reports.mjs) and
- * tests/sdk/api-context.test.ts. "The load pipeline" section of
- * docs/derisk/compact-boundary-injection/FINDINGS.md specifies the stages;
- * probe ids in comments (e.g. P10, p14) cite the same file. The stage-1
- * relink rules live in core/tree/loader.ts, shared with the tree builders.
+ * and all, rather than being designed for incremental use.
+ *
+ * Stages: 1 boundary relink + cut (the relink rules live in
+ * core/tree/relink.ts, shared with the tree builders), 2 root-to-leaf
+ * walk, 3 parallel-tool-group expansion, 4 resume sanitization. Stage 5,
+ * wire normalization, happens per request inside the CLI and is out of
+ * scope. "The load pipeline" in
+ * docs/derisk/compact-boundary-injection/FINDINGS.md specifies the stages
+ * as read from the CLI 2.1.332 binary, which this file matches; probe ids
+ * in comments (e.g. P10, p14, p20-kill1) cite the same file.
+ *
+ * Not modeled, since no writer this module meets produces them: the
+ * segment-walk fallback for boundaries without preservedMessages, and the
+ * flag-gated rewind checkpoints.
+ *
+ * The wire behavior is pinned by the probe suite
+ * (tests/sdk/compact-boundary-suite.test.ts) and
+ * tests/sdk/api-context.test.ts.
  */
 
 import type { UUID } from "node:crypto";
 import type { SessionEntry } from "../core/session/file.ts";
 import {
   apiMessageIdOf,
-  appendToGroup,
-  compactBoundaryOf,
   contentBlocks,
-  effectiveParent,
-  invalidRelinkReason,
   isTailEntry,
   isThinkingOnlyEntry,
   isToolCallEntry,
   isToolResultEntry,
   opensTurn,
-  parentOfPreserved,
   toolCallIdsOf,
-  toolGroupMaps,
   toolResultIdsOf,
-  type OnInvalid,
-} from "../core/tree/loader.ts";
+} from "../core/session/entry-predicates.ts";
+import {
+  appendToIndex,
+  apiMessageIndex,
+} from "../core/tree/api-message-index.ts";
+import {
+  compactBoundaryOf,
+  effectiveParent,
+  invalidRelinkReason,
+  parentOfPreserved,
+} from "../core/tree/relink.ts";
+import { type OnInvalid } from "../core/tree/build-tree.ts";
 import type { TreeNodeRef } from "../core/tree/nodes.ts";
 
 /** A row that extends a group's on-chain span past its last on-chain
@@ -114,7 +118,7 @@ function expandParallelToolGroups(
   byUuid: Map<UUID, SessionEntry>,
   refOf: (uuid: UUID) => TreeNodeRef,
 ): TreeNodeRef[] {
-  const { assistantsByMessageId, resultsByCallUuid } = toolGroupMaps([
+  const { entriesByApiMessageId, resultsByCallUuid } = apiMessageIndex([
     ...byUuid.values(),
   ]);
   const fileIndexOf = new Map<UUID, number>();
@@ -122,7 +126,7 @@ function expandParallelToolGroups(
   for (const [entryUuid, entry] of byUuid) {
     fileIndexOf.set(entryUuid, fileIndexOf.size);
     if (entry.parentUuid != null) {
-      appendToGroup(childrenOf, entry.parentUuid, entryUuid);
+      appendToIndex(childrenOf, entry.parentUuid, entryUuid);
     }
   }
   const byFileIndex = (a: UUID, b: UUID): number =>
@@ -140,7 +144,7 @@ function expandParallelToolGroups(
       continue;
     }
     seenGroups.add(apiMessageId);
-    const members = assistantsByMessageId.get(apiMessageId) ?? [ref.uuid];
+    const members = entriesByApiMessageId.get(apiMessageId) ?? [ref.uuid];
     const groupRows = [
       ...members,
       ...members.flatMap((member) => resultsByCallUuid.get(member) ?? []),
@@ -279,7 +283,7 @@ function sanitizeForResume(
       continue;
     }
     if (entry?.type === "assistant") {
-      appendToGroup(groupMembers, groupOf(entry, ref.uuid), ref.uuid);
+      appendToIndex(groupMembers, groupOf(entry, ref.uuid), ref.uuid);
     }
     afterCallDrop.push(ref);
   }
@@ -442,12 +446,14 @@ export function loadedContext(
     walked.add(current.uuid);
     const entry = byUuid.get(current.uuid);
     if (entry === undefined || deleted(current.uuid)) {
-      // Known divergence from the 2.1.258 binary (corrupted files only):
+      // Known divergence from the 2.1.332 binary (corrupted files only):
       // its resume chain builder repairs a parent pointer that names no
-      // file entry by splicing to the nearest earlier entry within 5s with
-      // matching isSidechain (telemetry tengu_chain_timestamp_fallback).
-      // We end the walk instead. No known producer writes dangling
-      // parents, so this only differs on corrupt or hand-edited files.
+      // file entry, or one the walk already visited, by splicing to the
+      // nearest earlier unvisited entry within 5s with matching
+      // isSidechain (telemetry tengu_chain_timestamp_fallback). We end the
+      // walk instead, here and at the revisit check above. No known
+      // producer writes dangling or cyclic parents, so this only differs
+      // on corrupt or hand-edited files.
       break;
     }
     if (

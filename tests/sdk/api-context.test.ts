@@ -587,8 +587,8 @@ test("tool call: the tool_use block goes out as persisted, caller annotation inc
 // README-20260922.md "Stage 3". The CLI recovers a group's off-path results
 // and the tail chains (attachments, non-boundary system entries, meta users)
 // hanging off its rows, and drops a tail chain that forks or reaches a
-// non-tail entry. Each test pins one assumption of ToolGroup
-// (src/core/tree/tool-group.ts) and of the loader oracle
+// non-tail entry. Each test pins one assumption of ToolGroupLinearizer
+// (src/core/tree/tool-group-linearizer.ts) and of the loader oracle
 // (src/loader-oracle/loaded-context.ts).
 
 const PARALLEL_ID = "msg_fixture_parallel";
@@ -840,7 +840,7 @@ test("compaction: a preserved tail row after the leaf goes out after its result"
 });
 
 // README-20260922.md "Stage 4": the CLI heals the unresolved calls of the
-// file's trailing turn. ToolGroup.excludedAtEnd keeps them when the group's
+// file's trailing turn. ToolGroupLinearizer.excludedAtEnd keeps them when the group's
 // last row is a result; a tail row after it leaves that unchanged.
 test("heal: a file ending at a tail row after a half-answered group keeps the unanswered call, healed", async () => {
   const marker = nonce("trailing-tail");

@@ -24,13 +24,15 @@ import {
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { expectsSdkTwin } from "../../src/core/agent-state/index.ts";
-import { interruptMarkerText } from "../../src/core/session/entry-predicates.ts";
+import {
+  interruptMarkerText,
+  isToolResultEntry,
+} from "../../src/core/session/entry-predicates.ts";
 import {
   readSessionEntries,
   type SessionEntry,
   sessionFilePath,
 } from "../../src/core/session/file.ts";
-import { isToolResultEntry } from "../../src/core/tree/loader.ts";
 import {
   CANCEL_DENY,
   PLAIN_DENY_MESSAGE,

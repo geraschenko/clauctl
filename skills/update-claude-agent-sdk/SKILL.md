@@ -288,14 +288,15 @@ range.
      fails, the SDK forces a mode again and the daemon must pass one.
    - `tests/sdk/compact-boundary-suite.test.ts`: the loader regression
      suite (`docs/derisk/compact-boundary-injection/run-suite.mjs`), because
-     the session-loading model behind `src/core/tree/loader.ts` and
-     `src/core/daemon/set-context.ts` is empirical and pinned to the bundled
+     the session-loading model behind `src/core/tree/` (`relink.ts`,
+     `tool-group-linearizer.ts`), `src/loader-oracle/` and
+     `src/core/protocol-server/set-context.ts` is empirical and pinned to the bundled
      binary (`docs/derisk/compact-boundary-injection/FINDINGS.md`). About 75
      haiku calls plus a few sonnet calls (roughly $1, 3–20 minutes); it
      rewrites the checked-in `captures/`. `check-reports.mjs` pins only the
      current version, like `tests/sdk/` (step 5): a failure is a loader-model
      finding. Characterize the new behavior and triage it against FINDINGS
-     before changing loader.ts; then re-pin the assertion to the new
+     before changing that code; then re-pin the assertion to the new
      behavior, with no version branches, and record the old behavior in
      FINDINGS "Version drift" (the probes' history lives there, the spec's
      Runtime drift links to it). Never loosen an assertion to make a bump

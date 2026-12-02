@@ -16,7 +16,7 @@ import {
   type TreeNodeRef,
   type TreeNodeStr,
 } from "./nodes.ts";
-import { compactBoundaryOf, invalidRelinkReason } from "./loader.ts";
+import { compactBoundaryOf, invalidRelinkReason } from "./relink.ts";
 import {
   matchPreservedList,
   type ContextTree,

@@ -9,7 +9,7 @@ import {
   type AgentState,
   type SessionState,
 } from "../protocol/index.ts";
-import { isSubagentTraffic } from "./classification.ts";
+import { isSubagentTraffic } from "./stream-classification.ts";
 import { withSession } from "./with-session.ts";
 import { toNonNullableUsage } from "../to-non-nullable-usage.ts";
 

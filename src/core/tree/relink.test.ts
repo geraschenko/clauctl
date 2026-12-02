@@ -17,7 +17,7 @@ import {
   effectiveParent,
   invalidRelinkReason,
   parentOfPreserved,
-} from "./loader.ts";
+} from "./relink.ts";
 
 const uuid = (): UUID => randomUUID();
 

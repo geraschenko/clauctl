@@ -26,7 +26,7 @@ import {
   type SessionEntry,
   sessionFilePath,
 } from "../../src/core/session/file.ts";
-import { isToolResultEntry } from "../../src/core/tree/loader.ts";
+import { isToolResultEntry } from "../../src/core/session/entry-predicates.ts";
 import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
 import { inputChannel } from "./stamped-input.ts";
 

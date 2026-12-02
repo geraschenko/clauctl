@@ -10,7 +10,7 @@ import {
   type AgentEvent,
   eventUuid,
 } from "../protocol/index.ts";
-import { eventStream, expectsSdkTwin } from "./classification.ts";
+import { eventStream, expectsSdkTwin } from "./stream-classification.ts";
 import { initialAgentState, nextAgentState } from "./next-agent-state.ts";
 import { observedSessions } from "./observe-event/index.ts";
 import {

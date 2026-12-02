@@ -28,7 +28,7 @@ import {
 } from "../core/agent-state/index.ts";
 import type { SessionEntry } from "../core/session/file.ts";
 import { pending } from "../core/stream-merge.ts";
-import type { OnInvalid } from "../core/tree/loader.ts";
+import type { OnInvalid } from "../core/tree/build-tree.ts";
 import { SessionModel } from "./session-model.ts";
 
 /** A step resolved `uuid` on `sessionId`, reported in resolution order

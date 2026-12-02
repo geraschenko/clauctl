@@ -13,7 +13,7 @@ import { awaitFileExists } from "line-follower";
 import { SessionLogFollower } from "../session/entry-stream.ts";
 import { malformedLineMessage } from "../session/file.ts";
 import { pending } from "../stream-merge.ts";
-import type { OnInvalid } from "../tree/loader.ts";
+import type { OnInvalid } from "../tree/build-tree.ts";
 import type { EventHub } from "./event-hub.ts";
 import type { RwGate } from "./rw-gate.ts";
 import { SessionTracker } from "./session-tracker.ts";

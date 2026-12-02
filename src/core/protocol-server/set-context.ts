@@ -14,14 +14,14 @@
 import { randomUUID, type UUID } from "node:crypto";
 import type { NonNullableUsage } from "@anthropic-ai/claude-agent-sdk";
 import { isQuiescent, lastUsage } from "../agent-state/index.ts";
+import { invalidRelinkReason } from "../tree/relink.ts";
 import {
-  invalidRelinkReason,
   isThinkingOnlyEntry,
   isToolCallEntry,
   isToolResultEntry,
   toolCallIdsOf,
-  toolGroupMaps,
-} from "../tree/loader.ts";
+} from "../session/entry-predicates.ts";
+import { apiMessageIndex } from "../tree/api-message-index.ts";
 import { matchPreservedList } from "../tree/context-tree.ts";
 import type {
   SetContextRequest,
@@ -86,7 +86,7 @@ export function normalizePreservedUuids(
     return { ok: false, reason: `${relinkReason}${rationale}` };
   }
 
-  const { assistantsByMessageId, resultsByCallUuid } = toolGroupMaps([
+  const { entriesByApiMessageId, resultsByCallUuid } = apiMessageIndex([
     ...byUuid.values(),
   ]);
   const requestedSet = new Set(requested);
@@ -163,7 +163,7 @@ export function normalizePreservedUuids(
   // Thinking-only API-message groups after completion: the loader drops such
   // turns whole (p19; see file comment), so their presented context would
   // silently diverge from the preserved list.
-  for (const [apiMessageId, members] of assistantsByMessageId) {
+  for (const [apiMessageId, members] of entriesByApiMessageId) {
     const included = members.filter((member) => placed.has(member));
     if (
       included.length > 0 &&

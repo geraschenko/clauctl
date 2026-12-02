@@ -17,9 +17,9 @@ import {
   isToolCallEntry,
   toolCallIdsOf,
   toolResultIdsOf,
-} from "./loader.ts";
+} from "../session/entry-predicates.ts";
 
-export class ToolGroup {
+export class ToolGroupLinearizer {
   private readonly apiMessageId: string | undefined;
   private lastRow: UUID;
   private readonly rows = new Set<UUID>();

@@ -1,7 +1,7 @@
 /**
  * The full occurrence tree over raw jsonl entries: what `format tree
  * --full-tree` shows, and the superset every navigation target lives in (see
- * docs/specs/session-tree.md). All relink rules live in loader.ts.
+ * docs/specs/session-tree.md). All relink rules live in relink.ts.
  */
 
 import type { UUID } from "node:crypto";
@@ -17,8 +17,12 @@ import {
   invalidRelinkReason,
   parentOfPreserved,
   type CompactBoundary,
-  type OnInvalid,
-} from "./loader.ts";
+} from "./relink.ts";
+
+/** Sink for corrupt-session-file diagnostics (an invalid relink, a
+ *  parentUuid cycle). Required so ignoring them is a visible choice at the
+ *  call site — pass `() => {}` to declare it. */
+export type OnInvalid = (message: string) => void;
 
 /** The full tree as its dependents (context and display builders) read
  *  it: the live relation, the same nodes as an indexable sequence for a

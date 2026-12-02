@@ -22,8 +22,8 @@ import {
   type TreeNodeRef,
   type TreeNodeStr,
 } from "./nodes.ts";
-import { isToolResultEntry, opensTurn } from "./loader.ts";
-import { ToolGroup } from "./tool-group.ts";
+import { isToolResultEntry, opensTurn } from "../session/entry-predicates.ts";
+import { ToolGroupLinearizer } from "./tool-group-linearizer.ts";
 
 export class ContextTree {
   /** Full-tree (materialization) order minus boundary rows; every parent
@@ -122,7 +122,7 @@ export class ContextTreeBuilder {
    *  check needs once the caller has dropped the entry itself. */
   private readonly boundaryUuids = new Set<UUID>();
   private leaf: TreeNodeRef | null = null;
-  private group: ToolGroup | undefined;
+  private toolGroupLinearizer: ToolGroupLinearizer | undefined;
   /** Index into fullTree.nodes of the next node to place. */
   private cursor = 0;
   private finished = false;
@@ -196,10 +196,10 @@ export class ContextTreeBuilder {
   }
 
   private endGroup(healed: boolean): void {
-    for (const uuid of this.group?.excludedAtEnd(healed) ?? []) {
+    for (const uuid of this.toolGroupLinearizer?.excludedAtEnd(healed) ?? []) {
       this.excluded.add(uuid);
     }
-    this.group = undefined;
+    this.toolGroupLinearizer = undefined;
   }
 
   /** The entry is read at its raw placement only — every judgement a
@@ -229,7 +229,7 @@ export class ContextTreeBuilder {
       if (entry.subtype === "compact_boundary") {
         this.boundaryUuids.add(ref.uuid);
       }
-      const groupRow = this.group?.push(entry);
+      const groupRow = this.toolGroupLinearizer?.push(entry);
       if (groupRow !== undefined) {
         parent = groupRow.predecessor;
         if (groupRow.displayOnly) {
@@ -239,8 +239,10 @@ export class ContextTreeBuilder {
         // A later response or turn makes the group's unanswered calls
         // dead; until one arrives, the group is the healable last response.
         this.endGroup(false);
-        this.group =
-          entry.type === "assistant" ? new ToolGroup(entry) : undefined;
+        this.toolGroupLinearizer =
+          entry.type === "assistant"
+            ? new ToolGroupLinearizer(entry)
+            : undefined;
       }
       // A result whose call entry is not in the tree (none in the file, or
       // not before the result) can never be preserved.

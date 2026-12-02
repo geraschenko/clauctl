@@ -22,7 +22,7 @@ import {
   DisplayTreeBuilder,
   type DisplayTree,
 } from "../core/tree/display-tree.ts";
-import type { OnInvalid } from "../core/tree/loader.ts";
+import type { OnInvalid } from "../core/tree/build-tree.ts";
 import { pathToLeaf, type TreeNodeRef } from "../core/tree/nodes.ts";
 import {
   type ToolCall,

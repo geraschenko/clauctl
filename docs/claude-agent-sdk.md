@@ -104,8 +104,8 @@ Three quirks matter:
   clauctl resolves a duplicated uuid in two deliberately different ways: for
   canonical display and streaming, the **first** occurrence supplies both
   position and content, so each entry is emitted exactly once; for
-  reconstructing what claude will actually load, the loader model
-  ([`src/core/tree/loader.ts`](../src/core/tree/loader.ts)) is
+  reconstructing what claude will actually load, the loader oracle
+  ([`src/loader-oracle/loaded-context.ts`](../src/loader-oracle/loaded-context.ts)) is
   **last**-wins, mirroring claude's own uuid-keyed loading. Pinned by
   experiment only.
 - **Compact boundaries.** Compaction writes a `compact_boundary` entry that

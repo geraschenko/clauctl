@@ -1,3 +1,11 @@
+/**
+ * Classifies each event for the merge of the query and session streams:
+ * which stream it is a node of (`eventStream`), whether the other stream
+ * carries its twin (the classification table of docs/stream-merging.md:
+ * `expectsSessionTwin`, `expectsSdkTwin`, `twinOnOther`), and its label
+ * in anomaly details (`classOf`, `eventClass`).
+ */
+
 import type { UUID } from "node:crypto";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type {
@@ -8,7 +16,7 @@ import type {
   TwinExpectation,
 } from "../protocol/index.ts";
 import { queuedCommandSourceUuid, type SessionEntry } from "../session/file.ts";
-import { isToolResultEntry } from "../tree/loader.ts";
+import { isToolResultEntry } from "../session/entry-predicates.ts";
 
 /** `type/subtype` of a query message or log entry, for anomaly details
  *  and event annotations. */

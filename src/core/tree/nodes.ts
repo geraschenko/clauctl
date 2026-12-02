@@ -1,6 +1,6 @@
 /**
  * The tree vocabulary and pure tree operations: ref/node types shared by
- * the loader model (loader.ts), tree construction (build-tree.ts), and
+ * the relink rules (relink.ts), tree construction (build-tree.ts), and
  * every consumer of get-entries output. Construction stays in
  * build-tree.ts — it needs the relink machinery; the bare parent-relation
  * primitives live in parent-map.ts.

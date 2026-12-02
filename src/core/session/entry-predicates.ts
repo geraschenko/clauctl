@@ -2,8 +2,13 @@
  * Predicates over session entries that the entry rows, `format` and the
  * TUI share: what a human typed (`userTextKind`, `isPromptEntry`),
  * what an entry's message contains (`hasText`, `toolResultOnly`), the
- * CLI's interrupt marker (`interruptMarkerText`) and whether a turn ended
- * abnormally (`abnormalStopReason`).
+ * CLI's interrupt marker (`interruptMarkerText`), whether a turn ended
+ * abnormally (`abnormalStopReason`), and an entry's part in a tool
+ * exchange as the CLI loader judges it (`isToolCallEntry` through
+ * `isThinkingOnlyEntry`). For those, "stage N" is a stage of the loader's
+ * pipeline and probe ids (e.g. p19) name its experiments; both are
+ * specified in docs/derisk/compact-boundary-injection/FINDINGS.md, "The
+ * load pipeline".
  */
 
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -159,5 +164,111 @@ function preOriginHumanPrompt(stored: StoredUserMessage): boolean {
     stored.isMeta !== true &&
     text !== "" &&
     !PRE_ORIGIN_NON_HUMAN_PREFIXES.some((prefix) => text.startsWith(prefix))
+  );
+}
+
+/** Content blocks of an entry's API message ([] for non-array content). */
+interface ContentBlock {
+  type?: string;
+  /** tool_use block id. */
+  id?: string;
+  /** tool_result block back-reference to its tool_use block id. */
+  tool_use_id?: string;
+}
+export function contentBlocks(entry: SessionEntry): ContentBlock[] {
+  const content = (entry.message as { content?: unknown } | undefined)?.content;
+  return Array.isArray(content) ? (content as ContentBlock[]) : [];
+}
+
+export function apiMessageIdOf(entry: SessionEntry): string | undefined {
+  return (entry.message as { id?: string } | undefined)?.id;
+}
+
+/** The entry carries a tool_use block — the entry-level "tool call" whose
+ *  pairing with its tool_result children preserved-uuids normalization
+ *  guards. */
+export function isToolCallEntry(entry: SessionEntry): boolean {
+  return (
+    entry.type === "assistant" &&
+    contentBlocks(entry).some((block) => block.type === "tool_use")
+  );
+}
+
+/** The toolu_… tool_use block ids the entry carries. */
+export function toolCallIdsOf(entry: SessionEntry): string[] {
+  return contentBlocks(entry)
+    .filter((block) => block.type === "tool_use")
+    .flatMap((block) => (block.id === undefined ? [] : [block.id]));
+}
+
+/** The tool_use block ids the entry's tool_result blocks answer. */
+export function toolResultIdsOf(entry: SessionEntry): string[] {
+  return contentBlocks(entry)
+    .filter((block) => block.type === "tool_result")
+    .flatMap((block) =>
+      block.tool_use_id === undefined ? [] : [block.tool_use_id],
+    );
+}
+
+/** The entry carries a tool_result block (a call's user-side child). */
+export function isToolResultEntry(entry: SessionEntry): boolean {
+  return (
+    entry.type === "user" &&
+    contentBlocks(entry).some((block) => block.type === "tool_result")
+  );
+}
+
+/** The entry opens a turn: a user entry that is neither a tool result nor
+ *  one the CLI writes inside a turn (a turn companion, a tool's injected
+ *  message, a shutdown-stamped row). Stage 4 heals only the calls of a
+ *  response no turn opener follows (FINDINGS "The load pipeline", stage 4).
+ *  CLI-written continuation nudges also count as inside the turn natively;
+ *  they are not modeled, since the CLI writes them only after a response
+ *  with no unanswered call. */
+export function opensTurn(entry: SessionEntry): boolean {
+  return (
+    entry.type === "user" &&
+    !isToolResultEntry(entry) &&
+    entry.turnCompanion !== true &&
+    typeof entry.sourceToolUseID !== "string" &&
+    entry.interruptedByShutdown !== true
+  );
+}
+
+/** An entry the CLI writes under a tool call or result without being a
+ *  member of the conversation's turn chain: an attachment, a non-boundary
+ *  system entry, or a meta user entry (a skill body) — stage 3 recovers
+ *  chains of them hanging off a parallel group (see file comment; pinned
+ *  by the parallel-group skill-body test in tests/sdk/api-context.test.ts). */
+export function isTailEntry(entry: SessionEntry): boolean {
+  switch (entry.type) {
+    case "attachment":
+      return true;
+    case "system":
+      return entry.subtype !== "compact_boundary";
+    case "user":
+      return entry.isMeta === true && !isToolResultEntry(entry);
+    case undefined:
+    default:
+      return false;
+  }
+}
+
+/** Every content block is thinking — the shape stage 4 drops when a whole
+ *  API-message group reduces to it (p19; see file comment). */
+export function isThinkingOnlyEntry(entry: SessionEntry): boolean {
+  const blocks = contentBlocks(entry);
+  return (
+    blocks.length > 0 &&
+    blocks.every(
+      (block) =>
+        // The API's two thinking block kinds; the SDK's BetaContentBlock
+        // union (node_modules/@anthropic-ai/sdk/resources/beta/messages/
+        // messages.d.ts) is the reference for possible block types.
+        // redacted_thinking is thinking the API returned encrypted;
+        // classing it as thinking-kind follows the API's typing — the p19
+        // probes exercised only plain thinking.
+        block.type === "thinking" || block.type === "redacted_thinking",
+    )
   );
 }

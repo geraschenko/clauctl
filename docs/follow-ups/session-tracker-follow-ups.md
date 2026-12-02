@@ -18,7 +18,7 @@ even though the entry does meet a query node. Anton's proposal: rename to
 of whether this entry is excluded from the query stream, modulo
 `scanExcluded`". That would fold the dequeue knowledge (a prompt entry's
 query twin is the dequeue) into the tracker's predicate, which today lives
-in `twinOnOther` (classification.ts, the `queuedCommandSourceUuid`
+in `twinOnOther` (stream-classification.ts, the `queuedCommandSourceUuid`
 and uuid-less arms). Decide whether the predicate should move before
 renaming; a rename alone would make the name wrong for prompts.
 
