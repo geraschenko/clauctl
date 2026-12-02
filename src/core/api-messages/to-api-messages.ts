@@ -7,6 +7,7 @@
 
 import type { UUID } from "node:crypto";
 import { isRecord } from "../generated/util.ts";
+import { syntheticAssistantKind } from "../session/entry-predicates.ts";
 import type { SessionEntry } from "../session/file.ts";
 import {
   renderAttachmentEntry,
@@ -97,7 +98,7 @@ function textBlock(text: string): ApiContentBlock {
  *  block; unknown shapes become no blocks; every block goes out as
  *  persisted, a tool_use's `caller` annotation included (observed by the
  *  `tool call` fixture in tests/sdk/api-context.test.ts). */
-function contentBlocks(entry: SessionEntry): ApiContentBlock[] {
+function apiContentBlocks(entry: SessionEntry): ApiContentBlock[] {
   const content = isRecord(entry.message) ? entry.message.content : undefined;
   if (typeof content === "string") {
     return [textBlock(content)];
@@ -132,8 +133,7 @@ function isSkipped(entry: SessionEntry): boolean {
     );
   }
   if (entry.type === "assistant") {
-    const model = isRecord(entry.message) ? entry.message.model : undefined;
-    return entry.isApiErrorMessage === true && model === "<synthetic>";
+    return syntheticAssistantKind(entry) === "apiError";
   }
   return entry.type !== "user";
 }
@@ -283,7 +283,7 @@ class WireBuilder {
   }
 
   pushUser(entry: SessionEntry): void {
-    const blocks = contentBlocks(entry);
+    const blocks = apiContentBlocks(entry);
     if (blocks.length === 0) {
       this.contribute(entry, { kind: "none", reason: "empty-content" });
       return;
@@ -299,7 +299,7 @@ class WireBuilder {
 
   pushAssistant(entry: SessionEntry): void {
     const message = isRecord(entry.message) ? entry.message : {};
-    let blocks = contentBlocks(entry);
+    let blocks = apiContentBlocks(entry);
     // Foreign-model thinking is removed (binary: the filter selected by
     // the `keepForeignThinking` setting, default none; `<synthetic>` is
     // the CLI's own marker model, defined next to "No response

@@ -16,7 +16,10 @@ import type {
   TwinExpectation,
 } from "../protocol/index.ts";
 import { queuedCommandSourceUuid, type SessionEntry } from "../session/file.ts";
-import { isToolResultEntry } from "../session/entry-predicates.ts";
+import {
+  isToolResultEntry,
+  syntheticAssistantKind,
+} from "../session/entry-predicates.ts";
 
 /** `type/subtype` of a query message or log entry, for anomaly details
  *  and event annotations. */
@@ -56,7 +59,12 @@ export function expectsSessionTwin(message: SDKMessage): TwinExpectation {
 export function expectsSdkTwin(entry: SessionEntry): TwinExpectation {
   switch (entry.type) {
     case "assistant":
-      return isResumeTurnCloser(entry) ? "none" : "expected";
+      // The resume turn closer is persisted but never emitted to the SDK
+      // consumer; an API error travels both streams (classification
+      // table; tests/sdk/synthetic-assistant.test.ts).
+      return syntheticAssistantKind(entry) === "resumeTurnCloser"
+        ? "none"
+        : "expected";
     case "user":
       // A resumed CLI heals an unanswered call with an "interrupted"
       // result its query stream never carries, and live writers of the
@@ -135,17 +143,6 @@ export function twinOnOther(
       return session.scanExcluded ? "none" : event.twinExpectation;
     }
   }
-}
-
-/** The `assistant` entry a resumed CLI writes to close a turn the
- *  transcript left open (an interrupt): model `<synthetic>`, text "No
- *  response requested.", persisted with the next prompt and never emitted
- *  to the SDK consumer. The other `<synthetic>` assistant class — API
- *  errors, flagged `isApiErrorMessage` — does travel the query stream, so
- *  the flag is what separates them (classification table). */
-function isResumeTurnCloser(entry: SessionEntry): boolean {
-  const model = (entry.message as { model?: unknown } | undefined)?.model;
-  return model === "<synthetic>" && entry.isApiErrorMessage !== true;
 }
 
 /** A slash command's output logged as a `user` entry, which the query

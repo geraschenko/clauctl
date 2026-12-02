@@ -27,7 +27,7 @@ import type { UUID } from "node:crypto";
 import type { SessionEntry } from "../core/session/file.ts";
 import {
   apiMessageIdOf,
-  contentBlocks,
+  entryContentBlocks,
   isTailEntry,
   isThinkingOnlyEntry,
   isToolCallEntry,
@@ -265,7 +265,7 @@ function sanitizeForResume(
     if (entry.type !== "assistant") {
       return false;
     }
-    const blocks = contentBlocks(entry);
+    const blocks = entryContentBlocks(entry);
     return (
       blocks.length > 0 &&
       blocks.every((block) => block.type === "tool_use") &&

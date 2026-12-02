@@ -13,7 +13,7 @@
 
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { isRecord } from "../generated/util.ts";
-import { extractTextContent, hasContentBlock } from "../generated/text.ts";
+import { extractTextContent } from "../generated/text.ts";
 import {
   messageContent,
   queuedCommandPrompt,
@@ -39,9 +39,29 @@ export function abnormalStopReason(entry: SessionEntry): string | undefined {
 }
 
 export function toolResultOnly(entry: SessionEntry): boolean {
-  return (
-    hasContentBlock(messageContent(entry), "tool_result") && !hasText(entry)
-  );
+  return isToolResultEntry(entry) && !hasText(entry);
+}
+
+/** The two assistant entries the CLI writes itself, under the marker model
+ *  `<synthetic>`: an API error (flagged `isApiErrorMessage`; on the query
+ *  stream, never sent to the API) and the "No response requested." entry
+ *  with which a resumed CLI closes a turn the transcript left open
+ *  (persisted with the next prompt, never on the query stream). Pinned by
+ *  tests/sdk/synthetic-assistant.test.ts. */
+export type SyntheticAssistantKind = "apiError" | "resumeTurnCloser";
+
+/** Undefined for every entry that is not a `<synthetic>` assistant. */
+export function syntheticAssistantKind(
+  entry: SessionEntry,
+): SyntheticAssistantKind | undefined {
+  if (
+    entry.type !== "assistant" ||
+    !isRecord(entry.message) ||
+    entry.message.model !== "<synthetic>"
+  ) {
+    return undefined;
+  }
+  return entry.isApiErrorMessage === true ? "apiError" : "resumeTurnCloser";
 }
 
 /** The first CLI version that writes `origin` on user entries. Entries
@@ -175,7 +195,7 @@ interface ContentBlock {
   /** tool_result block back-reference to its tool_use block id. */
   tool_use_id?: string;
 }
-export function contentBlocks(entry: SessionEntry): ContentBlock[] {
+export function entryContentBlocks(entry: SessionEntry): ContentBlock[] {
   const content = (entry.message as { content?: unknown } | undefined)?.content;
   return Array.isArray(content) ? (content as ContentBlock[]) : [];
 }
@@ -190,20 +210,20 @@ export function apiMessageIdOf(entry: SessionEntry): string | undefined {
 export function isToolCallEntry(entry: SessionEntry): boolean {
   return (
     entry.type === "assistant" &&
-    contentBlocks(entry).some((block) => block.type === "tool_use")
+    entryContentBlocks(entry).some((block) => block.type === "tool_use")
   );
 }
 
 /** The toolu_… tool_use block ids the entry carries. */
 export function toolCallIdsOf(entry: SessionEntry): string[] {
-  return contentBlocks(entry)
+  return entryContentBlocks(entry)
     .filter((block) => block.type === "tool_use")
     .flatMap((block) => (block.id === undefined ? [] : [block.id]));
 }
 
 /** The tool_use block ids the entry's tool_result blocks answer. */
 export function toolResultIdsOf(entry: SessionEntry): string[] {
-  return contentBlocks(entry)
+  return entryContentBlocks(entry)
     .filter((block) => block.type === "tool_result")
     .flatMap((block) =>
       block.tool_use_id === undefined ? [] : [block.tool_use_id],
@@ -214,7 +234,7 @@ export function toolResultIdsOf(entry: SessionEntry): string[] {
 export function isToolResultEntry(entry: SessionEntry): boolean {
   return (
     entry.type === "user" &&
-    contentBlocks(entry).some((block) => block.type === "tool_result")
+    entryContentBlocks(entry).some((block) => block.type === "tool_result")
   );
 }
 
@@ -257,7 +277,7 @@ export function isTailEntry(entry: SessionEntry): boolean {
 /** Every content block is thinking — the shape stage 4 drops when a whole
  *  API-message group reduces to it (p19; see file comment). */
 export function isThinkingOnlyEntry(entry: SessionEntry): boolean {
-  const blocks = contentBlocks(entry);
+  const blocks = entryContentBlocks(entry);
   return (
     blocks.length > 0 &&
     blocks.every(

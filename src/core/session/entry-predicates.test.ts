@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import type { UUID } from "node:crypto";
 import { test } from "node:test";
 import type { SessionEntry } from "./file.ts";
-import { frameTextKind, userTextKind } from "./entry-predicates.ts";
+import {
+  frameTextKind,
+  toolResultOnly,
+  userTextKind,
+} from "./entry-predicates.ts";
 import { entryToSessionMessage } from "./file.ts";
 
 const uuid = (n: number): UUID =>
@@ -129,4 +133,19 @@ test("a live frame is human only by origin, never the pre-origin fallback", () =
   assert.equal(frameTextKind(frameWithoutOrigin), "injected");
   // The same shape as a stored record without version takes the fallback.
   assert.equal(userTextKind({ type: "user", message }), "prompt");
+});
+
+test("toolResultOnly is a tool result entry without text", () => {
+  const result = { type: "tool_result", tool_use_id: "toolu_1", content: "ok" };
+  const withContent = (content: unknown[]): SessionEntry => ({
+    uuid: uuid(1),
+    type: "user",
+    message: { role: "user", content },
+  });
+  assert.equal(toolResultOnly(withContent([result])), true);
+  assert.equal(
+    toolResultOnly(withContent([result, { type: "text", text: "and text" }])),
+    false,
+  );
+  assert.equal(toolResultOnly(nonHumanUserEntry(uuid(2), "text")), false);
 });
