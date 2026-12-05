@@ -16,6 +16,7 @@
 `priority` governs placement. A user message injected while the agent is **busy**
 (mid-turn) is enqueued and consumed by priority, _not_ injection order:
 
+<!-- dprint-ignore -->
 | `priority`      | when it runs                                                                                                                                                                                                                                                     | effect on the running turn                          | becomes                                                                                                          |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `now`           | **aborts** the current inference at once, then runs as the next turn                                                                                                                                                                                             | hard interrupt (in-flight tool/inference cancelled) | its own new turn                                                                                                 |
@@ -235,6 +236,7 @@ transcript attachment), never run as its own turn. (Rows below predating Round 3
 "inert" here; the queue/turn observations stand, only the delivery interpretation
 changed.)
 
+<!-- dprint-ignore -->
 | scenario           | injected (priority)                         | result count | outcome                                                                                                               |
 | ------------------ | ------------------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------- |
 | `exp0`             | none                                        | 1            | baseline: 3 sequential `tool_use` boundaries → DONE                                                                   |

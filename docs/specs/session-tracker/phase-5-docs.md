@@ -28,6 +28,7 @@ hits.
 
 ### Living docs (read as current)
 
+<!-- dprint-ignore -->
 | File                                   | Stale                                                                                                                                                                                           | Action                                                                          |
 | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | docs/claude-agent-sdk.md               | L90–116: `AgentObserver` and `src/core/agent-observer.ts`; the socket event list omits the file leg (`sessionEntry`, `sessionFileChanged`, `scanComplete`, `sessionAppended`, `trackerAnomaly`) | Keep the CLI/process facts; move L90–116 out (structure below)                  |

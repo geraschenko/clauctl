@@ -14,13 +14,13 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { sessionFilePath } from "../../src/core/session/file.ts";
 import { startAnsweringShim, toolUseStream } from "./answering-shim.ts";
-import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
+import { assertVersions, baseEnv, makeConfigDir, query } from "./harness.ts";
 
 const MARKER = "zebra";
-/** A CLI that never ends the session would hang the test. */
+/** A CLI that never ends the query would hang the test. */
 const TIMEOUT_MS = 60_000;
 
 interface PushedTextRun {
@@ -64,7 +64,7 @@ async function runWithPushedText(
       else await new Promise<void>((resolve) => (wake = resolve));
     }
   }
-  const session = query({
+  const liveQuery = query({
     prompt: input(),
     options: {
       cwd,
@@ -86,15 +86,15 @@ async function runWithPushedText(
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
-    session.close();
+    liveQuery.close();
   }, TIMEOUT_MS);
   let sessionId: SessionId | undefined;
   try {
-    for await (const message of session) {
-      if (message.type === "system" && message.subtype === "init") {
-        sessionId ??= asSessionId(message.session_id);
+    for await (const frame of liveQuery) {
+      if (frame.type === "system" && frame.subtype === "init") {
+        sessionId ??= asSessionId(frame.session_id);
       }
-      if (message.type === "result") {
+      if (frame.type === "result") {
         // The pushed text is queued by now; ending the input lets the CLI
         // run whatever it still holds, then exit on its own.
         ended = true;
@@ -105,7 +105,7 @@ async function runWithPushedText(
     clearTimeout(timer);
     shim.close();
   }
-  assert.equal(timedOut, false, "the session did not end on its own");
+  assert.equal(timedOut, false, "the query did not end on its own");
   assert.ok(sessionId, "no system/init");
   const requests = shim.requests
     .filter(

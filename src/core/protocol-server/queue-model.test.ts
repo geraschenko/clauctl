@@ -7,7 +7,7 @@ import type {
 import {
   acceptUserMessage,
   INITIAL_QUEUE_MODEL_STATE,
-  observeSdkMessage,
+  observeSdkFrame,
   type QueueModelState,
 } from "./queue-model.ts";
 import type { AgentEvent } from "../protocol/index.ts";
@@ -80,7 +80,7 @@ function accept(
 }
 
 function observe(scenario: Scenario, message: SDKMessage): Scenario {
-  const transition = observeSdkMessage(scenario.state, message);
+  const transition = observeSdkFrame(scenario.state, message);
   return {
     state: transition.state,
     events: [...scenario.events, ...transition.events],

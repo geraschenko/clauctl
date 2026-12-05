@@ -511,6 +511,7 @@ fixture it lost nothing vs parsing the jsonl directly.
 
 ## Capability / scope table
 
+<!-- dprint-ignore -->
 | dimension                                          | verdict                                                                                                                                                                                                                                                                                                                                                                                     | evidence          |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
 | Include/exclude message subsets                    | **YES**, for ordered subsets of existing entry uuids that survive the pipeline above. Exclusion is per-entry; survival rules for what's kept: a call needs its result somewhere in context (else block-dropped), a result must land adjacent after reassembly+merge (automatic for same-id calls; order-sensitive across distinct turns), and thinking needs a non-thinking same-id sibling | P2 c, P3, p11–p20 |

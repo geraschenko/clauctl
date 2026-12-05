@@ -1,5 +1,5 @@
 /**
- * `format events`: the tail stream. SDK messages share formatSdkMessage;
+ * `format events`: the tail stream. Frames share formatSdkFrame;
  * the subscribe snapshot and the daemon-synthesized events render as one-line
  * annotations. A queued prompt renders as a truncated one-liner at its
  * `userMessageQueued` and in full at its `userMessageDequeued` — the full
@@ -23,6 +23,7 @@ import {
   type PermissionRequest,
   type PermissionResolution,
   type TwinExpectation,
+  unknownFrameClass,
 } from "../core/protocol/index.ts";
 import { compactionMetadata } from "../core/session/file.ts";
 import { DEFAULT_MESSAGE_FORMAT_OPTIONS } from "./messages.ts";
@@ -33,10 +34,10 @@ import {
 import { formatLines } from "./format-lines.ts";
 import {
   annotation,
-  formatSdkMessage,
+  formatSdkFrame,
   newFormatState,
   type FormatState,
-} from "./sdk-message.ts";
+} from "./sdk-frame.ts";
 import type { MessageFormatOptions, TailRecord } from "./types.ts";
 
 const SDK_TWIN_LABEL: Record<TwinExpectation, string> = {
@@ -203,7 +204,7 @@ function eventBodyChunks(
       const rendered =
         prompt === undefined
           ? undefined
-          : formatSdkMessage(prompt, formatState, options);
+          : formatSdkFrame(prompt, formatState, options);
       // The render attaches to the annotation: one logical record.
       return rendered === undefined || rendered === ""
         ? [dequeued]
@@ -228,7 +229,7 @@ function eventBodyChunks(
     }
     case "shutdown":
       return [`[agent ${event.reason}]`];
-    // Identity only: a shared entry's payload prints at its sdkMessage
+    // Identity only: a shared entry's payload prints at its sdkFrame
     // twin, and no session-only entry has a rendering yet (a steered
     // prompt prints at its userMessageDequeued; an attachment the harness
     // injects into the context is a candidate). Two uuids exceed the
@@ -255,6 +256,8 @@ function eventBodyChunks(
       return ["[scan complete]"];
     case "sessionAppended":
       return [annotation(`appended: ${event.message.uuid ?? "?"}`)];
+    case "unknownSdkFrame":
+      return [annotation(`unknown frame: ${unknownFrameClass(event.frame)}`)];
     case "trackerAnomaly":
       return [annotation(anomalyReport(event.anomaly, event.bundlePath))];
     // The ask's task, when any, is not on the event; the formatter keeps no
@@ -268,8 +271,8 @@ function eventBodyChunks(
       return [
         `[permission resolved ${event.toolUseId}: ${resolutionText(event.resolution)}]`,
       ];
-    case "sdkMessage": {
-      const chunk = formatSdkMessage(event.message, formatState, options);
+    case "sdkFrame": {
+      const chunk = formatSdkFrame(event.frame, formatState, options);
       return chunk === undefined || chunk === "" ? [] : [chunk];
     }
   }

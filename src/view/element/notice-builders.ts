@@ -2,8 +2,7 @@
  *  beside the conversation. An entry's notices survive a rebuild; a notice
  *  only an event carries is drawn once, when it arrives. */
 
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { AgentEvent } from "../../core/protocol/index.ts";
+import type { AgentEvent, SdkFrame } from "../../core/protocol/index.ts";
 import type { SessionEntry } from "../../core/session/file.ts";
 import type { NoticeElement } from "./element.ts";
 
@@ -13,8 +12,8 @@ import type { NoticeElement } from "./element.ts";
  *  arrives. */
 export function eventNotices(event: AgentEvent): readonly NoticeElement[] {
   switch (event.kind) {
-    case "sdkMessage":
-      return sdkMessageNotices(event.message);
+    case "sdkFrame":
+      return sdkFrameNotices(event.frame);
     case "compactSent":
       return [{ kind: "notice", notice: "compacting" }];
     case "permissionRequested":
@@ -42,6 +41,9 @@ export function eventNotices(event: AgentEvent): readonly NoticeElement[] {
               resolution: event.resolution,
             },
           ];
+    // The `unknown-frame` anomaly that follows it is its notice.
+    case "unknownSdkFrame":
+      return [];
     case "trackerAnomaly":
       // The daemon reports every anomaly it detects, its own fold's
       // included, so a client need not read `state.anomaly`: the report
@@ -71,25 +73,23 @@ export function eventNotices(event: AgentEvent): readonly NoticeElement[] {
 
 /** An SDK frame's notices: a turn that stopped early, a conversation
  *  reset, and the `system` frames that carry text for the user. */
-export function sdkMessageNotices(
-  message: SDKMessage,
-): readonly NoticeElement[] {
-  if ("parent_tool_use_id" in message && message.parent_tool_use_id != null) {
+export function sdkFrameNotices(frame: SdkFrame): readonly NoticeElement[] {
+  if ("parent_tool_use_id" in frame && frame.parent_tool_use_id != null) {
     return [];
   }
-  switch (message.type) {
+  switch (frame.type) {
     case "result":
       // An API error ends its turn with subtype `success` and `is_error`;
       // its text is the synthetic assistant entry's, which the transcript
       // shows (tests/sdk/notice-sources.test.ts). The error subtypes have
       // no entry.
-      return message.subtype === "success"
+      return frame.subtype === "success"
         ? []
-        : [{ kind: "notice", notice: "turnFailed", subtype: message.subtype }];
+        : [{ kind: "notice", notice: "turnFailed", subtype: frame.subtype }];
     case "conversation_reset":
       return [{ kind: "notice", notice: "conversationReset" }];
     case "system":
-      return systemMessageNotices(message);
+      return systemMessageNotices(frame);
     case "assistant":
     case "user":
     case "stream_event":
@@ -98,24 +98,25 @@ export function sdkMessageNotices(
     case "tool_use_summary":
     case "rate_limit_event":
     case "prompt_suggestion":
+    case "command_lifecycle":
       return [];
   }
 }
 
 function systemMessageNotices(
-  message: Extract<SDKMessage, { type: "system" }>,
+  frame: Extract<SdkFrame, { type: "system" }>,
 ): readonly NoticeElement[] {
-  switch (message.subtype) {
+  switch (frame.subtype) {
     case "notification":
-      return [{ kind: "notice", notice: "notification", text: message.text }];
+      return [{ kind: "notice", notice: "notification", text: frame.text }];
     case "informational":
-      return message.level === "info"
+      return frame.level === "info"
         ? []
         : [
             {
               kind: "notice",
               notice: "informational",
-              content: message.content,
+              content: frame.content,
             },
           ];
     case "model_refusal_fallback":
@@ -124,12 +125,12 @@ function systemMessageNotices(
         {
           kind: "notice",
           notice: "modelRefusal",
-          content: message.content,
-          category: message.api_refusal_category ?? undefined,
-          explanation: message.api_refusal_explanation ?? undefined,
+          content: frame.content,
+          category: frame.api_refusal_category ?? undefined,
+          explanation: frame.api_refusal_explanation ?? undefined,
           fallbackModel:
-            message.subtype === "model_refusal_fallback"
-              ? message.fallback_model
+            frame.subtype === "model_refusal_fallback"
+              ? frame.fallback_model
               : undefined,
         },
       ];
@@ -149,6 +150,7 @@ function systemMessageNotices(
     case "task_progress":
     case "background_tasks_changed":
     case "thinking_tokens":
+    case "ui_invalidate":
     case "session_state_changed":
     case "worker_shutting_down":
     case "commands_changed":

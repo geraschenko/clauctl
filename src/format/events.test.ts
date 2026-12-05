@@ -290,12 +290,12 @@ test("sessionEntry renders identity only, untruncated", () => {
   );
 });
 
-test("sdkMessage events flow through the shared message renderer; a uuid-less message prints under its stamp", () => {
+test("sdkFrame events flow through the shared message renderer; a uuid-less message prints under its stamp", () => {
   const output = format([
     event({
-      kind: "sdkMessage",
+      kind: "sdkFrame",
       nodeId: entryIdN(11),
-      message: {
+      frame: {
         type: "assistant",
         message: {
           role: "assistant",

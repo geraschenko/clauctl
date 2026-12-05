@@ -163,6 +163,7 @@ export class MessageProjector {
 Projection rules (exhaustive; everything else returns `[]` and is visible
 only via `--type entries`):
 
+<!-- dprint-ignore -->
 | Entry                                                                 | Projected records                                                                                                                                   |
 | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `user`/`assistant` accepted by `entryToSessionMessage`                | the message; for assistant, preceded by a `model_changed` control when `message.model` differs from the last seen model (nothing on first sighting) |

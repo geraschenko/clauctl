@@ -36,6 +36,7 @@ after the duplicates were written, including three more compacts).
 
 ## Timeline of the session
 
+<!-- dprint-ignore -->
 | when (UTC)    | event                                                                                                                                                          | evidence                                                              |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | Jul 21 23:45  | manual `/compact` — boundary `2cab8750…` (line 584), preserves `1064cc5c…`                                                                                     | native boundary, `gitBranch: main`                                    |
@@ -59,6 +60,7 @@ dropped-from-context segment.
 
 Field-by-field diff of all 237 first/second pairs:
 
+<!-- dprint-ignore -->
 | field           | pairs differing | nature                                                                                                                                        |
 | --------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `gitBranch`     | 14              | restamped `main` → `keybindings` (only originals written before the branch switch differ) — proves a live process re-serialized at write time |

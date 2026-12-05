@@ -112,6 +112,7 @@ export function excludedFromOther(
 ): boolean;
 ```
 
+<!-- dprint-ignore -->
 | kind                                                                                                                  | excluded from the other stream                                                           |
 | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | userMessageQueued, compactSent, interruptSent, controlApplied, scanComplete, contextChanged, trackerAnomaly, shutdown | true                                                                                     |

@@ -12,12 +12,14 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import {
-  type Query,
+  assertVersions,
+  baseEnv,
+  makeConfigDir,
   query,
-  type SDKUserMessage,
-} from "@anthropic-ai/claude-agent-sdk";
-import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
+  type SdkFrameQuery,
+} from "./harness.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
 const VICTIM_DIR = "/tmp/clauctl-sdktest-task-stop-victim";
@@ -52,7 +54,7 @@ const userMessage = (content: string): SDKUserMessage => ({
  */
 async function observeStop(
   caseName: string,
-  stop: (liveQuery: Query, push: (prompt: string) => void) => void,
+  stop: (liveQuery: SdkFrameQuery, push: (prompt: string) => void) => void,
 ): Promise<Observation[]> {
   assertVersions();
   mkdirSync(VICTIM_DIR, { recursive: true });
@@ -92,18 +94,15 @@ async function observeStop(
     },
   });
   try {
-    for await (const message of liveQuery) {
-      if (message.type === "result") mainIdle.resolve();
-      if (message.type === "system" && message.subtype === "task_updated") {
-        if (message.patch.status === "killed") {
-          observed.push({ what: "taskKilled", taskId: message.task_id });
+    for await (const frame of liveQuery) {
+      if (frame.type === "result") mainIdle.resolve();
+      if (frame.type === "system" && frame.subtype === "task_updated") {
+        if (frame.patch.status === "killed") {
+          observed.push({ what: "taskKilled", taskId: frame.task_id });
         }
       }
-      if (
-        message.type === "system" &&
-        message.subtype === "task_notification"
-      ) {
-        observed.push({ what: "taskNotification", taskId: message.task_id });
+      if (frame.type === "system" && frame.subtype === "task_notification") {
+        observed.push({ what: "taskNotification", taskId: frame.task_id });
       }
     }
   } catch (error) {

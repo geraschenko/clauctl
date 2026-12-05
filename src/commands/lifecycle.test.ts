@@ -119,10 +119,10 @@ test("archive interrupts a pending ask, and a re-ask after it, then stops once q
       },
     ],
   };
-  const sdkMessage = (message: Record<string, unknown>): AgentEvent => ({
-    kind: "sdkMessage",
+  const sdkFrameEvent = (message: Record<string, unknown>): AgentEvent => ({
+    kind: "sdkFrame",
     nodeId: newEntryId(),
-    message: message as unknown as SDKMessage,
+    frame: message as unknown as SDKMessage,
   });
   // An interrupt cancels the ask and ends the turn.
   const cancelled = (toolUseId: string): AgentEvent[] => [
@@ -133,7 +133,7 @@ test("archive interrupts a pending ask, and a re-ask after it, then stops once q
       toolName: "Bash",
       resolution: { behavior: "cancelled" },
     },
-    sdkMessage({ type: "result" }),
+    sdkFrameEvent({ type: "result" }),
   ];
   // The queued prompt runs after the interrupt and asks again; the second
   // interrupt leaves the agent quiescent.
@@ -145,7 +145,7 @@ test("archive interrupts a pending ask, and a re-ask after it, then stops once q
         delivery: "turn",
         entryIds: [queuedEntryId],
       },
-      sdkMessage({
+      sdkFrameEvent({
         type: "assistant",
         parent_tool_use_id: null,
         message: {

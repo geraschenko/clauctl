@@ -35,12 +35,13 @@ export function observedSessions(
     case "interruptSent":
     case "controlApplied":
     case "contextChanged":
-    case "sdkMessage":
+    case "sdkFrame":
     case "sessionEntry":
     case "scanComplete":
     case "sessionAppended":
     case "permissionRequested":
     case "permissionResolved":
+    case "unknownSdkFrame":
     case "trackerAnomaly": {
       const sessionId =
         eventStream(event) === "query"
@@ -57,7 +58,7 @@ export function observedSessions(
  *  `twinOnOther`; each node the merge took is published in that
  *  session's `observedNodes`. Anomalies (`merge-error`, no observation): no
  *  session for the stream; a session id in `observedSessions` without a
- *  `SessionState`; an `sdkMessage` whose `session_id` is not
+ *  `SessionState`; an `sdkFrame` whose `session_id` is not
  *  `querySessionId`. */
 export function observeEvent(state: AgentState, event: AgentEvent): AgentState {
   const stream = eventStream(event);
@@ -72,10 +73,10 @@ export function observeEvent(state: AgentState, event: AgentEvent): AgentState {
       },
     ]);
   if (
-    event.kind === "sdkMessage" &&
-    event.message.session_id !== state.querySessionId
+    event.kind === "sdkFrame" &&
+    event.frame.session_id !== state.querySessionId
   ) {
-    return anomaly(`session ${event.message.session_id} not announced`);
+    return anomaly(`session ${event.frame.session_id} not announced`);
   }
   if (sessionIds.length === 0 && event.kind !== "shutdown") {
     return anomaly("no session");

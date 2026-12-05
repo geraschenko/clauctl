@@ -48,6 +48,7 @@ differing lines are the decided Group E chrome.
 
 ## Group B — collapsing & tool rendering (highest visual impact)
 
+<!-- dprint-ignore -->
 | id                    | claude                                                                                                                                 | clauctl                                                                     | proposed |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | -------- |
 | thinking-collapse     | collapses thinking to italic `Thought for 3s (ctrl+o to expand)`                                                                       | full thinking text inline                                                   | match    |
@@ -114,6 +115,7 @@ Notes:
 
 ## Group D — special message types
 
+<!-- dprint-ignore -->
 | id               | claude                                                                                                   | clauctl                                                                                                                                      | proposed                                      |
 | ---------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
 | slash-command    | `❯ /login` + `⎿  Login successful`; bare `❯ /compact` when no output                                     | raw `<command-name>`/`<command-message>`/`<command-args>` tags + separate "No response requested" block                                      | match                                         |
@@ -141,6 +143,7 @@ Notes:
 
 ## Group E — session chrome (proposed intentional differences)
 
+<!-- dprint-ignore -->
 | id               | claude                                                                                                          | clauctl                                                 | proposed         |
 | ---------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ---------------- |
 | welcome-banner   | boxed banner: logo, model/account, cwd, tips, what's-new                                                        | nothing                                                 | differ           |
@@ -191,6 +194,7 @@ component — borrow from pi (ideally verbatim), and keep ports updatable via
 per-component reuse verdicts from a source read of pi @ 0.80.9 (all paths
 under `packages/coding-agent/src/` unless noted):
 
+<!-- dprint-ignore -->
 | catalog entries                                                                                     | pi component                                                                                                                               | verdict                                                                                                                                                                                 |
 | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | code-fence-stripping, heading-style, link-render, inline-style                                      | `Markdown` in pi-tui (`packages/tui/src/components/markdown.ts`)                                                                           | already imported — differences are theme/config, fix via `getMarkdownTheme()` in `src/tui/theme.ts`                                                                                     |
@@ -216,6 +220,7 @@ ask payloads in `<scenario>.dialog.ask.json`. Transcript chrome above the
 dialog (welcome banner, `▸` vs `●` pending tool line, node warnings) is
 Groups B/E; only the dialog itself is catalogued here.
 
+<!-- dprint-ignore -->
 | id                                        | claude                                                                                                                                         | clauctl                                                                                                           | proposed                                                                                                               |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | dialog-blank-lines                        | blank line after the title, after the body, and after the rows (before the hint)                                                               | none                                                                                                              | superseded: 2.1.332 dropped them (diff-catalog-2.1.332.html, `dialog-body-frame`; matched)                             |

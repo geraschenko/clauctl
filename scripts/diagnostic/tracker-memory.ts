@@ -37,7 +37,7 @@ for (const file of files) {
   const bundleDir = mkdtempSync(join(tmpdir(), "tracker-memory-"));
   const baseline = heapUsedAfterGc();
   const anomalyCounts = new Map<string, number>();
-  const hub: EventHub = new EventHub({
+  const eventHub: EventHub = new EventHub({
     seed: initialAgentState(),
     deliver: () => {},
     tracker: () => trackedLog.tracker,
@@ -45,13 +45,13 @@ for (const file of files) {
     anomalies: new AnomalyRecorder(bundleDir),
   });
   const trackedLog: TrackedSessionLog = new TrackedSessionLog({
-    eventHub: hub,
+    eventHub,
     gate: new RwGate(),
     sessionFilePath: () => file,
     onInvalid: (message) => console.error(`  invalid: ${message}`),
     log: (message) => console.error(`  ${message}`),
   });
-  hub.subscribe((event) => {
+  eventHub.subscribe((event) => {
     if (event.kind === "trackerAnomaly") {
       const count = anomalyCounts.get(event.anomaly.kind) ?? 0;
       anomalyCounts.set(event.anomaly.kind, count + 1);

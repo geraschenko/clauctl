@@ -621,6 +621,7 @@ the fallback (marked `renderedBy: "fallback"`, compared like any text).
 and asserts both the wire shape and `compareApiMessages` zero-failing —
 or, where no settled fixture reaches the rule, a unit test, marked so.
 
+<!-- dprint-ignore -->
 | CLI behaviour                                                                | conversion code         | test                                                                                                                                     |
 | ---------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | attachment after a trailing user folds into its final tool_result or appends | `mergeAttachmentTexts`  | `attachment after tool_result` (two-text snapshot after a tool_result user, settled by a final assistant)                                |

@@ -23,11 +23,7 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import {
-  type SDKMessage,
-  type SDKUserMessage,
-  query,
-} from "@anthropic-ai/claude-agent-sdk";
+import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ImageBlockParam } from "@anthropic-ai/sdk/resources";
 import {
   queuedCommandSourceEntryId,
@@ -35,12 +31,9 @@ import {
   type SessionEntry,
   sessionFilePath,
 } from "../../src/core/session/file.ts";
-import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
-import {
-  inputChannel,
-  type CommandLifecycleMessage,
-  isCommandLifecycle,
-} from "./stamped-input.ts";
+import { assertVersions, baseEnv, makeConfigDir, query } from "./harness.ts";
+import { inputChannel } from "./stamped-input.ts";
+import type { SdkFrame } from "../../src/core/protocol/index.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
 const SLEEP_TURN =
@@ -77,21 +70,18 @@ const IMAGE: ImageBlockParam = {
 const LATER: Placement = { priority: "later" };
 const APPEND: Placement = { shouldQuery: false };
 
-function hasToolUse(message: SDKMessage): boolean {
+function hasToolUse(frame: SdkFrame): boolean {
   return (
-    message.type === "assistant" &&
-    message.message.content.some((block) => block.type === "tool_use")
+    frame.type === "assistant" &&
+    frame.message.content.some((block) => block.type === "tool_use")
   );
 }
 
-function isLifecycleCompleted(
-  message: SDKMessage | CommandLifecycleMessage,
-  entryId: EntryId,
-): boolean {
+function isLifecycleCompleted(frame: SdkFrame, entryId: EntryId): boolean {
   return (
-    isCommandLifecycle(message) &&
-    message.command_uuid === entryId &&
-    message.state === "completed"
+    frame.type === "command_lifecycle" &&
+    frame.command_uuid === entryId &&
+    frame.state === "completed"
   );
 }
 
@@ -114,7 +104,7 @@ interface Capture {
   entries: SessionEntry[];
   stamped: Stamped;
   /** The query stream in order. */
-  events: SDKMessage[];
+  frames: SdkFrame[];
 }
 
 /** One session, four batches. Each batch is pushed at the moment that
@@ -153,7 +143,7 @@ async function runSession(): Promise<Capture> {
   // Each step is (trigger, action); the action runs on the first message
   // matching the trigger, then the next step arms.
   const steps: {
-    trigger: (message: SDKMessage) => boolean;
+    trigger: (frame: SdkFrame) => boolean;
     run: () => void;
   }[] = [
     {
@@ -167,11 +157,11 @@ async function runSession(): Promise<Capture> {
     {
       // The steers complete inside the running turn; wait for its result so
       // the text turn is the one the next batch is queued into.
-      trigger: (message) => message.type === "result",
+      trigger: (frame) => frame.type === "result",
       run: () => channel.push(userMessage(TEXT_TURN, stamped.textTurn)),
     },
     {
-      trigger: (message) => message.type === "stream_event",
+      trigger: (frame) => frame.type === "stream_event",
       run: () => {
         channel.push(userMessage("Reply ALPHA.", stamped.defaultRun[0]));
         channel.push(userMessage("Reply BETA.", stamped.defaultRun[1]));
@@ -179,8 +169,7 @@ async function runSession(): Promise<Capture> {
       },
     },
     {
-      trigger: (message) =>
-        isLifecycleCompleted(message, stamped.defaultRun[2]),
+      trigger: (frame) => isLifecycleCompleted(frame, stamped.defaultRun[2]),
       run: () => {
         channel.push(
           userMessage("Note the word DELTA.", stamped.idleAppend[0], APPEND),
@@ -194,8 +183,7 @@ async function runSession(): Promise<Capture> {
       },
     },
     {
-      trigger: (message) =>
-        isLifecycleCompleted(message, stamped.idleAppend[2]),
+      trigger: (frame) => isLifecycleCompleted(frame, stamped.idleAppend[2]),
       run: () => channel.push(userMessage(SLEEP_TURN, stamped.secondSleepTurn)),
     },
     {
@@ -221,19 +209,19 @@ async function runSession(): Promise<Capture> {
     {
       // The sleep turn's result dequeues `mixed`'s first run; the first
       // stream_event after it is that run's turn, the mid-drain window.
-      trigger: (message) => message.type === "result",
+      trigger: (frame) => frame.type === "result",
       run: () => {},
     },
     {
-      trigger: (message) => message.type === "stream_event",
+      trigger: (frame) => frame.type === "stream_event",
       run: () => channel.push(userMessage("Reply OMEGA.", stamped.midDrain)),
     },
     {
       // Whichever of the two completes last ends the session, so a CLI that
       // stops re-ranking still produces a file to assert on.
-      trigger: (message) => {
+      trigger: (frame) => {
         for (const entryId of awaitingCompletion) {
-          if (isLifecycleCompleted(message, entryId))
+          if (isLifecycleCompleted(frame, entryId))
             awaitingCompletion.delete(entryId);
         }
         return awaitingCompletion.size === 0;
@@ -241,16 +229,16 @@ async function runSession(): Promise<Capture> {
       run: () => channel.end(),
     },
   ];
-  const events: SDKMessage[] = [];
+  const frames: SdkFrame[] = [];
   let sessionId: SessionId | undefined;
   channel.push(userMessage(SLEEP_TURN, stamped.sleepTurn));
   try {
-    for await (const message of liveQuery) {
-      events.push(message);
-      if (message.type === "system" && message.subtype === "init") {
-        sessionId = asSessionId(message.session_id);
+    for await (const frame of liveQuery) {
+      frames.push(frame);
+      if (frame.type === "system" && frame.subtype === "init") {
+        sessionId = asSessionId(frame.session_id);
       }
-      if (steps[0]?.trigger(message)) steps.shift()?.run();
+      if (steps[0]?.trigger(frame)) steps.shift()?.run();
     }
   } finally {
     liveQuery.close();
@@ -262,18 +250,18 @@ async function runSession(): Promise<Capture> {
   // Diagnostics for a failing run: what the query stream said, next to the file.
   writeFileSync(
     join(configDir, "query-events.jsonl"),
-    events.map((message) => JSON.stringify(message)).join("\n") + "\n",
+    frames.map((frame) => JSON.stringify(frame)).join("\n") + "\n",
   );
   copyFileSync(filePath, join(configDir, "session.jsonl"));
-  return { entries, stamped, events };
+  return { entries, stamped, frames };
 }
 
 const capture = runSession();
 
 /** Each result frame's consumed prompt uuids, in stream order. */
-function resultEntryIdLists(events: SDKMessage[]): (string[] | undefined)[] {
-  return events.flatMap((message) =>
-    message.type === "result" ? [message.user_message_uuids] : [],
+function resultEntryIdLists(frames: SdkFrame[]): (string[] | undefined)[] {
+  return frames.flatMap((frame) =>
+    frame.type === "result" ? [frame.user_message_uuids] : [],
   );
 }
 
@@ -346,9 +334,9 @@ test("an append splits a bucket into runs, and a block-form member makes the run
 });
 
 test("each result's user_message_uuids lists the turn's prompt, then its merged run members or folded-in steers", async () => {
-  const { events, stamped } = await capture;
+  const { frames, stamped } = await capture;
   const [firstQuery, secondQuery, append, lastQuery] = stamped.mixed;
-  assert.deepEqual(resultEntryIdLists(events), [
+  assert.deepEqual(resultEntryIdLists(frames), [
     [stamped.sleepTurn, ...stamped.steer],
     [stamped.textTurn],
     stamped.defaultRun,
@@ -359,10 +347,10 @@ test("each result's user_message_uuids lists the turn's prompt, then its merged 
     [append],
     [lastQuery],
   ]);
-  const mergedRunResult = events.find(
-    (message) =>
-      message.type === "result" &&
-      message.user_message_uuids?.includes(stamped.defaultRun[0]),
+  const mergedRunResult = frames.find(
+    (frame) =>
+      frame.type === "result" &&
+      frame.user_message_uuids?.includes(stamped.defaultRun[0]),
   );
   assert.equal(
     mergedRunResult?.type === "result" && mergedRunResult.user_message_uuid,

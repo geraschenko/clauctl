@@ -15,6 +15,13 @@ export {
   type Unstamped,
 } from "./agent-event.ts";
 export {
+  type CommandLifecycleFrame,
+  knownSdkFrame,
+  unknownFrameClass,
+  type SdkFrame,
+  /** @public */ type UndeclaredSdkFrame,
+} from "./sdk-frame.ts";
+export {
   /** @public */ type AgentActivity,
   type AgentState,
   type TaskState,

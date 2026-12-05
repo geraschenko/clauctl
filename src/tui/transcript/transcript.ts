@@ -38,7 +38,6 @@
 import { asEntryId, type NodeId } from "../../core/ids.ts";
 import type { PresentationPolicy } from "../../view/presentation-policy/index.ts";
 import { type Component, Container } from "@earendil-works/pi-tui";
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { SessionEntry } from "../../core/session/file.ts";
 import { AssistantMessageComponent } from "../components/assistant-message.ts";
 import { ElementComponent } from "../components/element.ts";
@@ -54,7 +53,7 @@ import {
   isAssistantElement,
   type Element,
   type NoticeElement,
-  sdkMessageNotices,
+  sdkFrameNotices,
   type ToolElement,
   TranscriptElements,
   type UserTurnPartElement,
@@ -79,11 +78,11 @@ import { keyHint } from "../keybindings.ts";
 import { type MessageStream, MessageStreams } from "./message-streams.ts";
 import { FrameElements } from "./frame-elements.ts";
 import {
-  type AssistantFrame,
-  messageAssistantFrame,
-  messageUserFrame,
-  type UserFrame,
-} from "./transcript-frames.ts";
+  type AssistantNode,
+  assistantNodeOfFrame,
+  userNodeOfFrame,
+  type UserNode,
+} from "./transcript-nodes.ts";
 import { TranscriptItems, type ItemPart } from "./transcript-items.ts";
 import {
   type AssistantItem,
@@ -97,10 +96,11 @@ import {
   transcriptShows,
   type TranscriptToggles,
 } from "./transcript-levels.ts";
+import type { SdkFrame } from "../../core/protocol/index.ts";
 
 /** The fields `placeElements` keys and stamps by, from a frame or an
  *  entry. */
-interface PlacedMessage {
+interface PlacedNode {
   readonly nodeId: NodeId | undefined;
   readonly parentToolUseId: string | null;
   readonly timestampMs: number | undefined;
@@ -185,7 +185,7 @@ export class Transcript {
   }
 
   /**
-   * Fold one SDK message into transcript components: stream events drive the
+   * Fold one frame into transcript components: stream events drive the
    * streaming component; a finalized assistant message replaces the stream
    * it owns (API message id) or renders whole; a user message renders as
    * the compact summary its boundary frame announced, else its turn (prompt
@@ -195,8 +195,8 @@ export class Transcript {
    * under the owning component). The CLI never echoes a prompt; the daemon's dequeue echo
    * is that message. Query-side: the items land in the pending part.
    */
-  append(message: SDKMessage): void {
-    this.appendMessage(message, "pending");
+  append(frame: SdkFrame): void {
+    this.appendFrame(frame, "pending");
   }
 
   /** Run `changes` with one rebuild at the end instead of one per change:
@@ -214,36 +214,36 @@ export class Transcript {
   }
 
   /** `append` with the part its keyed items join: the pending part for a
-   *  query message, the resolved part for an entry's (`resolve`,
+   *  frame, the resolved part for an entry's (`resolve`,
    *  `appendResolvedEntry`). */
-  private appendMessage(message: SDKMessage, part: ItemPart): void {
-    switch (message.type) {
+  private appendFrame(frame: SdkFrame, part: ItemPart): void {
+    switch (frame.type) {
       case "stream_event":
-        this.appendStreamEvent(message, part);
+        this.appendStreamEvent(frame, part);
         break;
       case "assistant": {
-        const frame = messageAssistantFrame(message);
+        const assistantNode = assistantNodeOfFrame(frame);
         // Its thinking counts from the previous stamp, so its elements
         // come before its own stamp (`placeElements`).
         const elements = this.frameElements.pendingFrameElements(
-          message.message,
-          frame,
+          frame.message,
+          assistantNode,
         );
-        this.placeElements(frame, elements, part, undefined);
+        this.placeElements(assistantNode, elements, part, undefined);
         break;
       }
       case "user":
-        this.appendUserMessage(message, part);
+        this.appendUserFrame(frame, part);
         break;
       case "conversation_reset":
         this.reset();
-        this.addNotices(sdkMessageNotices(message), undefined);
+        this.addNotices(sdkFrameNotices(frame), undefined);
         break;
       case "system":
-        this.appendSystem(message, part);
+        this.appendSystem(frame, part);
         break;
       case "result":
-        this.addNotices(sdkMessageNotices(message), asEntryId(message.uuid));
+        this.addNotices(sdkFrameNotices(frame), asEntryId(frame.uuid));
         break;
       // Bookkeeping that carries no transcript content; user-facing text
       // arrives as one of the messages handled above.
@@ -252,32 +252,33 @@ export class Transcript {
       case "tool_use_summary":
       case "rate_limit_event":
       case "prompt_suggestion":
+      case "command_lifecycle":
         break;
     }
   }
 
   private appendStreamEvent(
-    message: Extract<SDKMessage, { type: "stream_event" }>,
+    frame: Extract<SdkFrame, { type: "stream_event" }>,
     part: ItemPart,
   ): void {
-    switch (message.event.type) {
+    switch (frame.event.type) {
       case "message_start": {
         const item = this.attachAssistant(
           this.newAssistantComponent([]),
-          message.parent_tool_use_id,
+          frame.parent_tool_use_id,
           undefined, // uuid
           part,
           undefined, // stream
         );
         this.messageStreams.open(
-          message.parent_tool_use_id,
-          message.event.message,
+          frame.parent_tool_use_id,
+          frame.event.message,
           item,
         );
         return;
       }
       case "message_stop": {
-        const stream = this.messageStreams.close(message.parent_tool_use_id);
+        const stream = this.messageStreams.close(frame.parent_tool_use_id);
         if (stream !== undefined) {
           this.discardStream(stream);
         }
@@ -287,42 +288,40 @@ export class Transcript {
       case "content_block_start":
       case "content_block_delta":
       case "content_block_stop":
-        if (
-          this.messageStreams.fold(message.parent_tool_use_id, message.event)
-        ) {
+        if (this.messageStreams.fold(frame.parent_tool_use_id, frame.event)) {
           this.rebuild();
         }
     }
   }
 
   private appendAssistant(
-    frame: AssistantFrame,
+    assistantNode: AssistantNode,
     part: ItemPart,
     elements: readonly AssistantElement[],
   ): void {
-    const ownStream = this.messageStreams.finalizeBlock(frame);
-    const isTopLevel = frame.parentToolUseId === null;
-    if (isTopLevel && this.renderedNodeIds.has(frame.nodeId)) {
+    const ownStream = this.messageStreams.finalizeBlock(assistantNode);
+    const isTopLevel = assistantNode.parentToolUseId === null;
+    if (isTopLevel && this.renderedNodeIds.has(assistantNode.nodeId)) {
       return; // the entry rendered this message
     }
     // A top-level item is keyed by the message; a stream's item never is.
-    const nodeId = isTopLevel ? frame.nodeId : undefined;
+    const nodeId = isTopLevel ? assistantNode.nodeId : undefined;
     const item = this.attachAssistant(
       this.newAssistantComponent(elements),
-      frame.parentToolUseId,
+      assistantNode.parentToolUseId,
       nodeId,
       part,
       ownStream,
     );
     if (isTopLevel) {
-      this.renderedNodeIds.add(frame.nodeId);
-      this.itemsByNodeId.set(frame.nodeId, item);
+      this.renderedNodeIds.add(assistantNode.nodeId);
+      this.itemsByNodeId.set(assistantNode.nodeId, item);
     }
     for (const element of elements) {
       if (element.kind === "tool") {
         this.attachToolCall(
           element,
-          frame.parentToolUseId,
+          assistantNode.parentToolUseId,
           nodeId,
           part,
           ownStream,
@@ -346,41 +345,44 @@ export class Transcript {
 
   /** A top-level user frame is the compact summary its boundary frame
    *  announced, else a turn unless the CLI marked it a replay. */
-  private appendUserMessage(
-    message: Extract<SDKMessage, { type: "user" }>,
+  private appendUserFrame(
+    frame: Extract<SdkFrame, { type: "user" }>,
     part: ItemPart,
   ): void {
-    const frame = messageUserFrame(message, this.callOf);
+    const userNode = userNodeOfFrame(frame, this.callOf);
     const expectedSummaryNodeId = this.expectedSummaryNodeId;
-    if (frame.parentToolUseId !== null) {
-      this.appendUser(frame, part);
+    if (userNode.parentToolUseId !== null) {
+      this.appendUser(userNode, part);
       return;
     }
     this.expectedSummaryNodeId = undefined;
-    if (frame.nodeId !== undefined && frame.nodeId === expectedSummaryNodeId) {
+    if (
+      userNode.nodeId !== undefined &&
+      userNode.nodeId === expectedSummaryNodeId
+    ) {
       // The summary's user message carries its text as a plain string.
-      const text = message.message.content;
+      const text = frame.message.content;
       this.placeElements(
-        { ...frame, messageId: undefined },
+        { ...userNode, messageId: undefined },
         typeof text === "string" ? [{ kind: "compactSummary", text }] : [],
         part,
         undefined,
       );
       return;
     }
-    this.appendUser(frame, part);
+    this.appendUser(userNode, part);
   }
 
   /** A query user frame has no output target: its command output stands
    *  alone until its entry resolves (`moveOutputUnderCommand`). A
    *  subagent's user frames (its task prompt) are not this conversation's
    *  turns; only their tool results land here. */
-  private appendUser(frame: UserFrame, part: ItemPart): void {
+  private appendUser(userNode: UserNode, part: ItemPart): void {
     this.placeElements(
-      { ...frame, messageId: undefined },
-      frame.parentToolUseId === null
-        ? frame.elements
-        : frame.elements.filter((element) => element.kind === "toolResult"),
+      { ...userNode, messageId: undefined },
+      userNode.parentToolUseId === null
+        ? userNode.elements
+        : userNode.elements.filter((element) => element.kind === "toolResult"),
       part,
       undefined,
     );
@@ -402,56 +404,56 @@ export class Transcript {
   }
 
   private appendSystem(
-    message: Extract<SDKMessage, { type: "system" }>,
+    frame: Extract<SdkFrame, { type: "system" }>,
     part: ItemPart,
   ): void {
     // init and status carry only state, which the caller's fold covers;
     // they render nothing. commands_changed is a caller side effect.
     // Other subtypes (session_state_changed, hook and task lifecycle, …)
     // are operational chatter with no transcript content.
-    const placedMessage: PlacedMessage = {
-      nodeId: asEntryId(message.uuid),
+    const placedNode: PlacedNode = {
+      nodeId: asEntryId(frame.uuid),
       parentToolUseId: null,
       timestampMs: undefined,
       messageId: undefined,
     };
-    if (message.subtype === "local_command_output") {
+    if (frame.subtype === "local_command_output") {
       // A local slash command's output: the CLI's own rendering
       // (embedded ANSI passes through the ⤷ block). It joins its command once its entry
       // resolves (`moveOutputUnderCommand`).
       this.placeElements(
-        placedMessage,
+        placedNode,
         [
           {
             kind: "userTurnPart",
-            part: { kind: "slashCommandOutput", text: message.content },
+            part: { kind: "slashCommandOutput", text: frame.content },
             textKind: "injected",
           },
         ],
         part,
         undefined,
       );
-    } else if (message.subtype === "compact_boundary") {
+    } else if (frame.subtype === "compact_boundary") {
       const anchorUuid = asEntryId(
-        message.compact_metadata.preserved_messages?.anchor_uuid,
+        frame.compact_metadata.preserved_messages?.anchor_uuid,
       );
       this.expectedSummaryNodeId =
-        anchorUuid === message.uuid ? undefined : anchorUuid;
+        anchorUuid === frame.uuid ? undefined : anchorUuid;
       this.placeElements(
-        placedMessage,
+        placedNode,
         [
           {
             kind: "compactBoundary",
-            trigger: message.compact_metadata.trigger,
-            preTokens: message.compact_metadata.pre_tokens,
-            postTokens: message.compact_metadata.post_tokens,
+            trigger: frame.compact_metadata.trigger,
+            preTokens: frame.compact_metadata.pre_tokens,
+            postTokens: frame.compact_metadata.post_tokens,
           },
         ],
         part,
         undefined,
       );
     } else {
-      this.addNotices(sdkMessageNotices(message), asEntryId(message.uuid));
+      this.addNotices(sdkFrameNotices(frame), asEntryId(frame.uuid));
     }
   }
 
@@ -473,12 +475,12 @@ export class Transcript {
    * were built (a pending frame's thinking counts to it).
    */
   private placeElements(
-    placedMessage: PlacedMessage,
+    placedNode: PlacedNode,
     elements: readonly Element[],
     part: ItemPart,
     outputTarget: UserTurnItem | undefined,
   ): void {
-    const { nodeId, parentToolUseId, messageId } = placedMessage;
+    const { nodeId, parentToolUseId, messageId } = placedNode;
     const isTopLevel = parentToolUseId === null;
     const isFirstArrival =
       nodeId === undefined || !this.renderedNodeIds.has(nodeId);
@@ -535,7 +537,7 @@ export class Transcript {
       }
     }
     if (isTopLevel) {
-      this.frameElements.stamp(placedMessage.timestampMs);
+      this.frameElements.stamp(placedNode.timestampMs);
     }
     // An assistant message goes to appendAssistant even with no elements
     // left (all suppressed): its block must still leave its stream.
@@ -544,7 +546,7 @@ export class Transcript {
         {
           nodeId,
           parentToolUseId,
-          timestampMs: placedMessage.timestampMs,
+          timestampMs: placedNode.timestampMs,
           messageId,
         },
         part,
@@ -696,7 +698,7 @@ export class Transcript {
   }
 
   private placeEntryElements({ entry, elements }: PushedEntry): void {
-    const placedMessage: PlacedMessage = {
+    const placedNode: PlacedNode = {
       nodeId: queuedCommandSourceEntryId(entry) ?? entry.uuid,
       parentToolUseId: null,
       timestampMs: timestampMs(entry.timestamp),
@@ -704,7 +706,7 @@ export class Transcript {
         entry.type === "assistant" ? entryApiMessage(entry)?.id : undefined,
     };
     this.placeElements(
-      placedMessage,
+      placedNode,
       elements,
       "resolved",
       this.parentUserTurnItem(entry),
@@ -759,7 +761,7 @@ export class Transcript {
     const item = this.itemsByNodeId.get(nodeId);
     this.placeNotices(pushedEntry.notices, nodeId, firstNodeItem);
     // A `system` frame and its entry share a uuid (`entryNotices`), and a
-    // frame that gives a notice gives nothing else (`sdkMessageNotices`).
+    // frame that gives a notice gives nothing else (`sdkFrameNotices`).
     // So a notice as the node's first item is the frame's only item, and
     // the entry's notices replace it.
     if (

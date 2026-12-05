@@ -32,44 +32,24 @@ import {
   testSessionId,
 } from "../id-fixtures.ts";
 
-const SESSION_A = testSessionId("aaaaaaaa-0000-0000-0000-000000000001");
-const SESSION_B = testSessionId("bbbbbbbb-0000-0000-0000-000000000002");
+import { sdkMessage, SESSION_A, SESSION_B } from "./agent-event-fixtures.ts";
 
 /** The hub's stamp on an event whose payload carries no uuid: distinct
  *  per call. */
 let stampCounter = 0;
 const stamp = (): NodeId => stampN(++stampCounter);
 
-// The fold only inspects the fields each step reads, so minimal stubs
-// suffice; assistant messages get the usage payload and the (wire-mandatory)
-// parent_tool_use_id the fold reads. Every message names SESSION_A's file.
-function queryMessage(
-  type:
-    "assistant" | "result" | "system" | "stream_event" | "conversation_reset",
-  fields: Record<string, unknown> = {},
-): SDKMessage {
-  return {
-    type,
-    session_id: SESSION_A,
-    ...(type === "assistant" && {
-      parent_tool_use_id: null,
-      message: { content: [], usage: { input_tokens: 5, output_tokens: 7 } },
-    }),
-    ...fields,
-  } as unknown as SDKMessage;
-}
-
-/** A query message event as the hub emits it: stamped iff the message
+/** A frame event as the hub emits it: stamped iff the frame
  *  carries no uuid. */
-function sdkMessage(
-  type: Parameters<typeof queryMessage>[0],
+function sdkFrameEvent(
+  type: Parameters<typeof sdkMessage>[0],
   fields: Record<string, unknown> = {},
   eventStamp: NodeId = stamp(),
 ): AgentEvent {
-  const message = queryMessage(type, fields);
-  return message.uuid === undefined
-    ? { kind: "sdkMessage", message, nodeId: eventStamp }
-    : { kind: "sdkMessage", message };
+  const frame = sdkMessage(type, fields);
+  return frame.uuid === undefined
+    ? { kind: "sdkFrame", frame, nodeId: eventStamp }
+    : { kind: "sdkFrame", frame };
 }
 
 /** A tracker event as `TrackedSessionLog` would publish it: the
@@ -197,7 +177,7 @@ test("assistant message confirms the turn started", () => {
   const state = run([
     queued(1),
     dequeued("turn", [1]),
-    sdkMessage("assistant"),
+    sdkFrameEvent("assistant"),
   ]);
   assert.equal(state.activity, "working");
 });
@@ -206,8 +186,8 @@ test("result with nothing queued → idle", () => {
   const state = run([
     queued(1),
     dequeued("turn", [1]),
-    sdkMessage("assistant"),
-    sdkMessage("result"),
+    sdkFrameEvent("assistant"),
+    sdkFrameEvent("result"),
   ]);
   assert.equal(state.activity, "idle");
 });
@@ -218,14 +198,18 @@ test("result with a querying message still queued → pending, never idle", () =
   const state = run([
     queued(1),
     dequeued("turn", [1]),
-    sdkMessage("assistant"),
+    sdkFrameEvent("assistant"),
     queued(2, { priority: "later" }),
-    sdkMessage("result"),
+    sdkFrameEvent("result"),
   ]);
   assert.equal(state.activity, "pending");
   assert.deepEqual(queuedIds(state), [entryIdN(2)]);
   const done = run(
-    [dequeued("turn", [2]), sdkMessage("assistant"), sdkMessage("result")],
+    [
+      dequeued("turn", [2]),
+      sdkFrameEvent("assistant"),
+      sdkFrameEvent("result"),
+    ],
     state,
   );
   assert.equal(done.activity, "idle");
@@ -238,13 +222,13 @@ test("merge accounting: one dequeue for two laters, idle after one result", () =
   const state = run([
     queued(1),
     dequeued("turn", [1]),
-    sdkMessage("assistant"),
+    sdkFrameEvent("assistant"),
     queued(2, { priority: "later" }),
     queued(3, { priority: "later" }),
-    sdkMessage("result"), // pending: ids 2 and 3 still queued
+    sdkFrameEvent("result"), // pending: ids 2 and 3 still queued
     dequeued("turn", [2, 3]), // the merged bucket
-    sdkMessage("assistant"),
-    sdkMessage("result"),
+    sdkFrameEvent("assistant"),
+    sdkFrameEvent("result"),
   ]);
   assert.equal(state.activity, "idle");
   assert.deepEqual(state.queuedMessages, []);
@@ -254,13 +238,13 @@ test("steer dequeue removes entries mid-turn without changing activity", () => {
   const state = run([
     queued(1),
     dequeued("turn", [1]),
-    sdkMessage("assistant"),
+    sdkFrameEvent("assistant"),
     queued(2),
     dequeued("steer", [2]),
   ]);
   assert.equal(state.activity, "working");
   assert.deepEqual(state.queuedMessages, []);
-  const done = run([sdkMessage("result")], state);
+  const done = run([sdkFrameEvent("result")], state);
   assert.equal(done.activity, "idle");
 });
 
@@ -268,9 +252,9 @@ test("non-querying entry may sit across idle; append dequeue clears it", () => {
   const state = run([
     queued(1),
     dequeued("turn", [1]),
-    sdkMessage("assistant"),
+    sdkFrameEvent("assistant"),
     queued(2, { priority: "later", shouldQuery: false }),
-    sdkMessage("result"), // Q === 0 → idle, entry 2 still queued
+    sdkFrameEvent("result"), // Q === 0 → idle, entry 2 still queued
   ]);
   assert.equal(state.activity, "idle");
   assert.deepEqual(queuedIds(state), [entryIdN(2)]);
@@ -288,9 +272,9 @@ test("compact: compacting is exited by result, not assistant output", () => {
   const compacting = run([compactSent]);
   assert.equal(compacting.activity, "compacting");
   // Assistant output during compaction does not flip to working.
-  const still = nextAgentState(compacting, sdkMessage("assistant"));
+  const still = nextAgentState(compacting, sdkFrameEvent("assistant"));
   assert.equal(still.activity, "compacting");
-  const done = nextAgentState(still, sdkMessage("result"));
+  const done = nextAgentState(still, sdkFrameEvent("result"));
   assert.equal(done.activity, "idle");
 });
 
@@ -298,7 +282,7 @@ test("compact with a later turn queued behind it", () => {
   const state = run([
     { kind: "compactSent", nodeId: stamp(), message: userMessage() },
     queued(1, { priority: "later" }),
-    sdkMessage("result"), // compaction finished
+    sdkFrameEvent("result"), // compaction finished
   ]);
   assert.equal(state.activity, "pending");
   assert.deepEqual(queuedIds(state), [entryIdN(1)]);
@@ -308,7 +292,7 @@ test("interruptSent and non-tracking controlApplied only observe their node on q
   const working = run([
     queued(1),
     dequeued("turn", [1]),
-    sdkMessage("assistant", {}, entryIdN(2)),
+    sdkFrameEvent("assistant", {}, entryIdN(2)),
   ]);
   const before = pendingIds(fileA(working).merge, "query");
   const interrupted = nextAgentState(working, {
@@ -336,18 +320,18 @@ test("interruptSent and non-tracking controlApplied only observe their node on q
 });
 
 test("unexpected result while idle stays idle", () => {
-  const state = nextAgentState(announcedA, sdkMessage("result"));
+  const state = nextAgentState(announcedA, sdkFrameEvent("result"));
   assert.equal(state.activity, "idle");
 });
 
-test("a query message on a session never announced is a merge-error anomaly", () => {
-  const state = nextAgentState(initialAgentState(), sdkMessage("result"));
+test("a frame on a session never announced is a merge-error anomaly", () => {
+  const state = nextAgentState(initialAgentState(), sdkFrameEvent("result"));
   assert.equal(state.anomaly?.kind, "merge-error");
   assert.match(state.anomaly!.detail, /not announced/);
   assert.deepEqual(state.sessions, {});
 });
 
-test("a query message on a retained session that is not the announced one changes nothing but the anomaly", () => {
+test("a frame on a retained session that is not the announced one changes nothing but the anomaly", () => {
   const baseState = run([...withQuerySession, queryChanged(SESSION_B)]);
   const state = nextAgentState(baseState, assistantQuery(3));
   assert.equal(state.anomaly?.kind, "merge-error");
@@ -365,7 +349,7 @@ test("subagent user/assistant messages are observed on query only, with no other
   const working = run([
     queued(1),
     dequeued("turn", [1]),
-    sdkMessage("assistant"),
+    sdkFrameEvent("assistant"),
   ]);
   // A subagent assistant must not overwrite lastUsage, advance the leaf, or
   // clear the delivered hold; same for a subagent user message or
@@ -373,7 +357,7 @@ test("subagent user/assistant messages are observed on query only, with no other
   // each is excluded from session.
   const afterSub = run(
     [
-      sdkMessage("assistant", {
+      sdkFrameEvent("assistant", {
         parent_tool_use_id: "tool-1",
         uuid: entryIdN(0xaa),
         message: {
@@ -381,14 +365,14 @@ test("subagent user/assistant messages are observed on query only, with no other
           usage: { input_tokens: 999, output_tokens: 999 },
         },
       }),
-      sdkMessage("stream_event", {
+      sdkFrameEvent("stream_event", {
         parent_tool_use_id: "tool-1",
         uuid: entryIdN(0xac),
         event: { type: "message_start" },
       }),
       {
-        kind: "sdkMessage",
-        message: userMessage({
+        kind: "sdkFrame",
+        frame: userMessage({
           parent_tool_use_id: "tool-1",
           uuid: entryIdN(0xab),
           session_id: SESSION_A,
@@ -415,11 +399,11 @@ test("subagent user/assistant messages are observed on query only, with no other
 });
 
 test("compact_boundary with post_tokens becomes lastUsage; without, drops it", () => {
-  const working = run([sdkMessage("assistant")]);
+  const working = run([sdkFrameEvent("assistant")]);
   assert.equal(querySession(working)?.lastUsage?.input_tokens, 5);
   const updated = nextAgentState(
     working,
-    sdkMessage("system", {
+    sdkFrameEvent("system", {
       subtype: "compact_boundary",
       compact_metadata: {
         trigger: "auto",
@@ -436,7 +420,7 @@ test("compact_boundary with post_tokens becomes lastUsage; without, drops it", (
   });
   const dropped = nextAgentState(
     working,
-    sdkMessage("system", {
+    sdkFrameEvent("system", {
       subtype: "compact_boundary",
       compact_metadata: { trigger: "manual", pre_tokens: 150_000 },
     }),
@@ -447,7 +431,10 @@ test("compact_boundary with post_tokens becomes lastUsage; without, drops it", (
 
 test("other message types do not change activity or the queue", () => {
   const pendingTurn = run([queued(1)]);
-  for (const event of [sdkMessage("system"), sdkMessage("stream_event")]) {
+  for (const event of [
+    sdkFrameEvent("system"),
+    sdkFrameEvent("stream_event"),
+  ]) {
     const state = nextAgentState(pendingTurn, event);
     assert.equal(state.activity, "pending");
     assert.deepEqual(state.queuedMessages, pendingTurn.queuedMessages);
@@ -458,14 +445,14 @@ test("invariant: idle implies no querying entries across a busy scenario", () =>
   const events: AgentEvent[] = [
     queued(1),
     dequeued("turn", [1]),
-    sdkMessage("assistant"),
+    sdkFrameEvent("assistant"),
     queued(2, { priority: "later" }),
     queued(3), // demotable, steered mid-turn
     dequeued("steer", [3]),
-    sdkMessage("result"),
+    sdkFrameEvent("result"),
     dequeued("turn", [2]),
-    sdkMessage("assistant"),
-    sdkMessage("result"),
+    sdkFrameEvent("assistant"),
+    sdkFrameEvent("result"),
   ];
   let state = initialAgentState();
   for (const event of events) {
@@ -516,7 +503,7 @@ const taskStarted = (
   taskId: string,
   fields: Record<string, unknown> = {},
 ): AgentEvent =>
-  sdkMessage("system", {
+  sdkFrameEvent("system", {
     subtype: "task_started",
     task_id: taskId,
     description: `task ${taskId}`,
@@ -528,7 +515,7 @@ const taskUpdated = (
   taskId: string,
   patch: Record<string, unknown>,
 ): AgentEvent =>
-  sdkMessage("system", {
+  sdkFrameEvent("system", {
     subtype: "task_updated",
     task_id: taskId,
     patch,
@@ -572,7 +559,7 @@ test("task_notification ends a task in place and drops its asks", () => {
   const state = run([
     taskStarted("t1"),
     permissionRequested("toolu_1", "t1"),
-    sdkMessage("system", {
+    sdkFrameEvent("system", {
       subtype: "task_notification",
       task_id: "t1",
       status: "completed",
@@ -648,7 +635,7 @@ test("an ask naming a task that is not live lands on main with a classification 
 // --- session / model / permission-mode observation ---------------------------
 
 function init(fields: Record<string, unknown> = {}): AgentEvent {
-  return sdkMessage("system", {
+  return sdkFrameEvent("system", {
     subtype: "init",
     model: "opus",
     cwd: "/work",
@@ -668,7 +655,7 @@ test("conversation_reset preserves queued work and activity", () => {
   };
   const state = nextAgentState(
     before,
-    sdkMessage("conversation_reset", {
+    sdkFrameEvent("conversation_reset", {
       new_conversation_id: "new-session",
     }),
   );
@@ -717,13 +704,13 @@ test("querySessionChanged to a different session id moves the query file; the le
 test("system/status with a permissionMode observes it; without one, no change", () => {
   const state = run([
     init(),
-    sdkMessage("system", { subtype: "status", permissionMode: "plan" }),
+    sdkFrameEvent("system", { subtype: "status", permissionMode: "plan" }),
   ]);
   assert.equal(state.permissionMode, "plan");
   assert.deepEqual(state.observedPermissionModes, ["default", "plan"]);
   const unchanged = nextAgentState(
     state,
-    sdkMessage("system", { subtype: "status" }),
+    sdkFrameEvent("system", { subtype: "status" }),
   );
   assert.equal(unchanged.permissionMode, "plan");
   assert.deepEqual(unchanged.observedPermissionModes, ["default", "plan"]);
@@ -732,8 +719,8 @@ test("system/status with a permissionMode observes it; without one, no change", 
 test("observedPermissionModes is duplicate-free, first-observed order", () => {
   const state = run([
     init(),
-    sdkMessage("system", { subtype: "status", permissionMode: "plan" }),
-    sdkMessage("system", { subtype: "status", permissionMode: "default" }),
+    sdkFrameEvent("system", { subtype: "status", permissionMode: "plan" }),
+    sdkFrameEvent("system", { subtype: "status", permissionMode: "default" }),
   ]);
   assert.equal(state.permissionMode, "default");
   assert.deepEqual(state.observedPermissionModes, ["default", "plan"]);
@@ -957,7 +944,7 @@ test("dequeue ids not present in queuedMessages still observe: the entry may alr
 /** A `/clear` reset naming its prompt `entryIdN(prompt)`; the reset's own
  *  stamp is `entryIdN(4)`. */
 const clearReset = (prompt: number): AgentEvent =>
-  sdkMessage(
+  sdkFrameEvent(
     "conversation_reset",
     {
       new_conversation_id: "x",
@@ -1028,7 +1015,7 @@ test("conversation_reset excludes only the prompt it names: a later pending id s
 test("conversation_reset naming no pending prompt resolves only its own stamp", () => {
   for (const reset of [
     clearReset(1),
-    sdkMessage(
+    sdkFrameEvent(
       "conversation_reset",
       { new_conversation_id: "x", trigger: "plan_mode_exit" },
       entryIdN(4),
@@ -1089,7 +1076,7 @@ test("shutdown leaves a session-pending id alone: it resolves in its own step, t
 // query-only, a user prompt entry is session-only.
 
 const assistantQuery = (n: number, usage = 5): AgentEvent =>
-  sdkMessage("assistant", {
+  sdkFrameEvent("assistant", {
     uuid: entryIdN(n),
     message: {
       content: [],
@@ -1131,11 +1118,11 @@ test("querySessionChanged creates the file headed by its start node; query-only 
   assert.equal(started.anomaly, undefined);
 });
 
-test("a second session's start pends its query messages until the follower moves to it", () => {
+test("a second session's start pends its frames until the follower moves to it", () => {
   const state = run([
     ...withQuerySession,
     queryChanged(SESSION_B),
-    sdkMessage("assistant", { uuid: entryIdN(3), session_id: SESSION_B }),
+    sdkFrameEvent("assistant", { uuid: entryIdN(3), session_id: SESSION_B }),
   ]);
   assert.equal(state.querySessionId, SESSION_B);
   assert.equal(state.fileSessionId, SESSION_A);
@@ -1188,7 +1175,7 @@ test("a shared query id pends on session and is the leaf until its entry resolve
   assert.equal(resolved.anomaly, undefined);
 });
 
-test("log entries ahead of the query stream keep the file settled; the query message resolves them", () => {
+test("log entries ahead of the query stream keep the file settled; the frame resolves them", () => {
   const ahead = run([
     init({ uuid: entryIdN(1) }),
     fileChanged(SESSION_A),
@@ -1343,7 +1330,7 @@ test("the query stream skipping a result whose twin is only possible is no anoma
 
 test("system/informational and refusals: frame and entry with one uuid resolve once, in either order", () => {
   const twins = (subtype: string): AgentEvent[] => [
-    sdkMessage("system", { subtype, uuid: entryIdN(3) }),
+    sdkFrameEvent("system", { subtype, uuid: entryIdN(3) }),
     sessionEntry({ type: "system", subtype, uuid: entryIdN(3) }),
   ];
   for (const pair of [
@@ -1367,7 +1354,7 @@ test("a refusal frame holds settling until its entry: its twin is expected", () 
   const frameOnly = run([
     fileChanged(SESSION_A),
     scanComplete,
-    sdkMessage("system", {
+    sdkFrameEvent("system", {
       subtype: "model_refusal_no_fallback",
       uuid: entryIdN(3),
     }),
@@ -1379,8 +1366,8 @@ test("system/informational frame with no entry: settled while it pends; the next
   const frameOnly = run([
     fileChanged(SESSION_A),
     scanComplete,
-    sdkMessage("system", { subtype: "informational", uuid: entryIdN(3) }),
-    sdkMessage("result", {}, entryIdN(5)),
+    sdkFrameEvent("system", { subtype: "informational", uuid: entryIdN(3) }),
+    sdkFrameEvent("result", {}, entryIdN(5)),
   ]);
   assert.deepEqual(pendingIds(fileA(frameOnly).merge, "query"), [
     entryIdN(3),
@@ -1415,7 +1402,7 @@ test("resolved lists what the step resolved and is empty on the next state", () 
   ]);
   const stamped = nextAgentState(
     sessionOnly,
-    sdkMessage("result", {}, entryIdN(4)),
+    sdkFrameEvent("result", {}, entryIdN(4)),
   );
   assert.deepEqual(fileA(stamped).resolvedNodes, [
     { id: entryIdN(4), seenOn: ["query"], excludedFrom: ["session"] },
@@ -1476,7 +1463,7 @@ test("sessionAppended ids are query action items resolved by their entries", () 
     },
     {
       kind: "sessionAppended",
-      message: queryMessage("system", {
+      message: sdkMessage("system", {
         subtype: "compact_boundary",
         uuid: entryIdN(7),
         compact_metadata: { trigger: "manual", pre_tokens: 100 },
@@ -1502,7 +1489,7 @@ test("sessionFileChanged to another id drops the old file and adopts the announc
     scanComplete,
     assistantQuery(2),
     queryChanged(SESSION_B),
-    sdkMessage("assistant", { uuid: entryIdN(3), session_id: SESSION_B }),
+    sdkFrameEvent("assistant", { uuid: entryIdN(3), session_id: SESSION_B }),
     fileChanged(SESSION_B),
   ]);
   assert.equal(state.fileSessionId, SESSION_B);
@@ -1576,7 +1563,7 @@ test("every event kind is observed under eventNodeId on eventStream in every obs
       boundary: entryIdN(5),
       leaf: null,
     },
-    sdkMessage: assistantQuery(3),
+    sdkFrame: assistantQuery(3),
     sessionEntry: assistantEntryEvent(4),
     querySessionChanged: queryChanged(SESSION_B),
     sessionFileChanged: rescan(9),
@@ -1584,6 +1571,11 @@ test("every event kind is observed under eventNodeId on eventStream in every obs
     sessionAppended: {
       kind: "sessionAppended",
       message: userMessage({ uuid: entryIdN(6), session_id: SESSION_A }),
+    },
+    unknownSdkFrame: {
+      kind: "unknownSdkFrame",
+      nodeId: stamp(),
+      frame: { type: "frame_of_the_future" },
     },
     trackerAnomaly: trackerAnomaly(7, "session", {
       kind: "malformed-line",

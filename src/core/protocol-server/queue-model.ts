@@ -14,11 +14,12 @@
  */
 
 import { asEntryId, type EntryId, type NodeId } from "../ids.ts";
+import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type {
-  SDKMessage,
-  SDKUserMessage,
-} from "@anthropic-ai/claude-agent-sdk";
-import type { MessageDelivery, AgentEvent } from "../protocol/index.ts";
+  MessageDelivery,
+  AgentEvent,
+  SdkFrame,
+} from "../protocol/index.ts";
 
 /** One accepted-but-not-yet-dequeued message in the modeled CLI queue. */
 export interface QueuedMessage {
@@ -167,29 +168,25 @@ function hasToolResult(message: SDKUserMessage): boolean {
  *  directed at, the main agent, so a subagent's requests and results
  *  cannot absorb it — only the top-level response that follows the
  *  subagent's `Task` result can. */
-function isTopLevel(message: SDKMessage): boolean {
-  return "parent_tool_use_id" in message && message.parent_tool_use_id === null;
+function isTopLevel(frame: SdkFrame): boolean {
+  return "parent_tool_use_id" in frame && frame.parent_tool_use_id === null;
 }
 
 /**
- * Fold an observed SDK message into the model; emits any dequeues it implies
- * (at most one). Where the hub places it relative to the message's own
- * `sdkMessage` event is the hub's protocol commitment: a steer precedes its
+ * Fold an observed frame into the model; emits any dequeues it implies
+ * (at most one). Where the hub places it relative to the frame's own
+ * `sdkFrame` event is the hub's protocol commitment: a steer precedes its
  * trigger, a turn/append follows its result.
  */
-export function observeSdkMessage(
+export function observeSdkFrame(
   state: QueueModelState,
-  message: SDKMessage,
+  frame: SdkFrame,
 ): QueueTransition {
   // A tool_result block marks every currently queued demotable message: the
   // FINDINGS rule is "what follows the first tool_result AFTER acceptance",
   // so the marker is per message, not global — a straggler accepted between a
   // tool_result and the following response waits for its own boundary.
-  if (
-    message.type === "user" &&
-    isTopLevel(message) &&
-    hasToolResult(message)
-  ) {
+  if (frame.type === "user" && isTopLevel(frame) && hasToolResult(frame)) {
     return {
       state: {
         ...state,
@@ -210,8 +207,8 @@ export function observeSdkMessage(
   // (filed before the next response's first entry), so each is its own
   // dequeue. Later blocks of the same response (same `message.id`) are not
   // a boundary: their tool results are still to come.
-  if (message.type === "assistant" && isTopLevel(message)) {
-    if (message.message.id === state.currentApiMessageId) {
+  if (frame.type === "assistant" && isTopLevel(frame)) {
+    if (frame.message.id === state.currentApiMessageId) {
       return { state, events: [] };
     }
     const steered = state.queued.filter(
@@ -221,7 +218,7 @@ export function observeSdkMessage(
       state: {
         ...state,
         queued: state.queued.filter((entry) => !steered.includes(entry)),
-        currentApiMessageId: message.message.id,
+        currentApiMessageId: frame.message.id,
       },
       events: steered.map((entry) => dequeued("steer", [entry.entryId])),
     };
@@ -236,7 +233,7 @@ export function observeSdkMessage(
   // future result. The rest of the bucket waits for that result, and the
   // bucket is recomputed then — a higher priority accepted meanwhile cuts
   // ahead.
-  if (message.type === "result" && state.queued.length > 0) {
+  if (frame.type === "result" && state.queued.length > 0) {
     const topRank = Math.min(
       ...state.queued.map((entry) => priorityRank(entry.message)),
     );

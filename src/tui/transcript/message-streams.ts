@@ -13,7 +13,7 @@ import {
   withoutBlock,
 } from "../../view/element/index.ts";
 import { itemClauses } from "./coalesced-runs.ts";
-import type { AssistantFrame } from "./transcript-frames.ts";
+import type { AssistantNode } from "./transcript-nodes.ts";
 import type { AssistantItem } from "./transcript-item.ts";
 
 /** One open API message. */
@@ -84,24 +84,24 @@ export class MessageStreams {
     return !isDeepStrictEqual(itemClauses(stream.item), clausesBefore);
   }
 
-  /** The stream showing `frame`'s message, with the frame's block taken
+  /** The stream showing `assistantNode`'s message, with the node's block taken
    *  out of it (once per uuid); undefined when the open stream is another
    *  message's: the query stream finalizes A before opening B, but A's
    *  entry can arrive after B's `message_start`. */
-  finalizeBlock(frame: AssistantFrame): MessageStream | undefined {
-    const stream = this.streamsByKey.get(frame.parentToolUseId ?? "");
+  finalizeBlock(assistantNode: AssistantNode): MessageStream | undefined {
+    const stream = this.streamsByKey.get(assistantNode.parentToolUseId ?? "");
     if (
       stream === undefined ||
-      stream.streamingMessage.partial.id !== frame.messageId
+      stream.streamingMessage.partial.id !== assistantNode.messageId
     ) {
       return undefined;
     }
-    if (!stream.finalizedNodeIds.has(frame.nodeId)) {
+    if (!stream.finalizedNodeIds.has(assistantNode.nodeId)) {
       stream.streamingMessage = withoutBlock(
         stream.streamingMessage,
         stream.finalizedNodeIds.size,
       );
-      stream.finalizedNodeIds.add(frame.nodeId);
+      stream.finalizedNodeIds.add(assistantNode.nodeId);
       stream.component.updateContent(
         this.streamElements(stream.streamingMessage),
       );

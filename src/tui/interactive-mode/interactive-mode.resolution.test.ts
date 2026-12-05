@@ -13,7 +13,11 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { nextAgentState } from "../../core/agent-state/index.ts";
 import { permissionRequestOf } from "../../core/protocol-server/index.ts";
-import type { AgentEvent, AgentState } from "../../core/protocol/index.ts";
+import type {
+  AgentEvent,
+  AgentState,
+  CommandLifecycleFrame,
+} from "../../core/protocol/index.ts";
 import {
   announcedA,
   contextChanged,
@@ -27,7 +31,7 @@ import {
   queued,
   rescan,
   scanComplete,
-  sdkMessage,
+  sdkFrameEvent,
   SESSION_A,
   SESSION_B,
 } from "../../core/agent-state/agent-event-fixtures.ts";
@@ -45,7 +49,7 @@ const assistantFrame = (
   text: string,
   model = "model-a",
 ): AgentEvent =>
-  sdkMessage("assistant", {
+  sdkFrameEvent("assistant", {
     uuid: entryIdN(n),
     message: {
       id: `msg-${entryIdN(n)}`,
@@ -64,7 +68,7 @@ const fileOnlyEntryEvent = (entry: SessionEntry): AgentEvent =>
 
 /** A failed turn's `result` frame, uuid `entryIdN(n)`. */
 const failedResult = (n: number): AgentEvent =>
-  sdkMessage("result", {
+  sdkFrameEvent("result", {
     uuid: entryIdN(n),
     subtype: "error_during_execution",
     is_error: true,
@@ -218,7 +222,7 @@ test("a notice whose node resolves without an entry is drawn above the resolved 
 /** A blocked prompt's `system/informational` frame and entry, which
  *  share uuid `entryIdN(n)` (tests/sdk/notice-sources.test.ts). */
 const blockedPromptFrame = (n: number): AgentEvent =>
-  sdkMessage("system", {
+  sdkFrameEvent("system", {
     uuid: entryIdN(n),
     subtype: "informational",
     level: "warning",
@@ -463,4 +467,40 @@ test("a model change on an entry whose frame was drawn shows its notice once, be
     resolved: ["● file one", MODEL_CHANGED, "● filed two", "● filed three"],
     pending: [],
   });
+});
+
+/** A `command_lifecycle` frame as the CLI sends it for a uuid-stamped
+ *  prompt (docs/derisk/uuid-stamping/captures/events.jsonl), about prompt
+ *  `n`, its own uuid `entryIdN(frameN)`. */
+const commandLifecycleFrame = (
+  n: number,
+  state: CommandLifecycleFrame["state"],
+  frameN: number,
+): AgentEvent => ({
+  kind: "sdkFrame",
+  frame: {
+    type: "command_lifecycle",
+    command_uuid: entryIdN(n),
+    state,
+    uuid: entryIdN(frameN),
+    session_id: SESSION_A,
+  },
+});
+
+test("the command_lifecycle frames of a prompt sent mid-turn draw nothing, live and at a later attach", (t) => {
+  const midTurnPrompt: AgentEvent[] = [
+    ...fileOpenA,
+    init,
+    queued(3, "three"),
+    commandLifecycleFrame(3, "queued", 4),
+    commandLifecycleFrame(3, "started", 5),
+  ];
+  const live = attachModeUnderTest(t, announcedA, []);
+  live.deliver(...midTurnPrompt);
+  assert.deepEqual(live.parts(), { resolved: [], pending: [] });
+
+  const stateAfter = midTurnPrompt.reduce(nextAgentState, announcedA);
+  const later = attachModeUnderTest(t, stateAfter, []);
+  later.deliver(commandLifecycleFrame(3, "completed", 6));
+  assert.deepEqual(later.parts(), { resolved: [], pending: [] });
 });

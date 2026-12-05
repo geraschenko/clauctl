@@ -17,10 +17,10 @@ import {
   fileChanged,
   fileOpenA,
   queryChanged,
-  queryMessage,
+  sdkMessage,
   rescan,
   scanComplete,
-  sdkMessage,
+  sdkFrameEvent,
   SESSION_A,
   SESSION_B,
   SESSION_C,
@@ -246,8 +246,8 @@ test("ResolutionBuffer: a compact_boundary frame is recorded and reported with i
   const harness = new Harness(announcedA, []);
   const query1 = assistantQuery(1);
   const boundary7: AgentEvent = {
-    kind: "sdkMessage",
-    message: boundaryMessage(7),
+    kind: "sdkFrame",
+    frame: boundaryMessage(7),
   };
   harness.deliver(...fileOpenA, query1, boundary7);
   assert.deepEqual(harness.buffer.pendingEvents(SESSION_A), [
@@ -287,8 +287,8 @@ test("ResolutionBuffer: a contextChanged behind a boundary awaiting its echo is 
     changed91,
   ]);
   const boundary7: AgentEvent = {
-    kind: "sdkMessage",
-    message: boundaryMessage(7),
+    kind: "sdkFrame",
+    frame: boundaryMessage(7),
   };
   harness.deliver(boundary7);
   const afterBoundary = [
@@ -313,7 +313,7 @@ test("ResolutionBuffer: sessionAppended messages are recorded like query-stream 
   harness.deliver(...fileOpenA, query1);
   const appended6: AgentEvent = {
     kind: "sessionAppended",
-    message: queryMessage("user", {
+    message: sdkMessage("user", {
       uuid: entryIdN(6),
       parent_tool_use_id: null,
       message: { role: "user", content: "summary" },
@@ -355,11 +355,11 @@ test("ResolutionBuffer: sessionAppended messages are recorded like query-stream 
 test("ResolutionBuffer: subagent traffic is recorded like any query-only frame and reported behind its query predecessor", () => {
   const harness = new Harness(announcedA, []);
   const query1 = assistantQuery(1);
-  const subagentAssistant = sdkMessage("assistant", {
+  const subagentAssistant = sdkFrameEvent("assistant", {
     uuid: entryIdN(3),
     parent_tool_use_id: "tool-1",
   });
-  const subagentStream = sdkMessage("stream_event", {
+  const subagentStream = sdkFrameEvent("stream_event", {
     uuid: entryIdN(4),
     parent_tool_use_id: "tool-1",
   });

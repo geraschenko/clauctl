@@ -17,6 +17,7 @@ import {
 import type { TreeNodeRef } from "../tree/nodes.ts";
 import type { SdkControlApplied } from "./messages.ts";
 import type { PermissionRequest, PermissionResolution } from "./permission.ts";
+import type { SdkFrame } from "./sdk-frame.ts";
 import type { MergeStream } from "./session-state.ts";
 import type { TrackerAnomaly } from "./tracker-anomaly.ts";
 
@@ -30,7 +31,7 @@ export type MessageDelivery = "turn" | "steer" | "append";
 export type TwinExpectation = "expected" | "possible" | "none";
 
 /**
- * The augmented event stream: every SDK message, plus the events
+ * The augmented event stream: every frame, plus the events
  * only the daemon can know about, serialized so an observer can follow what is
  * happening. This is protocol: the daemon's event hub writes exactly this
  * stream to every subscriber and folds its own state over the same stream
@@ -80,9 +81,19 @@ export type AgentEvent =
       boundary: EntryId;
       leaf: TreeNodeRef | null;
     }
-  // `nodeId` only when the message carries none (stream events, results,
+  // `nodeId` only when the frame carries none (stream events, results,
   // system frames).
-  | { kind: "sdkMessage"; message: SDKMessage; nodeId?: NodeId }
+  | { kind: "sdkFrame"; frame: SdkFrame; nodeId?: NodeId }
+  // A query-stream item outside `SdkFrame` (`knownSdkFrame` rejected it),
+  // passed on unread so that `sdkFrame` and this kind together are
+  // everything the Query yielded. It is a kind of its own, and never a
+  // catch-all member of `SdkFrame`, because code switches on a frame's
+  // `type` with no fallback: a frame the type does not list falls out of
+  // such a switch as `undefined` and crashes its caller (the TUI crashed
+  // this way on `command_lifecycle`), and a `type: string` member would
+  // stop the compiler flagging the missing case. `nodeId` is the frame's
+  // uuid when it has one. A `trackerAnomaly` (`unknown-frame`) follows.
+  | { kind: "unknownSdkFrame"; nodeId: NodeId; frame: unknown }
   // One per canonical log entry of the tracked file, in file order, emitted
   // as soon as the follower reads the line (never held for resolution:
   // subscribers run the same merge). `entry` is the complete entry for every
@@ -106,9 +117,9 @@ export type AgentEvent =
       awaitingAnchors: readonly EntryId[];
     }
   // The head of a session's query chain, node `sessionId`: emitted before
-  // the first query message carrying it (for the daemon's seeded id, at hub
+  // the first frame carrying it (for the daemon's seeded id, at hub
   // construction). It resolves with the `sessionFileChanged` that starts
-  // the same session on the file side, so the session's query messages
+  // the same session on the file side, so the session's frames
   // stay pending until its file is followed.
   | { kind: "querySessionChanged"; sessionId: SessionId }
   // The follower moved to `sessionId`: the old file's SessionState is dropped
@@ -182,7 +193,7 @@ export function entryOwnerNode(entry: SessionEntry): EntryId | undefined {
 }
 
 /** The event's merge nodes in stream order, its identity last — the
- *  payload's uuid when it carries one (an SDK message's, an entry's, a
+ *  payload's uuid when it carries one (a frame's, an entry's, a
  *  dequeue's run key, a session start's session id), else the stamped
  *  `nodeId`. A `queued_command` attachment entry first observes the steered
  *  prompt's `source_uuid` (the dequeue's `query` node it meets), so the
@@ -192,10 +203,10 @@ export function eventNodes(event: AgentEvent): readonly [NodeId, ...NodeId[]] {
   switch (event.kind) {
     case "userMessageDequeued":
       return [event.entryIds[event.entryIds.length - 1]!];
-    case "sdkMessage":
+    case "sdkFrame":
       return [
-        event.message.uuid !== undefined
-          ? asEntryId(event.message.uuid)
+        event.frame.uuid !== undefined
+          ? asEntryId(event.frame.uuid)
           : event.nodeId!,
       ];
     case "sessionEntry": {
@@ -216,6 +227,7 @@ export function eventNodes(event: AgentEvent): readonly [NodeId, ...NodeId[]] {
     case "controlApplied":
     case "contextChanged":
     case "scanComplete":
+    case "unknownSdkFrame":
     case "trackerAnomaly":
     case "permissionRequested":
     case "permissionResolved":

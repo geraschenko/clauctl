@@ -26,7 +26,7 @@ export const REFERENCES: References = {
         end: "result",
       },
     ],
-    sessionError: undefined,
+    queryError: undefined,
     calledEvents: [
       "InstructionsLoaded",
       "MessageDisplay",
@@ -123,7 +123,7 @@ export const REFERENCES: References = {
           end: "result",
         },
       ],
-      sessionError: undefined,
+      queryError: undefined,
       calledEvents: [
         "MessageDisplay",
         "SessionEnd",
@@ -153,7 +153,7 @@ export const REFERENCES: References = {
           end: "result",
         },
       ],
-      sessionError: undefined,
+      queryError: undefined,
       calledEvents: [
         "MessageDisplay",
         "SessionEnd",
@@ -183,7 +183,7 @@ export const REFERENCES: References = {
           end: "result",
         },
       ],
-      sessionError: undefined,
+      queryError: undefined,
       calledEvents: [
         "MessageDisplay",
         "Notification",
@@ -231,7 +231,7 @@ export const REFERENCES: References = {
           end: "result",
         },
       ],
-      sessionError: undefined,
+      queryError: undefined,
       calledEvents: [
         "ConfigChange",
         "MessageDisplay",
@@ -277,7 +277,7 @@ export const REFERENCES: References = {
           end: "result",
         },
       ],
-      sessionError: undefined,
+      queryError: undefined,
       calledEvents: [
         "FileChanged",
         "MessageDisplay",
@@ -318,7 +318,7 @@ export const REFERENCES: References = {
           end: "result",
         },
       ],
-      sessionError: undefined,
+      queryError: undefined,
       calledEvents: [
         "Elicitation",
         "ElicitationResult",
@@ -362,7 +362,7 @@ export const REFERENCES: References = {
           end: "result",
         },
       ],
-      sessionError: undefined,
+      queryError: undefined,
       calledEvents: [
         "MessageDisplay",
         "PostToolBatch",
@@ -402,7 +402,7 @@ export const REFERENCES: References = {
           end: "result",
         },
       ],
-      sessionError: undefined,
+      queryError: undefined,
       calledEvents: [
         "MessageDisplay",
         "PermissionDenied",
@@ -442,7 +442,7 @@ export const REFERENCES: References = {
           end: "result",
         },
       ],
-      sessionError: undefined,
+      queryError: undefined,
       calledEvents: [
         "MessageDisplay",
         "PreSkillShellCommand",
@@ -484,7 +484,7 @@ export const REFERENCES: References = {
           end: "result",
         },
       ],
-      sessionError: undefined,
+      queryError: undefined,
       calledEvents: [
         "MessageDisplay",
         "SessionEnd",

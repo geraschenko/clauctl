@@ -5,8 +5,11 @@ export interface TrackerAnomaly {
     | "classification"
     | "awaiting-anchor"
     | "malformed-line"
-    | "follower-failure";
+    | "follower-failure"
+    | "unknown-frame";
   /** Names the ids, streams and classes involved, the boundary (anchor),
-   *  the line's byte range (malformed), or the error (follower). */
+   *  the line's byte range (malformed), the error (follower), or the frame's
+   *  type, subtype, uuid and field names (unknown frame; never its
+   *  contents). */
   readonly detail: string;
 }

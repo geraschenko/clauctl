@@ -4,7 +4,7 @@
  * runStream (generated/streaming/driver.ts) by `wait`, `tail --until`, and
  * `prompt`. Condition semantics here:
  *
- * - turn-end: the next `sdkMessage` event whose message is a `result` — a
+ * - turn-end: the next `sdkFrame` event whose message is a `result` — a
  *   compaction's terminating result counts. Met at the seed only when fully
  *   idle: a pending queued querying message counts as a turn that must end,
  *   which keeps sequential `query; wait` race-free. With multiple turns
@@ -45,5 +45,5 @@ export const {
     "input-needed": isInputNeeded,
   },
   isTurnEnd: (event) =>
-    event.kind === "sdkMessage" && event.message.type === "result",
+    event.kind === "sdkFrame" && event.frame.type === "result",
 });

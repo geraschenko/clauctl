@@ -192,6 +192,7 @@ roster phases ran in the default mode. The roster and `subagent` phases
 ran the web-fetch flag off, the `web-fetch-agent` phase on. A subagent's
 requests carry `x-claude-code-agent-id`; the main thread's don't.
 
+<!-- dprint-ignore -->
 | Phase, thread                    | Tools                                                                                                                                             | Copies differing from the default-mode main thread's |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | subagent, main (`auto`)          | Agent, AskUserQuestion, Bash, DeferredToolPlaceholder, Edit, ListAgents, Read, ReportFindings, ScheduleWakeup, Skill, ToolSearch, Workflow, Write | Bash (`description`)                                 |

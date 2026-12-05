@@ -10,8 +10,8 @@ import { initialAgentState } from "../agent-state/index.ts";
 import type { AgentEvent } from "../protocol/index.ts";
 import { AnomalyRecorder } from "./anomaly-bundle.ts";
 
-function sdkMessage(fields: Record<string, unknown>): AgentEvent {
-  return { kind: "sdkMessage", message: fields as unknown as SDKMessage };
+function sdkFrameEvent(fields: Record<string, unknown>): AgentEvent {
+  return { kind: "sdkFrame", frame: fields as unknown as SDKMessage };
 }
 
 function writeBundle(recorder: AnomalyRecorder, dir: string): unknown {
@@ -30,10 +30,10 @@ test("the ring skips stream events and subagent traffic; assistant frames and en
   const entryId = newEntryId();
   const parentUuid = newEntryId();
   recorder.record(
-    sdkMessage({ type: "stream_event", parent_tool_use_id: null }),
+    sdkFrameEvent({ type: "stream_event", parent_tool_use_id: null }),
   );
   recorder.record(
-    sdkMessage({
+    sdkFrameEvent({
       type: "assistant",
       uuid: newEntryId(),
       parent_tool_use_id: "toolu_task",
@@ -41,7 +41,7 @@ test("the ring skips stream events and subagent traffic; assistant frames and en
     }),
   );
   recorder.record(
-    sdkMessage({
+    sdkFrameEvent({
       type: "user",
       uuid: newEntryId(),
       parent_tool_use_id: "toolu_task",
@@ -49,7 +49,7 @@ test("the ring skips stream events and subagent traffic; assistant frames and en
     }),
   );
   recorder.record(
-    sdkMessage({
+    sdkFrameEvent({
       type: "assistant",
       uuid: entryId,
       session_id: sessionIdN(1),
@@ -75,7 +75,7 @@ test("the ring skips stream events and subagent traffic; assistant frames and en
   };
   assert.deepEqual(bundle.recentEvents, [
     {
-      kind: "sdkMessage",
+      kind: "sdkFrame",
       type: "assistant",
       uuid: entryId,
       session_id: sessionIdN(1),

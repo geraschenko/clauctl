@@ -137,6 +137,7 @@ pinned) against the answering shim; the body carrying the probe prompt is
 inspected. "SR user block" = a `<system-reminder>`-wrapped text block of
 the user message that carries the new prompt. All 11 tests pass.
 
+<!-- dprint-ignore -->
 | type                           | on the wire                                                                                                                                                             |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `file` (text)                  | SR user block `Result of calling the Read tool:\n1\t<content>` (line-numbered), preceded by an SR block `Called the Read tool with the following input: {"file_path":…` |

@@ -157,12 +157,50 @@ for the record either way.
 The SDK's message stream does not echo the user messages you feed in, and
 prompts injected while a turn is running ("steering") appear in the file
 only as a `queued_command` attachment. The CLI's prompt queue
-(enqueue/dequeue/reorder) is likewise invisible live. A client that wants to
+(enqueue/dequeue/reorder) shows live only as `command_lifecycle` frames
+(below), which name a stamped prompt's uuid and state without its text;
+the daemon does not read them yet
+([`follow-ups/queued-prompt-lifecycle-and-cancel.md`](follow-ups/queued-prompt-lifecycle-and-cancel.md)). A client that wants to
 display the full conversation — including what was just typed — cannot get
 it from the stream alone; the daemon models the queue itself
 ([`user-message-tracking.md`](user-message-tracking.md)). Pinned by
 `tests/sdk/stream-classification.test.ts` (a stamped `SDKUserMessage.uuid`
 becomes the file's user entry; a steer surfaces only as the attachment).
+
+## The query stream carries frames the SDK does not declare
+
+`SDKMessage` in `sdk.d.ts` is not everything a `Query` yields. Known
+undeclared frames:
+
+- `command_lifecycle`: `{ type, command_uuid, state, uuid, session_id }`,
+  sent for every uuid-stamped submission. `command_uuid` is the stamped
+  uuid; `state` runs `queued` → `started` → `completed`, or ends
+  `cancelled` when a `now` prompt aborts its turn (`derisk/queued-batches/`)
+  or, by `sdk.d.ts`'s account of the interrupt request, when an interrupt
+  with `cancel_queued` withdraws it (believed; no test provokes it). Unstamped
+  submissions produce none (`derisk/uuid-stamping/`).
+- `system/ui_invalidate`: `{ type, subtype, event: "ui.render", uuid,
+  session_id }`. By the CLI's own schema text it belongs to the mods UI
+  engine: a render of a mod's surface went stale, and a client that draws
+  mod surfaces should ask for it again. clauctl draws none and ignores
+  the frame. First seen in `tests/sdk/amend-allow.test.ts` (2026-12-07).
+
+clauctl code types the stream as `SdkFrame`
+(`src/core/protocol/sdk-frame.ts`): `SDKMessage` plus `UndeclaredSdkFrame`,
+where each undeclared frame is declared. Three checks keep it true:
+
+- `tests/sdk/harness.ts` `query`, the only way an SDK test starts the CLI
+  (eslint), fails the test on a frame `knownSdkFrame` rejects. A new
+  undeclared frame, or a new `system` subtype, fails the live run.
+- `stillUndeclared` in `sdk-frame.ts` fails typecheck when the SDK starts
+  declaring a frame we declare ourselves.
+- The tables `knownSdkFrame` reads are keyed by `SdkFrame`'s types, so a
+  declared type missing from them fails typecheck.
+
+A frame outside `SdkFrame` that reaches the daemon is passed on as an
+`unknownSdkFrame` event, which no typed code reads, and reported as an
+`unknown-frame` anomaly ([`stream-merging.md`](stream-merging.md),
+"Anomalies").
 
 ## Queued prompts coalesce by run
 

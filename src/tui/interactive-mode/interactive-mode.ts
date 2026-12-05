@@ -456,11 +456,11 @@ export class InteractiveMode {
         );
       }
     } else if (
-      event.kind === "sdkMessage" &&
-      event.message.type === "system" &&
-      event.message.subtype === "commands_changed"
+      event.kind === "sdkFrame" &&
+      event.frame.type === "system" &&
+      event.frame.subtype === "commands_changed"
     ) {
-      this.autocomplete.setCommands(event.message.commands);
+      this.autocomplete.setCommands(event.frame.commands);
     }
     this.syncActivity();
   }
@@ -483,12 +483,12 @@ export class InteractiveMode {
         }
         break;
       }
-      case "sdkMessage":
+      case "sdkFrame":
         if (
-          event.message.type !== "system" ||
-          event.message.subtype !== "commands_changed"
+          event.frame.type !== "system" ||
+          event.frame.subtype !== "commands_changed"
         ) {
-          this.transcript.append(event.message);
+          this.transcript.append(event.frame);
         }
         break;
       case "sessionAppended":
@@ -504,6 +504,8 @@ export class InteractiveMode {
       // file too, so a late attacher sees it (interruptMarkerText). The
       // transcript is rebuilt when a context change resolves, not when it
       // arrives: the display tree has not registered it yet.
+      // An unknown frame shows as the anomaly notice that follows it.
+      case "unknownSdkFrame":
       case "interruptSent":
       case "contextChanged":
       case "sessionEntry":

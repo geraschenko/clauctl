@@ -34,15 +34,15 @@ const request = (toolUseId: string): PermissionRequest => ({
 const CANCELLED = { behavior: "deny", message: "cancelled" };
 
 test("an already-aborted signal settles immediately with no events", async () => {
-  const events = hub();
-  const permissionBroker = new PermissionBroker(events);
+  const eventHub = hub();
+  const permissionBroker = new PermissionBroker(eventHub);
   const controller = new AbortController();
   controller.abort();
   assert.deepEqual(
     await permissionBroker.request(request("a"), controller.signal),
     CANCELLED,
   );
-  assert.deepEqual(events.agentState.pendingPermissions, []);
+  assert.deepEqual(eventHub.agentState.pendingPermissions, []);
   assert.throws(
     () => permissionBroker.respond("a", { behavior: "allow" }),
     /not pending/,
@@ -50,16 +50,16 @@ test("an already-aborted signal settles immediately with no events", async () =>
 });
 
 test("respond settles once; a later abort for the same ask is a no-op", async () => {
-  const events = hub();
-  const permissionBroker = new PermissionBroker(events);
+  const eventHub = hub();
+  const permissionBroker = new PermissionBroker(eventHub);
   const controller = new AbortController();
   const decided = permissionBroker.request(request("a"), controller.signal);
-  assert.equal(events.agentState.pendingPermissions.length, 1);
+  assert.equal(eventHub.agentState.pendingPermissions.length, 1);
   permissionBroker.respond("a", { behavior: "allow" });
   assert.deepEqual(await decided, { behavior: "allow" });
-  assert.deepEqual(events.agentState.pendingPermissions, []);
+  assert.deepEqual(eventHub.agentState.pendingPermissions, []);
   controller.abort();
-  assert.deepEqual(events.agentState.pendingPermissions, []);
+  assert.deepEqual(eventHub.agentState.pendingPermissions, []);
 });
 
 test("a resolution repeats its ask's tool name", async () => {
@@ -87,8 +87,8 @@ test("a resolution repeats its ask's tool name", async () => {
 });
 
 test("abort cancels the ask; respond afterwards is not pending", async () => {
-  const events = hub();
-  const permissionBroker = new PermissionBroker(events);
+  const eventHub = hub();
+  const permissionBroker = new PermissionBroker(eventHub);
   const controller = new AbortController();
   const decided = permissionBroker.request(request("a"), controller.signal);
   controller.abort();
@@ -100,8 +100,8 @@ test("abort cancels the ask; respond afterwards is not pending", async () => {
 });
 
 test("cancelAll settles every pending ask and is idempotent", async () => {
-  const events = hub();
-  const permissionBroker = new PermissionBroker(events);
+  const eventHub = hub();
+  const permissionBroker = new PermissionBroker(eventHub);
   const signal = new AbortController().signal;
   const resultA = permissionBroker.request(request("a"), signal);
   const resultB = permissionBroker.request(request("b"), signal);
@@ -110,7 +110,7 @@ test("cancelAll settles every pending ask and is idempotent", async () => {
     CANCELLED,
     CANCELLED,
   ]);
-  assert.deepEqual(events.agentState.pendingPermissions, []);
+  assert.deepEqual(eventHub.agentState.pendingPermissions, []);
   permissionBroker.cancelAll();
   assert.throws(
     () => permissionBroker.respond("a", { behavior: "allow" }),

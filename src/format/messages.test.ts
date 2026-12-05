@@ -10,7 +10,7 @@ import {
 } from "../core/session/messages.ts";
 import { decodeFormatInput } from "./input.ts";
 import { MessageFormatter } from "./messages.ts";
-import { formatSdkMessage, newFormatState } from "./sdk-message.ts";
+import { formatSdkFrame, newFormatState } from "./sdk-frame.ts";
 import type { MessageFormatOptions } from "./types.ts";
 import {
   DEFAULT_POLICY,
@@ -318,7 +318,7 @@ test("result renders as a one-liner", () => {
     total_cost_usd: 0.0421,
   } as unknown as SDKMessage;
   assert.equal(
-    formatSdkMessage(message, newFormatState(), OPTIONS),
+    formatSdkFrame(message, newFormatState(), OPTIONS),
     "[result: success, 1 turn, 12.3s, $0.0421]",
   );
 });
@@ -465,12 +465,29 @@ test("redacted thinking prints its token count over the redaction", () => {
   );
 });
 
-test("the SDKMessage long tail gets a generic type/subtype one-liner", () => {
+test("the long tail of frame types gets a generic type/subtype one-liner", () => {
   const formatState = newFormatState();
-  const noSubtype = { type: "rare_variant" } as unknown as SDKMessage;
   assert.equal(
-    formatSdkMessage(noSubtype, formatState, OPTIONS),
-    "[rare_variant]",
+    formatSdkFrame(
+      {
+        type: "command_lifecycle",
+        command_uuid: "97d8936b-4948-446c-95d7-d7cc96ec24f5",
+        state: "queued",
+        uuid: "f37efad9-35e1-4bd2-ada6-6097898b148c",
+        session_id: "60d6a525-86a5-4375-975b-a20c33938050",
+      },
+      formatState,
+      OPTIONS,
+    ),
+    "[command_lifecycle]",
+  );
+  const statusFrame = {
+    type: "system",
+    subtype: "status",
+  } as unknown as SDKMessage;
+  assert.equal(
+    formatSdkFrame(statusFrame, formatState, OPTIONS),
+    "[system: status]",
   );
 });
 

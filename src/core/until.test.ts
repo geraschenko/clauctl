@@ -27,12 +27,12 @@ const pendingState: AgentState = {
 };
 
 const resultEvent: AgentEvent = {
-  kind: "sdkMessage",
-  message: { type: "result" } as SDKMessage,
+  kind: "sdkFrame",
+  frame: { type: "result" } as SDKMessage,
 };
 const assistantEvent: AgentEvent = {
-  kind: "sdkMessage",
-  message: { type: "assistant" } as SDKMessage,
+  kind: "sdkFrame",
+  frame: { type: "assistant" } as SDKMessage,
 };
 
 // Grammar, duration, and generic checker behavior are covered by the synced

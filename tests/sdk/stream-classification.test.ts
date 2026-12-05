@@ -20,17 +20,14 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import {
-  type SDKMessage,
-  type SDKUserMessage,
-  query,
-} from "@anthropic-ai/claude-agent-sdk";
+import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { SdkFrame } from "../../src/core/protocol/index.ts";
 import {
   readSessionEntries,
   type SessionEntry,
   sessionFilePath,
 } from "../../src/core/session/file.ts";
-import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
+import { assertVersions, baseEnv, makeConfigDir, query } from "./harness.ts";
 import { inputChannel } from "./stamped-input.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
@@ -48,19 +45,19 @@ function userMessage(text: string, entryId: EntryId): SDKUserMessage {
   };
 }
 
-function classOf(item: SDKMessage | SessionEntry): string {
+function classOf(item: SdkFrame | SessionEntry): string {
   return `${item.type}/${"subtype" in item ? item.subtype : "-"}`;
 }
 
-function hasToolUse(message: SDKMessage): boolean {
+function hasToolUse(frame: SdkFrame): boolean {
   return (
-    message.type === "assistant" &&
-    message.message.content.some((block) => block.type === "tool_use")
+    frame.type === "assistant" &&
+    frame.message.content.some((block) => block.type === "tool_use")
   );
 }
 
 interface Capture {
-  events: SDKMessage[];
+  frames: SdkFrame[];
   entries: SessionEntry[];
   stamped: { idle: EntryId; steered: EntryId; final: EntryId };
 }
@@ -99,7 +96,7 @@ async function runSession(): Promise<Capture> {
       ),
     () => channel.end(),
   ];
-  const events: SDKMessage[] = [];
+  const frames: SdkFrame[] = [];
   let sessionId: SessionId | undefined;
   let steeredSent = false;
   channel.push(
@@ -109,17 +106,17 @@ async function runSession(): Promise<Capture> {
     ),
   );
   try {
-    for await (const message of liveQuery) {
-      events.push(message);
-      if (message.type === "system" && message.subtype === "init") {
-        assert.match(message.session_id, UUID_PATTERN);
-        sessionId = asSessionId(message.session_id);
+    for await (const frame of liveQuery) {
+      frames.push(frame);
+      if (frame.type === "system" && frame.subtype === "init") {
+        assert.match(frame.session_id, UUID_PATTERN);
+        sessionId = asSessionId(frame.session_id);
       }
-      if (!steeredSent && hasToolUse(message)) {
+      if (!steeredSent && hasToolUse(frame)) {
         steeredSent = true;
         channel.push(userMessage("Also say the word QUEUED.", stamped.steered));
       }
-      if (message.type === "result") steps.shift()?.();
+      if (frame.type === "result") steps.shift()?.();
     }
   } finally {
     liveQuery.close();
@@ -131,22 +128,22 @@ async function runSession(): Promise<Capture> {
   // Diagnostics for a failing run: what the query stream said, next to the file.
   writeFileSync(
     join(configDir, "query-events.jsonl"),
-    events.map((message) => JSON.stringify(message)).join("\n") + "\n",
+    frames.map((frame) => JSON.stringify(frame)).join("\n") + "\n",
   );
   copyFileSync(filePath, join(configDir, "session.jsonl"));
-  return { events, entries, stamped };
+  return { frames, entries, stamped };
 }
 
 const capture = runSession();
 
 test("shared classes: query assistant/user/compact_boundary uuids are in the file", async () => {
-  const { events, entries } = await capture;
+  const { frames, entries } = await capture;
   const fileEntryIds = new Set(entries.map((entry) => entry.uuid));
-  const shared = events.filter(
-    (message) =>
-      message.type === "assistant" ||
-      message.type === "user" ||
-      (message.type === "system" && message.subtype === "compact_boundary"),
+  const shared = frames.filter(
+    (frame) =>
+      frame.type === "assistant" ||
+      frame.type === "user" ||
+      (frame.type === "system" && frame.subtype === "compact_boundary"),
   );
   assert.ok(shared.some((message) => message.type === "assistant"));
   assert.ok(shared.some((message) => message.type === "user"));
@@ -161,50 +158,50 @@ test("shared classes: query assistant/user/compact_boundary uuids are in the fil
 });
 
 test("query-only classes never share a uuid with the file", async () => {
-  const { events, entries } = await capture;
+  const { frames, entries } = await capture;
   const fileEntryIds = new Set(entries.map((entry) => entry.uuid));
-  const queryOnly = events.filter(
-    (message) =>
-      message.type === "result" ||
-      message.type === "stream_event" ||
-      (message.type === "system" && message.subtype !== "compact_boundary"),
+  const queryOnly = frames.filter(
+    (frame) =>
+      frame.type === "result" ||
+      frame.type === "stream_event" ||
+      (frame.type === "system" && frame.subtype !== "compact_boundary"),
   );
-  assert.ok(queryOnly.some((message) => message.type === "result"));
-  assert.ok(queryOnly.some((message) => message.type === "stream_event"));
-  for (const message of queryOnly) {
+  assert.ok(queryOnly.some((frame) => frame.type === "result"));
+  assert.ok(queryOnly.some((frame) => frame.type === "stream_event"));
+  for (const frame of queryOnly) {
     assert.ok(
-      message.uuid === undefined || !fileEntryIds.has(asEntryId(message.uuid)),
-      `${classOf(message)} ${message.uuid} unexpectedly in file`,
+      frame.uuid === undefined || !fileEntryIds.has(asEntryId(frame.uuid)),
+      `${classOf(frame)} ${frame.uuid} unexpectedly in file`,
     );
   }
 });
 
 test("local command output: query assistant shares its uuid with the file's system/local_command", async () => {
-  const { events, entries } = await capture;
+  const { frames, entries } = await capture;
   const localCommands = entries.filter(
     (entry) => entry.type === "system" && entry.subtype === "local_command",
   );
   assert.equal(localCommands.length, 1, "/cost should log one local_command");
-  const twin = events.find((message) => message.uuid === localCommands[0].uuid);
+  const twin = frames.find((frame) => frame.uuid === localCommands[0].uuid);
   assert.equal(twin?.type, "assistant");
 });
 
 test("hooks run but never reach the query stream", async () => {
-  const { events, entries } = await capture;
+  const { frames, entries } = await capture;
   assert.ok(
     entries.some((entry) => entry.subtype === "stop_hook_summary"),
     "Stop hook did not run",
   );
-  for (const message of events) {
+  for (const frame of frames) {
     assert.ok(
-      !/hook/.test(classOf(message)),
-      `${classOf(message)} on query stream`,
+      !/hook/.test(classOf(frame)),
+      `${classOf(frame)} on query stream`,
     );
   }
 });
 
 test("stamped SDKUserMessage.uuid becomes the file's user entry uuid; a steered message only surfaces as attachment.source_uuid", async () => {
-  const { events, entries, stamped } = await capture;
+  const { frames, entries, stamped } = await capture;
   const userEntry = (entryId: EntryId): SessionEntry | undefined =>
     entries.find((entry) => entry.uuid === entryId && entry.type === "user");
   assert.ok(userEntry(stamped.idle));
@@ -223,7 +220,7 @@ test("stamped SDKUserMessage.uuid becomes the file's user entry uuid; a steered 
   );
   for (const entryId of Object.values(stamped)) {
     assert.ok(
-      !events.some((message) => message.uuid === entryId),
+      !frames.some((frame) => frame.uuid === entryId),
       "query stream echoed a stamped uuid",
     );
   }
@@ -233,20 +230,17 @@ test("stamped SDKUserMessage.uuid becomes the file's user entry uuid; a steered 
 // it as the block's `assistant` message arrives (src/tui/transcript.ts,
 // StreamingComponent.finalizedNodeIds), which relies on this ordering.
 test("the CLI emits one assistant message per content block, between the block's start and stop, before message_stop", async () => {
-  const { events } = await capture;
+  const { frames } = await capture;
   let open:
     | { apiMessageId: string; blocksStarted: number; framesSeen: number }
     | undefined;
   let responsesSeen = 0;
-  for (const message of events) {
-    if (
-      "parent_tool_use_id" in message &&
-      message.parent_tool_use_id !== null
-    ) {
+  for (const frame of frames) {
+    if ("parent_tool_use_id" in frame && frame.parent_tool_use_id !== null) {
       continue;
     }
-    if (message.type === "stream_event") {
-      const event = message.event;
+    if (frame.type === "stream_event") {
+      const event = frame.event;
       if (event.type === "message_start") {
         assert.equal(open, undefined, "message_start inside a response");
         open = {
@@ -271,11 +265,11 @@ test("the CLI emits one assistant message per content block, between the block's
         responsesSeen += 1;
         open = undefined;
       }
-    } else if (message.type === "assistant" && open !== undefined) {
+    } else if (frame.type === "assistant" && open !== undefined) {
       // Assistant messages outside a stream (local-command synthesis) have
       // no partials to relate to.
-      assert.equal(message.message.id, open.apiMessageId);
-      assert.equal(message.message.content.length, 1);
+      assert.equal(frame.message.id, open.apiMessageId);
+      assert.equal(frame.message.content.length, 1);
       assert.equal(
         open.framesSeen,
         open.blocksStarted - 1,
@@ -292,13 +286,13 @@ test("the CLI emits one assistant message per content block, between the block's
 // the daemon dedups query uuids first-wins before merging; the invariant it
 // relies on is the order of first occurrences.
 test("shared uuids appear in the same relative order on both streams", async () => {
-  const { events, entries } = await capture;
-  const queryUuids = new Set(events.map((message) => message.uuid));
+  const { frames, entries } = await capture;
+  const queryUuids = new Set(frames.map((frame) => frame.uuid));
   const fileEntryIds = new Set(entries.map((entry) => entry.uuid));
   const sharedOnQuery = [
     ...new Set(
-      events
-        .map((message) => message.uuid)
+      frames
+        .map((frame) => frame.uuid)
         .filter(
           (uuid) => uuid !== undefined && fileEntryIds.has(asEntryId(uuid)),
         ),

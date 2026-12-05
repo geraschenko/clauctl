@@ -152,8 +152,8 @@ test("an entry that records a notice gives it, from history as from a subscripti
   );
   // The frame and entry of one node (a `possible` twin pair): one notice.
   const frame: AgentEvent = {
-    kind: "sdkMessage",
-    message: {
+    kind: "sdkFrame",
+    frame: {
       type: "system",
       subtype: "informational",
       level: "warning",

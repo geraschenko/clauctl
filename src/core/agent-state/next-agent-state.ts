@@ -31,7 +31,7 @@
 
 import { asEntryId, sessionIdKeys } from "../ids.ts";
 import type { AgentEvent, AgentState } from "../protocol/index.ts";
-import { foldSdkMessage } from "./fold-sdk-message.ts";
+import { foldSdkFrame } from "./fold-sdk-frame.ts";
 import {
   withPermissionRequested,
   withPermissionResolved,
@@ -42,7 +42,7 @@ import {
 } from "./fold-session-entry.ts";
 import { observeEvent } from "./observe-event/index.ts";
 import { withObservedPermissionMode } from "./observed-permission-mode.ts";
-import { withPendingLeaf } from "./query-message.ts";
+import { withPendingLeaf } from "./frame-evidence.ts";
 import { withQuerySessionAnnounced } from "./with-query-session-announced.ts";
 import { withQueueDrained } from "./with-queue-drained.ts";
 import { withQueuedMessage } from "./with-queued-message.ts";
@@ -122,6 +122,7 @@ function foldEvent(state: AgentState, event: AgentEvent): AgentState {
     case "interruptSent":
     case "shutdown":
     case "sessionAppended":
+    case "unknownSdkFrame":
       return observeEvent(state, event);
     case "sessionEntry":
       return foldSessionEntry(
@@ -156,8 +157,8 @@ function foldEvent(state: AgentState, event: AgentEvent): AgentState {
         observeEvent(state, event),
         event.toolUseId,
       );
-    case "sdkMessage":
-      return foldSdkMessage(
+    case "sdkFrame":
+      return foldSdkFrame(
         observeEvent(withPendingLeaf(state, event), event),
         event,
       );

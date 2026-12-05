@@ -10,7 +10,7 @@ docs/specs/session-tracker.md "Follow-up work", not repeated here.
 
 (phase 4 WORK LOG, Anton's review 16099e0.) The tracker sets
 `sessionEntry.twinExpectation = expectsSdkTwin(entry)`, so the field literally
-predicts whether an sdkMessage twin will arrive. A plain `user` prompt
+predicts whether an sdkFrame twin will arrive. A plain `user` prompt
 entry is `none` (the SDK emits no message for a prompt; its `query` node
 is the daemon's dequeue), so the field is `none` for it
 even though the entry does meet a query node. Anton's proposal: rename to

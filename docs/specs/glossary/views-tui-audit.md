@@ -369,6 +369,7 @@ _Avoid_: live part, tail, preview, pending area
 
 A step is one more file opened or one search run after the first place.
 
+<!-- dprint-ignore -->
 | Term                                        | First place tried                             | Found there?                                    | Extra steps | Where it is                                                                                                                                                                    | Code and docs agree?                                                                                    |
 | ------------------------------------------- | --------------------------------------------- | ----------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
 | view (`…View`)                              | root `AGENTS.md`, "Naming"                    | yes                                             | 1           | root `AGENTS.md` "Naming"; `src/view/AGENTS.md` lines 33-40; the seven `…View` interfaces under `src/view/element-view/`, `src/view/entry-row/`, `src/tui/permission-views.ts` | yes. `ToolView` has a second method `renderResult`, which the rule does not mention                     |

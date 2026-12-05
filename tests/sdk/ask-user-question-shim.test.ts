@@ -13,17 +13,17 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { type PermissionResult, query } from "@anthropic-ai/claude-agent-sdk";
+import type { PermissionResult } from "@anthropic-ai/claude-agent-sdk";
 import type { AskUserQuestionInput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import { EMPTY_ANSWER, submitDecision } from "../../src/tui/question-dialog.ts";
 import { startAnsweringShim, toolUseStream } from "./answering-shim.ts";
-import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
+import { assertVersions, baseEnv, makeConfigDir, query } from "./harness.ts";
 
 const TOOL_USE_ID = "toolu_scripted_ask";
 
 const DENY: PermissionResult = { behavior: "deny", message: "test deny" };
 
-interface Observed {
+interface AskObservation {
   /** Tool names canUseTool was asked about. */
   asked: string[];
   /** The tool_result content as text (JSON when it is not a string). */
@@ -36,7 +36,7 @@ async function callAskUserQuestion(
   caseName: string,
   input: unknown,
   decide: (input: AskUserQuestionInput) => PermissionResult = () => DENY,
-): Promise<Observed> {
+): Promise<AskObservation> {
   assertVersions();
   let sentToolUse = false;
   const shim = await startAnsweringShim((body) => {
@@ -52,10 +52,10 @@ async function callAskUserQuestion(
       input,
     );
   });
-  const observed: Observed = { asked: [], toolResult: undefined };
+  const askObservation: AskObservation = { asked: [], toolResult: undefined };
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
   try {
-    const turn = query({
+    const liveQuery = query({
       prompt: "ask me something",
       options: {
         cwd,
@@ -68,21 +68,21 @@ async function callAskUserQuestion(
           { ANTHROPIC_BASE_URL: `http://127.0.0.1:${shim.port}` },
         ),
         canUseTool: (toolName, toolInput) => {
-          observed.asked.push(toolName);
+          askObservation.asked.push(toolName);
           return Promise.resolve(
             decide(toolInput as unknown as AskUserQuestionInput),
           );
         },
       },
     });
-    for await (const message of turn) {
-      if (message.type === "user" && Array.isArray(message.message.content)) {
-        for (const block of message.message.content) {
+    for await (const frame of liveQuery) {
+      if (frame.type === "user" && Array.isArray(frame.message.content)) {
+        for (const block of frame.message.content) {
           if (
             block.type === "tool_result" &&
             block.tool_use_id === TOOL_USE_ID
           ) {
-            observed.toolResult = {
+            askObservation.toolResult = {
               content:
                 typeof block.content === "string"
                   ? block.content
@@ -92,19 +92,19 @@ async function callAskUserQuestion(
           }
         }
       }
-      if (message.type === "result") break;
+      if (frame.type === "result") break;
     }
-    turn.close();
+    liveQuery.close();
   } finally {
     shim.close();
     rmSync(cwd, { recursive: true, force: true });
   }
   assert.ok(sentToolUse, `${caseName}: AskUserQuestion was never offered`);
-  return observed;
+  return askObservation;
 }
 
 test("well-formed input reaches canUseTool", async () => {
-  const observed = await callAskUserQuestion("control", {
+  const askObservation = await callAskUserQuestion("control", {
     questions: [
       {
         question: "Cats or dogs?",
@@ -117,7 +117,7 @@ test("well-formed input reaches canUseTool", async () => {
       },
     ],
   });
-  assert.deepEqual(observed.asked, ["AskUserQuestion"]);
+  assert.deepEqual(askObservation.asked, ["AskUserQuestion"]);
 });
 
 for (const [caseName, input] of [
@@ -137,18 +137,18 @@ for (const [caseName, input] of [
   ],
 ] as const) {
   test(`malformed input (${caseName}) gets an InputValidationError and never reaches canUseTool`, async () => {
-    const observed = await callAskUserQuestion(caseName, input);
-    assert.deepEqual(observed.asked, []);
-    assert.equal(observed.toolResult?.isError, true);
+    const askObservation = await callAskUserQuestion(caseName, input);
+    assert.deepEqual(askObservation.asked, []);
+    assert.equal(askObservation.toolResult?.isError, true);
     assert.match(
-      observed.toolResult.content,
+      askObservation.toolResult.content,
       /^<tool_use_error>InputValidationError/,
     );
   });
 }
 
 test("notes without a chosen option: the CLI reads native's (notes only) answer as no option selected", async () => {
-  const observed = await callAskUserQuestion(
+  const askObservation = await callAskUserQuestion(
     "notes-only",
     {
       questions: [
@@ -165,9 +165,9 @@ test("notes without a chosen option: the CLI reads native's (notes only) answer 
     },
     (input) => submitDecision(input, [{ ...EMPTY_ANSWER, notes: "tighter" }]),
   );
-  assert.equal(observed.toolResult?.isError, false);
+  assert.equal(askObservation.toolResult?.isError, false);
   assert.match(
-    observed.toolResult.content,
+    askObservation.toolResult.content,
     /\(no option selected\) notes: tighter/,
   );
 });

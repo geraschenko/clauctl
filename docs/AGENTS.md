@@ -50,3 +50,12 @@ How to write an entry:
   write one from memory.
 - Only clauctl's own concepts. A general programming term, or a term the
   SDK or Claude Code defines and we use unchanged, stays out.
+
+## Tables
+
+`npm run fmt` aligns every column of a markdown table, so one long cell
+rewrites every row and two branches that touch the table conflict. Put
+`<!-- dprint-ignore -->` on the line above a table whose rows may grow
+past 80 characters; the formatter then leaves it alone. Under the
+directive, do not pad cells to align the columns: an edit then changes
+only its own row.

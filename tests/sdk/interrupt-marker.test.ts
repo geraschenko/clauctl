@@ -17,11 +17,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type { ToolResultBlockParam } from "@anthropic-ai/sdk/resources";
-import {
-  type PermissionResult,
-  type Query,
-  query,
-  type SDKUserMessage,
+import type {
+  PermissionResult,
+  SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { expectsSdkTwin } from "../../src/core/agent-state/index.ts";
 import {
@@ -36,7 +34,13 @@ import {
 import { PLAIN_DENY_MESSAGE } from "../../src/core/protocol/index.ts";
 import { CANCEL_DENY } from "../../src/tui/permission-dialog.ts";
 import { startAnsweringShim, toolUseStream } from "./answering-shim.ts";
-import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
+import {
+  assertVersions,
+  baseEnv,
+  makeConfigDir,
+  query,
+  type SdkFrameQuery,
+} from "./harness.ts";
 
 const BASH_CALL_ID = "toolu_bash";
 
@@ -52,9 +56,12 @@ interface BashCall {
   command: string;
   /** Answers the call's permission ask (it may interrupt `turn` instead);
    *  absent, the command is pre-approved and runs. */
-  endAsk?: (turn: Query, signal: AbortSignal) => Promise<PermissionResult>;
+  endAsk?: (
+    turn: SdkFrameQuery,
+    signal: AbortSignal,
+  ) => Promise<PermissionResult>;
   /** Runs once the call is on the query stream. */
-  onCall?: (turn: Query) => Promise<void>;
+  onCall?: (turn: SdkFrameQuery) => Promise<void>;
 }
 
 /** One turn whose first model reply is `call`. */
@@ -95,7 +102,7 @@ async function runBashTurn(
   let sessionId: SessionId | undefined;
   let resultSubtype: string | undefined;
   try {
-    const turn = query({
+    const liveQuery = query({
       prompt: input(),
       options: {
         cwd,
@@ -109,23 +116,23 @@ async function runBashTurn(
             }
           : {
               canUseTool: (_toolName, _toolInput, { signal }) =>
-                endAsk(turn, signal),
+                endAsk(liveQuery, signal),
             }),
       },
     });
-    for await (const message of turn) {
-      if (message.type === "system" && message.subtype === "init") {
-        sessionId = asSessionId(message.session_id);
+    for await (const frame of liveQuery) {
+      if (frame.type === "system" && frame.subtype === "init") {
+        sessionId = asSessionId(frame.session_id);
       }
-      if (message.type === "assistant") await call.onCall?.(turn);
-      if (message.type === "user") userFrames.push(message);
-      if (message.type === "result") {
-        resultSubtype = message.subtype;
+      if (frame.type === "assistant") await call.onCall?.(liveQuery);
+      if (frame.type === "user") userFrames.push(frame);
+      if (frame.type === "result") {
+        resultSubtype = frame.subtype;
         break;
       }
     }
     endInput();
-    turn.close();
+    liveQuery.close();
   } finally {
     shim.close();
   }

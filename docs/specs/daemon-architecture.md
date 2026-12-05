@@ -102,6 +102,7 @@ export function isBusy(state: AgentState): boolean;
 For `sdkMessage` events, the uuid/boundary step applies first, then the
 subtype step.
 
+<!-- dprint-ignore -->
 | Event                                               | Effect                                                                                                                                                                                                                                  |
 | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `userMessageQueued {id, message}`                   | Append `{id, message}` to `queuedMessages`. Activity: `pending` if `message.shouldQuery !== false` and activity is `idle`; else unchanged.                                                                                              |

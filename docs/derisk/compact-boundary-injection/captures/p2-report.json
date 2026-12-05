@@ -64,7 +64,7 @@
       },
       "probeIdx": 8
     },
-    "firstNewUserParent": "77c0e8dc-bb0f-4e04-a729-651524fb05a2",
+    "firstNewUserParent": "4a86ecd4-8d91-4993-8228-d49cd0c29a29",
     "expect": {
       "note": "open question: prefix+summary order and next-write parent"
     }
@@ -157,7 +157,7 @@
     "name": "f-nonexistent",
     "error": null,
     "resultSubtype": "error_during_execution",
-    "stderr": "No message found with message.uuid of: 5eb6312c-594a-4aa1-9a9a-0d94d43f72d8",
+    "stderr": "No message found with message.uuid of: 4f2371d3-82b4-4276-bf7e-87a7e2fef6b1",
     "sameSessionId": false,
     "sessionFiles": [
       "d3d313fa-9bc8-4dca-8549-5b20aa96dc4f.jsonl"
@@ -197,7 +197,7 @@
       },
       "probeIdx": 8
     },
-    "firstNewUserParent": "ae8b7a3f-341f-4e0e-ac29-b11ff5b8ec6e",
+    "firstNewUserParent": "7da406ef-ca88-48dc-ba46-ef38e2f29a08",
     "expect": {
       "parent": "91d9474f",
       "note": "if leaf selection follows last entry: U1..U3 active, U2B absent"
@@ -281,7 +281,7 @@
       },
       "probeIdx": 6
     },
-    "firstNewUserParent": "1e8c8a85-fc83-493a-905e-6448ba326eda",
+    "firstNewUserParent": "654191a2-b5d6-460c-b823-d3969c61f6fe",
     "expect": {
       "note": "U1 turn + summary only; U2/U3/U2B absent; relink overrides natural leaf 6"
     }

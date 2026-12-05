@@ -33,11 +33,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import {
-  type SDKMessage,
-  type SDKUserMessage,
-  query,
-} from "@anthropic-ai/claude-agent-sdk";
+import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import {
   queuedCommandPrompt,
   queuedCommandSourceEntryId,
@@ -45,12 +41,12 @@ import {
   type SessionEntry,
   sessionFilePath,
 } from "../../src/core/session/file.ts";
-import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
-import {
-  inputChannel,
-  type CommandLifecycleMessage,
-  isCommandLifecycle,
-} from "./stamped-input.ts";
+import { assertVersions, baseEnv, makeConfigDir, query } from "./harness.ts";
+import { inputChannel } from "./stamped-input.ts";
+import type {
+  CommandLifecycleFrame,
+  SdkFrame,
+} from "../../src/core/protocol/index.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
 const SLEEP_TURN =
@@ -78,10 +74,10 @@ function userMessage(
   };
 }
 
-function hasToolUse(message: SDKMessage): boolean {
+function hasToolUse(frame: SdkFrame): boolean {
   return (
-    message.type === "assistant" &&
-    message.message.content.some((block) => block.type === "tool_use")
+    frame.type === "assistant" &&
+    frame.message.content.some((block) => block.type === "tool_use")
   );
 }
 
@@ -110,9 +106,9 @@ interface Capture {
   entries: SessionEntry[];
   stamped: Stamped;
   /** The query stream in order. */
-  events: SDKMessage[];
+  frames: SdkFrame[];
   /** Lifecycle states per uuid, in stream order. */
-  lifecycles: Map<EntryId, CommandLifecycleMessage["state"][]>;
+  lifecycles: Map<EntryId, CommandLifecycleFrame["state"][]>;
 }
 
 /** A sleep turn; at its tool call, a built-in command, a custom command,
@@ -144,7 +140,7 @@ async function runSession(): Promise<Capture> {
     textTurn: newEntryId(),
     split: [newEntryId(), newEntryId(), newEntryId()],
   };
-  const lifecycles = new Map<EntryId, CommandLifecycleMessage["state"][]>();
+  const lifecycles = new Map<EntryId, CommandLifecycleFrame["state"][]>();
   /** True once every uuid has a terminal lifecycle state. */
   const allClosed = (entryIds: EntryId[]): boolean =>
     entryIds.every((entryId) => {
@@ -164,7 +160,7 @@ async function runSession(): Promise<Capture> {
     },
   });
   const steps: {
-    trigger: (message: SDKMessage) => boolean;
+    trigger: (frame: SdkFrame) => boolean;
     run: () => void;
   }[] = [
     {
@@ -210,7 +206,7 @@ async function runSession(): Promise<Capture> {
       },
     },
     {
-      trigger: (message) => message.type === "result",
+      trigger: (frame) => frame.type === "result",
       run: () => {
         channel.push(userMessage(COMMAND, stamped.turn));
         channel.push(userMessage("/hello", stamped.customTurn));
@@ -232,7 +228,7 @@ async function runSession(): Promise<Capture> {
       run: () => channel.push(userMessage(TEXT_TURN, stamped.textTurn)),
     },
     {
-      trigger: (message) => message.type === "stream_event",
+      trigger: (frame) => frame.type === "stream_event",
       run: () => {
         channel.push(userMessage("Reply ALPHA.", stamped.split[0]));
         channel.push(userMessage(COMMAND, stamped.split[1]));
@@ -244,27 +240,25 @@ async function runSession(): Promise<Capture> {
       run: () => channel.end(),
     },
   ];
-  const events: SDKMessage[] = [];
+  const frames: SdkFrame[] = [];
   let sessionId: SessionId | undefined;
   let inactivity = setTimeout(() => channel.end(), INACTIVITY_MS);
   channel.push(userMessage(SLEEP_TURN, stamped.sleepTurn));
   try {
-    for await (const message of liveQuery) {
+    for await (const frame of liveQuery) {
       clearTimeout(inactivity);
       inactivity = setTimeout(() => channel.end(), INACTIVITY_MS);
-      events.push(message);
-      if (message.type === "system" && message.subtype === "init") {
-        sessionId = asSessionId(message.session_id);
+      frames.push(frame);
+      if (frame.type === "system" && frame.subtype === "init") {
+        sessionId = asSessionId(frame.session_id);
       }
-      // A cast, not an annotation: assignment narrows to SDKMessage, which
-      // excludes the frame.
-      const frame = message as SDKMessage | CommandLifecycleMessage;
-      if (isCommandLifecycle(frame)) {
-        const states = lifecycles.get(frame.command_uuid) ?? [];
+      if (frame.type === "command_lifecycle") {
+        const promptId = asEntryId(frame.command_uuid);
+        const states = lifecycles.get(promptId) ?? [];
         states.push(frame.state);
-        lifecycles.set(frame.command_uuid, states);
+        lifecycles.set(promptId, states);
       }
-      if (steps[0]?.trigger(message)) steps.shift()?.run();
+      if (steps[0]?.trigger(frame)) steps.shift()?.run();
     }
   } finally {
     clearTimeout(inactivity);
@@ -276,18 +270,18 @@ async function runSession(): Promise<Capture> {
   rmSync(cwd, { recursive: true, force: true });
   writeFileSync(
     join(configDir, "query-events.jsonl"),
-    events.map((message) => JSON.stringify(message)).join("\n") + "\n",
+    frames.map((frame) => JSON.stringify(frame)).join("\n") + "\n",
   );
   copyFileSync(filePath, join(configDir, "session.jsonl"));
-  return { entries, stamped, events, lifecycles };
+  return { entries, stamped, frames, lifecycles };
 }
 
 const capture = runSession();
 
 /** Each result frame's consumed prompt uuids, in stream order. */
-function resultEntryIdLists(events: SDKMessage[]): (string[] | undefined)[] {
-  return events.flatMap((message) =>
-    message.type === "result" ? [message.user_message_uuids] : [],
+function resultEntryIdLists(frames: SdkFrame[]): (string[] | undefined)[] {
+  return frames.flatMap((frame) =>
+    frame.type === "result" ? [frame.user_message_uuids] : [],
   );
 }
 
@@ -463,8 +457,8 @@ test("a `later` command runs expanded after the default-priority turns pushed af
 });
 
 test("results list the folded-in steer with its turn and every command as a turn of its own", async () => {
-  const { events, stamped } = await capture;
-  assert.deepEqual(resultEntryIdLists(events), [
+  const { frames, stamped } = await capture;
+  assert.deepEqual(resultEntryIdLists(frames), [
     [stamped.sleepTurn, stamped.embeddedSteer],
     [stamped.steer],
     [stamped.customSteer],

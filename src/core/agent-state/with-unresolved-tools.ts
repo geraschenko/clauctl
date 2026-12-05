@@ -1,5 +1,4 @@
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { AgentState } from "../protocol/index.ts";
+import type { AgentState, SdkFrame } from "../protocol/index.ts";
 import { liveTasks } from "./selectors.ts";
 import { withTask } from "./with-permission.ts";
 
@@ -10,10 +9,10 @@ import { withTask } from "./with-permission.ts";
  *  are not tracked. */
 export function withUnresolvedTools(
   state: AgentState,
-  message: SDKMessage,
+  frame: SdkFrame,
 ): AgentState {
-  if (message.type !== "assistant" && message.type !== "user") return state;
-  const content = message.message.content;
+  if (frame.type !== "assistant" && frame.type !== "user") return state;
+  const content = frame.message.content;
   if (typeof content === "string") return state;
   const added: string[] = [];
   const resolved = new Set<string>();
@@ -26,14 +25,14 @@ export function withUnresolvedTools(
     ...unresolved.filter((toolUseId) => !resolved.has(toolUseId)),
     ...added,
   ];
-  if (message.parent_tool_use_id === null) {
+  if (frame.parent_tool_use_id === null) {
     return {
       ...state,
       unresolvedToolUses: updated(state.unresolvedToolUses),
     };
   }
   const task = liveTasks(state).find(
-    (task) => task.toolUseId === message.parent_tool_use_id,
+    (task) => task.toolUseId === frame.parent_tool_use_id,
   );
   return task === undefined
     ? state

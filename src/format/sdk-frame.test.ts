@@ -6,9 +6,9 @@ import {
   parseShow,
 } from "../view/presentation-policy/index.ts";
 import { DEFAULT_MESSAGE_FORMAT_OPTIONS } from "./messages.ts";
-import { formatSdkMessage, newFormatState } from "./sdk-message.ts";
+import { formatSdkFrame, newFormatState } from "./sdk-frame.ts";
 
-// Only the fields formatSdkMessage reads.
+// Only the fields formatSdkFrame reads.
 const readCall = {
   type: "assistant",
   message: {
@@ -45,11 +45,11 @@ test("events: a coalesced call prints its one-line header, its result the result
   const formatState = newFormatState();
   const options = DEFAULT_MESSAGE_FORMAT_OPTIONS;
   assert.equal(
-    formatSdkMessage(readCall, formatState, options),
+    formatSdkFrame(readCall, formatState, options),
     "== assistant ==\nRead(a.ts)",
   );
   assert.equal(
-    formatSdkMessage(readResult(false), formatState, options),
+    formatSdkFrame(readResult(false), formatState, options),
     "Read(a.ts) → ok",
   );
 });
@@ -57,9 +57,9 @@ test("events: a coalesced call prints its one-line header, its result the result
 test("events: an error result prints at its call's level raised to one-line", () => {
   const formatState = newFormatState();
   const options = DEFAULT_MESSAGE_FORMAT_OPTIONS;
-  formatSdkMessage(readCall, formatState, options);
+  formatSdkFrame(readCall, formatState, options);
   assert.equal(
-    formatSdkMessage(readResult(true), formatState, options),
+    formatSdkFrame(readResult(true), formatState, options),
     "Read(a.ts) → error: boom",
   );
 });
@@ -71,7 +71,7 @@ test("events: a hidden element prints at one-line", () => {
     presentationPolicy: [DEFAULT_SOURCE, parseShow("tool:Read=hidden")],
   };
   assert.equal(
-    formatSdkMessage(readCall, formatState, options),
+    formatSdkFrame(readCall, formatState, options),
     "== assistant ==\nRead(a.ts)",
   );
 });

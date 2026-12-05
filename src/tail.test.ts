@@ -76,16 +76,16 @@ function withLeaf(base: AgentState, entryId: EntryId): AgentState {
 /** A result, stamped as the hub stamps a uuid-less message. */
 function resultEvent(sessionId: SessionId): AgentEvent {
   return {
-    kind: "sdkMessage",
+    kind: "sdkFrame",
     nodeId: newEntryId(),
-    message: { type: "result", session_id: sessionId } as unknown as SDKMessage,
+    frame: { type: "result", session_id: sessionId } as unknown as SDKMessage,
   };
 }
 
 function assistantEvent(entryId: EntryId, sessionId: SessionId): AgentEvent {
   return {
-    kind: "sdkMessage",
-    message: {
+    kind: "sdkFrame",
+    frame: {
       type: "assistant",
       uuid: entryId,
       session_id: sessionId,

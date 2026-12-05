@@ -1,11 +1,7 @@
 // Driving a live query with manually pushed streaming input, and reading the
 // command_lifecycle frames the CLI emits per uuid-stamped submission.
 
-import type { EntryId } from "../../src/core/ids.ts";
-import type {
-  SDKMessage,
-  SDKUserMessage,
-} from "@anthropic-ai/claude-agent-sdk";
+import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 
 /** Manually driven streaming input: `push` hands the CLI one message. */
 export function inputChannel(): {
@@ -49,18 +45,4 @@ export function inputChannel(): {
       deliver({ value: undefined, done: true });
     },
   };
-}
-
-/** Emitted per stamped submission (docs/derisk/uuid-stamping/) but not
- *  declared in sdk.d.ts 0.3.332 (only mentioned in interrupt prose). */
-export interface CommandLifecycleMessage {
-  type: "command_lifecycle";
-  command_uuid: EntryId;
-  state: "queued" | "started" | "completed" | "cancelled";
-}
-
-export function isCommandLifecycle(
-  frame: SDKMessage | CommandLifecycleMessage,
-): frame is CommandLifecycleMessage {
-  return frame.type === "command_lifecycle";
 }

@@ -7,13 +7,13 @@
  */
 
 import type { NodeId } from "../ids.ts";
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type {
   AgentEvent,
   MergeStream,
   AgentState,
   SessionState,
   TwinExpectation,
+  SdkFrame,
 } from "../protocol/index.ts";
 import {
   queuedCommandSourceEntryId,
@@ -24,7 +24,7 @@ import {
   syntheticAssistantKind,
 } from "../session/entry-predicates.ts";
 
-/** `type/subtype` of a query message or log entry, for anomaly details
+/** `type/subtype` of a frame or log entry, for anomaly details
  *  and event annotations. */
 export function classOf(item: { type?: string; subtype?: string }): string {
   return item.subtype === undefined
@@ -59,14 +59,14 @@ function systemTwinExpectation(subtype: string | undefined): TwinExpectation {
  *  complete entry (it reads `message.content`), so the tracker calls it
  *  once per entry and publishes the answer as the event's
  *  `twinExpectation`; the fold reads that. */
-export function expectsSessionTwin(message: SDKMessage): TwinExpectation {
-  if (message.uuid === undefined || isSubagentTraffic(message)) return "none";
-  switch (message.type) {
+export function expectsSessionTwin(frame: SdkFrame): TwinExpectation {
+  if (frame.uuid === undefined || isSubagentTraffic(frame)) return "none";
+  switch (frame.type) {
     case "assistant":
     case "user":
       return "expected";
     case "system":
-      return systemTwinExpectation(message.subtype);
+      return systemTwinExpectation(frame.subtype);
     case "result":
     case "stream_event":
     case "tool_progress":
@@ -75,10 +75,9 @@ export function expectsSessionTwin(message: SDKMessage): TwinExpectation {
     case "rate_limit_event":
     case "prompt_suggestion":
     case "conversation_reset":
+    case "command_lifecycle":
       return "none";
   }
-  // The CLI can send types beyond the SDK's declared union.
-  return "none";
 }
 
 export function expectsSdkTwin(entry: SessionEntry): TwinExpectation {
@@ -117,10 +116,10 @@ export function expectsSdkTwin(entry: SessionEntry): TwinExpectation {
  *  transcript lives in the subagent's own file, so none of its ids can
  *  meet an entry here — a subagent's merge is a separate one
  *  over that file (docs/follow-ups/subagent-activity.md). */
-export function isSubagentTraffic(message: SDKMessage): boolean {
+export function isSubagentTraffic(frame: SdkFrame): boolean {
   return (
-    "parent_tool_use_id" in message &&
-    typeof message.parent_tool_use_id === "string"
+    "parent_tool_use_id" in frame &&
+    typeof frame.parent_tool_use_id === "string"
   );
 }
 
@@ -148,14 +147,17 @@ export function twinOnOther(
     case "permissionResolved":
     case "shutdown":
       return "none";
+    // Nothing says whether the file records a frame we do not know.
+    case "unknownSdkFrame":
+      return "possible";
     case "userMessageDequeued":
     case "querySessionChanged":
     case "sessionAppended":
       return "expected";
     case "sessionFileChanged":
       return event.nodeId === undefined ? "expected" : "none";
-    case "sdkMessage":
-      return expectsSessionTwin(event.message);
+    case "sdkFrame":
+      return expectsSessionTwin(event.frame);
     case "sessionEntry": {
       const awaitsDequeue = state.queuedMessages.some(
         (queued) => queued.entryId === node,
@@ -180,13 +182,14 @@ function isLocalCommandStdout(entry: SessionEntry): boolean {
   );
 }
 
-/** For anomaly details: `classOf` of the SDK message or entry the event
+/** For anomaly details: `classOf` of the frame or entry the event
  *  carries, `"prompt"` for a dequeue, the kind otherwise. */
 export function eventClass(event: AgentEvent): string {
   switch (event.kind) {
     case "userMessageDequeued":
       return "prompt";
-    case "sdkMessage":
+    case "sdkFrame":
+      return classOf(event.frame);
     case "sessionAppended":
       return classOf(event.message);
     case "sessionEntry":
@@ -199,6 +202,7 @@ export function eventClass(event: AgentEvent): string {
     case "querySessionChanged":
     case "sessionFileChanged":
     case "scanComplete":
+    case "unknownSdkFrame":
     case "trackerAnomaly":
     case "permissionRequested":
     case "permissionResolved":
@@ -210,7 +214,7 @@ export function eventClass(event: AgentEvent): string {
 /** The one stream the event is a node of — what its position is
  *  synchronized with, not where it originated: `session` when the
  *  event's place is fixed relative to the file's append order, `query`
- *  when it is fixed relative to the SDK message sequence
+ *  when it is fixed relative to the frame sequence
  *  (docs/protocol.md, "The event stream"). */
 export function eventStream(event: AgentEvent): MergeStream {
   switch (event.kind) {
@@ -221,12 +225,13 @@ export function eventStream(event: AgentEvent): MergeStream {
       return "session";
     case "trackerAnomaly":
       return event.stream;
+    case "sdkFrame":
+    case "unknownSdkFrame":
     case "userMessageQueued":
     case "userMessageDequeued":
     case "compactSent":
     case "interruptSent":
     case "controlApplied":
-    case "sdkMessage":
     case "querySessionChanged":
     case "sessionAppended":
     case "permissionRequested":

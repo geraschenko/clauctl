@@ -12,8 +12,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { type Options, query } from "@anthropic-ai/claude-agent-sdk";
-import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
+import type { Options } from "@anthropic-ai/claude-agent-sdk";
+import { assertVersions, baseEnv, makeConfigDir, query } from "./harness.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
 const SETTINGS = { permissions: { defaultMode: "acceptEdits" } };
@@ -36,9 +36,9 @@ async function initPermissionMode(
     },
   });
   try {
-    for await (const message of liveQuery) {
-      if (message.type === "system" && message.subtype === "init") {
-        return message.permissionMode;
+    for await (const frame of liveQuery) {
+      if (frame.type === "system" && frame.subtype === "init") {
+        return frame.permissionMode;
       }
     }
   } finally {

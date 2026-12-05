@@ -10,12 +10,14 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import type { CanUseTool, Options } from "@anthropic-ai/claude-agent-sdk";
 import {
-  type CanUseTool,
-  type Options,
+  assertVersions,
+  baseEnv,
+  makeConfigDir,
+  REPO_DIR,
   query,
-} from "@anthropic-ai/claude-agent-sdk";
-import { assertVersions, baseEnv, makeConfigDir, REPO_DIR } from "./harness.ts";
+} from "./harness.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
 const ASK_RULE_COMMAND = "echo sdk-ask-rule";
@@ -63,9 +65,9 @@ async function observeAsk(
     },
   });
   try {
-    for await (const message of liveQuery) {
+    for await (const frame of liveQuery) {
       if (observed !== undefined) break;
-      if (message.type === "result") break;
+      if (frame.type === "result") break;
     }
   } finally {
     liveQuery.close();

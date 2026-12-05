@@ -18,14 +18,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { type SDKUserMessage, query } from "@anthropic-ai/claude-agent-sdk";
+import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { isRecord } from "../../src/core/generated/util.ts";
 import {
   readSessionEntries,
   type SessionEntry,
   sessionFilePath,
 } from "../../src/core/session/file.ts";
-import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
+import { assertVersions, baseEnv, makeConfigDir, query } from "./harness.ts";
 import { inputChannel } from "./stamped-input.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
@@ -63,11 +63,11 @@ async function runSession(): Promise<SessionEntry[]> {
   let results = 0;
   push(userMessage(PROMPTS[0]!));
   try {
-    for await (const message of liveQuery) {
-      if (message.type === "system" && message.subtype === "init") {
-        sessionId = asSessionId(message.session_id);
+    for await (const frame of liveQuery) {
+      if (frame.type === "system" && frame.subtype === "init") {
+        sessionId = asSessionId(frame.session_id);
       }
-      if (message.type === "result") {
+      if (frame.type === "result") {
         results += 1;
         if (results === PROMPTS.length) break;
         await liveQuery.setModel(SONNET);

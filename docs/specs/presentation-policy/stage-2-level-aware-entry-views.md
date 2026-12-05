@@ -93,6 +93,7 @@ rest of an entry cannot:
 
 `src/view/` holds the rendering shared by the TUI and `format`.
 
+<!-- dprint-ignore -->
 | From                                                                                                                               | To                                   |
 | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
 | `format/style.ts`, `glyphs.ts`, `render-types.ts`, `sdk-render.ts`, `dag-lines.ts` (and their tests)                               | `view/` (same names)                 |

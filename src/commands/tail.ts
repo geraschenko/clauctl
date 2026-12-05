@@ -3,7 +3,7 @@
  * (docs/specs/tail-parity.md). A live agent is followed on the daemon's
  * agent event stream (docs/specs/session-tracker.md, "Data flow", Clients): subscribe,
  * fetch the snapshot, print it, then print the `sessionEntry` events that
- * follow it — for messages, completed from their `sdkMessage` twins
+ * follow it — for messages, completed from their `sdkFrame` twins
  * (entry-sink.ts). A dormant agent's history is read from its session file.
  * Formatted by default with the exact renderers `format` uses at default
  * options; canonical JSONL behind `--json`, so finite formatted output is

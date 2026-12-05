@@ -109,6 +109,7 @@ the same code, synced from pictl (see Type design). No ANSI, ever.
 
 Per-entry summaries (each one-lined, truncated to the remaining width):
 
+<!-- dprint-ignore -->
 | entry                                               | summary                                                                                                                                                                                                                                                          |
 | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | user, text content (incl. mixed text + tool_result) | `user: <text>`                                                                                                                                                                                                                                                   |

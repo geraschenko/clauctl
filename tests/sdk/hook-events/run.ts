@@ -19,11 +19,9 @@ import {
   type HookEvent,
   type HookInput,
   type Options,
-  type Query,
-  query,
-  type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import type { SdkFrame } from "../../../src/core/protocol/index.ts";
 import {
   readSessionEntries,
   type SessionEntry,
@@ -35,7 +33,12 @@ import {
   type ShimReply,
   startAnsweringShim,
 } from "../answering-shim.ts";
-import { baseEnv, makeConfigDir } from "../harness.ts";
+import {
+  baseEnv,
+  makeConfigDir,
+  query,
+  type SdkFrameQuery,
+} from "../harness.ts";
 
 const HOOK_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "hook.ts");
 export const ELICIT_SERVER = join(
@@ -52,7 +55,7 @@ export const SUBTASK_PROMPT = "SUBTASK: say ok";
 /** A step whose turn never ends (a blocked prompt may start none) ends the
  *  run's input. */
 const STEP_TIMEOUT_MS = 30_000;
-const SESSION_TIMEOUT_MS = 240_000;
+const QUERY_TIMEOUT_MS = 240_000;
 const HOOK_WAIT_MS = 15_000;
 
 /** An API error the CLI does not retry: HTTP 400. */
@@ -74,7 +77,7 @@ export interface RunContext {
 }
 
 export interface PromptContext extends RunContext {
-  session: Query;
+  query: SdkFrameQuery;
 }
 
 export interface ScenarioPrompt {
@@ -138,14 +141,14 @@ export interface HookRun {
   entries: readonly SessionEntry[];
   /** In the order the subagents started. */
   subagentTranscripts: readonly SubagentTranscript[];
-  frames: readonly SDKMessage[];
+  frames: readonly SdkFrame[];
   /** /v1/messages requests (count_tokens excluded). */
   requests: readonly CapturedRequest[];
   /** One per prompt sent, in order; a timeout is the last. */
   promptOutcomes: readonly PromptOutcome[];
   /** What the query's iteration threw, if anything, prefixed with the
-   *  session timeout when the run closed the session. */
-  sessionError: string | undefined;
+   *  query timeout when the run closed the query. */
+  queryError: string | undefined;
 }
 
 /** A line of hook.ts's log. */
@@ -422,12 +425,12 @@ export async function runHookScenario(
   };
 
   // Settles the prompt waiting for its result: with its result, on the
-  // step timeout, or with undefined once the session has ended.
+  // step timeout, or with undefined once the query has ended.
   let settleWait: (end: PromptEnd | undefined) => void = () => {};
-  let sessionEnded = false;
+  let isLiveQueryEnded = false;
   const nextResult = (): Promise<PromptEnd | undefined> =>
     new Promise((resolve) => {
-      if (sessionEnded) return resolve(undefined);
+      if (isLiveQueryEnded) return resolve(undefined);
       const timer = setTimeout(() => resolve("timeout"), STEP_TIMEOUT_MS);
       settleWait = (end) => {
         clearTimeout(timer);
@@ -435,24 +438,24 @@ export async function runHookScenario(
       };
     });
   const promptOutcomes: PromptOutcome[] = [];
-  let startSession: (session: Query) => void = () => {};
-  const sessionStarted = new Promise<Query>((resolve) => {
-    startSession = resolve;
+  let resolveLiveQuery: (liveQuery: SdkFrameQuery) => void = () => {};
+  const liveQueryStarted = new Promise<SdkFrameQuery>((resolve) => {
+    resolveLiveQuery = resolve;
   });
   async function* input(): AsyncGenerator<SDKUserMessage> {
     for (const prompt of scenario.prompts) {
-      if (sessionEnded) return;
+      if (isLiveQueryEnded) return;
       let before: BeforeOutcome | undefined;
       if (prompt.before !== undefined) {
         try {
-          const session = await sessionStarted;
-          await prompt.before({ ...runContext, session });
+          const liveQuery = await liveQueryStarted;
+          await prompt.before({ ...runContext, query: liveQuery });
           before = { kind: "done" };
         } catch (caught) {
           before = { kind: "rejected", error: String(caught) };
         }
       }
-      if (sessionEnded) return;
+      if (isLiveQueryEnded) return;
       const ended = nextResult();
       yield userMessage(prompt.text);
       const end = await ended;
@@ -466,7 +469,7 @@ export async function runHookScenario(
     "canUseTool" in scenario
       ? scenario.canUseTool?.(runContext)
       : allowEverything;
-  const activeSession = query({
+  const liveQuery = query({
     prompt: input(),
     options: {
       cwd,
@@ -481,33 +484,33 @@ export async function runHookScenario(
       ...extraOptions,
     },
   });
-  startSession(activeSession);
+  resolveLiveQuery(liveQuery);
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
-    activeSession.close();
-  }, SESSION_TIMEOUT_MS);
-  const frames: SDKMessage[] = [];
+    liveQuery.close();
+  }, QUERY_TIMEOUT_MS);
+  const frames: SdkFrame[] = [];
   let sessionId: string | undefined;
-  let sessionError: string | undefined;
+  let queryError: string | undefined;
   try {
-    for await (const message of activeSession) {
-      frames.push(message);
-      if (message.type === "system" && message.subtype === "init") {
-        sessionId ??= message.session_id;
+    for await (const frame of liveQuery) {
+      frames.push(frame);
+      if (frame.type === "system" && frame.subtype === "init") {
+        sessionId ??= frame.session_id;
       }
-      if (message.type === "result") settleWait("result");
+      if (frame.type === "result") settleWait("result");
     }
   } catch (caught) {
-    sessionError = String(caught);
+    queryError = String(caught);
   } finally {
     clearTimeout(timer);
-    sessionEnded = true;
+    isLiveQueryEnded = true;
     settleWait(undefined);
     shim.close();
   }
   if (timedOut) {
-    sessionError = `session closed after ${SESSION_TIMEOUT_MS} ms${sessionError === undefined ? "" : `: ${sessionError}`}`;
+    queryError = `query closed after ${QUERY_TIMEOUT_MS} ms${queryError === undefined ? "" : `: ${queryError}`}`;
   }
   const sessionFile =
     sessionId === undefined
@@ -530,6 +533,6 @@ export async function runHookScenario(
         !request.path.includes("count_tokens"),
     ),
     promptOutcomes: [...promptOutcomes],
-    sessionError,
+    queryError,
   };
 }

@@ -206,6 +206,7 @@ exclusion; `usage` is the stable alias for
 `set-max-thinking-tokens` is deprecated SDK-side but kept as the only runtime
 thinking control (commented).
 
+<!-- dprint-ignore -->
 | subcommand                                                                                                                          | args/flags                                                     |
 | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | `set-permission-mode`                                                                                                               | `<mode>` (exists)                                              |

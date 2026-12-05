@@ -37,6 +37,7 @@ validated improvements. Other settings are preference-dependent; no blanket
 opt-out is recommended. All variable names in the table have the prefix
 `CLAUDE_CODE_`. Companion controls within a group are detailed below.
 
+<!-- dprint-ignore -->
 | Variable or group (after `CLAUDE_CODE_`)               | Controls                                                                                 | Assessment                                                                                                                                 |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `TOTAL_TOKENS_REMINDER`, `_BUDGET`, `_AFTER_USER_TURN` | Synthetic task budget or context-capacity countdown.                                     | The default synthetic budget seems dumb: unexplained “tokens left” without real headroom semantics. Recommend `TOTAL_TOKENS_REMINDER=off`. |

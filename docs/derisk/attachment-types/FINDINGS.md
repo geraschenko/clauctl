@@ -19,6 +19,7 @@ turn on them) and none is `isMeta`. Only `queued_command` carries user
 content that clauctl renders (`src/core/session/file.ts`); the TUI renders
 nothing for every other type.
 
+<!-- dprint-ignore -->
 | type                        | count | payload keys                                                                                                                                  | what it is                                                                                                      |
 | --------------------------- | ----: | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `todo_reminder`             | 11013 | `content`, `itemCount`                                                                                                                        | current todo list (often empty) re-shown to the model                                                           |

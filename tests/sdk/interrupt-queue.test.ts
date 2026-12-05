@@ -13,6 +13,7 @@
 
 import {
   newEntryId,
+  asEntryId,
   asSessionId,
   type EntryId,
   type SessionId,
@@ -22,11 +23,9 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import {
-  type SDKControlInterruptResponse,
-  type SDKMessage,
-  type SDKUserMessage,
-  query,
+import type {
+  SDKControlInterruptResponse,
+  SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
   queuedCommandSourceEntryId,
@@ -34,12 +33,12 @@ import {
   type SessionEntry,
   sessionFilePath,
 } from "../../src/core/session/file.ts";
-import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
-import {
-  inputChannel,
-  type CommandLifecycleMessage,
-  isCommandLifecycle,
-} from "./stamped-input.ts";
+import { assertVersions, baseEnv, makeConfigDir, query } from "./harness.ts";
+import { inputChannel } from "./stamped-input.ts";
+import type {
+  CommandLifecycleFrame,
+  SdkFrame,
+} from "../../src/core/protocol/index.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
 const SLEEP_TURN =
@@ -62,10 +61,10 @@ function userMessage(
   };
 }
 
-function hasToolUse(message: SDKMessage): boolean {
+function hasToolUse(frame: SdkFrame): boolean {
   return (
-    message.type === "assistant" &&
-    message.message.content.some((block) => block.type === "tool_use")
+    frame.type === "assistant" &&
+    frame.message.content.some((block) => block.type === "tool_use")
   );
 }
 
@@ -89,7 +88,7 @@ interface Capture {
   entries: SessionEntry[];
   stamped: Stamped;
   /** Lifecycle states per uuid, in stream order. */
-  lifecycles: Map<EntryId, CommandLifecycleMessage["state"][]>;
+  lifecycles: Map<EntryId, CommandLifecycleFrame["state"][]>;
   receipts: (SDKControlInterruptResponse | undefined)[];
   /** `result` subtypes in stream order. */
   results: string[];
@@ -109,7 +108,7 @@ async function runSession(): Promise<Capture> {
     sleepC: newEntryId(),
     commandNow: newEntryId(),
   };
-  const lifecycles = new Map<EntryId, CommandLifecycleMessage["state"][]>();
+  const lifecycles = new Map<EntryId, CommandLifecycleFrame["state"][]>();
   const receipts: (SDKControlInterruptResponse | undefined)[] = [];
   const results: string[] = [];
   const channel = inputChannel();
@@ -131,7 +130,7 @@ async function runSession(): Promise<Capture> {
       return last === "completed" || last === "cancelled";
     });
   const steps: {
-    trigger: (message: SDKMessage) => boolean;
+    trigger: (frame: SdkFrame) => boolean;
     run: () => void;
   }[] = [
     {
@@ -149,7 +148,7 @@ async function runSession(): Promise<Capture> {
       },
     },
     {
-      trigger: (message) => message.type === "result",
+      trigger: (frame) => frame.type === "result",
       run: () => channel.push(userMessage("Reply MU.", stamped.afterA)),
     },
     {
@@ -181,30 +180,28 @@ async function runSession(): Promise<Capture> {
       run: () => channel.end(),
     },
   ];
-  const events: SDKMessage[] = [];
+  const frames: SdkFrame[] = [];
   let sessionId: SessionId | undefined;
   let inactivity = setTimeout(() => channel.end(), INACTIVITY_MS);
   channel.push(userMessage(SLEEP_TURN, stamped.sleepA));
   try {
-    for await (const message of liveQuery) {
+    for await (const frame of liveQuery) {
       clearTimeout(inactivity);
       inactivity = setTimeout(() => channel.end(), INACTIVITY_MS);
-      events.push(message);
-      if (message.type === "system" && message.subtype === "init") {
-        sessionId = asSessionId(message.session_id);
+      frames.push(frame);
+      if (frame.type === "system" && frame.subtype === "init") {
+        sessionId = asSessionId(frame.session_id);
       }
-      if (message.type === "result") {
-        results.push(message.subtype);
+      if (frame.type === "result") {
+        results.push(frame.subtype);
       }
-      // A cast, not an annotation: assignment narrows to SDKMessage, which
-      // excludes the frame.
-      const frame = message as SDKMessage | CommandLifecycleMessage;
-      if (isCommandLifecycle(frame)) {
-        const states = lifecycles.get(frame.command_uuid) ?? [];
+      if (frame.type === "command_lifecycle") {
+        const promptId = asEntryId(frame.command_uuid);
+        const states = lifecycles.get(promptId) ?? [];
         states.push(frame.state);
-        lifecycles.set(frame.command_uuid, states);
+        lifecycles.set(promptId, states);
       }
-      if (steps[0]?.trigger(message)) steps.shift()?.run();
+      if (steps[0]?.trigger(frame)) steps.shift()?.run();
     }
   } finally {
     clearTimeout(inactivity);
@@ -216,7 +213,7 @@ async function runSession(): Promise<Capture> {
   rmSync(cwd, { recursive: true, force: true });
   writeFileSync(
     join(configDir, "query-events.jsonl"),
-    events.map((message) => JSON.stringify(message)).join("\n") + "\n",
+    frames.map((frame) => JSON.stringify(frame)).join("\n") + "\n",
   );
   writeFileSync(
     join(configDir, "receipts.json"),

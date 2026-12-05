@@ -157,24 +157,29 @@ to the file's append order. A dequeue echo is daemon-made, but it is a
 [`follow-ups/stream-naming.md`](follow-ups/stream-naming.md) is the planned
 rename to `sdk`/`file`.)
 
-`AgentEvent` has three kinds of member.
+`AgentEvent` has three kinds of member:
 
-**`sdkMessage`** (`query`): every `SDKMessage` the `Query` yields,
-forwarded verbatim, with one exception: when the SDK repeats a uuid, only
-the first copy is forwarded.
+- **`sdkFrame`** (`query`): every `SdkFrame` the `Query` yields,
+  forwarded verbatim, with one exception: when the SDK repeats a uuid, only
+  the first copy is forwarded. `SdkFrame` (src/core/protocol/sdk-frame.ts)
+  is the SDK's `SDKMessage` plus the frames the CLI sends undeclared.
+  Anything else the `Query` yields arrives as **`unknownSdkFrame`**
+  (`frame: unknown`), followed by an `unknown-frame` `trackerAnomaly`, so
+  the two kinds together are the whole SDK stream. An unknown frame is
+  kept out of `sdkFrame` because consumers switch on a frame's `type`
+  with no fallback: a type the switch does not list crashes it.
+- **`sessionEntry`** (`session`): one event per canonical[^dups] entry of
+  the tracked session file, in file order, as soon as the daemon reads the
+  line. Every entry includes the daemon's class decision (`twinExpectation`: whether
+  the SDK also carries it — `expected`, `possible` or `none`) so no
+  subscriber re-classifies. Each
+  event also carries daemon-computed facts a client would otherwise need a tree
+  for: the context leaf after this entry, the last assistant's usage/model, and
+  the boundaries still waiting for an anchor.
+- **Daemon bookkeeping**: everything else, each covering a gap in the SDK.
+  Each is on the stream whose order it is part of:
 
-**`sessionEntry`** (`session`): one event per canonical[^dups] entry of
-the tracked session file, in file order, as soon as the daemon reads the
-line. Every entry includes the daemon's class decision (`twinExpectation`: whether
-the SDK also carries it — `expected`, `possible` or `none`) so no
-subscriber re-classifies. Each
-event also carries daemon-computed facts a client would otherwise need a tree
-for: the context leaf after this entry, the last assistant's usage/model, and
-the boundaries still waiting for an anchor.
-
-**Daemon bookkeeping**: everything else, each covering a gap in the SDK.
-Each is on the stream whose order it is part of:
-
+<!-- dprint-ignore -->
 | event                                      | stream         | the gap it closes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ------------------------------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `userMessageQueued`, `userMessageDequeued` | `query`        | the SDK never echoes a prompt and the CLI's queue is invisible live; the daemon models the queue and announces acceptance and consumption. Acceptance is ordered against the frames the daemon has seen; a dequeue is placed where the CLI consumed the prompt — a steer before its trigger frame, a turn after its `result` — and the prompt's uuid then stays pending on `query` until its entry lands in the file. [`user-message-tracking.md`](user-message-tracking.md) is the full account. |
@@ -192,7 +197,7 @@ Every event is a node of the stream merge (`eventNodeId` in
 [`protocol/agent-event.ts`](../src/core/protocol/agent-event.ts) names it): a payload's own uuid
 where it has one, a dequeue's run key, a session start's session id,
 else a uuid the daemon stamps on the event (`nodeId`, beside an unmodified
-payload for `sdkMessage`/`sessionEntry`). A `queued_command` attachment
+payload for `sdkFrame`/`sessionEntry`). A `queued_command` attachment
 entry is two nodes (`eventNodes`): the steered prompt's `source_uuid`,
 then its own, which resolves only behind the steer — an attachment that
 lands before its dequeue waits for it, in the merge and so in every

@@ -48,6 +48,7 @@ populated is **shared**: the same uuid appears on both streams. A class
 with one column is **one-sided**: the fold can promise the merge that the
 other stream will never show it.
 
+<!-- dprint-ignore -->
 | class                                                                                                                                                     | query                        | session   | note                                                                                                                                                                                                            |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `assistant` (API-error synthetics included: model `<synthetic>`, `isApiErrorMessage: true`)                                                               | ✓                            | ✓         |                                                                                                                                                                                                                 |
@@ -184,18 +185,28 @@ event, whether its fold detected it (the fold sets `AgentState.anomaly`
 on the state it produces, meaning "the event just folded was anomalous";
 the daemon reads it and reports right after that event) or something
 outside the fold did (the tracker's malformed line or follower failure,
-the hub's classification miss at dedup). Reporting writes the diagnostic bundle named by the event's
-`bundlePath` (`<agent dir>/anomaly-<timestamp>.json`: the anomaly, the
+the hub's classification miss at dedup, a query frame outside `SdkFrame`). Reporting writes the diagnostic bundle named by the event's
+`bundlePath` (`<agent dir>/anomaly-<timestamp>.json`, suffixed `-2`, `-3`, … within one millisecond: the anomaly, the
 merge the failing fold started from, the last 50 context events of both
 streams as identities — no `stream_event`s or subagent traffic — with
 each entry's `apiMessageId` and `parentUuid`) and logs it; clients show
-the notice from the event alone (`eventNotices`, src/view), so a late subscriber and a live one show
-the same thing and `anomaly` stays a fold-internal signal. The report is
+the notice from the event alone (`eventNotices`, src/view), and `anomaly`
+stays a fold-internal signal. A report is not in the session file, so
+only a subscriber attached when it happens sees it: what the file holds
+is recovered and shown on attach, and an anomaly raised with no client
+attached (a startup scan's, for one) reaches the daemon log and its
+bundle only. An anomaly's report is
 a node of the stream whose observation was anomalous, and its own fold
 raises nothing (else a report on a stream with no session yet would be
 reported again without end). A merge error leaves the failing
 observation unapplied and nothing else; the message or entry is still
-folded and broadcast. A follower failure re-opens and rescans the file as
+folded and broadcast. A frame outside `SdkFrame`
+(src/core/protocol/sdk-frame.ts: the SDK's declared union plus the
+undeclared frames we know) is the exception: the daemon does not fold it, and broadcasts it as an
+`unknownSdkFrame` event instead of an `sdkFrame`, since every
+consumer's switch over frame types is closed. Each occurrence is reported as `unknown-frame`, naming the frame's type,
+subtype, uuid and field names; the first of each type/subtype writes the
+bundle, and later ones name that bundle. A follower failure re-opens and rescans the file as
 a switch to the same session id.
 
 Anomalies are the falsifiers of the order assumption and the table. A

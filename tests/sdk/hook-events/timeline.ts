@@ -7,7 +7,7 @@
 // `durationMs` `<ms>`, and text
 // holding a newline (or empty) is JSON-quoted.
 
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { SdkFrame } from "../../../src/core/protocol/index.ts";
 import {
   projectKey,
   type SessionEntry,
@@ -242,7 +242,7 @@ function agentVisibleHookText(
   ];
 }
 
-type SDKSystemFrame = Extract<SDKMessage, { type: "system" }>;
+type SDKSystemFrame = Extract<SdkFrame, { type: "system" }>;
 
 /** Hook runs started and not yet answered, by `hook_id`. */
 type StartedHooks = Map<string, { event: string; name: string }>;
@@ -303,6 +303,7 @@ function systemFrameLines(
     case "task_progress":
     case "background_tasks_changed":
     case "thinking_tokens":
+    case "ui_invalidate":
     case "session_state_changed":
     case "worker_shutting_down":
     case "commands_changed":
@@ -317,7 +318,7 @@ function systemFrameLines(
 }
 
 function frameLines(
-  frame: SDKMessage,
+  frame: SdkFrame,
   started: StartedHooks,
   paths: RunPaths,
 ): string[] {
@@ -338,6 +339,7 @@ function frameLines(
     case "assistant":
     case "stream_event":
     case "tool_progress":
+    case "command_lifecycle":
     case "auth_status":
     case "tool_use_summary":
     case "rate_limit_event":
@@ -349,10 +351,7 @@ function frameLines(
 
 /** The frames that carry hook output or end a turn, in order, with one
  *  line per hook run (its start and response merged by `hook_id`). */
-function frameTimeline(
-  frames: readonly SDKMessage[],
-  paths: RunPaths,
-): string[] {
+function frameTimeline(frames: readonly SdkFrame[], paths: RunPaths): string[] {
   const started: StartedHooks = new Map();
   const lines = frames.flatMap((frame) => frameLines(frame, started, paths));
   const unfinished = [...started.values()].map(
@@ -364,7 +363,7 @@ function frameTimeline(
 /** Everything a hook-events test pins about a run, normalized. */
 export interface HookRunTimelines {
   promptOutcomes: readonly PromptOutcome[];
-  sessionError: string | undefined;
+  queryError: string | undefined;
   /** The events hook.ts was called on, distinct and sorted: which events
    *  fired, independent of the order of concurrent hooks. */
   calledEvents: string[];
@@ -421,10 +420,10 @@ function newLinesPerRequest(requests: readonly string[][]): string[][] {
   });
 }
 
-export function hookRunTimelines(run: HookRun): HookRunTimelines {
-  const { paths } = run;
+export function hookRunTimelines(hookRun: HookRun): HookRunTimelines {
+  const { paths } = hookRun;
   return {
-    promptOutcomes: run.promptOutcomes.map((outcome) =>
+    promptOutcomes: hookRun.promptOutcomes.map((outcome) =>
       outcome.before?.kind === "rejected"
         ? {
             ...outcome,
@@ -435,21 +434,21 @@ export function hookRunTimelines(run: HookRun): HookRunTimelines {
           }
         : outcome,
     ),
-    sessionError:
-      run.sessionError === undefined
+    queryError:
+      hookRun.queryError === undefined
         ? undefined
-        : normalize(run.sessionError, paths),
+        : normalize(hookRun.queryError, paths),
     calledEvents: [
-      ...new Set(run.hookCalls.map((call) => call.input.hook_event_name)),
+      ...new Set(hookRun.hookCalls.map((call) => call.input.hook_event_name)),
     ].sort(),
-    transcript: transcriptTimeline(run.entries, paths),
-    subagentTranscripts: run.subagentTranscripts.map((subagent) =>
+    transcript: transcriptTimeline(hookRun.entries, paths),
+    subagentTranscripts: hookRun.subagentTranscripts.map((subagent) =>
       transcriptTimeline(subagent.entries, paths),
     ),
     requests: newLinesPerRequest(
-      run.requests.map((request) => agentVisibleHookText(request, paths)),
+      hookRun.requests.map((request) => agentVisibleHookText(request, paths)),
     ),
-    frames: framesByTurn(frameTimeline(run.frames, paths)),
+    frames: framesByTurn(frameTimeline(hookRun.frames, paths)),
   };
 }
 
@@ -498,8 +497,8 @@ function timelineLines(
       ({ before, end }, index) =>
         `[${index}] ${end}${before?.kind === "rejected" ? ` rejected: ${before.error}` : ""}`,
     ),
-    sessionError:
-      timelines.sessionError === undefined ? [] : [timelines.sessionError],
+    queryError:
+      timelines.queryError === undefined ? [] : [timelines.queryError],
     calledEvents: timelines.calledEvents,
     transcript: timelines.transcript,
     subagentTranscripts: indexed(timelines.subagentTranscripts),

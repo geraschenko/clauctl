@@ -39,8 +39,8 @@ const BUSY_STATE: AgentState = { ...initialAgentState(), activity: "working" };
 
 /** The fold reads only `type` here; a result with nothing queued means idle. */
 const RESULT_EVENT: AgentEvent = {
-  kind: "sdkMessage",
-  message: { type: "result" } as unknown as SDKMessage,
+  kind: "sdkFrame",
+  frame: { type: "result" } as unknown as SDKMessage,
 };
 
 async function runCommand(argv: string[]): Promise<CapturedProcess> {
@@ -134,7 +134,7 @@ test("tail prints the snapshot before the event that satisfies --until", async (
         JSON.parse(line) as { snapshot?: AgentState; event?: AgentEvent },
     );
     assert.deepEqual(records[0]!.snapshot, BUSY_STATE);
-    assert.equal(records[1]!.event!.kind, "sdkMessage");
+    assert.equal(records[1]!.event!.kind, "sdkFrame");
     assert.equal(records.length, 2);
   });
 });

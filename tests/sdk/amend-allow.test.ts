@@ -19,12 +19,11 @@ import { watch, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import {
-  type HookCallbackMatcher,
-  type HookEvent,
-  type McpServerConfig,
-  query,
-  type SDKUserMessage,
+import type {
+  HookCallbackMatcher,
+  HookEvent,
+  McpServerConfig,
+  SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
   PermissionBroker,
@@ -37,7 +36,13 @@ import {
 } from "../../src/core/session/file.ts";
 import { hookOutputOf } from "../../src/core/session/hook-output.ts";
 import { startAnsweringShim, toolUseStream } from "./answering-shim.ts";
-import { assertVersions, baseEnv, makeConfigDir, REPO_DIR } from "./harness.ts";
+import {
+  assertVersions,
+  baseEnv,
+  makeConfigDir,
+  REPO_DIR,
+  query,
+} from "./harness.ts";
 
 const FEEDBACK = "zebra feedback";
 const START_PROMPT = "start the test";
@@ -47,7 +52,7 @@ const HAIKU = "claude-haiku-4-5-20251001";
 const GATED_MODEL = "claude-fable-5-1";
 const MAIN_TOOL_USE_ID = "toolu_main";
 const SUB_TOOL_USE_ID = "toolu_sub";
-/** A CLI that never ends the session would hang the test. */
+/** A CLI that never ends the query would hang the test. */
 const TIMEOUT_MS = 60_000;
 
 interface ToolCall {
@@ -159,7 +164,7 @@ async function runWithFeedback(scenario: Scenario): Promise<FeedbackRun> {
     };
     await inputEnded;
   }
-  const session = query({
+  const liveQuery = query({
     prompt: input(),
     options: {
       cwd,
@@ -188,7 +193,7 @@ async function runWithFeedback(scenario: Scenario): Promise<FeedbackRun> {
             } catch {
               return; // aborted at cleanup: the command never started
             }
-            await session.interrupt();
+            await liveQuery.interrupt();
             interruptSent = true;
           })();
         }
@@ -204,21 +209,21 @@ async function runWithFeedback(scenario: Scenario): Promise<FeedbackRun> {
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
-    session.close();
+    liveQuery.close();
   }, TIMEOUT_MS);
   let sessionId: SessionId | undefined;
   let hookEventFrames = 0;
   try {
-    for await (const message of session) {
-      if (message.type === "system" && message.subtype === "init") {
-        sessionId ??= asSessionId(message.session_id);
+    for await (const frame of liveQuery) {
+      if (frame.type === "system" && frame.subtype === "init") {
+        sessionId ??= asSessionId(frame.session_id);
       }
-      if (message.type === "system" && message.subtype.startsWith("hook_")) {
+      if (frame.type === "system" && frame.subtype.startsWith("hook_")) {
         hookEventFrames += 1;
       }
       // The session ends on its own once its input does: a request the
       // feedback started would keep it going until the timeout.
-      if (message.type === "result") endInput();
+      if (frame.type === "result") endInput();
     }
   } catch (error) {
     // An interrupted turn's error result ends the stream with this throw.
@@ -229,6 +234,7 @@ async function runWithFeedback(scenario: Scenario): Promise<FeedbackRun> {
     if (!isInterruptedResult) throw error;
   } finally {
     clearTimeout(timer);
+    liveQuery.close();
     watcher.abort();
     shim.close();
   }
@@ -243,7 +249,7 @@ async function runWithFeedback(scenario: Scenario): Promise<FeedbackRun> {
     await releaseWrite;
     closeSync(reader);
   }
-  assert.equal(timedOut, false, "the session did not end on its own");
+  assert.equal(timedOut, false, "the query did not end on its own");
   if (scenario.interruptWhenStarted) {
     assert.ok(interruptSent, "the command never started");
   }

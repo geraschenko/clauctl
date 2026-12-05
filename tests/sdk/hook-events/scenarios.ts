@@ -49,7 +49,7 @@ export function commonSessionScenario(
       { text: "/probe-cmd hello" },
       {
         text: "after the switch",
-        before: ({ session }) => session.setModel(HAIKU),
+        before: ({ query }) => query.setModel(HAIKU),
       },
       { text: "/compact" },
     ],

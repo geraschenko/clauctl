@@ -14,13 +14,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
-import { query } from "@anthropic-ai/claude-agent-sdk";
 import { isRecord } from "../../src/core/generated/util.ts";
 import {
   readSessionEntries,
   sessionFilePath,
 } from "../../src/core/session/file.ts";
-import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
+import { assertVersions, baseEnv, makeConfigDir, query } from "./harness.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
 
@@ -74,11 +73,11 @@ test("a call's assistant entry is filed while its ask is open", async () => {
     },
   });
   try {
-    for await (const message of liveQuery) {
-      if (message.type === "system" && message.subtype === "init") {
-        sessionId = asSessionId(message.session_id);
+    for await (const frame of liveQuery) {
+      if (frame.type === "system" && frame.subtype === "init") {
+        sessionId = asSessionId(frame.session_id);
       }
-      if (message.type === "result") break;
+      if (frame.type === "result") break;
     }
   } finally {
     liveQuery.close();

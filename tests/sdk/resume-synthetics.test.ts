@@ -14,15 +14,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { expectsSdkTwin } from "../../src/core/agent-state/index.ts";
-import type { TwinExpectation } from "../../src/core/protocol/index.ts";
+import type {
+  SdkFrame,
+  TwinExpectation,
+} from "../../src/core/protocol/index.ts";
 import {
   readSessionEntries,
   type SessionEntry,
 } from "../../src/core/session/file.ts";
 import { startAnsweringShim } from "./answering-shim.ts";
-import { assertVersions } from "./harness.ts";
+import { assertVersions, query } from "./harness.ts";
 import { scratchResumableSession } from "./resumable-session.ts";
 import {
   toolCall,
@@ -60,8 +62,8 @@ test("resume synthetics: expectsSdkTwin agrees with the resumed query stream", a
       ),
       undefined,
     );
-    const resumed: SDKMessage[] = [];
-    const turn = query({
+    const resumedFrames: SdkFrame[] = [];
+    const liveQuery = query({
       prompt: "Reply with exactly the word pong.",
       options: {
         cwd,
@@ -73,28 +75,28 @@ test("resume synthetics: expectsSdkTwin agrees with the resumed query stream", a
         permissionMode: "dontAsk",
       },
     });
-    for await (const message of turn) {
-      resumed.push(message);
-      if (message.type === "result") break;
+    for await (const frame of liveQuery) {
+      resumedFrames.push(frame);
+      if (frame.type === "result") break;
     }
-    turn.close();
+    liveQuery.close();
 
-    const appended = readSessionEntries(resumableSession.sessionFile).slice(
-      resumableSession.entries.length,
-    );
+    const appendedEntries = readSessionEntries(
+      resumableSession.sessionFile,
+    ).slice(resumableSession.entries.length);
     const synthetics = {
-      healedResult: appended.find(
+      healedResult: appendedEntries.find(
         (entry) =>
           entry.type === "user" &&
           messageText(entry).includes(`"tool_use_id":"${UNANSWERED}"`),
       ),
-      closer: appended.find(
+      closer: appendedEntries.find(
         (entry) =>
           entry.type === "assistant" &&
           messageText(entry).includes("No response requested."),
       ),
     };
-    const streamUuids = new Set(resumed.map((message) => message.uuid));
+    const streamUuids = new Set(resumedFrames.map((frame) => frame.uuid));
     const verdicts = Object.entries(synthetics).map(([name, entry]) => {
       assert.ok(entry?.uuid !== undefined, `${name} written to the file`);
       const twinExpectation = expectsSdkTwin(entry);

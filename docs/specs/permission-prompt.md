@@ -122,6 +122,7 @@ while an ask is pending (claude shows none; the dialog is the status).
 
 Per tool (title / body / question):
 
+<!-- dprint-ignore -->
 | tool         | title                                                                                                      | body                                                                                                                | question                                                                           |
 | ------------ | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | Bash         | `Bash: <description>` (`Bash command` without one; decided: claude puts the description under the command) | `╌` rule; command; `╌` rule                                                                                         | `Do you want to proceed?`                                                          |
@@ -157,6 +158,7 @@ Row-2 label derivation (`suggestions` → label), first matching row wins;
 `<dir>`/`<host>`/`<ruleContent>` come from the first element of the
 matching update's `directories`/`rules`:
 
+<!-- dprint-ignore -->
 | suggestions contain                                           | label                                                                                                                                                                                                  |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `addDirectories`                                              | `Yes, and always allow access to <dir> from this project`                                                                                                                                              |

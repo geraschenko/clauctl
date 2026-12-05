@@ -14,9 +14,9 @@ import type {
 import { initialAgentState, nextAgentState } from "./next-agent-state.ts";
 import { isInputNeeded, isStoppedOnAsk } from "./selectors.ts";
 
-const sdk = (message: Record<string, unknown>): AgentEvent => ({
-  kind: "sdkMessage",
-  message: message as unknown as SDKMessage,
+const sdk = (frame: Record<string, unknown>): AgentEvent => ({
+  kind: "sdkFrame",
+  frame: frame as unknown as SDKMessage,
   nodeId: newEntryId(),
 });
 

@@ -22,6 +22,7 @@ it before acting on it.
 
 The code decides, so these need no decision, only a check and a diff.
 
+<!-- dprint-ignore -->
 | Finding                                                                                                                                      | Source        | Status                                                     |
 | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ---------------------------------------------------------- |
 | `stream-merging.md` table: "clauctl does not stamp" a prompt's uuid; the daemon does                                                         | R D1, C3.1    | done (verified: `EventHub.deliverUserMessage`)             |
@@ -55,6 +56,7 @@ The code decides, so these need no decision, only a check and a diff.
 
 ## 2. The glossary
 
+<!-- dprint-ignore -->
 | Finding                                                                                                                                                                                                                                                                                          | Source             | Status                                                              |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------ | ------------------------------------------------------------------- |
 | Display tree entry was wrong                                                                                                                                                                                                                                                                     | T D3, C3.25, Anton | done (Anton's definition, plus what the builder adds and hides)     |
@@ -73,6 +75,7 @@ The code decides, so these need no decision, only a check and a diff.
 
 Each line is one decision. "Ruled" lines need only the edit.
 
+<!-- dprint-ignore -->
 | Word                                                          | Finding                                                                                                               | Source                | Status                                                                                                                   |
 | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | side                                                          | Used for a stream in the docs                                                                                         | C4, Anton             | done in `protocol.md` and `stream-merging.md`; `src` not swept                                                           |
@@ -128,6 +131,7 @@ Each line is one decision. "Ruled" lines need only the edit.
 
 ## 4. Code
 
+<!-- dprint-ignore -->
 | Finding                                                                                                                           | Source       | Status                                            |
 | --------------------------------------------------------------------------------------------------------------------------------- | ------------ | ------------------------------------------------- |
 | `Banner` (`src/tui/transcript/banner.ts`) is a second concept beside `NoticeElement`                                              | V D2, Anton  | open (ruled: remove banners in favour of notices) |
@@ -143,6 +147,7 @@ Each line is one decision. "Ruled" lines need only the edit.
 
 Recorded as asked, whether or not there is a fix.
 
+<!-- dprint-ignore -->
 | What                                                                                                                               | Source   |
 | ---------------------------------------------------------------------------------------------------------------------------------- | -------- |
 | Revive has no module of its own: it is in `commands/lifecycle.ts` beside `archive` and `gc`, and in a comment block of `daemon.ts` | A H      |

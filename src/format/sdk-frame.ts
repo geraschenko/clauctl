@@ -1,5 +1,5 @@
 /**
- * Plain-text rendering of individual SDK messages: `formatSdkMessage`, the
+ * Plain-text rendering of individual frames: `formatSdkFrame`, the
  * whole-message assembly `format events` uses (each element at
  * `eventsLevel`, no runs), and the pieces messages.ts shares (the tool-call
  * registry, result and annotation lines). It generates no ANSI/color (the
@@ -10,7 +10,6 @@ import type { EntryId } from "../core/ids.ts";
 import type { BetaMessage } from "@anthropic-ai/sdk/resources/beta/messages/messages.mjs";
 import type {
   SDKAssistantMessage,
-  SDKMessage,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { CompactionMetadata } from "../core/session/file.ts";
@@ -41,6 +40,7 @@ import {
 } from "../view/presentation-policy/index.ts";
 import { formatLines } from "./format-lines.ts";
 import type { MessageFormatOptions } from "./types.ts";
+import type { SdkFrame } from "../core/protocol/index.ts";
 
 /**
  * Mutable rendering context threaded through a whole stream: tool_use id →
@@ -170,52 +170,51 @@ function formatAssistant(
     : `== assistant ==\n${lines.join("\n")}`;
 }
 
-export function formatResult(message: SDKMessage & { type: "result" }): string {
-  const turns = `${message.num_turns} turn${message.num_turns === 1 ? "" : "s"}`;
-  const duration = `${(message.duration_ms / 1000).toFixed(1)}s`;
-  const cost = `$${message.total_cost_usd.toFixed(4)}`;
-  return `[result: ${message.subtype}, ${turns}, ${duration}, ${cost}]`;
+export function formatResult(frame: SdkFrame & { type: "result" }): string {
+  const turns = `${frame.num_turns} turn${frame.num_turns === 1 ? "" : "s"}`;
+  const duration = `${(frame.duration_ms / 1000).toFixed(1)}s`;
+  const cost = `$${frame.total_cost_usd.toFixed(4)}`;
+  return `[result: ${frame.subtype}, ${turns}, ${duration}, ${cost}]`;
 }
 
-/** The no-per-variant-renderer fallback for the SDKMessage long tail. */
-export function genericAnnotation(message: SDKMessage): string {
-  const subtype = (message as { subtype?: unknown }).subtype;
+/** The no-per-variant-renderer fallback for the long tail of frame types. */
+export function genericAnnotation(frame: SdkFrame): string {
+  const subtype = (frame as { subtype?: unknown }).subtype;
   return typeof subtype === "string"
-    ? `[${message.type}: ${subtype}]`
-    : `[${message.type}]`;
+    ? `[${frame.type}: ${subtype}]`
+    : `[${frame.type}]`;
 }
 
-/** Render one SDK message; undefined = dropped (noisy-and-worthless variants). */
-export function formatSdkMessage(
-  message: SDKMessage,
+/** Render one frame; undefined = dropped (noisy-and-worthless variants). */
+export function formatSdkFrame(
+  frame: SdkFrame,
   formatState: FormatState,
   options: MessageFormatOptions,
 ): string | undefined {
-  switch (message.type) {
+  switch (frame.type) {
     case "user":
-      if ("isReplay" in message && message.isReplay) {
+      if ("isReplay" in frame && frame.isReplay) {
         return undefined;
       }
-      return formatUser(message, formatState, options);
+      return formatUser(frame, formatState, options);
     case "assistant":
-      return formatAssistant(message, formatState, options);
+      return formatAssistant(frame, formatState, options);
     case "result":
-      return formatResult(message);
+      return formatResult(frame);
     case "stream_event":
     case "rate_limit_event":
       return undefined;
     case "system":
-      if (message.subtype === "init") {
+      if (frame.subtype === "init") {
         return undefined;
       }
-      return genericAnnotation(message);
+      return genericAnnotation(frame);
     case "tool_progress":
     case "auth_status":
     case "tool_use_summary":
     case "prompt_suggestion":
     case "conversation_reset":
-      return genericAnnotation(message);
+    case "command_lifecycle":
+      return genericAnnotation(frame);
   }
-  // The CLI can send types beyond the SDK's declared union.
-  return genericAnnotation(message);
 }

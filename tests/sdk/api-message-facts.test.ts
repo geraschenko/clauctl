@@ -16,19 +16,18 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import {
-  type SDKAssistantMessage,
-  type SDKMessage,
-  type SDKUserMessage,
-  query,
+import type {
+  SDKAssistantMessage,
+  SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import type { SdkFrame } from "../../src/core/protocol/index.ts";
 import { isRecord } from "../../src/core/generated/util.ts";
 import {
   readSessionEntries,
   type SessionEntry,
   sessionFilePath,
 } from "../../src/core/session/file.ts";
-import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
+import { assertVersions, baseEnv, makeConfigDir, query } from "./harness.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
 const SYNTHETIC_MODEL = "<synthetic>";
@@ -42,7 +41,7 @@ function userMessage(text: string): SDKUserMessage {
 }
 
 interface Capture {
-  events: SDKMessage[];
+  frames: SdkFrame[];
   entries: SessionEntry[];
   /** The id of the API message the second turn interrupted. */
   interruptedId: string;
@@ -79,19 +78,19 @@ async function runSession(): Promise<Capture> {
       includePartialMessages: true,
     },
   });
-  const events: SDKMessage[] = [];
+  const frames: SdkFrame[] = [];
   let sessionId: SessionId | undefined;
   let results = 0;
   let streamingId: string | undefined;
   let interruptedId: string | undefined;
   try {
-    for await (const message of liveQuery) {
-      events.push(message);
-      if (message.type === "system" && message.subtype === "init") {
-        sessionId = asSessionId(message.session_id);
+    for await (const frame of liveQuery) {
+      frames.push(frame);
+      if (frame.type === "system" && frame.subtype === "init") {
+        sessionId = asSessionId(frame.session_id);
       }
-      if (message.type === "stream_event" && results === 1) {
-        const event = message.event;
+      if (frame.type === "stream_event" && results === 1) {
+        const event = frame.event;
         if (event.type === "message_start") {
           streamingId = event.message.id;
         } else if (
@@ -103,7 +102,7 @@ async function runSession(): Promise<Capture> {
           await liveQuery.interrupt();
         }
       }
-      if (message.type === "result") {
+      if (frame.type === "result") {
         resolveTurnEnds[results]?.();
         results += 1;
         if (results === prompts.length) break;
@@ -121,9 +120,9 @@ async function runSession(): Promise<Capture> {
   // Diagnostics for a failing run.
   writeFileSync(
     join(configDir, "query-events.jsonl"),
-    events.map((message) => JSON.stringify(message)).join("\n") + "\n",
+    frames.map((frame) => JSON.stringify(frame)).join("\n") + "\n",
   );
-  return { events, entries, interruptedId };
+  return { frames, entries, interruptedId };
 }
 
 const capture = runSession();
@@ -224,15 +223,15 @@ test("split entries of one API message carry identical usage and the final stop_
 });
 
 test("live assistant frames carry partial usage without output_tokens_details and stop_reason null", async () => {
-  const { events } = await capture;
-  const frames = events.filter(
-    (message): message is SDKAssistantMessage =>
-      message.type === "assistant" &&
-      message.parent_tool_use_id === null &&
-      message.message.model !== SYNTHETIC_MODEL,
+  const { frames } = await capture;
+  const assistantFrames = frames.filter(
+    (frame): frame is SDKAssistantMessage =>
+      frame.type === "assistant" &&
+      frame.parent_tool_use_id === null &&
+      frame.message.model !== SYNTHETIC_MODEL,
   );
-  assert.ok(frames.length >= 3);
-  for (const frame of frames) {
+  assert.ok(assistantFrames.length >= 3);
+  for (const frame of assistantFrames) {
     assert.equal(frame.message.stop_reason, null);
     assert.ok(
       hasNoOutputDetails(

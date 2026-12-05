@@ -215,6 +215,7 @@ export function attachmentViewFor(type: string): AttachmentView<unknown>;
 Specific views, one file each (`total-tokens-reminder.ts`, …), payload
 types hand-written, fields read defensively (wire is untrusted):
 
+<!-- dprint-ignore -->
 | `attachment.type`                                                                                       | summary                                                                   |
 | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | `total_tokens_reminder`                                                                                 | `text` with `<total_tokens>` tags stripped                                |
@@ -276,6 +277,7 @@ export function trackToolNames(entry: SessionEntry, toolNames: Map<string, strin
 
 Summaries per view:
 
+<!-- dprint-ignore -->
 | view             | glyph       | summary                                                                                                                                                                                                                                                                     | size                                             |
 | ---------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | compact boundary | `═`         | `[compaction: Nk tokens]` / `[compaction]` (as today)                                                                                                                                                                                                                       | 0                                                |

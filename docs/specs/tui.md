@@ -152,6 +152,7 @@ connects (`SdkSocketClient.connect`) and hands off to `runInteractive`.
 
 Event → UI dispatch (the `InteractiveMode.handleEvent` switch):
 
+<!-- dprint-ignore -->
 | `SdkEvent`                      | UI action                                                                                                       |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `userMessageQueued`             | add grey entry to the pending area                                                                              |

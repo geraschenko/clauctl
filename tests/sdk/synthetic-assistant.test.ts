@@ -13,11 +13,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import {
-  type SDKMessage,
-  type SDKUserMessage,
-  query,
-} from "@anthropic-ai/claude-agent-sdk";
+import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { SdkFrame } from "../../src/core/protocol/index.ts";
 import { expectsSdkTwin } from "../../src/core/agent-state/index.ts";
 import {
   readSessionEntries,
@@ -25,7 +22,7 @@ import {
   sessionFilePath,
 } from "../../src/core/session/file.ts";
 import { NO_RESPONSE_REQUESTED } from "../../src/tui/transcript/index.ts";
-import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
+import { assertVersions, baseEnv, makeConfigDir, query } from "./harness.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
 
@@ -88,23 +85,23 @@ test("resume turn closer: session-only; API-error synthetic: shared", async () =
     // Interrupt once: a control request still pending when the CLI exits is
     // rejected with the error described at the failedQuery loop below.
     let interrupted = false;
-    for await (const message of interruptedQuery) {
-      if (message.type === "stream_event" && !interrupted) {
+    for await (const frame of interruptedQuery) {
+      if (frame.type === "stream_event" && !interrupted) {
         interrupted = true;
         await interruptedQuery.interrupt();
         first.end();
       }
-      if (message.type === "result") break;
+      if (frame.type === "result") break;
     }
     interruptedQuery.close();
 
     // Turn 2: resume and prompt. The CLI writes the closer with this prompt.
-    const resumed: SDKMessage[] = [];
+    const resumedFrames: SdkFrame[] = [];
     const resumedQuery = query({
       prompt: "Reply with exactly the word pong.",
       options: { ...options, resume: sessionId },
     });
-    for await (const message of resumedQuery) resumed.push(message);
+    for await (const frame of resumedQuery) resumedFrames.push(frame);
     resumedQuery.close();
 
     const entries = readSessionEntries(
@@ -122,7 +119,7 @@ test("resume turn closer: session-only; API-error synthetic: shared", async () =
       NO_RESPONSE_REQUESTED,
     );
     assert.ok(
-      !resumed.some((message) => message.uuid === closer.uuid),
+      !resumedFrames.some((frame) => frame.uuid === closer.uuid),
       "the query stream must not carry the closer",
     );
     assert.equal(expectsSdkTwin(closer), "none");
@@ -130,7 +127,7 @@ test("resume turn closer: session-only; API-error synthetic: shared", async () =
     // A query against a model that does not exist yields an API-error
     // synthetic on the stream, and the file records it under the same uuid.
     const failedSessionId = newSessionId();
-    const failed: SDKMessage[] = [];
+    const failedFrames: SdkFrame[] = [];
     const failedQuery = query({
       prompt: "hi",
       options: {
@@ -143,7 +140,7 @@ test("resume turn closer: session-only; API-error synthetic: shared", async () =
     // query iterator throw `errorClass: "error_result"` after it has
     // delivered every message, so the messages are all in `failed`.
     try {
-      for await (const message of failedQuery) failed.push(message);
+      for await (const frame of failedQuery) failedFrames.push(frame);
     } catch (error) {
       assert.equal(
         (error as { errorClass?: string }).errorClass,
@@ -161,7 +158,7 @@ test("resume turn closer: session-only; API-error synthetic: shared", async () =
     assert.equal(apiErrors.length, 1, "expected one API-error synthetic");
     const apiError = apiErrors[0]!;
     assert.ok(
-      failed.some((message) => message.uuid === apiError.uuid),
+      failedFrames.some((frame) => frame.uuid === apiError.uuid),
       "the query stream must carry the API-error synthetic",
     );
     assert.equal(expectsSdkTwin(apiError), "expected");

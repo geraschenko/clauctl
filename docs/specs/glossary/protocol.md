@@ -339,6 +339,7 @@ row of the tree: a top-level `user` or `assistant` **frame**
 
 "Extra steps" counts files opened or searches run after the first place.
 
+<!-- dprint-ignore -->
 | term                        | first place tried                                 | found there?         | extra steps           | where it is                                                                                                                   | code and docs agree?                                                                                                                                                             |
 | --------------------------- | ------------------------------------------------- | -------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | clauctl protocol            | `docs/protocol.md`, "What the protocol is"        | yes                  | 1                     | `src/core/protocol/messages.ts` header; `version.ts`                                                                          | No: `architecture.md:54` says version 1, `version.ts` says 6. `messages.ts` header says three daemon-to-client record shapes; `protocol.md` says two channels and omits `hello`. |

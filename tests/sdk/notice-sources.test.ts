@@ -22,26 +22,20 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import {
-  type Options,
-  type SDKMessage,
-  query,
-} from "@anthropic-ai/claude-agent-sdk";
+import type { Options } from "@anthropic-ai/claude-agent-sdk";
+import type { SdkFrame } from "../../src/core/protocol/index.ts";
 import {
   readSessionEntries,
   type SessionEntry,
   sessionFilePath,
 } from "../../src/core/session/file.ts";
-import {
-  entryNotices,
-  sdkMessageNotices,
-} from "../../src/view/element/index.ts";
-import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
+import { entryNotices, sdkFrameNotices } from "../../src/view/element/index.ts";
+import { assertVersions, baseEnv, makeConfigDir, query } from "./harness.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
 
 interface Run {
-  readonly frames: readonly SDKMessage[];
+  readonly frames: readonly SdkFrame[];
   readonly entries: readonly SessionEntry[];
 }
 
@@ -49,7 +43,7 @@ interface Run {
 async function run(configDir: string, options: Options): Promise<Run> {
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
   const sessionId = newSessionId();
-  const frames: SDKMessage[] = [];
+  const frames: SdkFrame[] = [];
   try {
     const hiQuery = query({
       prompt: "hi",
@@ -82,8 +76,8 @@ async function run(configDir: string, options: Options): Promise<Run> {
 }
 
 const informationalFrames = (
-  frames: readonly SDKMessage[],
-): Extract<SDKMessage, { subtype: "informational" }>[] =>
+  frames: readonly SdkFrame[],
+): Extract<SdkFrame, { subtype: "informational" }>[] =>
   frames.filter(
     (frame) => frame.type === "system" && frame.subtype === "informational",
   );
@@ -97,7 +91,7 @@ test("an API error: a `success` result with is_error, its text on the synthetic 
   assert.ok(result, "no result frame");
   assert.equal(result.subtype, "success");
   assert.equal(result.is_error, true);
-  assert.deepEqual(sdkMessageNotices(result), []);
+  assert.deepEqual(sdkFrameNotices(result), []);
   const apiErrors = entries.filter(
     (entry) => entry.type === "assistant" && entry.isApiErrorMessage === true,
   );
@@ -135,7 +129,7 @@ test("a prompt blocked by a hook: an informational frame and entry with one uuid
         "UserPromptSubmit operation blocked by hook:\nNO\n\nOriginal prompt: hi",
     },
   ];
-  assert.deepEqual(sdkMessageNotices(frame), notices);
+  assert.deepEqual(sdkFrameNotices(frame), notices);
   assert.deepEqual(entryNotices(entry), notices);
 });
 
@@ -149,7 +143,7 @@ test("a hook's systemMessage: an informational frame and no system entry", async
       ],
     },
   });
-  assert.deepEqual(informationalFrames(frames).flatMap(sdkMessageNotices), [
+  assert.deepEqual(informationalFrames(frames).flatMap(sdkFrameNotices), [
     {
       kind: "notice",
       notice: "informational",

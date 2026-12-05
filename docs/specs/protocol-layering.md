@@ -58,6 +58,7 @@ else`. No barrel imports a barrel to its right.
 
 ### `core/protocol/` (new barrel; `protocol.ts` deleted)
 
+<!-- dprint-ignore -->
 | file                 | contents (existing symbols, signatures unchanged)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `index.ts`           | re-exports of everything below that is used outside the barrel                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -74,6 +75,7 @@ protocol-client, daemon, format or tui.
 
 ### `core/agent-state/` (existing barrel, functions only)
 
+<!-- dprint-ignore -->
 | file                        | change                                                                                                                                                                                                                                                                           |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `index.ts`                  | re-exports functions only; adds `eventClass`, `eventStream` from `classification.ts`. It does **not** re-export the wire types: every importer of `AgentState`/`SessionState`/`MergeStream`/`TrackerAnomaly`/`AgentActivity`/`MERGE_STREAMS` is repointed to `protocol/index.ts` |

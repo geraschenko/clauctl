@@ -49,6 +49,7 @@ fired.
 
 **Fired under the SDK:**
 
+<!-- dprint-ignore -->
 | event                          | trigger                                                                                                           |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
 | Setup                          | `extraArgs: { init: null }` or `{ maintenance: null }` (hidden CLI flags)                                         |
@@ -143,6 +144,7 @@ fired.
 
 It is always a string, and what it names depends on the event:
 
+<!-- dprint-ignore -->
 | event                                                                                                                           | `toolUseID`                                                                              |
 | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | Pre/PostToolUse, PostToolUseFailure                                                                                             | the call's id (`toolu_…`)                                                                |
@@ -172,6 +174,7 @@ depends on the model:
 - as a user-role `<system-reminder>`;
 - for a mid-conversation-system model, as a system text block.
 
+<!-- dprint-ignore -->
 | mode               | reaches the agent                                                                                                                        |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | additional-context | every event that fired and declares it (11)                                                                                              |

@@ -3,13 +3,12 @@ import {
   newNodeId,
   asEntryId,
   asSessionId,
+  parseEntryId,
   type EntryId,
   type SessionId,
 } from "../ids.ts";
-import type {
-  SDKMessage,
-  SDKUserMessage,
-} from "@anthropic-ai/claude-agent-sdk";
+import { stringField } from "../generated/util.ts";
+import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import {
   describeSession,
   isIdle,
@@ -25,8 +24,11 @@ import type {
   TrackerAnomaly,
   AgentEvent,
   Unstamped,
+  SdkFrame,
 } from "../protocol/index.ts";
 import type { AnomalyRecorder } from "./anomaly-bundle.ts";
+import { unknownFrameClass } from "../protocol/index.ts";
+import { unknownFrameAnomaly } from "./unknown-frame.ts";
 import * as QueueModel from "./queue-model.ts";
 import type { SessionTracker } from "./session-tracker.ts";
 
@@ -76,7 +78,7 @@ interface SettleWaiter {
  * always reconstruct it by running the same fold.
  *
  * The public surface keeps the invariants out of callers' hands: user/SDK
- * messages go through deliverUserMessage/observeSdkMessage so the queue
+ * messages go through deliverUserMessage/observeSdkFrame so the queue
  * model sees them (the SDK never reports when a user message enters
  * context); everything else — daemon actions and session entries alike —
  * goes through `emit`; the constructor asserts a quiescent seed, so the
@@ -105,6 +107,9 @@ export class EventHub {
   private readonly anomalies: AnomalyRecorder;
   private readonly sinks = new Set<(event: AgentEvent) => void>();
   private readonly waiters = new Set<SettleWaiter>();
+  /** The bundle written for each class of unknown frame (`type/subtype`),
+   *  for this process's lifetime. */
+  private readonly unknownFrameBundlePaths = new Map<string, string>();
 
   constructor(options: EventHubOptions) {
     this.deliver = options.deliver;
@@ -139,7 +144,7 @@ export class EventHub {
    * (the only production sink is protocol-server's guarded connection.write) — a
    * throwing sink would starve later sinks after the state has already
    * folded. Sinks must not call back into the hub either: a reentrant
-   * delivery would interleave between an sdkMessage and the dequeues it
+   * delivery would interleave between an sdkFrame and the dequeues it
    * implies.
    */
   subscribe(sink: (event: AgentEvent) => void): () => void {
@@ -149,7 +154,7 @@ export class EventHub {
 
   /**
    * Events with no queue-model involvement, session entries included.
-   * Anything else must go through deliverUserMessage/observeSdkMessage.
+   * Anything else must go through deliverUserMessage/observeSdkFrame.
    * The hub stamps the event's own uuid — its merge node — where the
    * payload has none (protocol.ts, `eventNodeId`).
    */
@@ -206,8 +211,8 @@ export class EventHub {
     }
   }
 
-  /** Writes the bundle, logs, and applies the stamped `trackerAnomaly`
-   *  event. `foldInput` is the state the anomalous fold started from, so
+  /** Writes the bundle and announces the anomaly (`announceAnomaly`).
+   *  `foldInput` is the state the anomalous fold started from, so
    *  the bundle reproduces the failure; a tracker-detected anomaly has no
    *  failing fold, and its callers pass the current state. */
   private reportAnomaly(
@@ -216,6 +221,16 @@ export class EventHub {
     foldInput: AgentState,
   ): void {
     const bundlePath = this.anomalies.write(anomaly, foldInput, this.state);
+    this.announceAnomaly(stream, anomaly, bundlePath);
+  }
+
+  /** Logs the anomaly and applies its stamped `trackerAnomaly` event,
+   *  which names `bundlePath`. */
+  private announceAnomaly(
+    stream: MergeStream,
+    anomaly: TrackerAnomaly,
+    bundlePath: string,
+  ): void {
     this.log(
       `error: tracker anomaly ${anomaly.detail} (bundle: ${bundlePath})`,
     );
@@ -250,17 +265,43 @@ export class EventHub {
     return transition.entryId;
   }
 
+  /** Passes on a frame `knownSdkFrame` rejected as an `unknownSdkFrame`
+   *  event, then reports it as an `unknown-frame` anomaly on the query
+   *  stream. Every occurrence is reported; a class's repeats name its
+   *  first bundle, so a frequent frame is loud in clients without filling
+   *  the disk. */
+  observeUnknownSdkFrame(frame: unknown): void {
+    // The frame's own uuid when it has one, as for an `sdkFrame`: an
+    // entry the file may hold under that uuid then meets this node.
+    const frameUuid = stringField(frame, "uuid");
+    const frameEntryId =
+      frameUuid === undefined ? undefined : parseEntryId(frameUuid);
+    this.applyEvent({
+      kind: "unknownSdkFrame",
+      nodeId: frameEntryId ?? newNodeId(),
+      frame,
+    });
+    const anomaly = labeledAnomaly(unknownFrameAnomaly(frame));
+    const frameClass = unknownFrameClass(frame);
+    let bundlePath = this.unknownFrameBundlePaths.get(frameClass);
+    if (bundlePath === undefined) {
+      bundlePath = this.anomalies.write(anomaly, this.state, this.state);
+      this.unknownFrameBundlePaths.set(frameClass, bundlePath);
+    }
+    this.announceAnomaly("query", anomaly, bundlePath);
+  }
+
   /** Dedup first (merge model, Query-stream duplicates): a repeat of a
    *  uuid the tracked file's index holds and the merge has resolved is
    *  dropped — silently for a shared class, as a `classification`
    *  anomaly for a session-only one (the table said the query stream
    *  would not carry it). Otherwise announce a new query session when the
-   *  message names one, then emit the sdkMessage event and the dequeue
+   *  message names one, then emit the sdkFrame event and the dequeue
    *  the queue model implies, if any. */
-  observeSdkMessage(message: SDKMessage): void {
-    const sessionId = asSessionId(message.session_id!);
-    if (message.uuid !== undefined) {
-      const entryId = asEntryId(message.uuid);
+  observeSdkFrame(frame: SdkFrame): void {
+    const sessionId = asSessionId(frame.session_id!);
+    if (frame.uuid !== undefined) {
+      const entryId = asEntryId(frame.uuid);
       const indexed =
         sessionId === this.state.fileSessionId
           ? this.tracker()?.index.get(entryId)
@@ -277,7 +318,7 @@ export class EventHub {
             "query",
             labeledAnomaly({
               kind: "classification",
-              detail: `${message.type} ${entryId} on query: classified session-only, but the query stream carried it`,
+              detail: `${frame.type} ${entryId} on query: classified session-only, but the query stream carried it`,
             }),
             this.state,
           );
@@ -288,11 +329,11 @@ export class EventHub {
     if (sessionId !== this.state.querySessionId) {
       this.applyEvent({ kind: "querySessionChanged", sessionId });
     }
-    const transition = QueueModel.observeSdkMessage(this.queueModel, message);
+    const transition = QueueModel.observeSdkFrame(this.queueModel, frame);
     const sdkEvent: AgentEvent =
-      message.uuid === undefined
-        ? { kind: "sdkMessage", message, nodeId: newNodeId() }
-        : { kind: "sdkMessage", message };
+      frame.uuid === undefined
+        ? { kind: "sdkFrame", frame, nodeId: newNodeId() }
+        : { kind: "sdkFrame", frame };
     // A steer's dequeue precedes its trigger: the file places the
     // queued_command attachment before the assistant frame that steered it,
     // and the stream keeps that order. A turn/append dequeue follows its

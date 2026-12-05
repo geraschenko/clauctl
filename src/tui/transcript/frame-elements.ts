@@ -8,7 +8,7 @@ import {
 } from "../../view/element/index.ts";
 import { suppressNoResponse } from "./suppress-no-response.ts";
 import { TimeTracker } from "./time-tracker.ts";
-import type { AssistantFrame } from "./transcript-frames.ts";
+import type { AssistantNode } from "./transcript-nodes.ts";
 
 /** Frames and streams as elements, with what the elements need from
  *  outside the frame: cwd and thinking time. A pending frame's thinking
@@ -40,7 +40,7 @@ export class FrameElements {
    *  none nested). */
   pendingFrameElements(
     betaMessage: BetaMessage,
-    frame: AssistantFrame,
+    assistantNode: AssistantNode,
   ): readonly AssistantElement[] {
     return withoutBlankText(
       suppressNoResponse(
@@ -49,8 +49,10 @@ export class FrameElements {
           thinkingTime: {
             kind: "thought",
             seconds:
-              frame.parentToolUseId === null
-                ? this.timeTracker.secondsSincePrevious(frame.timestampMs)
+              assistantNode.parentToolUseId === null
+                ? this.timeTracker.secondsSincePrevious(
+                    assistantNode.timestampMs,
+                  )
                 : undefined,
           },
         }),

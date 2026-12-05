@@ -71,7 +71,7 @@ local session files.
 
 The agent-state fold skips every query message with a string
 `parent_tool_use_id` — user, assistant and their `stream_event`s alike
-(`fold-sdk-message.ts`): none of their ids can meet an entry in the main
+(`fold-sdk-frame.ts`): none of their ids can meet an entry in the main
 file, and their usage describes the subagent's context. Showing subagent
 activity means one more `SessionModel` per subagent, with the subagent's
 SDK messages (routed by `agent_id`; see "Provenance fields" below)
@@ -209,7 +209,7 @@ Source: docs/derisk/permission-prompt/probe-bg-subagent.mjs, FINDINGS.md
    (the file may not exist yet — same "seed file absent" handling as the
    main session) and closed after `task_notification`.
 2. **Routing on the wire and in the fold.** `sessionEntry`,
-   `sessionFileChanged`, `scanComplete`, `sdkMessage` resolve their
+   `sessionFileChanged`, `scanComplete`, `sdkFrame` resolve their
    session by `session_id` in `observeEvent`; task-scoped events need a
    `taskId` discriminator, and the fold, `eventNodes`/`excludedFromOther`,
    settlement selectors and anomaly bundles a second lookup path
@@ -241,6 +241,45 @@ pointer. Display questions:
 - Stopping a task ends its nested tasks (case 8b).
 - `isInputNeeded` does not use the pointer: it judges each live task on
   its own (docs/specs/permission-cli.md, Definitions).
+
+## How long a task stays in `AgentState.tasks` (2026-12-03)
+
+Today every non-ambient task stays, ended or not, until the query session
+changes (docs/specs/permission-cli.md, review round 2), so a long session's
+list grows with every background Bash call. Nothing outside the fold reads
+an ended task: every consumer goes through `liveTasks`.
+
+Why the fold keeps them: a `SendMessage` resume re-emits `task_started`
+with the SendMessage call as `tool_use_id`, while the resumed subagent's
+frames keep the first Agent call as `parent_tool_use_id`. The fold copies
+the first `toolUseId` from the ended entry (`fold-sdk-frame.ts`), and
+`with-unresolved-tools.ts` routes frames by it. Only tasks that have
+frames and can be resumed need this, so subagents (`local_agent`) do and
+`local_bash` does not.
+
+Decided (Anton): retention follows what the TUI will show.
+
+- A background Bash task is shown until it ends, so its entry can go at
+  its terminal status.
+- A subagent is shown after it ends too, because the main agent can send
+  it follow-ups, so its entry stays until the query session changes.
+
+Open:
+
+- `mcp_task`, `local_workflow` and a `task_started` without `task_type`
+  (the field is optional): keep or drop? Whether they have frames or can
+  be resumed is unknown.
+- No test in `tests/sdk/` pins `task_type`. Pin `local_bash` for a
+  background Bash call and `local_agent` for subagents before the fold
+  branches on it.
+- Routing by `agent_id` ("Provenance fields") removes the fold's need for
+  the first `toolUseId` on `assistant`/`user` frames, but `stream_event`
+  frames carry only `parent_tool_use_id`, so a resumed subagent's stream
+  events still need it.
+- A per-task `SessionState` on every ended subagent makes each kept entry
+  much larger, and `AgentState` crosses the wire in `subscribe`. Decide
+  whether an ended subagent keeps its merged state or only its metadata,
+  reloading from `subagents/agent-<id>.jsonl` when viewed.
 
 ## Where nested activity belongs (2026-10-29)
 

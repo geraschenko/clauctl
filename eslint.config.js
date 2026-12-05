@@ -148,6 +148,28 @@ export default tseslint.config(
       ],
     },
   },
+  // Every live SDK test's frames pass the harness's check, so that a
+  // passing run saw no frame outside SdkFrame
+  // (src/core/protocol/sdk-frame.ts).
+  {
+    files: ["tests/sdk/**"],
+    ignores: ["tests/sdk/harness.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: barrelPatterns,
+          paths: [
+            {
+              name: "@anthropic-ai/claude-agent-sdk",
+              importNames: ["query"],
+              message: "Start the CLI with tests/sdk/harness.ts `query`.",
+            },
+          ],
+        },
+      ],
+    },
+  },
   // Every event is observed by foldEvent alone.
   {
     files: ["src/core/agent-state/*.ts"],

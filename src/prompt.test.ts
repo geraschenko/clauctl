@@ -56,8 +56,8 @@ const BUSY_STATE: AgentState = {
 };
 
 const RESULT_EVENT: AgentEvent = {
-  kind: "sdkMessage",
-  message: {
+  kind: "sdkFrame",
+  frame: {
     type: "result",
     session_id: SESSION_S1,
   } as unknown as SDKMessage,
@@ -89,8 +89,8 @@ function dequeuedEvent([first, ...rest]: [number, ...number[]]): AgentEvent {
 
 function assistantEvent(entryId: EntryId): AgentEvent {
   return {
-    kind: "sdkMessage",
-    message: {
+    kind: "sdkFrame",
+    frame: {
       type: "assistant",
       uuid: entryId,
       session_id: SESSION_S1,
@@ -294,7 +294,7 @@ test("events leg starts at our dequeue, inclusive, and ends at the result", asyn
       const kinds = result.stdoutChunks.map(
         (line) => (JSON.parse(line) as { event: AgentEvent }).event.kind,
       );
-      assert.deepEqual(kinds, ["userMessageDequeued", "sdkMessage"]);
+      assert.deepEqual(kinds, ["userMessageDequeued", "sdkFrame"]);
     },
   );
 });
@@ -388,7 +388,7 @@ test("/compact has no receipt and streams ungated until the result", async () =>
       const kinds = result.stdoutChunks.map(
         (line) => (JSON.parse(line) as { event: AgentEvent }).event.kind,
       );
-      assert.deepEqual(kinds, ["compactSent", "sdkMessage"]);
+      assert.deepEqual(kinds, ["compactSent", "sdkFrame"]);
     },
   );
 });
@@ -485,8 +485,8 @@ test("an ask after the gate opens stops the events leg with exit 4", async () =>
         queuedEvent(1, "hi"),
         dequeuedEvent([1]),
         {
-          kind: "sdkMessage",
-          message: {
+          kind: "sdkFrame",
+          frame: {
             type: "assistant",
             uuid: ENTRY_ID_A,
             session_id: SESSION_S1,
@@ -531,8 +531,8 @@ test("an ask before our prompt is dequeued exits 5: the prompt stays queued", as
       events: [
         queuedEvent(1, "hi"),
         {
-          kind: "sdkMessage",
-          message: {
+          kind: "sdkFrame",
+          frame: {
             type: "assistant",
             uuid: ENTRY_ID_A,
             session_id: SESSION_S1,

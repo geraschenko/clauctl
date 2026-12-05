@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { type PermissionResult, query } from "@anthropic-ai/claude-agent-sdk";
+import type { PermissionResult } from "@anthropic-ai/claude-agent-sdk";
 import type { AskUserQuestionInput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import { PLAIN_DENY } from "../../src/tui/permission-dialog.ts";
 import {
@@ -28,7 +28,7 @@ import {
   sessionFilePath,
 } from "../../src/core/session/file.ts";
 import { isRecord } from "../../src/core/generated/util.ts";
-import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
+import { assertVersions, baseEnv, makeConfigDir, query } from "./harness.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
 
@@ -85,7 +85,7 @@ async function answerAsk(
   const configDir = makeConfigDir(`ask-user-question-${caseName}`);
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
   let toolUseId: string | undefined;
-  let observed: Omit<ObservedResult, "persistedToolUseResult"> | undefined;
+  let askResult: Omit<ObservedResult, "persistedToolUseResult"> | undefined;
   let sessionId: SessionId | undefined;
   const liveQuery = query({
     prompt,
@@ -107,26 +107,26 @@ async function answerAsk(
     },
   });
   try {
-    for await (const message of liveQuery) {
-      sessionId = asSessionId(message.session_id);
-      if (message.type === "user" && Array.isArray(message.message.content)) {
-        for (const block of message.message.content) {
+    for await (const frame of liveQuery) {
+      sessionId = asSessionId(frame.session_id);
+      if (frame.type === "user" && Array.isArray(frame.message.content)) {
+        for (const block of frame.message.content) {
           if (block.type === "tool_result" && block.tool_use_id === toolUseId) {
-            observed = {
+            askResult = {
               content: resultText(block.content),
               isError: block.is_error === true,
-              toolUseResult: message.tool_use_result,
+              toolUseResult: frame.tool_use_result,
             };
           }
         }
       }
-      if (observed !== undefined || message.type === "result") break;
+      if (askResult !== undefined || frame.type === "result") break;
     }
-    if (observed === undefined || sessionId === undefined) {
+    if (askResult === undefined || sessionId === undefined) {
       throw new Error(`${caseName}: no AskUserQuestion tool_result`);
     }
     return {
-      ...observed,
+      ...askResult,
       persistedToolUseResult: persistedToolUseResult(
         sessionFilePath(configDir, cwd, sessionId),
         toolUseId!,

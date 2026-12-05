@@ -146,7 +146,7 @@ test("startup scan, then a switch to the query's file", async (t) => {
     assert.deepEqual(trackedLog.tracker?.leaf, { entryId: entryA });
 
     const scanned = whenNext("scanComplete");
-    eventHub.observeSdkMessage(assistantMessage(entryB, fileB));
+    eventHub.observeSdkFrame(assistantMessage(entryB, fileB));
     assert.equal(eventHub.agentState.querySessionId, fileB);
     assert.equal(settled(eventHub.agentState), false);
     await scanned;
@@ -154,7 +154,7 @@ test("startup scan, then a switch to the query's file", async (t) => {
       drain().map((event) => event.kind),
       [
         "querySessionChanged",
-        "sdkMessage",
+        "sdkFrame",
         "sessionFileChanged",
         "sessionEntry",
         "scanComplete",
@@ -182,7 +182,7 @@ test("follower failure: anomaly, then a same-file rescan; the tracker settles on
   try {
     trackedLog.start(fileA);
     drain();
-    eventHub.observeSdkMessage(assistantMessage(reply, fileA));
+    eventHub.observeSdkFrame(assistantMessage(reply, fileA));
     assert.equal(settled(eventHub.agentState), false);
     const rescanned = whenNext("scanComplete");
     truncateSync(path, 0);
@@ -192,7 +192,7 @@ test("follower failure: anomaly, then a same-file rescan; the tracker settles on
       events.map((event) => event.kind),
       [
         "querySessionChanged",
-        "sdkMessage",
+        "sdkFrame",
         "trackerAnomaly",
         "sessionFileChanged",
         "scanComplete",

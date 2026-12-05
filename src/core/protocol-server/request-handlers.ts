@@ -112,13 +112,13 @@ function parseEntryPayload(value: unknown): EntryPayload {
  *  the gate, acquire, and re-check — a switch or set-context that landed
  *  while waiting for the gate may have unsettled the state again. */
 async function acquireSettled(
-  events: EventHub,
+  eventHub: EventHub,
   acquire: () => Promise<() => void>,
 ): Promise<() => void> {
   while (true) {
-    await events.whenSettled();
+    await eventHub.whenSettled();
     const release = await acquire();
-    if (settled(events.agentState)) {
+    if (settled(eventHub.agentState)) {
       return release;
     }
     release();

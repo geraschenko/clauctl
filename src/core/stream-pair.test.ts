@@ -117,10 +117,10 @@ test("twinExpectation: <synthetic> assistant entries split on isApiErrorMessage"
 
 const sessionId = testSessionId("42a85bcd-fc5b-46ee-ba69-39fa6be66287");
 // As the hub publishes messages: a uuid-less one stamped.
-const queryEvents: AgentEvent[] = events.map((message) => ({
-  kind: "sdkMessage",
-  message,
-  ...(message.uuid === undefined ? { nodeId: newEntryId() } : {}),
+const queryEvents: AgentEvent[] = events.map((frame) => ({
+  kind: "sdkFrame",
+  frame,
+  ...(frame.uuid === undefined ? { nodeId: newEntryId() } : {}),
 }));
 // As TrackedSessionLog publishes entries: classified, the entry itself the
 // leaf, nothing awaiting an anchor (the pair has one ordinary compaction),

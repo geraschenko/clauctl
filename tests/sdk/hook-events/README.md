@@ -84,7 +84,7 @@ first. Its sections:
 
 - `promptOutcomes`: per prompt, whether its `before` ran or was
   rejected, and whether its turn ended with a `result` or a `timeout`;
-- `sessionError`: what the session threw, if anything;
+- `queryError`: what the query threw, if anything;
 - `calledEvents`: the events hook.ts was called on, sorted (which
   events fired);
 - `transcript`: the main session file, one line per entry it keeps:

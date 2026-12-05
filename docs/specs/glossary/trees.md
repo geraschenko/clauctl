@@ -285,6 +285,7 @@ reconciling (see "Needs a decision" 8).
 
 "Steps" counts files opened or searches run after the first place.
 
+<!-- dprint-ignore -->
 | Term                                    | First place tried                                | Found there?                                                                             | Extra steps | Where it is                                                                                                                     | Code and docs agree?                                                                                                                    |
 | --------------------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | session file                            | `src/core/session/file.ts` header                | Partly: header calls it "the session transcript jsonl"; `sessionFilePath` gives the path | 1           | `file.ts` `sessionFilePath`; `docs/session-views.md` "1."                                                                       | Yes on the thing. No on the name: six names in use.                                                                                     |

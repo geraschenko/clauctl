@@ -12,7 +12,6 @@
 
 import type {
   SDKAssistantMessage,
-  SDKMessage,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type {
@@ -57,7 +56,7 @@ import {
   genericAnnotation,
   newFormatState,
   type FormatState,
-} from "./sdk-message.ts";
+} from "./sdk-frame.ts";
 import type { MessageFormatOptions } from "./types.ts";
 import {
   assistantElements,
@@ -74,6 +73,7 @@ import {
   userTurnParts,
   type AssistantElement,
 } from "../view/element/index.ts";
+import type { SdkFrame } from "../core/protocol/index.ts";
 
 /** The defaults `format messages`/`format events` apply for omitted flags,
  *  and what tail renders with apart from its `--show` policy — shared so
@@ -187,45 +187,44 @@ function unjoinedResultLines(
  *  are user-role in the protocol but the assistant's activity: they are
  *  assistant blocks. */
 function renderMessageBlocks(
-  message: Exclude<SDKMessage, SDKAssistantMessage>,
+  frame: Exclude<SdkFrame, SDKAssistantMessage>,
   formatState: FormatState,
   options: MessageFormatOptions,
 ): FormatBlock[] {
-  switch (message.type) {
+  switch (frame.type) {
     case "user": {
-      if ("isReplay" in message && message.isReplay) {
+      if ("isReplay" in frame && frame.isReplay) {
         return [];
       }
       const resultBlocks = toolResultsOfContent(
-        message.message.content,
-        message.tool_use_result,
+        frame.message.content,
+        frame.tool_use_result,
       ).flatMap((result): FormatBlock[] => {
         const lines = unjoinedResultLines(result, formatState, options);
         return lines.length === 0
           ? []
           : [{ speaker: "assistant", body: lines.join("\n") }];
       });
-      return [...userTextBlocks(message, options), ...resultBlocks];
+      return [...userTextBlocks(frame, options), ...resultBlocks];
     }
     case "result":
-      return [{ speaker: "assistant", body: formatResult(message) }];
+      return [{ speaker: "assistant", body: formatResult(frame) }];
     case "stream_event":
     case "rate_limit_event":
       return [];
     case "system":
-      if (message.subtype === "init") {
+      if (frame.subtype === "init") {
         return [];
       }
-      return [{ speaker: "assistant", body: genericAnnotation(message) }];
+      return [{ speaker: "assistant", body: genericAnnotation(frame) }];
     case "tool_progress":
     case "auth_status":
     case "tool_use_summary":
     case "prompt_suggestion":
     case "conversation_reset":
-      return [{ speaker: "assistant", body: genericAnnotation(message) }];
+    case "command_lifecycle":
+      return [{ speaker: "assistant", body: genericAnnotation(frame) }];
   }
-  // The CLI can send types beyond the SDK's declared union.
-  return [{ speaker: "assistant", body: genericAnnotation(message) }];
 }
 
 /**
@@ -294,7 +293,7 @@ export class MessageFormatter {
       record.type === "control"
         ? controlBlocks(record.control, this.options)
         : renderMessageBlocks(
-            record as Exclude<SDKMessage, SDKAssistantMessage>,
+            record as Exclude<SdkFrame, SDKAssistantMessage>,
             this.formatState,
             this.options,
           );

@@ -33,15 +33,15 @@ interface EventSummary {
  *  anything; they would only push the useful context out of the ring. */
 function isContext(event: AgentEvent): boolean {
   return (
-    event.kind !== "sdkMessage" ||
-    (event.message.type !== "stream_event" && !isSubagentTraffic(event.message))
+    event.kind !== "sdkFrame" ||
+    (event.frame.type !== "stream_event" && !isSubagentTraffic(event.frame))
   );
 }
 
 function summarize(event: AgentEvent): EventSummary {
   switch (event.kind) {
-    case "sdkMessage": {
-      const message = event.message as {
+    case "sdkFrame": {
+      const message = event.frame as {
         type: string;
         subtype?: string;
         uuid?: string;
@@ -78,6 +78,7 @@ function summarize(event: AgentEvent): EventSummary {
     case "sessionFileChanged":
     case "scanComplete":
     case "sessionAppended":
+    case "unknownSdkFrame":
     case "trackerAnomaly":
     case "permissionRequested":
     case "permissionResolved":
@@ -103,34 +104,44 @@ export class AnomalyRecorder {
     }
   }
 
-  /** Writes `<daemonDir>/anomaly-<timestamp>.json`: the anomaly, the merge
+  /** Writes `<daemonDir>/anomaly-<timestamp>.json` (suffixed within one
+   *  millisecond): the anomaly, the merge
    *  the failing fold started from (`foldInput.sessions`), the ring, and
    *  the CLI version and tracked/query session ids of `current`; returns
-   *  the path. */
+   *  the path. A bundle is meant to be shared: it holds identities and
+   *  metadata, never content (prompt text, tool input or output). */
   write(
     anomaly: TrackerAnomaly,
     foldInput: AgentState,
     current: AgentState,
   ): string {
-    const path = join(
-      this.daemonDir,
-      `anomaly-${new Date().toISOString().replace(/[:.]/g, "-")}.json`,
+    const bundle = JSON.stringify(
+      {
+        anomaly,
+        claudeCodeVersion: current.claudeCodeVersion,
+        fileSessionId: current.fileSessionId,
+        querySessionId: current.querySessionId,
+        sessionsBefore: foldInput.sessions,
+        recentEvents: this.recent,
+      },
+      null,
+      2,
     );
-    writeFileSync(
-      path,
-      JSON.stringify(
-        {
-          anomaly,
-          claudeCodeVersion: current.claudeCodeVersion,
-          fileSessionId: current.fileSessionId,
-          querySessionId: current.querySessionId,
-          sessionsBefore: foldInput.sessions,
-          recentEvents: this.recent,
-        },
-        null,
-        2,
-      ),
-    );
-    return path;
+    const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+    // Two anomalies can be written in one millisecond (one stream item
+    // raising two, a test reporting back to back): the later one takes
+    // the next free suffix (`-2`, `-3`, …).
+    for (let suffix = 1; ; suffix++) {
+      const path = join(
+        this.daemonDir,
+        `anomaly-${timestamp}${suffix === 1 ? "" : `-${suffix}`}.json`,
+      );
+      try {
+        writeFileSync(path, bundle, { flag: "wx" });
+        return path;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      }
+    }
   }
 }

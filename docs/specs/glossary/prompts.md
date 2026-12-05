@@ -239,6 +239,7 @@ Could not verify, so left out of the entries:
 "Extra steps" counts files opened or searches run after the first place,
 following pointers as a newcomer would.
 
+<!-- dprint-ignore -->
 | Term                        | First place tried                                            | Found there?                                                     | Extra steps      | Where it is                                                                                           | Code and docs agree?                                       |
 | --------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | prompt                      | `docs/protocol.md`, "Requests"                               | Partly: 262-264 says what the request does, not what a prompt is | 2                | `src/core/protocol/messages.ts` 345-351 (`ProtocolRequest`); `request-handlers.ts` 290-335            | Yes. No doc mentions the `/compact` exception              |

@@ -51,7 +51,7 @@ export {
 export {
   entryNotices,
   eventNotices,
-  sdkMessageNotices,
+  sdkFrameNotices,
 } from "./notice-builders.ts";
 export {
   /** @public */ type NodeElements,

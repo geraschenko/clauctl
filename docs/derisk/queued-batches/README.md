@@ -13,6 +13,7 @@ Run: `CLAUCTL_LIVE_CLI=1 node docs/derisk/queued-batches/probe.mjs` (LIVE, haiku
 
 ## Findings
 
+<!-- dprint-ignore -->
 | case                                                                                       | file                                                                                                                                                                                                                            | `result`s                                                        | `command_lifecycle`                                                        |
 | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | S1..S3 default priority, queued while a Bash tool runs (absorbed, "steer")                 | **one `queued_command` attachment per member**, in submission order, directly after the `tool_result` user entry; each `attachment.source_uuid` = its own stamped uuid; three `queue-operation remove (absorbed_mid_turn)` rows | none of their own                                                | queued/started/completed **per member**, all inside the running turn       |
@@ -30,6 +31,7 @@ Run: `CLAUCTL_LIVE_CLI=1 node docs/derisk/queued-batches/probe.mjs` (LIVE, haiku
 `captures/mid-drain-*`) asks what a prompt accepted while a bucket is
 mid-drain does — pushed at the first `stream_event` of run 1's turn:
 
+<!-- dprint-ignore -->
 | case                                                                                                   | file                                                                                                        | `command_lifecycle`                                                                   |
 | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | P1 `later`, P2 `later`+`shouldQuery:false`, P3 `later` during a Bash tool; N0 default during P1's turn | **N0 cuts ahead of the remaining runs**: P1, reply, N0, reply, P2, P3, reply                                | P1 started/completed, then N0, P2, P3 sequentially                                    |

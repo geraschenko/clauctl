@@ -152,6 +152,20 @@ range.
      persistence semantics, CLI commands, and tests.
    - Handle new message variants wherever exhaustive rendering, state folding,
      transcript conversion, or generic fallbacks require it.
+   - A frame or field the CLI sends that `sdk.d.ts` does not declare is
+     declared in product code, never in a test helper: a frame goes into
+     `UndeclaredSdkFrame` (`src/core/protocol/sdk-frame.ts`) and gets a
+     case in every switch the compiler then flags. Record it in
+     `docs/claude-agent-sdk.md` ("The query stream carries frames the SDK
+     does not declare"). When `stillUndeclared` in `sdk-frame.ts` stops
+     compiling, the SDK now declares the frame: delete ours.
+   - For each newly declared undeclared frame, find what it is for: read
+     its schema description in the bundled binary (following
+     `docs/derisk/AGENTS.md`) and the declarations near any related
+     control request in `sdk.d.ts`. Tell the user what capability it
+     points at and whether clauctl should use it. Both frames declared so
+     far did: `command_lifecycle` (cancelling a queued prompt) and
+     `ui_invalidate` (the mods UI engine).
    - Sweep for stale version stamps:
      `rg -n '\b[0-9]+\.[0-9]+\.[0-9]+\b' src scripts skills` and triage every
      hit (the bare-literal pattern is deliberate: it finds stamps regardless

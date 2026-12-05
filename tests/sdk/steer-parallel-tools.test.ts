@@ -4,7 +4,7 @@
 // after that result and before the next response's first assistant entry
 // (docs/claude-agent-sdk.md, "Queued prompts coalesce by run"). The last
 // test pins the stream-level boundary the queue model relies on to fire the
-// steer dequeue (protocol-server/queue-model.ts, observeSdkMessage): the
+// steer dequeue (protocol-server/queue-model.ts, observeSdkFrame): the
 // next response's first top-level assistant frame has a new `message.id`
 // and follows every tool_result of the parallel response. LIVE: one haiku
 // session, ~3 calls.
@@ -20,11 +20,8 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import {
-  type SDKMessage,
-  type SDKUserMessage,
-  query,
-} from "@anthropic-ai/claude-agent-sdk";
+import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { SdkFrame } from "../../src/core/protocol/index.ts";
 import {
   queuedCommandSourceEntryId,
   readSessionEntries,
@@ -32,7 +29,7 @@ import {
   sessionFilePath,
 } from "../../src/core/session/file.ts";
 import { isToolResultEntry } from "../../src/core/session/entry-predicates.ts";
-import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
+import { assertVersions, baseEnv, makeConfigDir, query } from "./harness.ts";
 import { inputChannel } from "./stamped-input.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
@@ -52,18 +49,18 @@ function userMessage(content: string, entryId: EntryId): SDKUserMessage {
   };
 }
 
-function hasToolUse(message: SDKMessage): boolean {
+function hasToolUse(frame: SdkFrame): boolean {
   return (
-    message.type === "assistant" &&
-    message.message.content.some((block) => block.type === "tool_use")
+    frame.type === "assistant" &&
+    frame.message.content.some((block) => block.type === "tool_use")
   );
 }
 
 /** Every top-level tool call's input, in stream order. */
-function toolUseInputs(events: readonly SDKMessage[]): unknown[] {
-  return events.flatMap((message) =>
-    message.type === "assistant" && message.parent_tool_use_id === null
-      ? message.message.content.flatMap((block) =>
+function toolUseInputs(frames: readonly SdkFrame[]): unknown[] {
+  return frames.flatMap((frame) =>
+    frame.type === "assistant" && frame.parent_tool_use_id === null
+      ? frame.message.content.flatMap((block) =>
           block.type === "tool_use" ? [block.input] : [],
         )
       : [],
@@ -72,10 +69,10 @@ function toolUseInputs(events: readonly SDKMessage[]): unknown[] {
 
 /** The `task_*` system frames' subtypes, in stream order: background
  *  work the session ran. */
-function taskFrameSubtypes(events: readonly SDKMessage[]): string[] {
-  return events.flatMap((message) =>
-    message.type === "system" && message.subtype.startsWith("task_")
-      ? [message.subtype]
+function taskFrameSubtypes(frames: readonly SdkFrame[]): string[] {
+  return frames.flatMap((frame) =>
+    frame.type === "system" && frame.subtype.startsWith("task_")
+      ? [frame.subtype]
       : [],
   );
 }
@@ -85,8 +82,8 @@ const QUERY_EVENTS_FILE = "query-events.jsonl";
 interface Capture {
   entries: SessionEntry[];
   /** The query stream in order. */
-  events: SDKMessage[];
-  /** Index in `events` of the frame at which the steer was pushed. */
+  frames: SdkFrame[];
+  /** Index in `frames` of the frame at which the steer was pushed. */
   steerPushedAt: number;
   turn: EntryId;
   steer: EntryId;
@@ -112,24 +109,24 @@ async function runSession(): Promise<Capture> {
       includePartialMessages: true,
     },
   });
-  const events: SDKMessage[] = [];
+  const frames: SdkFrame[] = [];
   let steerPushedAt = -1;
   let sessionId: SessionId | undefined;
   let inactivity = setTimeout(() => channel.end(), INACTIVITY_MS);
   channel.push(userMessage(PARALLEL_TURN, turn));
   try {
-    for await (const message of liveQuery) {
+    for await (const frame of liveQuery) {
       clearTimeout(inactivity);
       inactivity = setTimeout(() => channel.end(), INACTIVITY_MS);
-      events.push(message);
-      if (message.type === "system" && message.subtype === "init") {
-        sessionId = asSessionId(message.session_id);
+      frames.push(frame);
+      if (frame.type === "system" && frame.subtype === "init") {
+        sessionId = asSessionId(frame.session_id);
       }
-      if (steerPushedAt === -1 && hasToolUse(message)) {
-        steerPushedAt = events.length - 1;
+      if (steerPushedAt === -1 && hasToolUse(frame)) {
+        steerPushedAt = frames.length - 1;
         channel.push(userMessage(STEER, steer));
       }
-      if (message.type === "result") channel.end();
+      if (frame.type === "result") channel.end();
     }
   } finally {
     clearTimeout(inactivity);
@@ -142,10 +139,10 @@ async function runSession(): Promise<Capture> {
   rmSync(cwd, { recursive: true, force: true });
   writeFileSync(
     join(configDir, QUERY_EVENTS_FILE),
-    events.map((message) => JSON.stringify(message)).join("\n") + "\n",
+    frames.map((frame) => JSON.stringify(frame)).join("\n") + "\n",
   );
   copyFileSync(filePath, join(configDir, "session.jsonl"));
-  return { entries, events, steerPushedAt, turn, steer };
+  return { entries, frames, steerPushedAt, turn, steer };
 }
 
 const capture = runSession();
@@ -159,10 +156,10 @@ function apiMessageId(entry: SessionEntry): string | undefined {
  *  tool_result entries answering them. */
 function parallelResponse(
   entries: SessionEntry[],
-  events: SDKMessage[],
+  frames: SdkFrame[],
   steerPushedAt: number,
 ): { responseId: string; toolUseCount: number; lastResultIndex: number } {
-  const frame = events[steerPushedAt]!;
+  const frame = frames[steerPushedAt]!;
   assert.equal(frame.type, "assistant");
   const responseId = frame.message.id;
   const toolUseIds = new Set(
@@ -194,8 +191,8 @@ function parallelResponse(
 }
 
 test("the CLI files the steer's attachment after the last tool_result of the parallel response, before the next assistant entry", async () => {
-  const { entries, events, steerPushedAt, steer } = await capture;
-  const response = parallelResponse(entries, events, steerPushedAt);
+  const { entries, frames, steerPushedAt, steer } = await capture;
+  const response = parallelResponse(entries, frames, steerPushedAt);
   console.log(`parallel tool calls: ${response.toolUseCount}`);
   const attachmentIndex = entries.findIndex(
     (entry) => queuedCommandSourceEntryId(entry) === steer,
@@ -217,44 +214,44 @@ test("the CLI files the steer's attachment after the last tool_result of the par
 });
 
 test("the turn's result lists the prompt, then the folded-in steer", async () => {
-  const { events, turn, steer } = await capture;
-  const results = events.filter((message) => message.type === "result");
+  const { frames, turn, steer } = await capture;
+  const results = frames.filter((frame) => frame.type === "result");
   assert.equal(
     results.length,
     1,
     `results: ${JSON.stringify(results.map(({ subtype, user_message_uuids }) => ({ subtype, user_message_uuids })))}; ` +
-      `tool calls: ${JSON.stringify(toolUseInputs(events))}; ` +
-      `task frames: ${JSON.stringify(taskFrameSubtypes(events))} ` +
+      `tool calls: ${JSON.stringify(toolUseInputs(frames))}; ` +
+      `task frames: ${JSON.stringify(taskFrameSubtypes(frames))} ` +
       `(frames in ${QUERY_EVENTS_FILE}; turn ${turn}, steer ${steer})`,
   );
   assert.deepEqual(results[0]!.user_message_uuids, [turn, steer]);
 });
 
 test("the next response's first assistant frame carries a new message.id and follows every tool_result of the parallel response", async () => {
-  const { events, steerPushedAt } = await capture;
-  const responseId = (events[steerPushedAt] as { message: { id: string } })
+  const { frames, steerPushedAt } = await capture;
+  const responseId = (frames[steerPushedAt] as { message: { id: string } })
     .message.id;
-  const nextResponseAt = events.findIndex(
-    (message, index) =>
+  const nextResponseAt = frames.findIndex(
+    (frame, index) =>
       index > steerPushedAt &&
-      message.type === "assistant" &&
-      message.parent_tool_use_id === null &&
-      message.message.id !== responseId,
+      frame.type === "assistant" &&
+      frame.parent_tool_use_id === null &&
+      frame.message.id !== responseId,
   );
   assert.notEqual(nextResponseAt, -1, "no response after the parallel one");
-  const topLevelToolResults = events.filter(
-    (message, index) =>
+  const topLevelToolResults = frames.filter(
+    (frame, index) =>
       index < nextResponseAt &&
-      message.type === "user" &&
-      message.parent_tool_use_id === null &&
-      Array.isArray(message.message.content) &&
-      message.message.content.some((block) => block.type === "tool_result"),
+      frame.type === "user" &&
+      frame.parent_tool_use_id === null &&
+      Array.isArray(frame.message.content) &&
+      frame.message.content.some((block) => block.type === "tool_result"),
   );
-  const toolUseCount = events.filter(
-    (message) =>
-      message.type === "assistant" &&
-      message.message.id === responseId &&
-      hasToolUse(message),
+  const toolUseCount = frames.filter(
+    (frame) =>
+      frame.type === "assistant" &&
+      frame.message.id === responseId &&
+      hasToolUse(frame),
   ).length;
   assert.equal(
     topLevelToolResults.length,

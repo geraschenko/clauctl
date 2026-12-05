@@ -18,9 +18,9 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { type SDKMessage, query } from "@anthropic-ai/claude-agent-sdk";
+import type { SdkFrame } from "../../src/core/protocol/index.ts";
 import { sessionFilePath } from "../../src/core/session/file.ts";
-import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
+import { assertVersions, baseEnv, makeConfigDir, query } from "./harness.ts";
 import { inputChannel } from "./stamped-input.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
@@ -60,7 +60,7 @@ async function runSession(): Promise<Capture> {
   };
   let initSessionId: SessionId | undefined;
   let slashCommands: readonly string[] = [];
-  const events: SDKMessage[] = [];
+  const frames: SdkFrame[] = [];
   channel.push({
     type: "user",
     uuid: newEntryId(),
@@ -68,14 +68,14 @@ async function runSession(): Promise<Capture> {
     parent_tool_use_id: null,
   });
   try {
-    for await (const message of liveQuery) {
-      events.push(message);
-      if (message.type === "system" && message.subtype === "init") {
-        initSessionId = asSessionId(message.session_id);
-        slashCommands = message.slash_commands;
+    for await (const frame of liveQuery) {
+      frames.push(frame);
+      if (frame.type === "system" && frame.subtype === "init") {
+        initSessionId = asSessionId(frame.session_id);
+        slashCommands = frame.slash_commands;
         fileExists.atInit = existsSync(filePath);
       }
-      if (message.type === "result") {
+      if (frame.type === "result") {
         fileExists.atResult = existsSync(filePath);
         channel.end();
       }
@@ -86,7 +86,7 @@ async function runSession(): Promise<Capture> {
   rmSync(cwd, { recursive: true, force: true });
   writeFileSync(
     join(configDir, "query-events.jsonl"),
-    events.map((message) => JSON.stringify(message)).join("\n") + "\n",
+    frames.map((frame) => JSON.stringify(frame)).join("\n") + "\n",
   );
   return { seededSessionId, initSessionId, fileExists, slashCommands };
 }

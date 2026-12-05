@@ -19,9 +19,21 @@ uuid has an `EntryId`.
 _Avoid_: record, row, message (for a line of the file)
 
 **Frame**:
-One `SDKMessage` the SDK's `Query` yields, carried by an `sdkMessage`
-**event**.
+One `SdkFrame` the SDK's `Query` yields, carried by an `sdkFrame`
+**event**: an `SDKMessage`, or an **undeclared frame**.
 _Avoid_: SDK event, packet
+
+**Undeclared frame**:
+A **frame** the CLI sends that `sdk.d.ts` does not declare and clauctl
+declares itself (`UndeclaredSdkFrame`).
+([`claude-agent-sdk.md`](claude-agent-sdk.md), "The query stream carries
+frames the SDK does not declare")
+
+**Unknown frame**:
+Something the `Query` yields that is no **frame**: neither the SDK nor
+clauctl declares its type, or its `system` subtype. Carried by an
+`unknownSdkFrame` **event** and reported as an `unknown-frame` anomaly.
+_Avoid_: surprise frame, undeclared frame (for one we have not declared)
 
 **Event**:
 One `AgentEvent`: a **frame**, an **entry**, or a fact the daemon adds.
@@ -185,3 +197,11 @@ _Avoid_: history, committed part
 The part of the transcript after the **resolved part**: the **events**
 whose **owner node** is still **pending**, each drawn as it arrived.
 _Avoid_: live part, tail, preview
+
+**Placed node**:
+What the TUI transcript keeps of a **node** to key and place its
+**elements** (`PlacedNode`): its id, its parent tool call, its time and,
+for an assistant node, its API message's id. `AssistantNode` and
+`UserNode` are the ones built from a **frame**. One API message is
+several assistant nodes, one per content block.
+_Avoid_: frame, placed message, message (for the transcript's record)

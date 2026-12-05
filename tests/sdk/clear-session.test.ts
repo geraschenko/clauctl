@@ -24,18 +24,18 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import {
-  type SDKMessage,
-  type SDKUserMessage,
-  query,
-} from "@anthropic-ai/claude-agent-sdk";
+import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import {
   readSessionEntries,
   type SessionEntry,
   sessionFilePath,
 } from "../../src/core/session/file.ts";
-import { assertVersions, baseEnv, makeConfigDir } from "./harness.ts";
-import { inputChannel, type CommandLifecycleMessage } from "./stamped-input.ts";
+import { assertVersions, baseEnv, makeConfigDir, query } from "./harness.ts";
+import { inputChannel } from "./stamped-input.ts";
+import type {
+  CommandLifecycleFrame,
+  SdkFrame,
+} from "../../src/core/protocol/index.ts";
 
 const HAIKU = "claude-haiku-4-5-20251001";
 
@@ -48,17 +48,15 @@ function userMessage(text: string, entryId: EntryId): SDKUserMessage {
   };
 }
 
-type StreamMessage = SDKMessage | CommandLifecycleMessage;
-
 function isLifecycle(
-  message: StreamMessage,
+  frame: SdkFrame,
   entryId: EntryId,
-  state: CommandLifecycleMessage["state"],
+  state: CommandLifecycleFrame["state"],
 ): boolean {
   return (
-    message.type === "command_lifecycle" &&
-    message.command_uuid === entryId &&
-    message.state === state
+    frame.type === "command_lifecycle" &&
+    frame.command_uuid === entryId &&
+    frame.state === state
   );
 }
 
@@ -71,7 +69,7 @@ interface Stamped {
 }
 
 interface Capture {
-  events: StreamMessage[];
+  frames: SdkFrame[];
   stamped: Stamped;
   /** The init session ids in first-seen order. */
   sessionIds: SessionId[];
@@ -100,36 +98,36 @@ async function runSession(): Promise<Capture> {
     },
   });
   const steps: {
-    trigger: (message: StreamMessage) => boolean;
+    trigger: (frame: SdkFrame) => boolean;
     run: () => void;
   }[] = [
     {
-      trigger: (message) => isLifecycle(message, stamped.before, "completed"),
+      trigger: (frame) => isLifecycle(frame, stamped.before, "completed"),
       run: () => {
         channel.push(userMessage("/clear", stamped.clear));
         channel.push(userMessage("Reply BETA.", stamped.behind));
       },
     },
     {
-      trigger: (message) => isLifecycle(message, stamped.behind, "completed"),
+      trigger: (frame) => isLifecycle(frame, stamped.behind, "completed"),
       run: () => channel.push(userMessage("Reply GAMMA.", stamped.after)),
     },
     {
-      trigger: (message) => isLifecycle(message, stamped.after, "completed"),
+      trigger: (frame) => isLifecycle(frame, stamped.after, "completed"),
       run: () => channel.end(),
     },
   ];
-  const events: StreamMessage[] = [];
+  const frames: SdkFrame[] = [];
   const sessionIds: SessionId[] = [];
   channel.push(userMessage("Reply ALPHA.", stamped.before));
   try {
-    for await (const message of liveQuery) {
-      events.push(message);
-      if (message.type === "system" && message.subtype === "init") {
-        const sessionId = asSessionId(message.session_id);
+    for await (const frame of liveQuery) {
+      frames.push(frame);
+      if (frame.type === "system" && frame.subtype === "init") {
+        const sessionId = asSessionId(frame.session_id);
         if (!sessionIds.includes(sessionId)) sessionIds.push(sessionId);
       }
-      if (steps[0]?.trigger(message)) steps.shift()?.run();
+      if (steps[0]?.trigger(frame)) steps.shift()?.run();
     }
   } finally {
     liveQuery.close();
@@ -144,10 +142,10 @@ async function runSession(): Promise<Capture> {
   rmSync(cwd, { recursive: true, force: true });
   writeFileSync(
     join(configDir, "query-events.jsonl"),
-    events.map((message) => JSON.stringify(message)).join("\n") + "\n",
+    frames.map((frame) => JSON.stringify(frame)).join("\n") + "\n",
   );
   return {
-    events,
+    frames,
     stamped,
     sessionIds,
     entriesOf: (sessionId) => files[sessionId] ?? [],
@@ -164,24 +162,24 @@ function userEntryIds(entries: SessionEntry[]): EntryId[] {
 
 /** Messages after the lifecycle `started` of `uuid`, lifecycle frames
  *  and stream events dropped. */
-function turnOpening(capture: Capture, entryId: EntryId): StreamMessage[] {
-  const startedAt = capture.events.findIndex((message) =>
-    isLifecycle(message, entryId, "started"),
+function turnOpening(capture: Capture, entryId: EntryId): SdkFrame[] {
+  const startedAt = capture.frames.findIndex((frame) =>
+    isLifecycle(frame, entryId, "started"),
   );
   assert.notEqual(startedAt, -1, `no started frame for ${entryId}`);
-  return capture.events
+  return capture.frames
     .slice(startedAt + 1)
     .filter(
-      (message) =>
-        message.type !== "command_lifecycle" && message.type !== "stream_event",
+      (frame) =>
+        frame.type !== "command_lifecycle" && frame.type !== "stream_event",
     );
 }
 
-function isInitOf(message: StreamMessage, sessionId: SessionId): boolean {
+function isInitOf(frame: SdkFrame, sessionId: SessionId): boolean {
   return (
-    message.type === "system" &&
-    message.subtype === "init" &&
-    message.session_id === sessionId
+    frame.type === "system" &&
+    frame.subtype === "init" &&
+    frame.session_id === sessionId
   );
 }
 
@@ -191,17 +189,17 @@ test("/clear rolls the session id over in place: exactly two ids, announced by i
 });
 
 test("conversation_reset.new_conversation_id is not the new transcript id", async () => {
-  const { events, sessionIds } = await capture;
-  const reset = events.find((message) => message.type === "conversation_reset");
+  const { frames, sessionIds } = await capture;
+  const reset = frames.find((frame) => frame.type === "conversation_reset");
   assert.ok(reset && reset.type === "conversation_reset");
   assert.notEqual(reset.new_conversation_id, sessionIds[1]);
   assert.notEqual(reset.new_conversation_id, sessionIds[0]);
 });
 
 test("conversation_reset names the /clear prompt by the client's stamp, not the prompt queued behind it", async () => {
-  const { events, stamped } = await capture;
-  const resets = events.flatMap((message) =>
-    message.type === "conversation_reset" ? [message] : [],
+  const { frames, stamped } = await capture;
+  const resets = frames.flatMap((frame) =>
+    frame.type === "conversation_reset" ? [frame] : [],
   );
   assert.equal(resets.length, 1);
   assert.equal(resets[0]!.trigger, "clear");
@@ -224,14 +222,14 @@ test("every turn opens with its session's init right after `started`; the reset 
   );
   assert.equal(reset?.type, "conversation_reset");
   const initAt = afterReset.findIndex(
-    (message) => message.type === "system" && message.subtype === "init",
+    (frame) => frame.type === "system" && frame.subtype === "init",
   );
   assert.ok(isInitOf(afterReset[initAt]!, newId));
   // Nothing speaks for the new session before its init does.
-  for (const message of afterReset.slice(0, initAt)) {
+  for (const frame of afterReset.slice(0, initAt)) {
     assert.ok(
-      "session_id" in message && message.session_id === oldId,
-      JSON.stringify(message),
+      "session_id" in frame && frame.session_id === oldId,
+      JSON.stringify(frame),
     );
   }
   assert.ok(
@@ -251,11 +249,11 @@ test("every turn opens with its session's init right after `started`; the reset 
 test("the new init precedes the reset turn's result, which precedes the queued prompt's turn", async () => {
   const sessionCapture = await capture;
   const opening = turnOpening(sessionCapture, sessionCapture.stamped.clear);
-  const resultAt = opening.findIndex((message) => message.type === "result");
-  const behindStartedAt = sessionCapture.events.findIndex((message) =>
-    isLifecycle(message, sessionCapture.stamped.behind, "started"),
+  const resultAt = opening.findIndex((frame) => frame.type === "result");
+  const behindStartedAt = sessionCapture.frames.findIndex((frame) =>
+    isLifecycle(frame, sessionCapture.stamped.behind, "started"),
   );
-  const resetResultAt = sessionCapture.events.indexOf(opening[resultAt]!);
+  const resetResultAt = sessionCapture.frames.indexOf(opening[resultAt]!);
   assert.ok(resultAt > 0, "no result for the reset turn");
   assert.ok(resetResultAt < behindStartedAt);
 });

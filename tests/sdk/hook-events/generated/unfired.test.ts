@@ -25,7 +25,7 @@ test("DirectoryAdded doesn't fire: /add-dir is unavailable", async () => {
         end: "result",
       },
     ],
-    sessionError: undefined,
+    queryError: undefined,
     calledEvents: ["SessionEnd", "SessionStart"],
     transcript: [
       'hook_success SessionStart:startup SessionStart <uuid> {"content":"","stdout":"{\\"hookSpecificOutput\\":{\\"hookEventName\\":\\"SessionStart\\",\\"additionalContext\\":\\"CTX-SessionStart\\"}}","stderr":"","exitCode":0,"command":"<hook-command>","durationMs":"<ms>"}',
@@ -54,7 +54,7 @@ test("TaskCreated doesn't fire: TaskCreate stays disabled", async () => {
         end: "result",
       },
     ],
-    sessionError: undefined,
+    queryError: undefined,
     calledEvents: [
       "MessageDisplay",
       "PostToolBatch",
@@ -119,7 +119,7 @@ test("PermissionDenied doesn't fire on a canUseTool deny", async () => {
           end: "result",
         },
       ],
-      sessionError: undefined,
+      queryError: undefined,
       calledEvents: [
         "MessageDisplay",
         "PermissionRequest",
@@ -196,7 +196,7 @@ test("PermissionDenied doesn't fire in dontAsk mode", async () => {
           end: "result",
         },
       ],
-      sessionError: undefined,
+      queryError: undefined,
       calledEvents: [
         "MessageDisplay",
         "PostToolBatch",

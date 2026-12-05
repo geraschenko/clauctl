@@ -7,7 +7,6 @@
  * scripts/capture-api-request.ts and the api-context sdk tests.
  */
 
-import { query } from "@anthropic-ai/claude-agent-sdk";
 import { isRecord } from "../../src/core/generated/util.ts";
 import {
   readSessionEntries,
@@ -23,6 +22,7 @@ import type {
 } from "../../src/core/api-messages/to-api-messages.ts";
 import { startAnsweringShim, type CapturedRequest } from "./answering-shim.ts";
 import type { ResumableSession } from "./resumable-session.ts";
+import { query } from "./harness.ts";
 
 /** One SDK turn against the answering shim; the /v1/messages request whose
  *  messages contain `nonce`, everything the shim saw, and the session file
@@ -40,7 +40,7 @@ export async function captureInferenceRequest(
 }> {
   const shim = await startAnsweringShim();
   try {
-    const turn = query({
+    const liveQuery = query({
       prompt,
       options: {
         cwd: resumableSession.cwd,
@@ -52,12 +52,12 @@ export async function captureInferenceRequest(
         permissionMode: "dontAsk",
       },
     });
-    for await (const message of turn) {
-      if (message.type === "result") {
+    for await (const frame of liveQuery) {
+      if (frame.type === "result") {
         break;
       }
     }
-    turn.close();
+    liveQuery.close();
   } finally {
     shim.close();
   }

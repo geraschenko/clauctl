@@ -86,22 +86,22 @@ test("seeded cwd and querySessionId are visible before any event; the seeded ses
 });
 
 test("a new session id on the query stream is announced before its first message reaches the sinks", () => {
-  const events = hub();
+  const eventHub = hub();
   const other = testSessionId("bbbbbbbb-0000-0000-0000-000000000002");
   const lines: AgentEvent[] = [];
-  events.subscribe((event) => lines.push(event));
-  events.observeSdkMessage(sdkMessage("result", { session_id: other }));
-  events.observeSdkMessage(sdkMessage("result", { session_id: other }));
+  eventHub.subscribe((event) => lines.push(event));
+  eventHub.observeSdkFrame(sdkMessage("result", { session_id: other }));
+  eventHub.observeSdkFrame(sdkMessage("result", { session_id: other }));
   assert.deepEqual(
     lines.map((event) =>
       event.kind === "querySessionChanged"
         ? `${event.kind}:${event.sessionId}`
         : event.kind,
     ),
-    [`querySessionChanged:${other}`, "sdkMessage", "sdkMessage"],
+    [`querySessionChanged:${other}`, "sdkFrame", "sdkFrame"],
   );
-  assert.equal(events.agentState.querySessionId, other);
-  assert.equal(events.agentState.anomaly, undefined);
+  assert.equal(eventHub.agentState.querySessionId, other);
+  assert.equal(eventHub.agentState.anomaly, undefined);
 });
 
 test("a non-quiescent seed is rejected loudly", () => {
@@ -126,75 +126,75 @@ test("a non-quiescent seed is rejected loudly", () => {
 });
 
 test("a sink observes post-event state (fold before broadcast)", () => {
-  const events = hub();
-  const observed: AgentState[] = [];
-  events.subscribe(() => observed.push(events.agentState));
-  events.emit({ kind: "compactSent", message: userMessage() });
-  assert.equal(observed.length, 1);
-  assert.equal(observed[0]!.activity, "compacting");
+  const eventHub = hub();
+  const sinkAgentStates: AgentState[] = [];
+  eventHub.subscribe(() => sinkAgentStates.push(eventHub.agentState));
+  eventHub.emit({ kind: "compactSent", message: userMessage() });
+  assert.equal(sinkAgentStates.length, 1);
+  assert.equal(sinkAgentStates[0]!.activity, "compacting");
 });
 
 test("deliverUserMessage calls deliver before its events reach sinks", () => {
   const order: string[] = [];
-  const events = hub({ deliver: () => order.push("deliver") });
-  events.subscribe(() => order.push("sink"));
-  events.deliverUserMessage(userMessage());
+  const eventHub = hub({ deliver: () => order.push("deliver") });
+  eventHub.subscribe(() => order.push("sink"));
+  eventHub.deliverUserMessage(userMessage());
   // Idle accept: queued + immediate dequeue, both after the delivery.
   assert.deepEqual(order, ["deliver", "sink", "sink"]);
 });
 
 test("deliverUserMessage stamps a uuid, delivers the stamped message and accepts it", () => {
   const delivered: SDKUserMessage[] = [];
-  const events = hub({ deliver: (message) => delivered.push(message) });
+  const eventHub = hub({ deliver: (message) => delivered.push(message) });
   const lines: AgentEvent[] = [];
-  events.subscribe((event) => lines.push(event));
+  eventHub.subscribe((event) => lines.push(event));
   const message = userMessage();
-  const entryId = events.deliverUserMessage(message);
+  const entryId = eventHub.deliverUserMessage(message);
   assert.match(entryId, UUID_PATTERN);
   assert.deepEqual(delivered, [{ ...message, uuid: entryId }]);
   assert.deepEqual(
     lines.map((event) => event.kind),
     ["userMessageQueued", "userMessageDequeued"],
   );
-  assert.deepEqual(events.agentState.queuedMessages, []);
-  assert.equal(events.agentState.activity, "pending");
+  assert.deepEqual(eventHub.agentState.queuedMessages, []);
+  assert.equal(eventHub.agentState.activity, "pending");
 });
 
 test("deliverUserMessage while busy queues without dequeuing", () => {
-  const events = hub();
-  events.deliverUserMessage(userMessage());
-  events.observeSdkMessage(sdkMessage("assistant"));
-  assert.equal(events.agentState.activity, "working");
+  const eventHub = hub();
+  eventHub.deliverUserMessage(userMessage());
+  eventHub.observeSdkFrame(sdkMessage("assistant"));
+  assert.equal(eventHub.agentState.activity, "working");
   const lines: AgentEvent[] = [];
-  events.subscribe((event) => lines.push(event));
-  events.deliverUserMessage(userMessage());
+  eventHub.subscribe((event) => lines.push(event));
+  eventHub.deliverUserMessage(userMessage());
   assert.deepEqual(
     lines.map((event) => event.kind),
     ["userMessageQueued"],
   );
-  assert.equal(events.agentState.queuedMessages.length, 1);
+  assert.equal(eventHub.agentState.queuedMessages.length, 1);
 });
 
-test("observeSdkMessage emits the result first, then the turn it dequeues", () => {
-  const events = hub();
-  events.deliverUserMessage(userMessage());
-  events.observeSdkMessage(sdkMessage("assistant"));
-  events.deliverUserMessage(userMessage()); // queued behind the running turn
+test("observeSdkFrame emits the result first, then the turn it dequeues", () => {
+  const eventHub = hub();
+  eventHub.deliverUserMessage(userMessage());
+  eventHub.observeSdkFrame(sdkMessage("assistant"));
+  eventHub.deliverUserMessage(userMessage()); // queued behind the running turn
   const lines: AgentEvent[] = [];
-  events.subscribe((event) => lines.push(event));
-  events.observeSdkMessage(sdkMessage("result"));
+  eventHub.subscribe((event) => lines.push(event));
+  eventHub.observeSdkFrame(sdkMessage("result"));
   assert.deepEqual(
     lines.map((event) => event.kind),
-    ["sdkMessage", "userMessageDequeued"],
+    ["sdkFrame", "userMessageDequeued"],
   );
 });
 
-test("observeSdkMessage emits a steer dequeue before the assistant frame that triggered it", () => {
-  const events = hub();
-  events.deliverUserMessage(userMessage());
-  events.observeSdkMessage(sdkMessage("assistant"));
-  events.deliverUserMessage(userMessage()); // queued behind the running turn
-  events.observeSdkMessage(
+test("observeSdkFrame emits a steer dequeue before the assistant frame that triggered it", () => {
+  const eventHub = hub();
+  eventHub.deliverUserMessage(userMessage());
+  eventHub.observeSdkFrame(sdkMessage("assistant"));
+  eventHub.deliverUserMessage(userMessage()); // queued behind the running turn
+  eventHub.observeSdkFrame(
     userMessage({
       session_id: SESSION,
       message: {
@@ -204,25 +204,25 @@ test("observeSdkMessage emits a steer dequeue before the assistant frame that tr
     }),
   );
   const lines: AgentEvent[] = [];
-  events.subscribe((event) => lines.push(event));
-  events.observeSdkMessage(sdkMessage("assistant"));
+  eventHub.subscribe((event) => lines.push(event));
+  eventHub.observeSdkFrame(sdkMessage("assistant"));
   assert.deepEqual(
     lines.map((event) =>
       event.kind === "userMessageDequeued"
         ? `${event.kind}:${event.delivery}`
         : event.kind,
     ),
-    ["userMessageDequeued:steer", "sdkMessage"],
+    ["userMessageDequeued:steer", "sdkFrame"],
   );
 });
 
 test("unsubscribe detaches the sink", () => {
-  const events = hub();
+  const eventHub = hub();
   const lines: AgentEvent[] = [];
-  const unsubscribe = events.subscribe((event) => lines.push(event));
-  events.emit({ kind: "interruptSent" });
+  const unsubscribe = eventHub.subscribe((event) => lines.push(event));
+  eventHub.emit({ kind: "interruptSent" });
   unsubscribe();
-  events.emit({ kind: "interruptSent" });
+  eventHub.emit({ kind: "interruptSent" });
   assert.equal(lines.length, 1);
 });
 
@@ -234,7 +234,7 @@ const RANGE = { offset: 0, length: 0 };
  *  an entry through the tracker and emits what it returns, as
  *  TrackedSessionLog will. */
 function trackedHub(t: TestContext): {
-  events: EventHub;
+  eventHub: EventHub;
   logEntry: (entry: SessionEntry) => void;
   logged: string[];
   bundleDir: string;
@@ -244,17 +244,17 @@ function trackedHub(t: TestContext): {
   const tracker = new SessionTracker("/nonexistent/session.jsonl", (message) =>
     assert.fail(`unexpected onInvalid: ${message}`),
   );
-  const events = hub({
+  const eventHub = hub({
     tracker: () => tracker,
     log: (message) => logged.push(message),
     anomalies: new AnomalyRecorder(bundleDir),
   });
-  events.emit({ kind: "sessionFileChanged", sessionId: SESSION });
+  eventHub.emit({ kind: "sessionFileChanged", sessionId: SESSION });
   return {
-    events,
+    eventHub,
     logEntry: (entry) => {
       for (const event of tracker.push({ entry, range: RANGE })) {
-        events.emit(event);
+        eventHub.emit(event);
       }
     },
     logged,
@@ -263,36 +263,36 @@ function trackedHub(t: TestContext): {
 }
 
 test("dedup: a shared uuid the merge resolved is dropped silently on repeat", (t) => {
-  const { events, logEntry, logged } = trackedHub(t);
+  const { eventHub, logEntry, logged } = trackedHub(t);
   const reply = newEntryId();
   const message = sdkMessage("assistant", {
     uuid: reply,
     session_id: SESSION,
     parent_tool_use_id: null,
   });
-  events.observeSdkMessage(message);
+  eventHub.observeSdkFrame(message);
   logEntry(assistantEntry(reply, "reply", null));
   const lines: AgentEvent[] = [];
-  events.subscribe((event) => lines.push(event));
-  events.observeSdkMessage(message);
+  eventHub.subscribe((event) => lines.push(event));
+  eventHub.observeSdkFrame(message);
   assert.deepEqual(lines, []);
-  assert.equal(events.agentState.anomaly, undefined);
+  assert.equal(eventHub.agentState.anomaly, undefined);
   assert.deepEqual(logged, []);
 });
 
 test("dedup: a session-only uuid on the query stream is a classification anomaly, logged and bundled", async (t) => {
-  const { events, logEntry, logged, bundleDir } = trackedHub(t);
+  const { eventHub, logEntry, logged, bundleDir } = trackedHub(t);
   const prompt = newEntryId();
   logEntry(userEntry(prompt, "hi"));
   const lines: AgentEvent[] = [];
-  events.subscribe((event) => lines.push(event));
-  events.observeSdkMessage(userMessage({ uuid: prompt, session_id: SESSION }));
+  eventHub.subscribe((event) => lines.push(event));
+  eventHub.observeSdkFrame(userMessage({ uuid: prompt, session_id: SESSION }));
   const report = reportedAnomaly(lines);
   assert.equal(report.anomaly.kind, "classification");
   assert.match(report.anomaly.detail, /^classification: /);
   assert.match(report.anomaly.detail, new RegExp(prompt));
   // The report is not an anomaly of the hub's own fold.
-  assert.equal(events.agentState.anomaly, undefined);
+  assert.equal(eventHub.agentState.anomaly, undefined);
   assert.equal(logged.length, 1);
   assert.match(logged[0]!, /^error: tracker anomaly classification: /);
   const bundles = readdirSync(bundleDir).filter((name) =>
@@ -308,7 +308,7 @@ test("dedup: a session-only uuid on the query stream is a classification anomaly
     bundle.recentEvents.map((event) => event.kind),
     ["querySessionChanged", "sessionFileChanged", "sessionEntry"],
   );
-  await events.whenSettled();
+  await eventHub.whenSettled();
 });
 
 /** The one `trackerAnomaly` among `lines`. */
@@ -322,25 +322,25 @@ function reportedAnomaly(
 
 // Criterion 11: the anomaly is reported and the tracker settles afterwards.
 test("merge-error: a query duplicate the dedup cannot see is reported; the log's entry still settles the tracker", async (t) => {
-  const { events, logEntry, logged } = trackedHub(t);
+  const { eventHub, logEntry, logged } = trackedHub(t);
   const reply = newEntryId();
   const message = sdkMessage("assistant", {
     uuid: reply,
     session_id: SESSION,
     parent_tool_use_id: null,
   });
-  events.observeSdkMessage(message);
+  eventHub.observeSdkFrame(message);
   const lines: AgentEvent[] = [];
-  events.subscribe((event) => lines.push(event));
-  const before = events.agentState;
+  eventHub.subscribe((event) => lines.push(event));
+  const before = eventHub.agentState;
   // Not in the index yet (the log lags), so the dedup site lets it through
   // and the merge rejects the repeat.
-  events.observeSdkMessage(message);
+  eventHub.observeSdkFrame(message);
   // The fold-detected anomaly is reported as the event after its cause,
   // naming a bundle written from the state the failing fold started from.
   assert.deepEqual(
     lines.map((event) => event.kind),
-    ["sdkMessage", "trackerAnomaly"],
+    ["sdkFrame", "trackerAnomaly"],
   );
   const report = reportedAnomaly(lines);
   assert.equal(report.anomaly.kind, "merge-error");
@@ -352,19 +352,19 @@ test("merge-error: a query duplicate the dedup cannot see is reported; the log's
     bundle.sessionsBefore,
     JSON.parse(JSON.stringify(before.sessions)),
   );
-  assert.equal(events.agentState.anomaly, undefined);
+  assert.equal(eventHub.agentState.anomaly, undefined);
   assert.equal(logged.length, 1);
-  assert.equal(settled(events.agentState), false);
+  assert.equal(settled(eventHub.agentState), false);
   logEntry(assistantEntry(reply, "reply", null));
-  await events.whenSettled();
+  await eventHub.whenSettled();
 });
 
 test("head-mismatch: an id the log skipped is reported when a later one resolves; the tracker settles", async (t) => {
-  const { events, logEntry, logged } = trackedHub(t);
+  const { eventHub, logEntry, logged } = trackedHub(t);
   const skipped = newEntryId();
   const reply = newEntryId();
   for (const entryId of [skipped, reply]) {
-    events.observeSdkMessage(
+    eventHub.observeSdkFrame(
       sdkMessage("assistant", {
         uuid: entryId,
         session_id: SESSION,
@@ -372,21 +372,21 @@ test("head-mismatch: an id the log skipped is reported when a later one resolves
       }),
     );
   }
-  assert.equal(settled(events.agentState), false);
+  assert.equal(settled(eventHub.agentState), false);
   const lines: AgentEvent[] = [];
-  events.subscribe((event) => lines.push(event));
+  eventHub.subscribe((event) => lines.push(event));
   logEntry(assistantEntry(reply, "reply", null));
   const report = reportedAnomaly(lines);
   assert.equal(report.anomaly.kind, "head-mismatch");
   assert.match(report.anomaly.detail, new RegExp(skipped));
   assert.equal(logged.length, 1);
-  await events.whenSettled();
+  await eventHub.whenSettled();
 });
 
 test("whenSettled resolves once the log catches up with the query stream", async (t) => {
-  const { events, logEntry } = trackedHub(t);
+  const { eventHub, logEntry } = trackedHub(t);
   const reply = newEntryId();
-  events.observeSdkMessage(
+  eventHub.observeSdkFrame(
     sdkMessage("assistant", {
       uuid: reply,
       session_id: SESSION,
@@ -394,30 +394,92 @@ test("whenSettled resolves once the log catches up with the query stream", async
     }),
   );
   let resolved = false;
-  const wait = events.whenSettled().then(() => {
+  const wait = eventHub.whenSettled().then(() => {
     resolved = true;
   });
-  events.emit({ kind: "interruptSent" });
+  eventHub.emit({ kind: "interruptSent" });
   assert.equal(resolved, false);
   logEntry(assistantEntry(reply, "reply", null));
   await wait;
   assert.equal(resolved, true);
-  await events.whenSettled();
-  await events.whenFileSettled(SESSION);
+  await eventHub.whenSettled();
+  await eventHub.whenFileSettled(SESSION);
 });
 
 test("whenSettled rejects after SETTLE_TIMEOUT_MS naming the pending uuids", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { events } = trackedHub(t);
+  const { eventHub } = trackedHub(t);
   const reply = newEntryId();
-  events.observeSdkMessage(
+  eventHub.observeSdkFrame(
     sdkMessage("assistant", {
       uuid: reply,
       session_id: SESSION,
       parent_tool_use_id: null,
     }),
   );
-  const wait = events.whenSettled();
+  const wait = eventHub.whenSettled();
   t.mock.timers.tick(SETTLE_TIMEOUT_MS);
   await assert.rejects(wait, new RegExp(`pending on query: \\[${reply}\\]`));
+});
+
+test("unknown-frame: every occurrence is passed on unread and reported; a class's repeats name its first bundle", (t) => {
+  const { eventHub, bundleDir } = trackedHub(t);
+  const lines: AgentEvent[] = [];
+  eventHub.subscribe((event) => lines.push(event));
+  const future = { type: "frame_of_the_future", text: "secret" };
+  const futureUuid = "f37efad9-35e1-4bd2-ada6-6097898b148c";
+  eventHub.observeUnknownSdkFrame(future);
+  eventHub.observeUnknownSdkFrame(future);
+  const futureSystem = {
+    type: "system",
+    subtype: "of_the_future",
+    uuid: futureUuid,
+  };
+  eventHub.observeUnknownSdkFrame(futureSystem);
+
+  assert.deepEqual(
+    lines.map((event) => event.kind),
+    [1, 2, 3].flatMap(() => ["unknownSdkFrame", "trackerAnomaly"]),
+  );
+  assert.deepEqual(
+    lines.flatMap((event) =>
+      event.kind === "unknownSdkFrame" ? [event.frame] : [],
+    ),
+    [future, future, futureSystem],
+  );
+  // The node is the frame's own uuid when it has one.
+  const frameNodeIds = lines.flatMap((event) =>
+    event.kind === "unknownSdkFrame" ? [event.nodeId] : [],
+  );
+  assert.equal(frameNodeIds[2], futureUuid);
+  assert.notEqual(frameNodeIds[0], frameNodeIds[1]);
+  const reports = lines.flatMap((event) =>
+    event.kind === "trackerAnomaly" ? [event] : [],
+  );
+  assert.deepEqual(
+    reports.map((report) => [report.stream, report.anomaly]),
+    [
+      ...[1, 2].map(() => [
+        "query",
+        {
+          kind: "unknown-frame",
+          detail:
+            "unknown-frame: frame_of_the_future on query, uuid none, fields: type, text",
+        },
+      ]),
+      [
+        "query",
+        {
+          kind: "unknown-frame",
+          detail: `unknown-frame: system/of_the_future on query, uuid ${futureUuid}, fields: type, subtype, uuid`,
+        },
+      ],
+    ],
+  );
+  assert.equal(reports[1]!.bundlePath, reports[0]!.bundlePath);
+  assert.notEqual(reports[2]!.bundlePath, reports[0]!.bundlePath);
+  assert.equal(
+    readdirSync(bundleDir).filter((name) => name.startsWith("anomaly-")).length,
+    2,
+  );
 });

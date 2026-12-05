@@ -3,17 +3,17 @@
     "sdk": "0.3.332"
   },
   "reps": 12,
-  "sessionId": "f91e3f76-b585-4b40-b3bb-18b7907c0c2d",
+  "sessionId": "491309dd-d79b-434d-80dd-9979f38980e4",
   "allAssertionsPassed": true,
   "leafOnDiskMs": {
-    "min": 27,
-    "median": 29,
-    "max": 35
+    "min": 29,
+    "median": 31,
+    "max": 40
   },
   "teardownMs": {
     "min": 16,
-    "median": 18,
-    "max": 25
+    "median": 17,
+    "max": 20
   },
   "cycles": [
     {
@@ -23,58 +23,58 @@
     },
     {
       "cycle": 1,
-      "leafOnDiskMs": 28,
-      "teardownMs": 20
+      "leafOnDiskMs": 29,
+      "teardownMs": 17
     },
     {
       "cycle": 2,
-      "leafOnDiskMs": 33,
+      "leafOnDiskMs": 29,
       "teardownMs": 17
     },
     {
       "cycle": 3,
-      "leafOnDiskMs": 31,
-      "teardownMs": 20
-    },
-    {
-      "cycle": 4,
-      "leafOnDiskMs": 28,
-      "teardownMs": 17
-    },
-    {
-      "cycle": 5,
-      "leafOnDiskMs": 29,
+      "leafOnDiskMs": 30,
       "teardownMs": 18
     },
     {
-      "cycle": 6,
-      "leafOnDiskMs": 35,
-      "teardownMs": 25
-    },
-    {
-      "cycle": 7,
-      "leafOnDiskMs": 30,
-      "teardownMs": 19
-    },
-    {
-      "cycle": 8,
-      "leafOnDiskMs": 27,
-      "teardownMs": 16
-    },
-    {
-      "cycle": 9,
-      "leafOnDiskMs": 28,
-      "teardownMs": 16
-    },
-    {
-      "cycle": 10,
+      "cycle": 4,
       "leafOnDiskMs": 33,
       "teardownMs": 17
     },
     {
-      "cycle": 11,
-      "leafOnDiskMs": 29,
+      "cycle": 5,
+      "leafOnDiskMs": 34,
       "teardownMs": 18
+    },
+    {
+      "cycle": 6,
+      "leafOnDiskMs": 29,
+      "teardownMs": 16
+    },
+    {
+      "cycle": 7,
+      "leafOnDiskMs": 31,
+      "teardownMs": 18
+    },
+    {
+      "cycle": 8,
+      "leafOnDiskMs": 30,
+      "teardownMs": 17
+    },
+    {
+      "cycle": 9,
+      "leafOnDiskMs": 40,
+      "teardownMs": 17
+    },
+    {
+      "cycle": 10,
+      "leafOnDiskMs": 32,
+      "teardownMs": 18
+    },
+    {
+      "cycle": 11,
+      "leafOnDiskMs": 34,
+      "teardownMs": 16
     }
   ]
 }

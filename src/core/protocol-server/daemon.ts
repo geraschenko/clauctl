@@ -25,7 +25,6 @@ import {
   query,
   type Options,
   type Query,
-  type SDKMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { auditAttachEvent, auditEnabled } from "../generated/audit.ts";
 import {
@@ -57,6 +56,7 @@ import { RwGate } from "./rw-gate.ts";
 import { startProtocolServer } from "./protocol-server.ts";
 import { TrackedSessionLog } from "./tracked-session-log.ts";
 import { TurnQueue } from "./turn-queue.ts";
+import { knownSdkFrame, type SdkFrame } from "../protocol/index.ts";
 
 const daemonFlags = {
   agentId: requiredStringFlag("Agent id", "uuid"),
@@ -317,22 +317,29 @@ async function daemon(this: CommandContext, flags: DaemonFlags): Promise<void> {
     queueRecordWrite();
   };
 
-  const handleMessage = (message: SDKMessage): void => {
+  const handleFrame = (frame: SdkFrame): void => {
     // Record bookkeeping before the fold: by the time a session-changing
     // event reaches observers, agent.json already has its queued update.
-    if (message.type === "system" && message.subtype === "init") {
+    if (frame.type === "system" && frame.subtype === "init") {
       // conversation_reset.new_conversation_id is not this transcript id
       // (verified live on 2.1.211); only init is authoritative for agent.json.
-      record.claudeCodeVersion = message.claude_code_version;
-      observeSessionId(asSessionId(message.session_id));
+      record.claudeCodeVersion = frame.claude_code_version;
+      observeSessionId(asSessionId(frame.session_id));
     }
-    eventHub.observeSdkMessage(message);
+    eventHub.observeSdkFrame(frame);
   };
 
   const runReader = (query: Query): Promise<void> =>
     (async () => {
-      for await (const message of query) {
-        handleMessage(message);
+      for await (const streamItem of query) {
+        // The SDK types the stream as its declared union; the CLI can send
+        // more (src/core/protocol/sdk-frame.ts).
+        const frame = knownSdkFrame(streamItem);
+        if (frame === undefined) {
+          eventHub.observeUnknownSdkFrame(streamItem);
+        } else {
+          handleFrame(frame);
+        }
       }
     })();
 

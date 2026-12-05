@@ -1,5 +1,5 @@
 /**
- * Agent events and the query messages and entries inside them, for tests
+ * Agent events and the frames and entries inside them, for tests
  * that feed the real fold (`nextAgentState`). Ids are numbered: an argument
  * `n` means the uuid `entryIdN(n)`, and an event the hub would stamp takes its
  * stamp's number. SESSION_A/B/C are session ids.
@@ -20,8 +20,18 @@ export const SESSION_A = testSessionId("aaaaaaaa-0000-0000-0000-000000000001");
 export const SESSION_B = testSessionId("bbbbbbbb-0000-0000-0000-000000000002");
 export const SESSION_C = testSessionId("cccccccc-0000-0000-0000-000000000003");
 
-export function queryMessage(
-  type: "assistant" | "result" | "system" | "stream_event" | "user",
+/** An SDK message as far as the fold reads it: an assistant message gets
+ *  the usage payload and the (wire-mandatory) parent_tool_use_id. Typed
+ *  `SDKMessage`, not `SdkFrame`, because tests put it in an `sdkFrame`
+ *  event and in a `sessionAppended` event, whose field is an `SDKMessage`. */
+export function sdkMessage(
+  type:
+    | "assistant"
+    | "result"
+    | "system"
+    | "stream_event"
+    | "user"
+    | "conversation_reset",
   fields: Record<string, unknown> = {},
 ): SDKMessage {
   return {
@@ -35,30 +45,30 @@ export function queryMessage(
   } as unknown as SDKMessage;
 }
 
-/** A query message event as the hub emits it: stamped `entryIdN(eventStamp)`
- *  iff the message carries no uuid. */
-export function sdkMessage(
-  type: Parameters<typeof queryMessage>[0],
+/** A frame event as the hub emits it: stamped `entryIdN(eventStamp)`
+ *  iff the frame carries no uuid. */
+export function sdkFrameEvent(
+  type: Parameters<typeof sdkMessage>[0],
   fields: Record<string, unknown> = {},
   eventStamp?: number,
 ): AgentEvent {
-  const message = queryMessage(type, fields);
-  return message.uuid === undefined
-    ? { kind: "sdkMessage", message, nodeId: entryIdN(eventStamp!) }
-    : { kind: "sdkMessage", message };
+  const frame = sdkMessage(type, fields);
+  return frame.uuid === undefined
+    ? { kind: "sdkFrame", frame, nodeId: entryIdN(eventStamp!) }
+    : { kind: "sdkFrame", frame };
 }
 
 export const assistantQuery = (
   n: number,
   sessionId: SessionId = SESSION_A,
 ): AgentEvent =>
-  sdkMessage("assistant", { uuid: entryIdN(n), session_id: sessionId });
+  sdkFrameEvent("assistant", { uuid: entryIdN(n), session_id: sessionId });
 
 export const streamEvent = (n: number): AgentEvent =>
-  sdkMessage("stream_event", { uuid: entryIdN(n) });
+  sdkFrameEvent("stream_event", { uuid: entryIdN(n) });
 
 export const boundaryMessage = (n: number): SDKMessage =>
-  queryMessage("system", {
+  sdkMessage("system", {
     subtype: "compact_boundary",
     uuid: entryIdN(n),
     compact_metadata: { trigger: "manual", pre_tokens: 100 },
@@ -132,7 +142,7 @@ export const steerEntryEvent = (n: number, source: number): AgentEvent =>
   entryEvent(steerEntry(n, source), "none");
 /** SESSION_A's init: query-only, stamped entryIdN(901), pends only behind
  *  earlier query ids. */
-export const init = sdkMessage(
+export const init = sdkFrameEvent(
   "system",
   { subtype: "init", uuid: undefined },
   901,

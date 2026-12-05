@@ -21,13 +21,13 @@ test("the base cycle wraps from auto back to default", () => {
 });
 
 test("observed modes join after auto, once each", () => {
-  const observed: PermissionMode[] = ["plan", "bypassPermissions", "plan"];
+  const observedModes: PermissionMode[] = ["plan", "bypassPermissions", "plan"];
   assert.equal(
-    nextPermissionMode(stateIn("auto", observed)),
+    nextPermissionMode(stateIn("auto", observedModes)),
     "bypassPermissions",
   );
   assert.equal(
-    nextPermissionMode(stateIn("bypassPermissions", observed)),
+    nextPermissionMode(stateIn("bypassPermissions", observedModes)),
     "default",
   );
 });

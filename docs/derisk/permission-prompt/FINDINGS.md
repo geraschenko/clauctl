@@ -34,6 +34,7 @@ every dialog cancelled).
 Layout: rule line, title, body, question, numbered rows (`❯ 1. Yes`), hint
 line. Title/body/question are per tool:
 
+<!-- dprint-ignore -->
 | tool            | title            | body                                                                | question                                                                           | row 2                                                                                                             |
 | --------------- | ---------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Bash            | `Bash command`   | command, description                                                | `Do you want to proceed?`                                                          | `Yes, and always allow access to <dir> from this project`                                                         |

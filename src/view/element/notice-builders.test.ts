@@ -10,17 +10,17 @@ import type { SessionEntry } from "../../core/session/file.ts";
 import {
   entryNotices,
   eventNotices,
-  sdkMessageNotices,
+  sdkFrameNotices,
 } from "./notice-builders.ts";
 
 const ENTRY_ID_1 = testEntryId("00000000-0000-4000-8000-000000000001");
 
-/** A frame the test builds only as far as `sdkMessageNotices` reads. */
+/** A frame the test builds only as far as `sdkFrameNotices` reads. */
 const frame = (fields: Record<string, unknown>): SDKMessage =>
   fields as unknown as SDKMessage;
 
 const sdkEvent = (fields: Record<string, unknown>): AgentEvent =>
-  ({ kind: "sdkMessage", message: frame(fields) }) as AgentEvent;
+  ({ kind: "sdkFrame", frame: frame(fields) }) as AgentEvent;
 
 test("a permission ask and its answer each give a notice", () => {
   const request: PermissionRequest = {
@@ -69,35 +69,35 @@ test("an answered AskUserQuestion gives no notice: its result shows the answer",
 
 test("frames: a turn stopped early, a reset and user-facing system frames give notices", () => {
   assert.deepEqual(
-    sdkMessageNotices(
+    sdkFrameNotices(
       frame({ type: "result", is_error: true, subtype: "error_max_turns" }),
     ),
     [{ kind: "notice", notice: "turnFailed", subtype: "error_max_turns" }],
   );
   assert.deepEqual(
-    sdkMessageNotices(
+    sdkFrameNotices(
       frame({ type: "result", is_error: false, subtype: "success" }),
     ),
     [],
   );
   // An API error: its synthetic assistant entry carries the text.
   assert.deepEqual(
-    sdkMessageNotices(
+    sdkFrameNotices(
       frame({ type: "result", is_error: true, subtype: "success" }),
     ),
     [],
   );
-  assert.deepEqual(sdkMessageNotices(frame({ type: "conversation_reset" })), [
+  assert.deepEqual(sdkFrameNotices(frame({ type: "conversation_reset" })), [
     { kind: "notice", notice: "conversationReset" },
   ]);
   assert.deepEqual(
-    sdkMessageNotices(
+    sdkFrameNotices(
       frame({ type: "system", subtype: "notification", text: "hello" }),
     ),
     [{ kind: "notice", notice: "notification", text: "hello" }],
   );
   assert.deepEqual(
-    sdkMessageNotices(
+    sdkFrameNotices(
       frame({
         type: "system",
         subtype: "informational",
@@ -108,7 +108,7 @@ test("frames: a turn stopped early, a reset and user-facing system frames give n
     [{ kind: "notice", notice: "informational", content: "careful" }],
   );
   assert.deepEqual(
-    sdkMessageNotices(
+    sdkFrameNotices(
       frame({
         type: "system",
         subtype: "informational",
@@ -122,7 +122,7 @@ test("frames: a turn stopped early, a reset and user-facing system frames give n
 
 test("a model refusal names its fallback model only when it falls back", () => {
   const refusal = (subtype: string): unknown =>
-    sdkMessageNotices(
+    sdkFrameNotices(
       frame({
         type: "system",
         subtype,
@@ -207,7 +207,7 @@ test("entries: informational above info and model refusals give the notices thei
 
 test("subagent frames and bookkeeping give no notice", () => {
   assert.deepEqual(
-    sdkMessageNotices(
+    sdkFrameNotices(
       frame({
         type: "result",
         is_error: true,
@@ -230,5 +230,20 @@ test("subagent frames and bookkeeping give no notice", () => {
       sdkEvent({ type: "system", subtype: "notification", text: "hello" }),
     ),
     [{ kind: "notice", notice: "notification", text: "hello" }],
+  );
+});
+
+test("a command_lifecycle frame gives no notice", () => {
+  // The crash of 2026-12-05: undeclared by the SDK, it fell through the
+  // switch as `undefined`.
+  assert.deepEqual(
+    sdkFrameNotices({
+      type: "command_lifecycle",
+      command_uuid: ENTRY_ID_1,
+      state: "queued",
+      uuid: ENTRY_ID_1,
+      session_id: "60d6a525-86a5-4375-975b-a20c33938050",
+    }),
+    [],
   );
 });
