@@ -1,7 +1,5 @@
+export { type DagLine, dagLineText } from "./dag-lines.ts";
 export {
-  type DagLine,
-  dagLineText,
-  type DagRow,
-  renderDagLines,
-} from "./dag-lines.ts";
-export { type TreeLineOptions, treeLines } from "./tree-lines.ts";
+  /** @public */ type TreeLineOptions,
+  treeLines,
+} from "./tree-lines.ts";

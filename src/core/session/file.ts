@@ -291,10 +291,7 @@ function parseEntryLines(bytes: Buffer): Result<ParsedEntry, MalformedLine>[] {
 }
 
 /** The error a malformed line is for consumers that treat it as corruption. */
-export function malformedLineError(
-  filePath: string,
-  line: MalformedLine,
-): Error {
+function malformedLineError(filePath: string, line: MalformedLine): Error {
   return new Error(
     `${filePath}:${line.lineNumber}: ${malformedLineMessage(line)}`,
   );

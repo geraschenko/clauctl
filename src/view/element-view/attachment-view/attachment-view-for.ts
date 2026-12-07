@@ -11,9 +11,7 @@ import { todoReminderView } from "./todo-reminder.ts";
 import { tokenUsageView } from "./token-usage.ts";
 import { totalTokensReminderView } from "./total-tokens-reminder.ts";
 
-export const attachmentViews: Readonly<
-  Record<string, AttachmentView<unknown>>
-> = {
+const attachmentViews: Readonly<Record<string, AttachmentView<unknown>>> = {
   total_tokens_reminder: totalTokensReminderView,
   todo_reminder: todoReminderView,
   task_reminder: todoReminderView,

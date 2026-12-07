@@ -31,10 +31,7 @@ import type { AgentState } from "../../core/protocol/index.ts";
 import { ANSI_STYLE, formatTokens } from "../../view/style/index.ts";
 
 /** Copied from pi's footer.ts: ~-abbreviate cwd when it is inside home. */
-export function formatCwdForFooter(
-  cwd: string,
-  home: string | undefined,
-): string {
+function formatCwdForFooter(cwd: string, home: string | undefined): string {
   if (!home) return cwd;
 
   const resolvedCwd = resolve(cwd);

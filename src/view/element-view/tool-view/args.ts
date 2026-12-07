@@ -45,7 +45,7 @@ function homeAbbreviated(absolutePath: string, home: string): string {
 
 /** Argument keys that identify a call of a tool without a view, in display
  *  order. */
-export const PREFERRED_ARG_KEYS = ["path", "file_path", "command", "pattern"];
+const PREFERRED_ARG_KEYS = ["path", "file_path", "command", "pattern"];
 
 /** The call's identifying arguments as text: its preferred keys as
  *  `key: value`, else its JSON. Untruncated; sinks truncate. */

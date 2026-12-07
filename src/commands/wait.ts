@@ -54,10 +54,7 @@ const waitFlags = {
 
 type WaitFlags = InferFlags<typeof waitFlags>;
 
-export async function wait(
-  this: CommandContext,
-  flags: WaitFlags,
-): Promise<void> {
+async function wait(this: CommandContext, flags: WaitFlags): Promise<void> {
   // Validated before the dormancy fast path: a malformed flag is a usage
   // error regardless of the agent's state.
   const timeoutMs =

@@ -1,19 +1,19 @@
 export {
   type ApiMessageFacts,
-  type AssistantTextElement,
-  type AttachmentElement,
+  /** @public */ type AssistantTextElement,
+  /** @public */ type AttachmentElement,
   type CompactBoundaryElement,
-  type CompactSummaryElement,
+  /** @public */ type CompactSummaryElement,
   type ControlElement,
   type Element,
   type EntryElement,
   type NoticeElement,
   type HookOutputElement,
   type InterruptMarkerElement,
-  type OtherElement,
+  /** @public */ type OtherElement,
   type AssistantElement,
   type ThinkingElement,
-  type ThinkingTime,
+  /** @public */ type ThinkingTime,
   type ToolElement,
   type ToolResult,
   type ToolResultElement,
@@ -25,7 +25,7 @@ export {
   apiMessageFactsOf,
   assistantElements,
   entryElements,
-  type StreamFacts,
+  /** @public */ type StreamFacts,
   toolElementWithoutApiMessage,
   UNKNOWN_TOOL_CALL,
   userMessageElements,
@@ -42,7 +42,6 @@ export {
   userText,
   type UserTurnPart,
   userTurnParts,
-  userTurnPartsFromText,
 } from "./user-turn-parts.ts";
 export { toolResultContentText } from "./tool-result-content-text.ts";
 export {
@@ -55,6 +54,6 @@ export {
   sdkMessageNotices,
 } from "./notice-builders.ts";
 export {
-  type NodeElements,
+  /** @public */ type NodeElements,
   TranscriptElements,
 } from "./transcript-elements.ts";

@@ -11,12 +11,11 @@ export {
   eventOwnerNode,
   eventNodeId,
   type MessageDelivery,
-  sdkMessageOf,
   type TwinExpectation,
   type Unstamped,
 } from "./agent-event.ts";
 export {
-  type AgentActivity,
+  /** @public */ type AgentActivity,
   type AgentState,
   type TaskState,
 } from "./agent-state.ts";
@@ -35,14 +34,13 @@ export {
   type EntryPayload,
   type FlagSettings,
   type GetContextResponse,
-  type GetEntriesByIdsRequest,
+  /** @public */ type GetEntriesByIdsRequest,
   type GetEntriesResponse,
-  type GetEntriesSnapshotRequest,
+  /** @public */ type GetEntriesSnapshotRequest,
   isControlMutation,
   isControlRead,
   isGetEntriesByIds,
   parseSetContextRequest,
-  parseWireTreeNodeRef,
   type ProtocolRequest,
   type ProtocolRequestRecord,
   type ProtocolResponse,
@@ -54,7 +52,7 @@ export {
   type SubscribeAttachment,
   type SubscribeResponse,
   type SubscribeWithHistoryResponse,
-  type TurnPriority,
+  /** @public */ type TurnPriority,
 } from "./messages.ts";
 export {
   MERGE_STREAMS,

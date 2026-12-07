@@ -1,6 +1,9 @@
-export { type OnResolvedNode, ResolutionBuffer } from "./resolution-buffer.ts";
 export {
-  type HistoryResolvedNode,
+  /** @public */ type OnResolvedNode,
+  ResolutionBuffer,
+} from "./resolution-buffer.ts";
+export {
+  /** @public */ type HistoryResolvedNode,
   type PendingAtSeedResolvedNode,
   type ResolvedNode,
   resolvedNodeEntry,

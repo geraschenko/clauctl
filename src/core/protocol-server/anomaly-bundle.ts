@@ -14,7 +14,7 @@ import type {
 import { isSubagentTraffic } from "../agent-state/index.ts";
 
 /** Events of both streams kept as context for a bundle. */
-export const ANOMALY_CONTEXT_EVENTS = 50;
+const ANOMALY_CONTEXT_EVENTS = 50;
 
 interface EventSummary {
   kind: AgentEvent["kind"];

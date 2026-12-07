@@ -15,7 +15,7 @@ import {
   SUBTASK_PROMPT,
 } from "./run.ts";
 
-export const START_PROMPT = "start the probe";
+const START_PROMPT = "start the probe";
 
 /** The common session:
  *   1. START: two parallel Bash calls, one succeeding and one failing

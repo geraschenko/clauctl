@@ -24,20 +24,6 @@ export function hasText(entry: SessionEntry): boolean {
   return extractTextContent(messageContent(entry)).trim() !== "";
 }
 
-/** The stop_reason when it signals an abnormal end: present and neither of
- *  the two ordinary values. An aborted or errored turn's row stays
- *  visible through this even when its elements are hidden. */
-export function abnormalStopReason(entry: SessionEntry): string | undefined {
-  const stopReason = isRecord(entry.message)
-    ? entry.message.stop_reason
-    : undefined;
-  return typeof stopReason === "string" &&
-    stopReason !== "end_turn" &&
-    stopReason !== "tool_use"
-    ? stopReason
-    : undefined;
-}
-
 export function toolResultOnly(entry: SessionEntry): boolean {
   return isToolResultEntry(entry) && !hasText(entry);
 }

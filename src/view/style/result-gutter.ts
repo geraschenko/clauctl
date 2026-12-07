@@ -8,7 +8,7 @@ import type { Style } from "./style.ts";
 export const RESULT_GUTTER_WIDTH = 3;
 
 /** The gutter before a result's later lines. */
-export const RESULT_HANG = " ".repeat(RESULT_GUTTER_WIDTH);
+const RESULT_HANG = " ".repeat(RESULT_GUTTER_WIDTH);
 
 /** The gutter before a result's first line, styled: a red `✗` for an
  *  error, else a grey `⤷`. */

@@ -237,30 +237,3 @@ export function eventOwnerNode(event: AgentEvent): NodeId {
 export function eventNodeId(event: AgentEvent): NodeId {
   return eventNodes(event).at(-1)!;
 }
-
-/** The SDKMessage an event carries: the CLI's own frame, or the daemon's
- *  echo of an entry it appended. Both are what the fold observes on
- *  `query`, so a client's pending list and its transcript treat them
- *  alike. */
-export function sdkMessageOf(event: AgentEvent): SDKMessage | undefined {
-  switch (event.kind) {
-    case "sdkMessage":
-    case "sessionAppended":
-      return event.message;
-    case "shutdown":
-    case "userMessageQueued":
-    case "userMessageDequeued":
-    case "compactSent":
-    case "interruptSent":
-    case "controlApplied":
-    case "contextChanged":
-    case "sessionEntry":
-    case "querySessionChanged":
-    case "sessionFileChanged":
-    case "scanComplete":
-    case "trackerAnomaly":
-    case "permissionRequested":
-    case "permissionResolved":
-      return undefined;
-  }
-}

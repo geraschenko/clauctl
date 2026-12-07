@@ -60,7 +60,7 @@ const PROCEED = "Do you want to proceed?";
 
 const lines = (text: string): string[] => text.split("\n");
 
-export const permissionViews: {
+const permissionViews: {
   [K in ToolName]?: PermissionView<ToolInputMap[K]>;
 } & {
   ExitPlanMode: PermissionView<ExitPlanModeInput>;

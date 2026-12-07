@@ -7,7 +7,6 @@
 export { initialAgentState, nextAgentState } from "./next-agent-state.ts";
 export {
   classOf,
-  eventClass,
   eventStream,
   expectsSdkTwin,
   expectsSessionTwin,
@@ -24,7 +23,6 @@ export {
   lastUsage,
   liveTasks,
   type PendingAsk,
-  leaf,
   querySession,
   SETTLE_TIMEOUT_MS,
   sessionSettled,

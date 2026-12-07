@@ -174,7 +174,7 @@ function entryToolUseIds(entry: SessionEntry): string[] {
 /** A session file's messages and hook_* attachments, in order; a hook
  *  entry is marked ANOMALY when it breaks CALL_HOOK_EVENTS' split, its
  *  call looked up among the tool_use blocks before it. */
-export function transcriptTimeline(
+function transcriptTimeline(
   entries: readonly SessionEntry[],
   paths: RunPaths,
 ): string[] {
@@ -228,7 +228,7 @@ function messageLines(
 }
 
 /** The lines of `request` that carry hook output, with their carrier. */
-export function agentVisibleHookText(
+function agentVisibleHookText(
   request: CapturedRequest,
   paths: RunPaths,
 ): string[] {
@@ -349,7 +349,7 @@ function frameLines(
 
 /** The frames that carry hook output or end a turn, in order, with one
  *  line per hook run (its start and response merged by `hook_id`). */
-export function frameTimeline(
+function frameTimeline(
   frames: readonly SDKMessage[],
   paths: RunPaths,
 ): string[] {
@@ -490,7 +490,7 @@ const indexed = (lists: readonly (readonly string[])[]): string[] =>
 
 /** Each section of `timelines` as flat lines; a nested section's lines
  *  carry their index (`[2] …`). */
-export function timelineLines(
+function timelineLines(
   timelines: HookRunTimelines,
 ): Record<TimelineSection, string[]> {
   return {

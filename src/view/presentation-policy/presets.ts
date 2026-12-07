@@ -25,7 +25,7 @@ import type {
  *  stays collapsed (a decided divergence from claude, which folds
  *  read-only-looking commands). Update on drift of the
  *  CLI's tool set. */
-export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
+const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "Read",
   "Grep",
   "Glob",

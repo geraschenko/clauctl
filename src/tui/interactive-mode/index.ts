@@ -5,4 +5,4 @@
  */
 
 export { runInteractive } from "./run-interactive.ts";
-export type { InteractiveOutcome } from "./interactive-mode.ts";
+export type { /** @public */ InteractiveOutcome } from "./interactive-mode.ts";

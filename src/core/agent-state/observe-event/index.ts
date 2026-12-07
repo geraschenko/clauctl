@@ -11,4 +11,4 @@
 export { observeEvent, observedSessions } from "./observe-event.ts";
 export { rescanSession } from "./rescan-session.ts";
 export { excludeResetPrompt } from "./exclude-reset-prompt.ts";
-export type { Observation } from "./observe-on.ts";
+export type { /** @public */ Observation } from "./observe-on.ts";

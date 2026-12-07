@@ -1,6 +1,6 @@
 export { type EntryRow, entryRow } from "./entry-row.ts";
 export {
-  type EntryRendering,
+  /** @public */ type EntryRendering,
   entryRowView,
-  type EntryRowView,
+  /** @public */ type EntryRowView,
 } from "./entry-row-view.ts";

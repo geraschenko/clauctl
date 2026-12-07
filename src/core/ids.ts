@@ -26,11 +26,10 @@ export const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // The brands exist only at compile time, so branding a value is a cast.
-// The functions below are the only product code that casts to a brand.
-
-export function parseNodeId(text: string): NodeId | undefined {
-  return UUID_PATTERN.test(text) ? (text as NodeId) : undefined;
-}
+// The functions below are the only product code that casts a value to a
+// brand. Ids inside a message from the daemon are not branded one by one:
+// the protocol client casts each parsed line to its message type
+// (src/core/protocol-client/protocol-client.ts), trusting the daemon.
 
 export function parseEntryId(text: string): EntryId | undefined {
   return UUID_PATTERN.test(text) ? (text as EntryId) : undefined;

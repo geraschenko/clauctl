@@ -49,7 +49,7 @@ export interface ResumableSession {
 }
 
 /** The session's cwd and id, from the first entry carrying them. */
-export function sessionIdentity(entries: SessionEntry[]): {
+function sessionIdentity(entries: SessionEntry[]): {
   cwd: string;
   sessionId: SessionId;
 } {
@@ -70,10 +70,7 @@ export function sessionIdentity(entries: SessionEntry[]): {
 /** The file's non-empty lines through the first one whose uuid is `at`
  *  (all lines when undefined). Raw lines, so the placed prefix is
  *  byte-faithful. */
-export function prefixLines(
-  sessionFile: string,
-  at: EntryId | undefined,
-): string[] {
+function prefixLines(sessionFile: string, at: EntryId | undefined): string[] {
   const lines = fs
     .readFileSync(sessionFile, "utf8")
     .split("\n")
@@ -96,7 +93,7 @@ export function prefixLines(
 
 /** The main worktree's root: the CLI keys auto-memory by it, not by a
  *  linked worktree's cwd. cwd itself when not in a git repo. */
-export function gitMainRoot(cwd: string): string {
+function gitMainRoot(cwd: string): string {
   const result = spawnSync(
     "git",
     ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -117,7 +114,7 @@ function copyIfExists(source: string, target: string): string | undefined {
 
 /** Mirror MIRRORED_PATHS, the project's memory dir and the session's todo
  *  files from the real config dir; returns what was copied. */
-export function mirrorConfig(
+function mirrorConfig(
   configDir: string,
   cwd: string,
   sessionId: SessionId,

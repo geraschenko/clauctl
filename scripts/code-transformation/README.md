@@ -43,6 +43,16 @@ Lists declarations with a one- or two-letter name outside the conventions
 the repo keeps (the list is at the top of the file, with what each means).
 Its output lines start with `<file>:<line>`, the form rename.ts takes.
 
+## public-type-tags.ts
+
+    node scripts/code-transformation/public-type-tags.ts
+
+Lists the barrel type exports tagged `/** @public */` (the tag that tells
+knip an unimported export is deliberate) that no untagged export of the
+same barrel reaches through its signature. Such a type is not part of
+what a caller sees: remove it from the barrel. It runs in
+`npm run presubmit` and exits 1 when it lists anything.
+
 ## Writing another one
 
 - A scan that needs only syntax (names, shapes of declarations) parses
@@ -51,3 +61,13 @@ Its output lines start with `<file>:<line>`, the form rename.ts takes.
   import statements") needs the language service that rename.ts builds:
   `service.findReferences(file, position)` returns each use, and the node
   at a use says whether it sits in an import.
+- A question about what a declaration exposes ("which types does this
+  function's signature name") needs a `ts.Program` and its type checker,
+  as public-type-tags.ts builds: `checker.getSymbolAtLocation` resolves a
+  name through imports and re-exports to its declaration.
+- A script that edits text edits at the positions the parser gives
+  (`node.getStart()`, `node.getEnd()`), never where a search for the name
+  matches: `TextView` also matches inside `plainTextView`. Run
+  `npm run check` after a script's edits and before any auto-fixer
+  (`knip --fix`, `eslint --fix`): a fixer run on a file that no longer
+  parses removes exports that are in use.

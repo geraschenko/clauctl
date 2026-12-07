@@ -52,7 +52,7 @@ export function attachedHookOutputLevel<Level extends ExpansionLevel>(
  *  a hook output: `allowFeedback` or `hook(event, output)`; a user-turn
  *  part: its `textKind` for text, else the part's kind; a notice:
  *  `notice(name)`; the rest: their kind). */
-export function elementKind(element: Element): ElementKind {
+function elementKind(element: Element): ElementKind {
   switch (element.kind) {
     case "thinking":
       return {

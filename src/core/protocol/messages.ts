@@ -259,10 +259,7 @@ function assertEntryId(value: unknown, label: string): EntryId {
 
 /** An {entryId, viaBoundary?} record from untrusted JSON; throws naming
  *  `label` on any other shape. */
-export function parseWireTreeNodeRef(
-  value: unknown,
-  label: string,
-): TreeNodeRef {
+function parseWireTreeNodeRef(value: unknown, label: string): TreeNodeRef {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error(`${label} must be an {entryId, viaBoundary?} object`);
   }

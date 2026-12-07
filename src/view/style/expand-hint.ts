@@ -8,7 +8,7 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 const MIN_EXTRA_COLUMNS = 4;
 
 /** Whether `width` has room for `hint` at all. */
-export function hintFits(hint: string, width: number): boolean {
+function hintFits(hint: string, width: number): boolean {
   return width >= visibleWidth(hint) + MIN_EXTRA_COLUMNS;
 }
 

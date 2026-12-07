@@ -3,11 +3,7 @@
  *  call's name). */
 
 import type { MalformedHookOutput } from "../../core/session/hook-output.ts";
-import type {
-  Element,
-  ToolElement,
-  ToolResultElement,
-} from "../element/index.ts";
+import type { Element } from "../element/index.ts";
 import { clipToWidth, oneLineClip, type Style } from "../style/index.ts";
 import { stopMarkColumns, stopMarkOf, withStopMark } from "./abnormal-stop.ts";
 import { attachmentViewFor } from "./attachment-view/index.ts";
@@ -30,9 +26,6 @@ import { userTurnPartView } from "./user-turn-part-view.ts";
 import type { CoalescedClause } from "./coalesced-clause.ts";
 import type { PresentationContext } from "./presentation-context.ts";
 import type { LinesShownElement } from "./shown-element.ts";
-
-/** The elements whose views are not a tool's. */
-export type TextElement = Exclude<Element, ToolElement | ToolResultElement>;
 
 export interface ElementView {
   /** The element's clause in a coalesced run; undefined when it gives

@@ -27,7 +27,7 @@ import { SessionTracker } from "./session-tracker.ts";
 const SESSION_FILE_TIMEOUT_MS = 10_000;
 
 /** Quiet window on the old file before a switch to the query's file. */
-export const SESSION_FILE_QUIET_MS = 500;
+const SESSION_FILE_QUIET_MS = 500;
 
 /** A CLI-written log has at most one boundary awaiting its anchor, and only
  *  until the next entry (its summary); the detail of the `awaiting-anchor`

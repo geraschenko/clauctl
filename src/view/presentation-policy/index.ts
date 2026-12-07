@@ -1,9 +1,9 @@
 export {
   atMostOneLine,
   atMostOneLineSource,
-  type KindPattern,
-  type PlainElementKind,
-  type PolicyRule,
+  /** @public */ type KindPattern,
+  /** @public */ type PlainElementKind,
+  /** @public */ type PolicyRule,
   type PolicySource,
   policyLevel,
   type PresentationPolicy,
@@ -12,7 +12,5 @@ export {
   CONVERSATION_SOURCE,
   DEFAULT_POLICY,
   DEFAULT_SOURCE,
-  PRESETS,
-  READ_ONLY_TOOLS,
 } from "./presets.ts";
 export { parseShow, POLICY_SYNTAX_HELP } from "./show-arg.ts";

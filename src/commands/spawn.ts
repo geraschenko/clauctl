@@ -38,7 +38,7 @@ const spawnFlags = {
 
 type SpawnFlags = InferFlags<typeof spawnFlags>;
 
-export async function spawn(
+async function spawn(
   this: CommandContext,
   flags: SpawnFlags,
   ...claudeFlags: string[]

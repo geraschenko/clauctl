@@ -1,0 +1,23 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/main.ts",
+    "src/**/*.test.ts",
+    "tests/sdk/**/*.test.ts",
+    "tests/sdk/hook-events/hook.ts",
+    "scripts/**/*.{ts,mjs}"
+  ],
+  "project": ["src/**/*.ts", "tests/**/*.ts", "scripts/**/*.{ts,mjs}"],
+  "ignoreBinaries": ["treefmt"],
+  "ignoreExportsUsedInFile": {
+    "interface": true,
+    "type": true
+  },
+  "ignore": [
+    "src/core/generated/**",
+    "src/view/element-view/tool-view/generated.ts"
+  ],
+  "ignoreIssues": {
+    "src/tui/footer-data-provider.ts": ["exports"]
+  }
+}

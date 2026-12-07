@@ -89,7 +89,7 @@ export function agentIdError(agentId: string): string | undefined {
   return undefined;
 }
 
-export function agentJsonPath(agentDir: string): string {
+function agentJsonPath(agentDir: string): string {
   return join(agentDir, "agent.json");
 }
 
@@ -192,7 +192,7 @@ export function socketPathLengthError(
   );
 }
 
-export function tombstonePath(agentDir: string): string {
+function tombstonePath(agentDir: string): string {
   return join(agentDir, "tombstone");
 }
 

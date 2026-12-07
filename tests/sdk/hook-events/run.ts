@@ -44,7 +44,7 @@ export const ELICIT_SERVER = join(
 );
 /** A model with mid-conversation system messages: hook text reaches it as
  *  system blocks. */
-export const GATED_MODEL = "claude-fable-5-1";
+const GATED_MODEL = "claude-fable-5-1";
 export const HAIKU = "claude-haiku-4-5-20251001";
 /** A subagent's conversation starts with this; scriptedReply leaves it
  *  to the shim's "ok". */
@@ -56,7 +56,7 @@ const SESSION_TIMEOUT_MS = 240_000;
 const HOOK_WAIT_MS = 15_000;
 
 /** An API error the CLI does not retry: HTTP 400. */
-export const API_ERROR: ApiErrorReply = {
+const API_ERROR: ApiErrorReply = {
   status: 400,
   errorType: "invalid_request_error",
   message: "probe error",
@@ -174,7 +174,7 @@ const CLASSIFIER_SAFEGUARD = "dangerous_tool_use";
 
 /** SSE events of an assistant message with `blocks`; `verdicts`, when
  *  the request asked for the classifier. */
-export function messageStream(
+function messageStream(
   model: string,
   blocks: readonly ScriptedBlock[],
   stopReason: "end_turn" | "tool_use",
@@ -246,11 +246,7 @@ function safeguardResults(verdicts: ClassifierVerdicts): object[] {
   ];
 }
 
-export function toolUse(
-  id: string,
-  name: string,
-  input: unknown,
-): ScriptedBlock {
+function toolUse(id: string, name: string, input: unknown): ScriptedBlock {
   return {
     start: { type: "tool_use", id, name, input: {} },
     delta: { type: "input_json_delta", partial_json: JSON.stringify(input) },

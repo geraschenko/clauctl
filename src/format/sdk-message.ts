@@ -74,7 +74,7 @@ export function annotation(content: string): string {
 
 /** The level an element prints at in `format events`: its policy level,
  *  at least one-line, so every element shows on its own. */
-export function eventsLevel(
+function eventsLevel(
   policy: PresentationPolicy,
   elementKind: ElementKind,
 ): LinesLevel {
