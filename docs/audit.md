@@ -54,7 +54,8 @@ A route opts in with `audited: true`; the target-resolving wrappers
 (`commandOneTarget`/`commandMultiTarget`) write one event per target
 before the function runs. Audited today:
 
-- `prompt`, `interrupt`, `set-context`, `archive`;
+- `prompt`, `interrupt`, `set-context`, `archive`, `permission-response`,
+  `reload-plugins`;
 - SDK control mutations: `set-model`, `set-permission-mode`,
   `set-mcp-permission-mode-override`, `set-max-thinking-tokens`,
   `apply-flag-settings`, `update-settings`, `set-mcp-servers`,

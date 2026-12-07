@@ -6,6 +6,7 @@ protocol's working definition is
 [`src/core/protocol/`](../src/core/protocol/); this page explains
 what the types mean and why the interface has the shape it has. Read
 [`architecture.md`](architecture.md) first for where the socket sits.
+The terms are defined in [`glossary.md`](glossary.md).
 
 ## What the protocol is
 
@@ -122,7 +123,7 @@ turn_duration, api_error, away_summary, informational, model_*_fallback}`,
   everything out as soon as it is available and lets a client that needs the
   two correlated do so ([`stream-merge.ts`](../src/core/stream-merge.ts),
   [`stream-merging.md`](stream-merging.md)): `AgentState` tells the client
-  which SDK messages the file has not yet caught up to, and which uuids each
+  which frames the file has not yet caught up to, and which nodes each
   fold step observed and resolved (`SessionState.observedNodes`,
   `SessionState.resolvedNodes`).
 - **One `Query` spans multiple session files.** `/clear` and `/new` start a
@@ -203,8 +204,9 @@ every live session: it resolves behind each SDK tail and leaves the file's
 pending ids alone. The fold observes every event through one function,
 `observeEvent`
 ([`agent-state/observe-event/`](../src/core/agent-state/observe-event/index.ts)),
-which reads stream (`eventStream`), nodes and class from `protocol.ts` and
-the exclusion from the classification table — so what the protocol says
+which reads the stream (`eventStream`) and the exclusion from the
+classification table (`agent-state/stream-classification.ts`) and the
+nodes (`eventNodes`) from `protocol/agent-event.ts` — so what the protocol says
 about an event's place in the merge is what the fold does.
 
 ## `AgentState`
@@ -229,16 +231,16 @@ Two invariants a client can rely on:
   turn and the queued turn that runs next.
 
 **What the merge does not hide.** The two streams are unsynchronized; a
-client sees a message on one before its twin on the other, in either
+client sees a node on one before its twin on the other, in either
 order. `SessionState.merge` (a `MergeState`, [`stream-merging.md`](stream-merging.md))
-tracks which uuids are still pending on which stream, and a session is
-**settled** when nothing the file owes is pending on the query side and
+tracks which nodes are still pending on which stream, and a session is
+**settled** when nothing the file owes is pending on `query` and
 no boundary awaits its anchor. Requests that read the file (`get-entries`,
 `get-context`, `set-context`) wait for settlement inside the daemon, so a
 client that only makes requests never sees the seam.[^settlement]
 `subscribe-with-history` reads the file without waiting: its subscriber
 folds events, and its seed says which of the entries still pend. A client that
-folds events reads what each step resolved from `SessionState.resolvedNodes`
+folds events reads what each event resolved from `SessionState.resolvedNodes`
 (the resolutions of the event just folded, empty on every other state) and
 what is still pending from the merge state.
 
@@ -285,12 +287,13 @@ entries up to some uuid asks for everything after it (`tail --since`,
 when the connection is lost). The handoff between snapshot and stream needs
 no cursor: the daemon computes the snapshot and writes the response without
 yielding, so every `sessionEntry` a client received before the response is
-in the snapshot and every one after it is not (`eventsBefore` on the
-response is that count).
+in the snapshot and every one after it is not. The client counts the
+events it received before the response
+(`ProtocolClient.requestWithEventCount`, `eventsBefore`).
 
 ## Building on it
 
-The stream carries every entry, every SDK message, and the leaf; that is
+The stream carries every entry, every frame, and the leaf; that is
 everything a client needs to keep the three views of a session
 ([`session-views.md`](session-views.md)) as rolling trees, and to render
 a transcript with no file access. The TUI does exactly this

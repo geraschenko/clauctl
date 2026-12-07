@@ -23,6 +23,7 @@ No spawned claude or clauctl instance (derisk probes, `tests/sdk/`, the `scripts
 
 ## Naming
 
+- `docs/glossary.md` defines the repo's terms (event, node, resolved node, seed, history entries, notice, …) and lists the words to avoid for each. Use its terms in names, comments, docs and reports. Before coining a word for a concept, look there; when work names a new concept or renames one, update the glossary in the same change (`docs/AGENTS.md`, "The glossary").
 - Generic words that collide in this codebase: `model` (the assistant model, `SessionModel`, `QueueModel`) and `state` (`AgentState`).
 - An id is typed by its role (`src/core/ids.ts`): `SessionId`, `NodeId` (a stream-merge node) and `EntryId` (accepted wherever a `NodeId` is). Only that file's functions brand a value; tests use `src/core/id-fixtures.ts`.
 - Our names say `entryId`, `nodeId`, `sessionId`. "uuid" stays only in names the SDK or the session file defines (`entry.uuid`, `parentUuid`), names about a uuid's text form (`UUID_PATTERN`), and values typed plain `UUID`.

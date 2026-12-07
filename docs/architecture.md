@@ -51,7 +51,7 @@ connect and disconnect.
 
 ## The clauctl protocol
 
-The agent's `socket` speaks a clauctl-defined protocol (`clauctl-protocol`, version 1):
+The agent's `socket` speaks a clauctl-defined protocol (`clauctl-protocol`; `PROTOCOL_VERSION` in `src/core/protocol/version.ts`):
 newline-delimited JSON in both directions, opened by a `hello` record with
 protocol/version information. Client requests carry an `id`; server lines with
 an `id` are responses, and lines with an `event` are pushed events. The
@@ -79,7 +79,7 @@ model to drift out of sync.
 The SDK's live stream does not echo user prompts, so the daemon synthesizes
 queue events itself and maintains the **prompt-visibility invariant**: every
 accepted prompt is visible in exactly one of `queuedMessages` (accepted, not
-yet handed to the SDK), the query session's stream merge (handed over under
+yet consumed by the CLI), the query session's stream merge (dequeued, pending under
 the uuid the daemon stamped, its entry not yet filed), or the transcript. See
 [`user-message-tracking.md`](user-message-tracking.md) for why this exists and
 its accepted limitations.

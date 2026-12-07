@@ -2,7 +2,8 @@
  * Lists the variables, parameters and destructured names whose name is one
  * or two letters, outside the kept conventions: `KEPT_NAMES`, the
  * `(a, b)` pair of a comparator, and `[r, g, b]` colour channels.
- * Generated files are not scanned. Read-only. See README.md. Usage:
+ * Generated files are not scanned. Read-only. Exits 1 when it lists any
+ * (part of `npm run ready`). See README.md. Usage:
  *   node scripts/code-transformation/short-names.ts
  * Each output line: <file>:<line>:<column>:<name>:<T when the parameter
  * belongs to a type, not a function>: <the source line>
@@ -50,6 +51,7 @@ function isColourChannel(node: ts.BindingElement): boolean {
   return names.join(",") === "r,g,b";
 }
 
+let shortNameCount = 0;
 for (const fileName of files()) {
   const sourceFile = ts.createSourceFile(
     fileName,
@@ -79,6 +81,7 @@ for (const fileName of files()) {
         const { line, character } = sourceFile.getLineAndCharacterOfPosition(
           node.name.getStart(),
         );
+        shortNameCount += 1;
         console.log(
           `${relative(root, fileName)}:${line + 1}:${character + 1}:${name}:${isTypeOnly ? "T" : ""}: ${lines[line]!.trim().slice(0, 90)}`,
         );
@@ -87,4 +90,10 @@ for (const fileName of files()) {
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
+}
+if (shortNameCount > 0) {
+  console.error(
+    `${shortNameCount} one- or two-letter name(s): give each a name that says what it holds, or add a convention to KEPT_NAMES with its meaning.`,
+  );
+  process.exitCode = 1;
 }

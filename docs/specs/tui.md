@@ -3,7 +3,7 @@
 > Status: **implemented.** (grown from the original scaffold). Read
 > `docs/overview.md` and `docs/specs/phase-2-sdk-sock-protocol.md` first — the
 > TUI is a pure client of the protocol that phase built. Corresponds to
-> "Phase 5 — TUI" in `docs/implementation-plan.md`.
+> "Phase 5 — TUI" in `docs/specs/implementation-plan.md`.
 
 ## SPEC (stable requirements)
 

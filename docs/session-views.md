@@ -29,7 +29,7 @@ read of the assistant's context (`get-context`, the daemon's `leaf`, the
 `contextChanged` event, `/tree` picks) goes through it.
 
 Note that the SDK function `getSessionMessages` does _not_ supply the assistant
-view; see [protocol.md](docs/protocol.md) for details.
+view; see [protocol.md](protocol.md) for details.
 
 ## 3. What's presented to the user
 

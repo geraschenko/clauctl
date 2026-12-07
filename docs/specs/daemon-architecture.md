@@ -44,7 +44,7 @@ as a composition root: startup, wiring, teardown.
 - `daemon/daemon.ts` contains only: CLI entry, startup classification, record ownership + serialized writes, the stream read loop (see "Stream reader" below), module wiring, teardown, signals.
 - The four TDC comments in `daemon/daemon.ts` are resolved and removed.
 - Each new module carries a header comment stating its responsibility and the design rationale (why the seam is where it is).
-- Living docs (`docs/overview.md`, `docs/user-message-tracking.md`, `docs/implementation-plan.md`) are audited and updated to the new names/architecture. Historical phase/feature specs are left untouched.
+- Living docs (`docs/overview.md`, `docs/user-message-tracking.md`) are audited and updated to the new names/architecture. Historical phase/feature specs are left untouched.
 - Presubmit green after every implementation step (each step lands independently; see the restructured step list in IMPLEMENTATION IDEAS).
 
 ## Type design

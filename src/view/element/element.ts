@@ -61,9 +61,9 @@ export type EntryElement =
   | CompactBoundaryElement
   | OtherElement;
 
-/** A transcript line no entry's content gives: what an event reports
- *  (`eventNotices`) or a change `TranscriptElements` notices between
- *  entries. Policy key `{ kind: "notice", notice }`. */
+/** A transcript line beside the conversation: what an event reports
+ *  (`eventNotices`), what a `system` entry records (`entryNotices`), or a
+ *  change `TranscriptElements` notices between entries. Policy key `{ kind: "notice", notice }`. */
 export type NoticeElement =
   | CompactingNoticeElement
   | PermissionRequestedNoticeElement

@@ -29,7 +29,7 @@ That correct position depends on **undocumented, closed-source `claude` behavior
 how the `priority` field (`now` / `next` / `later`) and queuing interact with
 **inference boundaries** (mid-turn, between tool calls) and **turn boundaries**
 (`result`). We need to pin this empirically. This is the RISK-8 spike from
-`docs/implementation-plan.md`.
+`docs/specs/implementation-plan.md`.
 
 ## Prior art (reference, NOT trusted)
 

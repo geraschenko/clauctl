@@ -32,8 +32,42 @@ functions, type aliases, interfaces and properties. Two limits:
 - A use behind a barrel that re-exports the symbol keeps the old name
   (the barrel gets `newName as oldName`). Rename those importers by hand.
 - A property rename spreads to same-named properties of every type
-  TypeScript relates to it through a union. For a common name (`uuid`),
-  rename the declaration by hand and fix what the type checker rejects.
+  TypeScript relates to it through a union. For a name several types
+  share (`uuid`), use rename-property-uses.ts.
+
+## rename-property-uses.ts
+
+    node scripts/code-transformation/rename-property-uses.ts <old> <new>
+    npm run fmt
+
+For renaming a property whose name other types also use. Start from a
+tree that type-checks. Rename the declaration by hand, then run the
+script: it rewrites each use of the old name that the type checker now
+rejects. A same-named property of another type still type-checks, so it
+stays. The list a reviewer applies is the hand edit plus the command.
+
+A use is rewritten only where the type it belongs to has the new name:
+
+- `value.old` and `{ old: local } = value`: every part of a union type
+  must have the new name.
+- `{ old: … }` in an object literal: one part of the expected type must.
+
+`{ old }`, as a shorthand property or a destructured name, becomes
+`{ new: old }`. The property is renamed and the local keeps its name,
+because a local is a separate symbol with its own scope to check. The
+script prints a rename.ts line for each such local; pass the ones you
+want to rename.ts.
+
+It then prints what is left and exits 1 if any type error remains:
+
+- Rejected uses of the old name it did not rewrite, because the type
+  there has no property of the new name.
+- Other type errors. An object literal built without an expected type
+  (`const pair = { old, message }`, passed on later) fails where it is
+  used, not at the property. Fix those by hand and run the script again.
+
+Not renamed: string keys (`value["old"]`, `Pick<T, "old">`), comments,
+test names, and JSON or text that tests compare against.
 
 ## short-names.ts
 
@@ -42,6 +76,7 @@ functions, type aliases, interfaces and properties. Two limits:
 Lists declarations with a one- or two-letter name outside the conventions
 the repo keeps (the list is at the top of the file, with what each means).
 Its output lines start with `<file>:<line>`, the form rename.ts takes.
+It exits 1 when it lists any, and `npm run ready` runs it.
 
 ## public-type-tags.ts
 

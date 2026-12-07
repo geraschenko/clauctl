@@ -47,7 +47,7 @@
     "test:sdk:update-hook-literals": "CLAUCTL_LIVE_CLI=1 node tests/sdk/hook-events/update-literals.ts",
     "fmt": "treefmt",
     "sync": "node scripts/sync-from-pictl.mjs",
-    "presubmit": "scripts/normalize-agent-files.sh --check && npm run check && npm run lint && npm run depcruise && npm run knip && node scripts/code-transformation/public-type-tags.ts && node scripts/sync-from-pictl.mjs --check && node scripts/claude-tools/generate.ts --check && treefmt --fail-on-change && npm test",
+    "presubmit": "scripts/normalize-agent-files.sh --check && npm run check && npm run lint && npm run depcruise && npm run knip && node scripts/code-transformation/public-type-tags.ts && node scripts/code-transformation/short-names.ts && node scripts/sync-from-pictl.mjs --check && node scripts/claude-tools/generate.ts --check && treefmt --fail-on-change && npm test",
     "ready": "npm run fmt && scripts/normalize-agent-files.sh --fix && npm run presubmit",
     "release": "scripts/release.sh"
   },

@@ -682,3 +682,149 @@ encountered.
    `entryPermissionMode` reads that. My earlier claim that the file
    records the mode only in `permission-mode` entries came from reading
    one entry type, not the whole file.
+
+## Closing review of the implementation rounds (2026-12-07, task ca40)
+
+No entry was added for the review rounds of 2026-12-02 to 12-07, apart
+from the nine in step-6a-subscribe-with-history.md. Entries 3–16 were
+written afterwards from the `TDC:` comments of the fifteen "review
+feedback" commits: 133 comments. Those commits were squashed into the 6a
+commit. They stay reachable from 199f26f while Anton keeps a ref to it;
+5f9280b and 2c183a2e predate the rebase. Comments made only in chat are
+covered only where a WORK LOG or a carried summary recorded them. The
+counts are approximate.
+
+3. **Catch: names that are not noun phrases, and one-letter names**
+   (about 22 comments, in six of the rounds). `recorded`, `h`, `q`
+   (5f9280b); `isObserved` (f49559e); `f`, `written`, `observed`,
+   `handling`, `pending` (ebde413); `entries` holding a response
+   (560cd81); `placed`, `added`, `walked`, `appending`, `redirected`
+   (9a33821). This cost Anton the most frustration. CLAUDE.md had the
+   rules. The spec skill's Names lens ran in the 6a critical review and
+   passed `recorded`, `h` and `q`. Anton named one cause: an agent copies
+   the names the file already uses. So a rule plus a lens did not hold;
+   it needs a deterministic check. Landed: the short-name audit and
+   `scripts/code-transformation/short-names.ts`, which `npm run ready`
+   does not run. Proposed: (a) run short-names.ts as a presubmit check;
+   (b) derisk a lint for a variable, parameter or field whose name is one
+   bare participle (`…ed`, `…ing`) and whose type is not boolean. A
+   text search on 2026-12-07 finds about 535 `const` or `let`
+   declarations in src, tests and scripts with a one-word name ending in
+   `ed` or `ing` (`observed` 22, `parsed` 20, `resolved` 15). Some are
+   booleans or nouns (`seed`), so the count is an upper bound. It shows
+   what an agent reading any file copies.
+4. **Catch: sentences that cannot be parsed on the first reading**
+   (about 12 comments: 5f9280b, ebde413, 88ea34d). Comments with colons,
+   parentheticals and several clauses; "Reports" opening a sentence;
+   "go" for "left out"; "answer the entries"; long sentences in
+   step-6a-review.md. Landed: CLAUDE.md "Every sentence is understandable
+   on the first reading"; the comments of the 190b diff were rewritten;
+   docs/follow-ups/prose-audit.md holds the repo-wide audit. Proposed: a
+   review lens, "Prose": a fresh-context reader lists every added comment
+   or doc sentence it had to read twice.
+5. **Catch: comments that are not the symbol's contract** (about 8
+   comments: ebde413, 5f9280b). A doc comment listing callers or
+   prescribing use; a comment restating the code; a detail stated as if
+   callers may rely on it ("query first"); "Response data:" comments
+   where a type should say it. Landed: the CLAUDE.md doc-comment rule;
+   docs/follow-ups/protocol-response-types.md. The "Prose" lens of entry
+   4 would check it.
+6. **Catch: the buffer re-derived what the merge and the fold already
+   knew** (about 20 comments on resolution-buffer.ts and its harness in
+   5f9280b). They read as separate questions: how `nodeIds` stays in step
+   with `events`, why two states, how an observation can be missing, what
+   the "behind N" check catches, why the buffer keeps every history id.
+   One cause explains them, found only when answering them together. The
+   buffer kept its own copy of merge state and re-asserted merge
+   guarantees. This extends elements-as-data.md's entry 2 (types
+   rebuilding what `AgentState` owns) from types to state and checks. A
+   second cause sat under it: the two-request attach
+   (step-6a-subscribe-with-history.md, entry 3). The span from the
+   approved design to the redesign was one full review round and task
+   190b. Proposed, for the spec skill's usage sketch and for a review
+   lens: for each field of new state, name the existing owner of the same
+   fact and why it cannot be read there; for each check, name whose
+   guarantee it asserts, and delete it when a dependency already gives
+   that guarantee.
+7. **Catch: a change too large to review** ("exhausting", twice in
+   5f9280b; 55 comments in that one commit). All of 6a was implemented
+   and handed over as one change, while Anton was away and had said to
+   continue. What worked afterwards: one task-graph task per concern,
+   each reviewed and committed alone, then a rewind. Those rounds drew
+   0–15 comments each. The exception was 190b (29 comments in ebde413),
+   again one large piece; its types and usage sketch had been reviewed
+   first, and that moved 16 comments (986261b, 907962f) to the cheap
+   stage. Proposed for the spec skill's implement.md: split a phase into
+   tasks with dependencies before coding, and hand over each task alone;
+   a new module goes for review before its consumers are rewritten.
+8. **Catch: tests that cannot be read without opening their harness**
+   (about 14 comments: 5f9280b, ebde413). Harness defaults, `feed`,
+   `statesAfter`, duplicated entry fixtures, an oversized test file, a
+   harness type mirroring `ResolvedNode`, asserts gathered at the end
+   through an `answers` list, a test doing what product code never does.
+   Landed: shared fixtures, the `tests/` import rules, no defaults.
+   Proposed: an AGENTS.md line, "a test helper takes no default argument;
+   a test states its seed, its events and its expectation in its own
+   body".
+9. **Catch: a value that travels beside what determines it** (about 9
+   comments). `entry` beside `resolvedNode`, `elements` beside `entry`,
+   `events` as an array holding at most one event per stream (5f9280b); a
+   state passed for history nodes, which have none (986261b); a response
+   typed `unknown` and a union return type (ebde413). CLAUDE.md has the
+   rules. This repeats elements-as-data.md's entries 3 and 15. Its
+   proposed lens (check every new type against CLAUDE.md's type rules)
+   was never added to review.md. Proposed: add it, as "Types".
+10. **Catch: one fact with several owners, each added to pass a test**
+    (about 6 comments in 5f9280b: `callOf`'s four owners, the three
+    ordered lines of the release loop, the if-return chain, state
+    tracked in a method that looks pure, notices split in the transcript
+    instead of in `push`). The agent recorded `callOf` as a Tension, but
+    after building all four. Proposed for implement.md: adding a second
+    lookup for a fact, or a workaround so a second consumer passes, is a
+    linchpin; stop and ask before building it.
+11. **Understanding, then Decision: which id is this** (3 comments in
+    5f9280b, then 21 over the four rounds of 0455). Every id was typed
+    `UUID`, so a reader could not tell a session id from a node id.
+    Landed: the branded types, the cast lint, `no-useless-rename`,
+    uuid-shaped test ids. The decision "uuid leaves our names" came in
+    round two, because the opening proposal asked where values get
+    branded and not what the names become. An agent could have asked:
+    when a change replaces a type, the proposal says what happens to the
+    names built from the old type's name.
+12. **Catch: a claim nobody checked** (3 comments in 4b21501; one in
+    chat). docs/follow-ups/refusal-frame-uuid.md described resolutions
+    that the merge's ordering guarantee rules out. In chat the agent said
+    a prompt's node can hold several query events; it cannot. This
+    repeats elements-as-data.md's entry 4. CLAUDE.md's "a hedge about
+    something you could check" covers hedges; these were stated without
+    one. No new fix proposed beyond the "Types" and "Prose" lenses: a
+    reviewer who reads a claim about the merge can test it against
+    docs/stream-merging.md.
+13. **Understanding: words the agent coined** (about 7 comments).
+    "query session", "step" for an event (88ea34d); "SessionHistory",
+    `eventsBefore` for a count (5f9280b); "entries" against "history"
+    (907962f). CLAUDE.md has "Use the established terminology", and
+    nothing lists the established terms. Proposed: a short glossary in
+    docs/ (event, stream, node, resolved node, history entries, seed,
+    the session the transcript shows), named from AGENTS.md's Naming
+    section.
+14. **Catch: an error message without the ids it is about** (1 comment,
+    ebde413). Landed: CLAUDE.md "A message carries what its reader needs
+    to act".
+15. **Decisions** (raised as "Needs your decision" or in a `TDC:`; no
+    process fix): notices recovered from entries only; notices expanded
+    and unclipped; unknown notice names rejected; the conversation preset
+    hides notices and thinking; branded ids over aliases; the protocol
+    client keeps the fold; arrival order inside a node is not kept; nodes
+    pending at the seed are their own variant; `subscribe` answers
+    `{ seed }`; `frameCallOf` keeps its name. One miss: item 3 of the
+    first report had bullets that did not relate to its title.
+16. **Catch: this log stopped.** After 2026-12-03 the work ran as
+    task-graph tasks with a rewind after each. The instruction to log a
+    round is in the spec skill's attention.md, read once at the start.
+    Neither "Working the tasks" in step-6a-review.md nor any carried
+    summary repeated it, so no agent after a rewind knew of it. The
+    squash then removed the review commits from the branch. Proposed:
+    (a) the spec skill's task-closing steps say "log the round's
+    comments" beside "close with a report"; (b) the attention review
+    happens before a squash, or the squash leaves a ref at the old tip.

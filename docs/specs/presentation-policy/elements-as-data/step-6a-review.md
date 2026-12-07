@@ -401,3 +401,46 @@ go to ~/git/geraschenko/task-graph/docs/specs/tg-cli/feedback-ee66.md.
     tests (their id type is a parameter), `session_id: ""` in the live
     SDK tests (the value the SDK expects on an input message), and
     `viaBoundary: "nope"` (an invalid id under test).
+- 2026-12-07, ca40 (in progress): the attention-log review is written,
+  as entries 3–16 of step-6a.md's ATTENTION LOG. It was reconstructed
+  from the `TDC:` comments of the pre-squash review commits (reachable
+  from 199f26f). The process fixes it proposes wait for Anton's
+  approval. Still to do: step-6b.md and the closing check of the
+  overview.
+- 2026-12-07, ca40, the attention review and retrospective are done.
+  What came of them:
+  - `short-names.ts` exits 1 on a finding and is part of `npm run ready`.
+  - docs/AGENTS.md says which kind of doc owns which question. No ADR
+    directory: nothing sends a reader to one, so when a spec closes, each
+    decision that still holds moves with its reason to a code comment or
+    the top-level doc for that part.
+  - The spec skill (~/git/geraschenko/skills/spec/) is restructured into
+    five phases with one file each, gains the Types and Prose lenses, and
+    drops the stub step. Its README.md records the reasons.
+  - A participle-name lint is a follow-up to derisk:
+    ~/git/geraschenko/skills/docs/follow-ups/participle-name-lint.md.
+  - Anton runs the three live SDK files the id renames touched.
+  - ca40 stays open as the parent of three tasks: the glossary, the
+    error-driven rename tool, and step-6b.md with the closing check.
+- 2026-12-07, 8431, `scripts/code-transformation/rename-property-uses.ts`
+  finishes a property rename after the declaration is renamed by hand: it
+  rewrites the uses the type checker rejects.
+  - It rewrites a use only where the type there has the new name. The
+    throwaway script of task 0455 rewrote every rejected use, which would
+    also rewrite a use that was wrong before the rename.
+  - `{ old }` becomes `{ new: old }`. The local keeps its name because it
+    is a separate symbol, and rename.ts already checks a local rename
+    against its scope. The script prints the rename.ts lines for them.
+  - Demonstrated on `queuedMessages[].entryId` -> `scratchId`, then
+    restored: 15 uses in 11 files rewritten, no other `entryId` touched,
+    one object literal without an expected type left to fix by hand.
+- 2026-12-08, a9ad, `docs/glossary.md` and the first glossary pass over
+  the repo. The record is `docs/specs/glossary/overview.md`; the open
+  findings are the ledger `docs/specs/glossary/findings.md`, worked
+  through under its own task (ed57, under de59), not under step 6.
+- 2026-12-08, ca40 closed. Every review task of 6a is closed, and the
+  attention-log review and the retrospective are done. Writing
+  `step-6b.md` and the closing check of the overview are task f386,
+  which Anton moved to sit directly under cfa6. Not done: the live SDK
+  tests the id renames touched (`api-context`, `clear-session`,
+  `queued-batches`) were not rerun; Anton runs them.

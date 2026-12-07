@@ -5,7 +5,8 @@ daemon turns two unsynchronized views of one `claude` process into the
 single event stream a client folds. The specs are
 [`specs/stream-merge.md`](specs/stream-merge.md) (the library) and
 [`specs/session-tracker.md`](specs/session-tracker.md) (the daemon's use
-of it); this page is the living explanation.
+of it); this page is the living explanation. The terms are defined in
+[`glossary.md`](glossary.md).
 
 ## Two views of one process
 
@@ -17,7 +18,8 @@ session jsonl, delivered by a `tail -f`-style follower
 for them, `query` and `session`, and a stream is the set of events whose
 position is **synchronized with** that sequence — not the set of events
 that sequence produced. Every `AgentEvent` is a node of exactly one
-stream (`eventStream` in protocol.ts; the per-event table is in
+stream (`eventStream` in
+`src/core/agent-state/stream-classification.ts`; the per-event table is in
 [`protocol.md`](protocol.md), "The event stream"): SDK frames and the
 daemon's echoes of what it sends the `Query` (dequeues, `compactSent`,
 `sessionAppended`, …) are `query` nodes; file entries and the follower's
@@ -31,7 +33,7 @@ fact; the file has all of that but lags the SDK by a flush,
 omits everything that is not persisted (`result`, `stream_event`, status
 and rate-limit messages, hook events), and cannot tell a client what the
 model is doing _now_. Together they can, if we know which stream carries
-what and can correlate the shared items.
+what and can correlate the shared nodes.
 
 Correlation is by uuid: every `SDKMessage` carries one, and every
 persisted entry of a shared class carries the same uuid in the file. The
@@ -46,23 +48,23 @@ populated is **shared**: the same uuid appears on both streams. A class
 with one column is **one-sided**: the fold can promise the merge that the
 other stream will never show it.
 
-| class                                                                                                                                                     | query                        | session   | note                                                                                                                                      |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `assistant` (API-error synthetics included: model `<synthetic>`, `isApiErrorMessage: true`)                                                               | ✓                            | ✓         |                                                                                                                                           |
-| `assistant` resume turn closer: model `<synthetic>`, "No response requested.", not `isApiErrorMessage`                                                    |                              | ✓         | the resumed CLI closes a turn the file left open (an interrupt); persisted with the next prompt, never emitted                            |
-| `system/local_command` (slash-command output)                                                                                                             | ✓ as `assistant`             | ✓         | same uuid, different class on each side                                                                                                   |
-| `user` tool results, compaction summary                                                                                                                   | ✓                            | ✓         |                                                                                                                                           |
-| `user` `<local-command-stdout>` (a slash command's output logged as a `user` entry; `/compact`'s "Compacted")                                             | ✓ with `isReplay: true`      | ✓         | never `isMeta`; the CLI replays the entry to the SDK consumer                                                                             |
-| `system/compact_boundary`                                                                                                                                 | ✓                            | ✓         |                                                                                                                                           |
-| `system/model_refusal_fallback`, `system/model_refusal_no_fallback`                                                                                       | ✓                            | ✓         | believed, unpinned: no test provokes a refusal                                                                                            |
-| `user` prompts (ours and the CLI's `<command-name>` entries)                                                                                              |                              | ✓         | the query stream never echoes a prompt; clauctl does not stamp `SDKUserMessage.uuid` (the CLI would persist it — `derisk/uuid-stamping/`) |
-| local-command input entries: `<local-command-caveat>` (`isMeta`), `<command-name>` (not `isMeta`)                                                         |                              | ✓         |                                                                                                                                           |
-| `attachment`                                                                                                                                              |                              | ✓         |                                                                                                                                           |
-| `system/{stop_hook_summary, turn_duration, api_error, away_summary}`                                                                                      |                              | ✓         |                                                                                                                                           |
-| `system/informational`                                                                                                                                    | sometimes                    | sometimes | `possible` on both sides: a blocked prompt gives both with one uuid, a hook's `systemMessage` the frame alone                             |
-| uuid-less sidecars: `queue-operation`, `last-prompt`, `mode`, `permission-mode`, `ai-title`, `custom-title`, `file-history-*`, `agent-*`, `atis-latch`, … |                              | ✓         | no uuid, so they never enter the merge                                                                                                    |
-| `result`, `system/init`, `system/status`, `system/thinking_tokens`, `stream_event`, `tool_progress`, `rate_limit_event`, task/notification/session_state  | ✓                            |           |                                                                                                                                           |
-| `hook_*`                                                                                                                                                  | ✓ (declared; never observed) |           |                                                                                                                                           |
+| class                                                                                                                                                     | query                        | session   | note                                                                                                                                                                                                            |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `assistant` (API-error synthetics included: model `<synthetic>`, `isApiErrorMessage: true`)                                                               | ✓                            | ✓         |                                                                                                                                                                                                                 |
+| `assistant` resume turn closer: model `<synthetic>`, "No response requested.", not `isApiErrorMessage`                                                    |                              | ✓         | the resumed CLI closes a turn the file left open (an interrupt); persisted with the next prompt, never emitted                                                                                                  |
+| `system/local_command` (slash-command output)                                                                                                             | ✓ as `assistant`             | ✓         | same uuid, different class on each stream                                                                                                                                                                       |
+| `user` tool results, compaction summary                                                                                                                   | ✓                            | ✓         |                                                                                                                                                                                                                 |
+| `user` `<local-command-stdout>` (a slash command's output logged as a `user` entry; `/compact`'s "Compacted")                                             | ✓ with `isReplay: true`      | ✓         | never `isMeta`; the CLI replays the entry to the SDK consumer                                                                                                                                                   |
+| `system/compact_boundary`                                                                                                                                 | ✓                            | ✓         |                                                                                                                                                                                                                 |
+| `system/model_refusal_fallback`, `system/model_refusal_no_fallback`                                                                                       | ✓                            | ✓         | believed, unpinned: no test provokes a refusal                                                                                                                                                                  |
+| `user` prompts (ours and the CLI's `<command-name>` entries)                                                                                              |                              | ✓         | the query stream never echoes a prompt; the daemon stamps `SDKUserMessage.uuid`, the CLI files the entry under it (`derisk/uuid-stamping/`), and the daemon's dequeue event is the prompt's `query` observation |
+| local-command input entries: `<local-command-caveat>` (`isMeta`), `<command-name>` (not `isMeta`)                                                         |                              | ✓         |                                                                                                                                                                                                                 |
+| `attachment`                                                                                                                                              |                              | ✓         |                                                                                                                                                                                                                 |
+| `system/{stop_hook_summary, turn_duration, api_error, away_summary}`                                                                                      |                              | ✓         |                                                                                                                                                                                                                 |
+| `system/informational`                                                                                                                                    | sometimes                    | sometimes | `possible` on both streams: a blocked prompt gives both with one uuid, a hook's `systemMessage` the frame alone                                                                                                 |
+| uuid-less sidecars: `queue-operation`, `last-prompt`, `mode`, `permission-mode`, `ai-title`, `custom-title`, `file-history-*`, `agent-*`, `atis-latch`, … |                              | ✓         | no uuid, so they never enter the merge                                                                                                                                                                          |
+| `result`, `system/init`, `system/status`, `system/thinking_tokens`, `stream_event`, `tool_progress`, `rate_limit_event`, task/notification/session_state  | ✓                            |           |                                                                                                                                                                                                                 |
+| `hook_*`                                                                                                                                                  | ✓ (declared; never observed) |           |                                                                                                                                                                                                                 |
 
 Evidence: the SDK's `sdk.d.ts` (every `SDKMessage` variant carries `uuid`;
 optional only on host-pushed `SDKUserMessage`), real session files,
@@ -82,7 +84,7 @@ session-only. Two classes are `possible`. A `toolDenialKind:
 "interrupted"` result: a resumed CLI writes one its query stream never
 carries, and live writers of the same shape exist (sdk test
 tests/sdk/resume-synthetics.test.ts). And `system/informational`, on
-both sides: a prompt a hook blocks gives a frame and an entry with one
+both streams: a prompt a hook blocks gives a frame and an entry with one
 uuid, a hook's `systemMessage` gives a frame alone, and the CLI writes
 entries (an unknown slash command's warning) with no frame seen
 (tests/sdk/notice-sources.test.ts). The two refusals
@@ -148,7 +150,7 @@ resolution buffer holds the entries whose nodes still pend at that seed.
 
 **Leaf.** The context leaf a client cuts history at is per file: the last
 leaf-eligible query observation still pending on `query`, else the file's
-context-tree leaf. Live query messages own the leaf until the log catches
+context-tree leaf. Live frames own the leaf until the log catches
 up; after a restart the scan resolves at once and the tree leaf wins.
 
 **Duplicates.** Both streams repeat uuids, and the policy on both is
@@ -156,7 +158,7 @@ first-wins: a repeat is neither folded nor broadcast — the socket is the
 interface we wish the CLI provided, and it would not repeat itself. The
 CLI re-emits a shared uuid on the query stream in at least one case
 (`/cost` output re-sent after a `/compact` that preserved it); the daemon
-treats a query item whose uuid is in the tracked file's index with no
+treats a frame whose uuid is in the tracked file's index with no
 merge node as a duplicate. The file re-persists entries it already wrote,
 always right after a compact boundary and not always byte-identically
 (`derisk/cli-history-repersistence/FINDINGS.md`: of 237 pairs, copies
@@ -170,12 +172,12 @@ oracle is too ([`session-views.md`](session-views.md)).
 
 An anomaly is an observation our model says cannot happen. Kinds:
 
-- `order-violation`: an id observed on a stream that already passed it — a missed duplicate
+- `merge-error`: the merge rejected an observation, for example an id observed on a stream that already passed it (the merge's `order-violation`, a missed duplicate)
 - `classification`: the table is wrong for this uuid
-- head-mismatch: an id resolved with a stream that should have carried it but didn't
+- `head-mismatch`: an id resolved with a stream that should have carried it but didn't
 - `awaiting-anchor`: a boundary's anchor did not arrive as the very next entry after the boundary
 - `malformed-line`: a jsonl line is not valid json
-- follower failure: file truncation, inode replacement, or read error
+- `follower-failure`: file truncation, inode replacement, or read error
 
 None is fatal. The daemon reports every anomaly as one `trackerAnomaly`
 event, whether its fold detected it (the fold sets `AgentState.anomaly`
@@ -225,7 +227,7 @@ history entries that seed has observed (`subscribe-with-history`; none
 for a subscriber without them), then every subscription event with the
 state it folded to, and calls back with each resolved node. The history
 entries the seed had resolved come first, as `history` nodes in file
-order; then each step's nodes with the event each stream observed under
+order; then the nodes each event resolves, with the event each stream observed under
 them (twins arrive together). A node that pended in the seed's merge is
 a `pendingAtSeed` node: it holds the history entry it owns, when the
 file had delivered one, and the events this subscriber did receive,

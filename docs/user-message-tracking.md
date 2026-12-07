@@ -1,7 +1,7 @@
 # Why the daemon tracks user prompts itself
 
 > Design rationale for `queuedMessages`, the stamped prompt uuid, and the
-> stream merge's part in prompt tracking (src/core/agent-state/agent-state.ts,
+> stream merge's part in prompt tracking (src/core/agent-state/next-agent-state.ts,
 > which states the invariant in code; this doc holds the full rationale), and
 > for the known limitations we accepted. The queue events are one leg of the
 > event stream described in `docs/protocol.md`. Grounded in the echo-placement
@@ -63,7 +63,7 @@ appears in exactly one place —
    `docs/derisk/uuid-stamping/`);
 2. the query session's stream merge, pending on `query` under that uuid:
    dequeued, its entry not yet filed;
-3. the transcript: the entry arrived, the merge resolved the uuid.
+3. the transcript: the entry arrived, the merge resolved the node.
 
 Transitions are atomic because each is one fold step over one event:
 `userMessageQueued` adds to 1; `userMessageDequeued` removes from 1 and observes
@@ -72,7 +72,7 @@ resolving it (3). Empirically, the session file normally lags the SDK event
 stream by a couple hundred milliseconds, but if the file beats the dequeue, the
 entry is observed on `session` without excluding `query` — the prompt is still
 in `queuedMessages`, so its `query` observation is known to be coming — and the
-dequeue step resolves it, so it jumps straight from 1 to 3. The daemon's
+dequeue event resolves it, so it jumps straight from 1 to 3. The daemon's
 EventHub folds each event, writes it to subscribers, and serves state reads in
 one synchronous step, so no observer can catch a prompt in two states or none.
 
@@ -90,8 +90,9 @@ one dequeue per steered prompt (a run of one) and the attachment entry
 resolves it.
 
 An attaching observer (the TUI) renders each prompt exactly once, in
-order: history replay (`get-entries`) resolves what the file holds; the
-seed's query-pending uuids (dequeued prompts among them) are pending nodes
+order: the history entries of `subscribe-with-history` are what the file
+holds at the seed; the
+seed's query-pending nodes (dequeued prompts among them) are pending nodes
 of the resolution buffer, which holds no events for them (their frames
 predate the attach); `queuedMessages` fill the pending
 area; everything else arrives exclusively as live events. A dequeue echo

@@ -15,7 +15,7 @@ associated subcommands are:
   runs as a background process, automatically revived when needed. There is no
   central orchestrator; each agent's daemon manages its own entry in an
   [on-disk registry](docs/architecture.md#clauctl_dir-as-the-registry).
-- **Prompting** with `prompt`: send a turn and stream the reply, or fire and
+- **Prompting** with `prompt`: send a prompt and stream the reply, or fire and
   forget with `--detach`, with control over queue placement (`--priority`).
 - **CLI wrappers for the full SDK control surface**
   (`interrupt`/`set-model`/`set-permission-mode`/`usage`/…). Every
@@ -235,7 +235,7 @@ at all — the agent sees it alongside your next real prompt.
 clauctl distinguishes _messages_ (the conversation units the model sees) from
 _entries_ (the durable session-file records they're derived from). If you need
 the greater fidelity of entries, you can get it. You can even stream the raw
-SDK event feed, but watch out: that includes incremental updates and other
+SDK frames, but watch out: that includes incremental updates and other
 material that never reaches the session file.
 
 Control what you get from `prompt`/`tail` with `--type`:

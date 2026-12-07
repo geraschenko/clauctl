@@ -1,0 +1,453 @@
+Scope read in full: docs/glossary.md, README.md, docs/overview.md, docs/architecture.md, docs/protocol.md, docs/user-message-tracking.md, docs/claude-agent-sdk.md, docs/audit.md, docs/stream-merging.md, docs/session-views.md, and the four AGENTS.md files (src/tui, src/view, src/core/tree, src/loader-oracle). No source code or specs/derisk/follow-ups were read, and no file was edited. Paths are relative to /home/anton/git/geraschenko/clauctl. Line numbers are from the current working tree.
+
+Entry format: term | a/b/c | where defined or best explained | the doc's meaning | synonyms (file).
+
+======================================================================
+1. CANDIDATES
+======================================================================
+
+--- Agents, daemons, lifecycle ---
+
+- agent | a, b | architecture.md "Agent id ≠ session id" (148) and "Lifecycle model" (168) | "the long-lived controllable slot"; also "the agent directory plus its recorded lineage and metadata" | "Claude agent processes" (overview.md 10), "claude agents" (README 6), "clauctl agent" (overview 68).
+- agent id | a | README Quickstart (76-78); architecture "Agent id ≠ session id" | Id of the agent, distinct from any session id; any unique prefix works as a target | "ID", "target" (README), `CLAUCTL_ID` (audit.md).
+- target / `CLAUCTL_TARGET` / prefix | a | README Quickstart (80-89) | The agent a command addresses, given as a unique prefix of its id via `-t` or the env var | "PREFIX" (README).
+- daemon (per-agent daemon) | a, b | architecture "Big picture" (16-23) | "a per-agent clauctl daemon, launched as `clauctl _daemon`, which owns the single SDK connection to that process"; there is no central daemon | "background process" (README 15), "background daemon" (overview 9).
+- registry / `CLAUCTL_DIR` | b | architecture "`CLAUCTL_DIR` as the registry" (111-144) | "The registry is the directory tree itself"; no central index | "on-disk registry", "agent registry" (README 17, 138).
+- agent directory | c | architecture "Spawn flow" (33) | `$CLAUCTL_DIR/<agent-id>/`, "the registry entry for this agent" | "agent dir" (README 130, stream-merging 188), "registry entry" (architecture 33).
+- `agent.json` | c | architecture 133-144 | "daemon-owned metadata": pids, the persistable spawn options, every session id the agent has had, attachments | none.
+- marker files (`archived`, `revive.lock`) | c | architecture 126, 131 | Files "distinguishing the dormant flavors"; otherwise unclear which marker means what | "exclusive lock file" (architecture 183).
+- `socket` | a | architecture "Big picture" (18), overview 81 | The unix socket in the agent directory on which the daemon serves the clauctl protocol | "socket boundary" (overview 53), "the socket" (protocol.md).
+- spawn | a | architecture "Spawn flow" | Create the agent directory, persist spawn options, launch the detached daemon | none.
+- spawn options / persistable subset | c | architecture 133-140, 190-192 | Options given at spawn; "the persisted subset is exactly the serializable one" | "respawn recipe" (architecture 191), "revival recipe" (claude-agent-sdk.md 41).
+- readiness handshake | c | architecture 36 | Spawn "waits for a readiness handshake over an inherited pipe"; otherwise unclear | none.
+- running | b | architecture "Lifecycle model" (173) | "daemon and `claude` are up; `socket` accepts connections"; also "running if its recorded daemon pid is alive" (130) | none.
+- dormant | b | architecture 174 | "the agent directory exists, but the processes are gone" | "dormant flavors" (architecture 131).
+- archived / archive | b | architecture 175-177; README 125-128 | "dormant and hidden from normal `clauctl list`"; archive stops politely and deletes nothing | none.
+- revive / revival | a, b | architecture 179-184 | A command that talks to a dormant agent spawns a new daemon "with the persisted options plus `resume: <last session id>`" | "respawn" (architecture 191, overview 70), "implicit revival" (audit 74), "resume" (overview 24), "automatically revived" (README 15).
+- talk-to commands vs observation commands | a | architecture 179-188; README 126-128 | Commands that "talk to" the agent revive it; commands that "observe" (`list`, `status`, `tail`, `wait`) never do | "observation commands" (README 128).
+- gc | c | README 130-131 | "Remove leftovers of failed spawns and corrupt agent dirs" | none.
+- rollover (session id rollover) | a | architecture 150-154; claude-agent-sdk "Session ids roll over in place" | `/clear` and `/new` start a new session id in the same process; the daemon detects a changed session id on the stream | "reset", "reset turn" (claude-agent-sdk 65-88), "switch" / "session switch" (stream-merging 264, protocol 307), "sessionFileChanged" (protocol).
+- lineage | c | architecture 169 | "recorded lineage and metadata"; unclear (probably the `sessions` list) | "`sessions` list" (architecture 153).
+- shell SDK | b | architecture "clauctl as the shell SDK" (194-208) | The CLI as "the language-neutral shell interface to this system" | "control-plane CLI" (overview 9).
+- control plane | c | overview 9, 34 | clauctl owns lifecycle and metadata of `claude` processes and exposes the SDK; never defined further | none.
+- embedder | a | overview 55-58, 86-89; architecture 95 | A program that hosts an agent, either speaking the protocol or running `clauctl attach` in a pty it owns | "client authors" (architecture 4), "foreign clients" / "non-clauctl clients" (audit 68, 84).
+- pictl / pi | c | overview 14-22, 95-100 | Sibling control plane for pi agents; clauctl copies its structure, not its interface | none.
+
+--- Protocol and subscribing ---
+
+- clauctl protocol | b | architecture "The clauctl protocol" (52-64); protocol.md "What the protocol is" | "newline-delimited JSON in both directions, opened by a `hello` record"; "the observation and control interface we wish the Claude Agent SDK provided" | "`clauctl-protocol`, version 1" (architecture 54), "the socket" (stream-merging 157), "stable local protocols" (architecture 10, plural).
+- `hello` record | c | architecture 55 | Opening record with protocol and version information | "hello-first protocol" (architecture 202).
+- client | a | overview 77-78; protocol 60-64 | Anything that multiplexes through the daemon: CLI subcommands, the TUI, an embedder | "protocol client" (audit 79), "frontends" (architecture 49).
+- request channel | b | protocol.md 23-25 | "request–reply. A request carries an `id` and gets exactly one response ... visible only to the client that sent it" | none.
+- event channel | b | protocol.md 26-32 | "publish–subscribe. A connection that sent `subscribe` receives every `AgentEvent` from then on" | "event stream" (protocol "The event stream", architecture 61), "live stream" (protocol 250), "raw event stream" (README 26), "the stream" (protocol 296).
+- request layers | b | protocol.md 34-42 | Three: subscribe, SDK passthrough, conversation operations | "request surface" (architecture 60).
+- SDK passthrough | a, b | protocol.md 37-39, 280-282 | "one request per `Query` method"; mutations emit `controlApplied` and update the persisted spawn options | "SDK control commands" (README 96, 127), "CLI wrappers for the full SDK control surface" (README 20), "SDK control mutations" (audit 58), "passthrough subcommands" (architecture 180), "SDK passthroughs" (README 116).
+- conversation operations | b | protocol.md 40-42 | `prompt`, `interrupt`, `get-entries`, `get-context`, `set-context`: "operations that need daemon-side logic beyond the SDK" | none.
+- snapshot | a, b | protocol.md 30-32, 53; the glossary's Seed entry | In protocol.md, "the current `AgentState`" a new subscriber gets; see section 4 | "seed" (protocol 249, glossary).
+- snapshot and fold / the fold | a, b | protocol.md "Philosophy: observability by snapshot and fold" (44-59); architecture "The `AgentState` fold" | The client applies `nextAgentState(state, event)` to each event after the snapshot, the same function the daemon uses | "the state fold" (architecture 214), "protocol event folding" (src/tui/AGENTS.md 23).
+- `AgentState` | b | architecture 68-70; protocol.md "`AgentState`" (212-220) | "the shared answer to 'what is this agent doing right now'"; "The fold's output" | "fold state" (stream-merging 252).
+- `SessionState` | c | protocol.md 217-220 | One per session file this daemon lifetime has seen, keyed by session id | "per-file model" (protocol 187, stream-merging 271).
+- activity (`idle` / `pending` / `working` / `compacting`) | a, b | protocol.md 214-215, 229-231 | Derived status in `AgentState`; the individual values are not defined (`pending` especially) | none.
+- "a client that connects late loses nothing" | b | protocol.md 46-51 | The protocol's one promise | none.
+- durable (protocol property) | b | protocol.md 65-71 | A restarted daemon rebuilds `AgentState` by folding the session file | none.
+- subscribe / subscribe-with-history | b | protocol.md "Requests" (249-261) | `{ seed }` then the live stream; with history, `{ seed, historyEntries }` | none.
+- subscriber | a | protocol.md 26-36 | A connection that sent `subscribe` | "observer" (protocol 39), "live observer" (user-message-tracking 14), "attaching observer" (user-message-tracking 92), "late subscriber" (stream-merging 192).
+- daemon bookkeeping (events) | b | protocol.md 175-189 | Every `AgentEvent` that is neither `sdkMessage` nor `sessionEntry`, "each covering a gap in the SDK" | "a fact the daemon adds" (glossary Event), "daemon-made" (protocol 152), "the follower's own marks" (stream-merging 25), "queue events" (architecture 80).
+- individual bookkeeping events (`userMessageQueued`, `userMessageDequeued`, `compactSent`, `interruptSent`, `controlApplied`, `querySessionChanged`, `sessionAppended`, `shutdown`, `contextChanged`, `sessionFileChanged`, `scanComplete`, `trackerAnomaly`) | b | protocol.md table (178-189) | Each is defined by its table row | none.
+- stamp / stamped event / stamped uuid | a | protocol.md 191-204; user-message-tracking 60-63 | The daemon assigns a uuid: to a prompt's `SDKUserMessage` before handing it over, and to an event that has no uuid of its own (`nodeId`) | "the uuid the daemon stamped" (architecture 83), "the uuid the client stamped" (claude-agent-sdk 85).
+- run key | b | protocol.md 193; user-message-tracking 84 | A dequeue's node id: the last uuid of the run it dequeues | none.
+- catch-up primitive (`get-entries --since`) | b | protocol.md 284-286 | A client holding entries up to some uuid asks for everything after it | "`since` cursor" (protocol 268).
+- cursor | a, b | README 184-186; architecture 163 | A uuid "identifying the last entry shown"; "Entry uuids are durable cursors" | see section 3 for a second meaning.
+- snapshot/stream handoff, `eventsBefore` | c | protocol.md 287-292 | The daemon writes the response without yielding, so the client counts events received before the response | "cursor-free" (stream-merging 261).
+- settlement | b | protocol.md 233-240 and footnote 337; stream-merging 137-149 | Waiting for the session to be settled; noun form of the glossary's Settled | "wait for settlement", "settle and go quiet" (stream-merging 266).
+- `EventHub` / the hub | c | user-message-tracking 75-77; stream-merging 141, 187 | Folds each event, writes it to subscribers and serves state reads in one synchronous step | "the hub" (stream-merging 187).
+
+--- Stream merge (terms beyond the glossary) ---
+
+- merge streams | b | protocol.md 148; stream-merging 17 | Bolded name for the two streams `query` and `session` | glossary term is "Stream"; see section 4.
+- query stream | a | stream-merging title and throughout; claude-agent-sdk 78, 124 | The `SDKMessage`s the `Query` yields | "SDK stream" (protocol 50, 121), "SDK's live stream" (architecture 79), "SDK event stream" (user-message-tracking 71), "SDK message sequence" / "SDK sequence" (protocol 151, 181), "live stream" (claude-agent-sdk 155), "raw SDK event feed" (README 238), "SDK tail" (protocol 203).
+- file follower | a | stream-merging 16-17; protocol 317 | "a `tail -f`-style follower" that delivers the session file's entries | "the follower" (glossary, protocol), "file follower" (protocol 184-188), "entry stream" (session-views 83, stream-merging 217), "file stream" (protocol 305).
+- shared (class) | b | stream-merging 46-47 | "A class with both columns populated ... the same uuid appears on both streams" | "shared items" (stream-merging 36), "shared entries" (protocol 339).
+- one-sided (class) | b | stream-merging 47-49 | "A class with one column ... the other stream will never show it" | "session-only" (stream-merging 83, 96).
+- classification table / class | b | stream-merging "The classification table" | "Which streams carry an id of a given class" | "class decision" (protocol 168), "entry class" (claude-agent-sdk 128), "the table".
+- exclusion / excluded (stream) | b | stream-merging 127-132 | "Exclusion is extra information handed to the merge": the fold excludes the stream that will never carry an id | "excluded from the other stream" (protocol 199), `scanExcluded` (stream-merging 249).
+- `twinExpectation` values `expected` / `possible` / `none` | b | stream-merging 77-106; protocol 168-170 | Whether the other stream also carries the item; a `possible` id merges as shared but a skip is not reported | "class decision" (protocol 168).
+- skip / `skipTolerated` / owed | c | stream-merging 99-103, 137-139 | The other stream passing an id without showing it; an id the file "may skip" is "not owed" | "passed" (glossary Resolved), "moved past" (stream-merging 116).
+- chain (per-stream) / DAG | c | stream-merging 110-114 | Each observation appends the id to that stream's chain; the union of chains is a DAG | none. ("chain" also means the parentUuid chain, protocol 90.)
+- `MergeState` | b | stream-merging "`MergeState`" | "a general-purpose online topological merge of N ordered lossy views" | "the merge", "stream merge", "merge library" (protocol 318).
+- order assumption | b | stream-merging 40-42 | "the two streams are two views of one process **in the same order**" | none.
+- anomaly | b | stream-merging "Anomalies" (173) | "an observation our model says cannot happen" | "trackerAnomaly", "anomaly report" (stream-merging 75).
+- anomaly kinds: `order-violation`, `classification`, head-mismatch, `awaiting-anchor`, `malformed-line`, follower failure | b | stream-merging 175-180 | Each defined in one line there | "classification miss" (stream-merging 187), "merge error" (196).
+- diagnostic bundle | b | stream-merging 187-191; protocol 189 | The file `<agent dir>/anomaly-<timestamp>.json` an anomaly report writes | "bundlePath".
+- dequeue echo | a | protocol.md 152; user-message-tracking 97 | The daemon-made `userMessageDequeued` event placed among the SDK frames | "the daemon's echoes of what it sends the `Query`" (stream-merging 24), "dequeue" (alone).
+- trigger frame | c | protocol.md 180 | "a steer before its trigger frame"; never defined | none.
+- anchor (a boundary's anchor) | c | never defined; used at protocol 173, 238, 339; stream-merging 139, 145, 178; glossary Settled | unclear; only "a boundary's anchor did not arrive as the very next entry after the boundary" | none.
+- leaf / context leaf | a, b | stream-merging "**Leaf.**" (151-154) | "The context leaf a client cuts history at is per file: the last leaf-eligible query observation still pending on `query`, else the file's context-tree leaf" | "current leaf" (protocol 268), "current-leaf pointer" (architecture 163), "transcript leaf" (architecture 69), "tree leaf" (stream-merging 154), "context-tree leaf", "the daemon's `leaf`" (session-views 28), "tip" (session-views 27, glossary).
+- leaf-eligible | c | never defined; stream-merging 146, 152; protocol 339 | unclear | none.
+- first-wins / duplicates policy | b | stream-merging "**Duplicates.**" (156-169) | "a repeat is neither folded nor broadcast" | "first-occurrence-wins" (architecture 162), "canonical first-wins dedup" (session-views 17), "the first occurrence supplies both position and content" (claude-agent-sdk 105).
+- canonical entry | a | protocol.md 166 and footnote `dups` | The first copy of an entry in the file; later re-persisted copies are dropped | "canonical display and streaming" (claude-agent-sdk 105).
+- repersisted duplicates | b | claude-agent-sdk 100-110 | Entries the CLI rewrites after already writing them, sometimes with changed payloads | "re-persisted duplicates" (session-views 14), "re-persists" (protocol 330).
+- `SessionTracker` / the tracker / resident view | b | stream-merging "The daemon's resident view: `SessionTracker`" (204-214) | "the daemon's view of one session file": an index (uuid → byte range and class), the full tree and the context tree, no payloads | "resident view" (architecture 161), "resident index" (protocol 269), "resident file view" (protocol 316), "the index" (stream-merging 162).
+- resolution buffer (`ResolutionBuffer`) | b | stream-merging "**The resolution buffer.**" (222-242) | Pairs each resolved node with its events for a client that renders resolved nodes | none.
+- `pendingEvents` | c | stream-merging 241-242 | "the observed, unresolved tail a client redraws on a rebuild" | "pending events" (architecture 92, session-views 72).
+- scan / startup scan / rescan | a | stream-merging "Startup, live, switch" (246-272) | Pushing every existing line of a file through the tracker; a rescan is a switch to the same session id | "startup scan" (protocol 307), "same-file rescan" (protocol 187). (Glossary has "Scan window" only.)
+- scan entries / `scanExcluded` | c | stream-merging 248-250 | Entries delivered during a scan, excluded from `query` until the scan meets an id the query stream reported | none.
+- switch | b | stream-merging "**Switch.**" (264-272) | The follower moving to a new session file after `fileSessionId ≠ querySessionId` | "session switch" (protocol 307), "rollover" (architecture).
+- writer gate | c | stream-merging 266-267 | "under the writer gate closes the follower"; never defined | none.
+- live (phase) | a | stream-merging "**Live.**" (255-262); protocol 188 | What follows `scanComplete`; steady-state handling of frames and file changes | none.
+
+--- Prompt queue and delivery ---
+
+- prompt | a | protocol.md 262-264 | A user message accepted into the queue with a priority, or as an append | "user message" (`userMessageQueued`), "turn" (README 18 "send a turn"), "user prompts".
+- accepted / acceptance | a | protocol.md 263-264; user-message-tracking 53-66 | The daemon took the prompt into `queuedMessages`; the request is "answered at acceptance" | "queued".
+- `queuedMessages` / prompt queue | b | protocol.md 216-217; user-message-tracking 60-63 | "accepted, still in the modeled queue, keyed by the uuid the daemon stamps" | "the modeled queue", "prompt queue" (protocol 216), "the CLI's queue" (a different thing: Claude Code's own).
+- queue model | b | user-message-tracking 16-21, 42-49 | The daemon's model of Claude Code's invisible queue, fed by its own `prompt` requests and the SDK stream | "prompt queue model" (protocol 308), "the daemon models the queue".
+- dequeue / dequeued | a | protocol.md 84-85, 180; user-message-tracking 68-77 | The CLI consumed the prompt; see section 3 for differing wordings | "consumption" / "consumed" (protocol 180), "delivered" (architecture 69, user-message-tracking 55), "enters the assistant's context" (protocol 85).
+- prompt-visibility invariant | b | architecture 80-85; protocol 224-228; user-message-tracking "The invariant" | "every accepted prompt is visible in exactly one of `queuedMessages` ..., the query session's stream merge ..., or the transcript" | "Prompt visibility" (protocol 224).
+- the three prompt states | b | user-message-tracking 54-55 | "accepted-but-queued, delivered-but-unfiled, or in the transcript" | "filed" / "not yet filed" (architecture 83, protocol 226).
+- filed / unfiled | a | architecture 83; user-message-tracking 55, 65 | The prompt's entry has been written to the session file | "landed in the file" (protocol 180), "persisted".
+- priority (`now` / `next` / `later`) | b | README "Queue placement" (218-228) | `now` interrupts; `next` (default) is delivered into the running turn at the next tool boundary; `later` waits for the turn to end | "queue placement" (README 19), "immediacy" (user-message-tracking 48).
+- steer / steering / steered prompt | a, b | README 224-226; claude-agent-sdk 157-159, 169-173 | A queued prompt delivered into the running turn at the next tool boundary rather than becoming its own turn | "steering prompt" (protocol 80), "a prompt absorbed into a running turn" (claude-agent-sdk 170), "demoted" / "demotion" (user-message-tracking 19, 33-36, 46), "injected prompts" (user-message-tracking 25, claude-agent-sdk 158).
+- demoted / demotion | c | user-message-tracking 19, 33-36, 46 | "a `remove` is a demotion we already absorb as a steer"; otherwise unclear | "steer".
+- append (`shouldQuery: false`, `--no-query`) | a, b | README 230-231; protocol 263; claude-agent-sdk 175 | A prompt that "appends text to the transcript without triggering a turn" | "`--no-query`" (README), "idle-accepted `shouldQuery: false` append" (user-message-tracking 30).
+- querying prompt | a | protocol.md 229; user-message-tracking 80 | A prompt that triggers a turn (not an append); never defined outright | none.
+- delivery classification (turn, steer, append) | b | user-message-tracking 47-48 | The three ways a prompt reaches the assistant | none.
+- run | a, b | user-message-tracking 79-82; claude-agent-sdk "Queued prompts coalesce by run" | "a maximal prefix of querying same-priority prompts, a lone append, or a lone `/command`", written as one entry under the last member's uuid | "coalesce", "batches" (test name `queued-batches`).
+- bucket | c | claude-agent-sdk 176, 183, 212 | "a same-priority bucket"; the group of queued prompts of one priority | none.
+- `joinedPrompt` | c | user-message-tracking 85-86 | The observer joins a run's messages the way the CLI does | none.
+- input-needed, turn-end, idle, quiescent, no-activity:<secs> | a | README 156-160 | `--until` conditions; "input-needed" is "a new prompt, or an answer to a permission ask" (149-150); the rest are undefined ("quiescent" unclear) | none.
+- detach (`prompt --detach`) | a | README 182, 203 | Send the prompt and return without waiting | "fire and forget", "async prompting". (Second meaning under TUI below.)
+
+--- Permissions ---
+
+- permission ask / ask | a | README 162-172 | A pending permission request the agent is "stopped on"; answered with `clauctl permission-response --tool-use-id` | "pending asks" (README 163, 172), "permission prompt" (AGENTS.md "Permission policy").
+- permission-response / PermissionResult JSON | c | README 165-170 | The answer to an ask | none.
+- exit codes 3, 4, 5 | c | README 158-165 | 3: wait timeout; 4: stopped on a permission ask; 5: prompt queued behind an ask | none.
+- permission views / `PermissionRendering` | c | src/view/AGENTS.md 36-37 | Views that render a permission; nothing more is said | none.
+
+--- Context, trees and the three views ---
+
+- three views of a session | b | session-views.md whole doc | What is in the session file, what is presented to the assistant, what is presented to the user | "view 1/2/3", "assistant view", "user's view".
+- session file | a | session-views "1."; architecture 156-157 | The append-only JSONL per session id, "write-order truth" | "session transcript" (README 45), "transcript JSONL" (architecture 156), "session jsonl" (protocol 99), "the jsonl file", "the log" (stream-merging 153), "the file".
+- full tree / full occurrence tree | a | session-views 18-19, 55-57; stream-merging 207 | The tree of raw entries by parent pointer (`SessionTreeBuilder`) | "session tree" (README 107, src/view/AGENTS.md 8), "full-tree" (session-views 24), "rolling full tree".
+- session tree | a | README 107-109; architecture 92; stream-merging 216 | README: the tree `/tree` draws, "every branch, compaction, and prior rewind". `SessionTree`: the TUI's per-session holder of all three trees | see section 3.
+- `SessionTree` / `SessionTrees` | c | session-views 61-63; stream-merging 216-220 | One `SessionTree` per session id, held by `SessionTrees`; keeps every entry and adds the display tree | "rolling session trees" (architecture 92).
+- occurrence | c | never defined; session-views 18, 24; protocol 273, 278; src/core/tree/AGENTS.md 6 | unclear; appears to be an entry's position in the full tree | "ref" (session-views 26).
+- context / effective context / assistant's context | a | README 23-24; protocol 86-97, 273-279 | What the next turn will send to the assistant | "what the model currently sees" (claude-agent-sdk 113), "loaded context", "assistant view".
+- `contextAt(ref)` | b | session-views 26-28 | "the context the assistant had with `ref` as the tip" | `get-context`.
+- context predecessor | c | session-views 25 | Each occurrence sits "under its context predecessor"; not defined further | none.
+- excluded (context tree) | b | session-views 25-26 | "entries the loader always drops marked `excluded`" | "excluded siblings" (protocol 94).
+- parallel group / parallel tool group / linearized | c | session-views 25 and footnote `groups` | A set of parallel tool calls and results; the context tree keeps one fixed linearization in file order | "group".
+- boundary rows | c | session-views 24 | Compact-boundary occurrences, which the context tree omits | "compaction boundary entries" (session-views 36).
+- display-only | b | session-views 38 | Rows the display tree inlines "but they lie on no context path, because the assistant never sees them"; the one kind is a refusal under a tool call | "display-only entries" (glossary), "display-only row".
+- nearest display ancestor / X' | c | session-views 40 | The nearest ancestor in the display tree that is not display-only | none.
+- the tree-consistency property | b | session-views 40 | `contextAt(Y)` must equal `[...contextAt(X'), Y]`; the doc gives it no name | "A critical relationship between the two trees".
+- `pathToLeaf` | c | session-views 38 | Unclear; apparently the display path as a function | "display path" (glossary).
+- rolling builder | b | session-views "How the views are kept" (44-50) | A builder "pushed one entry at a time, in file order", extending its structure incrementally | "rolling trees" (protocol 298), "rolling view" (protocol 95), "rolling full tree" (stream-merging 207).
+- holder / retention | a | session-views 52; stream-merging 216-218 | The daemon and the TUI "run the same builders with different retention" | "retention policy".
+- resolved prefix | c | session-views 70-72 | The entries the merge has resolved; the trees are a function of it | "resolved part" (glossary).
+- settled prefix | c | session-views 96; src/loader-oracle/AGENTS.md 7 | Never defined; where the context tree is checked against the oracle | none.
+- arrival rendering | c | session-views 72 | How a pending event is drawn before its node resolves | "drawn as it arrived" (glossary Pending part), "renders provisionally" (user-message-tracking 98).
+- the seam / `showResolvedBoundary` | c | session-views 79; protocol 240 | The line between the resolved part and the pending part | "resolved boundary".
+- `set-context` / context surgery | a, b | README 23-24, 100-104, 251-255; protocol 277-279 | Rewrite the effective context by appending a compact boundary naming the preserved uuids, then restarting the `Query` | "context surgery" (README 23, claude-agent-sdk 114), "rewrite the assistant's context" (protocol 135).
+- rewind / `--rewind-to` | a, b | README 100-102; session-views 40 | "everything that was in context when X was the final entry" | "`rewindTo`" (protocol 278), "setting the leaf to X" (session-views 40).
+- splice | a | README 254 | "splice the context down to chosen entries" | "reshape" (README 23). (claude-agent-sdk 112 uses "splices" for what a boundary does.)
+- preserved uuids | c | protocol.md 278 | The uuids a compact boundary names as kept | "relinked messages" (session-views 36).
+- relink / cut / reparenting | c | protocol 93-94, 334; session-views 36, 92 | Never defined; steps of the loader that apply a boundary | "the boundary's relink", "relink + cut".
+- playlist | c | protocol.md 93 ("skips an invalid playlist where the loader aborts") | unclear | none.
+- loader / load pipeline | a | session-views 90-93; stream-merging 168 | The claude CLI's code that turns a session file into the context: "stages 1–4: relink + cut, leaf walk, parallel-group expansion, resume sanitization" | "the CLI's session loader" (src/loader-oracle/AGENTS.md 5), "loading model" (claude-agent-sdk 115).
+- loader oracle / `loadedContext` / fidelity oracle | b | session-views "Historical note: `loadedContext`"; src/loader-oracle/AGENTS.md | clauctl's reproduction of the CLI's loader, last-wins, used only to check the context tree | "the `loadedContext` oracle" (stream-merging 168), "fidelity oracle" (session-views 96).
+- messages vs entries vs events | b | README "Messages vs entries (vs events)" (233-249) | "_messages_ (the conversation units the model sees)" versus "_entries_ (the durable session-file records they're derived from)" | "formatted messages" (README 25), "api messages" (claude-agent-sdk 149).
+
+--- Presentation and views (src/view) ---
+
+- view (`…View`) | b | AGENTS.md "Naming"; src/view/AGENTS.md 33-37 | A type with a `render` method returning the rendering of what it views; "parsed data is a part, not a view" | none. ("View" also means the three views of a session, and "resident view".)
+- element view | b | src/view/AGENTS.md "Element view" | "renders one element ... at the level it shows at" | none.
+- level / `elementLevel` | a, b | src/view/AGENTS.md 12-22 | The amount of detail an element shows at, decided before rendering; the values are not listed (coalesced, a "lines level", hidden) | "presentation policy" ("levels per element kind").
+- coalesced / clause / run | b | src/view/AGENTS.md 14-20 | A coalesced element renders as "a width-free `clause`" that "joins its run" | "coalesced runs".
+- lines level / `LinesShownElement` | c | src/view/AGENTS.md 17-20 | A level at which the element view's `render` gives lines | none.
+- `ShownElement` / `shownElement` | b | src/view/AGENTS.md 13-22 | An element with its decided level; the union of the coalesced and lines forms | none.
+- sink | a, b | src/view/AGENTS.md 17-21, 37-40 | The consumer that places lines and clauses: "its gutter, indentation, order, and merging coalesced runs"; decides from data, never from a rendered line's shape | none.
+- entry row | b | src/view/AGENTS.md "Entry row" | "one session entry as a sink's row"; used only by the tree and `format entries` | `EntryRendering`, "entry row view".
+- marks (`entryMarks`) | b | src/view/AGENTS.md 26-27 | "glyph and size, of the whole entry" | "the entry views' `·` glyph" (claude-agent-sdk 152).
+- presentation policy / presentation context | c | src/view/AGENTS.md 6, 28 | "levels per element kind"; `presentationContext` is passed to `render` (carries width); otherwise unclear | none.
+- user-turn part / `placedUserTurnPart` | c | src/view/AGENTS.md 11, 21 | An element kind; not defined | none.
+- view family / registry (`…-view-for.ts`) | b | src/view/AGENTS.md 41-43 | A set of views with one file per view and one registry that alone imports them | none.
+- the look | a | src/view/AGENTS.md 40; src/tui/AGENTS.md 8 | The visual appearance, which may change without the data changing | "claude's look", "parity" (`tui-parity`).
+- `eventNotices` / `entryNotices` / `TranscriptElements` | c | session-views 74-78; stream-merging 192 | The notices an event gives, the notices entries record, and the resolved part's elements | none.
+- `format` (messages / entries / events / tree / api-request) | c | README 241-249; claude-agent-sdk 149 | Renderings of `--json` output; `api-request` models what the API receives | none.
+
+--- TUI (src/tui) ---
+
+- attach / attacher / attachment | a, b | architecture "Terminal attach" (87-104); audit "Attach tracking" | An attacher is "a protocol client that sends `subscribe` with `attachment: {pid, client}`" | "attachers" (architecture 99), "live attachments", "attachment list" (architecture 45).
+- observer | a, b | architecture 103-104; audit 85-86 | A subscriber without an attachment, "invisible" to `agent.json` and the audit | see section 3.
+- detach (TUI) | a | architecture 98-103 | Leaving the TUI with `app.detach` (default `ctrl+]`); the agent keeps running | "connection close counts as detach".
+- `/tree` | c | README 107-109; session-views 68 | TUI command that draws the session tree and lets you pick a rewind point | "`/tree` picks".
+- pending area | c | user-message-tracking 96-97 | Where `queuedMessages` are drawn | "pending part" (same paragraph, 98, and glossary).
+- port / ported file | b | src/tui/AGENTS.md "Rules for ported files" | A file copied from pi-coding-agent, kept close to upstream, registered in `scripts/update-ports.sh` | "port verbatim".
+- pi-inspired | b | src/tui/AGENTS.md 19-21 | Keep pi's structure, naming and call-site shapes; re-wire only the data | none.
+- intentional differences (list) | b | src/tui/AGENTS.md 27-30 | The header comment listing how a port differs from upstream | none.
+- mirror-diffing | c | src/tui/AGENTS.md 32 | Applying the upstream old→new diff to the ports | none.
+
+--- Auditing ---
+
+- caller source | b | audit.md "Caller source" (32-49) | "a stable identity for the _managing_ process behind a command, not the transient CLI process" | "source", "pid-based source" (audit 25).
+- managing process / manager | b | audit 34, 41 | The first non-shell ancestor, or an interactive shell, found by walking `/proc` ancestry | none.
+- harness shells | c | audit 42-46 | Shells (`bash`, `sh`, …) a harness spawns per call, skipped in the ancestry walk | "fresh-shell-per-call harnesses".
+- command event | b | audit 19-21 | `{ts, source, argv}`, recording "an _attempt_ ... with no outcome" | "audit event".
+- attach event | b | audit 21-23 | `{ts, source, event: "attach" | "detach", pid}` | none.
+- `audit.jsonl` / `sources.jsonl` | b | audit "The records" | One line per event; one line per pid-based source first seen | "the audit log", "the logs".
+- audited (route) | b | audit "Which commands are audited" (53-55) | A route that opts in with `audited: true` | "the CLI choke point" (audit 6).
+- cooperative (auditing) | b | audit 10-13 | "not a security boundary" | none.
+- `CLAUCTL_ID` | c | audit 37-40 | Env var the daemon sets on the `claude` process so its commands are attributed to that agent | none.
+
+--- Process terms ---
+
+- pinned (by an SDK test) | a, b | claude-agent-sdk 14-15; AGENTS.md "Code Quality" | A fact has "a test under `tests/sdk/` that runs against the live SDK"; otherwise "pinned by experiment only" | "believed, unpinned" (stream-merging 59).
+- derisk experiment / probe / capture / findings | c | claude-agent-sdk 7-8; AGENTS.md | An experiment on Claude Code or the SDK recorded under docs/derisk | "probe", "captures", "FINDINGS".
+- ground truth / "the `claude` binary is the real authority" | b | claude-agent-sdk 17-28 | `sdk.d.ts` and the bundled `sdk.mjs` are the reference, not the published docs | none.
+
+======================================================================
+2. CLAUDE CODE / SDK TERMS A READER NEEDS
+======================================================================
+
+- `Query` | The object `query()` returns: an async generator of `SDKMessage`s that also carries control methods | claude-agent-sdk 32-35; protocol 14-15.
+- `SDKMessage` / `SDKUserMessage` | What the `Query` yields / what the host pushes in | claude-agent-sdk 32-34; protocol 14.
+- streaming-input mode | Passing an `AsyncIterable` as the prompt opens a long-lived session fed successive turns | claude-agent-sdk "Long-lived sessions"; architecture 42.
+- stream-json / programmatic mode | Newline-delimited JSON over the CLI's stdio; no pty | claude-agent-sdk 19-21, 46-48.
+- session id | Names conversation state; each has its own transcript JSONL | architecture 148-157.
+- `Options.resume`, `forkSession`, `resumeSessionAt`, `Options.sessionId` | Rebuild a session from its transcript; choose the id of a fresh session | claude-agent-sdk 39-42, 232-239.
+- `/clear`, `/new` | Wipe the context and start a new session id in the same process | architecture 150; claude-agent-sdk 65-67.
+- `system/init` | Fires every turn; a changed `session_id` on it signals a reset | claude-agent-sdk 68-70.
+- `conversation_reset` | Frame on the query stream at a reset; its `new_conversation_id` is not the new session id | claude-agent-sdk 78-86.
+- `result` | The frame that ends a turn; not persisted | protocol 51; stream-merging 33.
+- `stream_event` | Incremental frames, not persisted | protocol 51; README 238 ("incremental updates").
+- turn | One query/response cycle ending in a `result`; never defined in these docs | README, protocol passim.
+- `parentUuid` / `uuid` | Parent pointer that "strings entries into the assistant's context" | protocol 110; claude-agent-sdk 95-96.
+- compact boundary (`compact_boundary`) / compaction / `/compact` | An entry "that splices a summarized prefix out of the effective context" | claude-agent-sdk 111-117.
+- compaction summary / `isCompactSummary` | The summary user entry a compaction writes; listed, not explained | stream-merging 56; protocol 111.
+- `attachment` entry | Session-only entries: `@`-included file contents, harness reminders, hook output, tool-listing deltas, `queued_command` | protocol 106-109.
+- `queued_command` attachment / `source_uuid` | The file's record of a steered prompt; `source_uuid` is the prompt's stamped uuid | user-message-tracking 33-36, 86-90.
+- `isMeta` | Entries the assistant sees but `getSessionMessages` drops; not otherwise explained | protocol 89-90.
+- `isSidechain` | Listed only; never explained | protocol 111.
+- sidecar entries (`queue-operation`, `last-prompt`, `permission-mode`, `ai-title`, …) | uuid-less lines of the session file that never enter the merge | stream-merging 65; protocol 117-119.
+- `queue-operation` (`enqueue` / `dequeue` / `remove`) | Claude Code's own queue log, in the file only | user-message-tracking 16-18, 42-46.
+- `shouldQuery`, `priority` on `SDKUserMessage` | Whether a prompt triggers a turn; whether it interrupts or defers | protocol footnote `delivery`.
+- tool boundary / `tool_result` | Where a steer is delivered: with the last tool result of the API response | README 225; claude-agent-sdk 170-175.
+- slash command, `<command-name>`, `local_command`, `<local-command-stdout>`, `<local-command-caveat>` | A prompt starting with `/` runs as its own turn; these are the forms it takes in the file | claude-agent-sdk "Slash commands are turns of their own"; stream-merging 55-61.
+- `isReplay` | Flag on a frame the CLI replays to the SDK consumer | stream-merging 57.
+- synthetic assistant (`<synthetic>`, `isApiErrorMessage`), resume turn closer | Assistant entries the CLI writes itself; the closer ends a turn an interrupt left open | stream-merging 53-54.
+- `system/informational`, `model_refusal_fallback`, `model_refusal_no_fallback` | System entry classes; a refusal under a tool call is the display-only case | stream-merging 59, 64; session-views 38.
+- `<system-reminder>`, `*_reminder_sent`, `keptReminders`, `clearAt` | Reminder text re-applied at request time | claude-agent-sdk "Reminder attachments are re-applied at request time".
+- `getSessionMessages` | Module-level SDK function returning the user/assistant chain, which is not the context | protocol 86-94; claude-agent-sdk 118-122.
+- `SessionStore` | An `@alpha` mirror adapter that does not help | protocol 100-105.
+- `hooks`, `canUseTool`, in-process MCP servers (`createSdkMcpServer`) | Code-valued options exposed only by the TS SDK; not serializable | overview 43; architecture 190.
+- `hook_*` messages | Declared in `sdk.d.ts`, never observed | claude-agent-sdk 241-245.
+- permission mode (`default`, `auto`, `dontAsk`, `bypassPermissions`), `permissions.defaultMode` | The CLI chooses when unset; clauctl never uses `bypassPermissions` | claude-agent-sdk 54-61; AGENTS.md.
+- `command_lifecycle`, `still_queued` | An interrupted turn reports `cancelled`; the interrupt receipt names surviving prompts | claude-agent-sdk 186, 200-202.
+- subagent | Has its own session file; out of scope | protocol 132-134.
+- `toolDenialKind: "interrupted"`, `apiMessageId`, `promptId`, `effort`, `isAbortedMidStream`, `toolUseResult` | Per-entry fields, listed without explanation | protocol 111-113; stream-merging 83, 191.
+- prompt cache | A rewind into a parallel group can miss it | session-views footnote `groups`.
+
+======================================================================
+3. CONFLICTS (one word, two meanings; or one concept, two descriptions)
+======================================================================
+
+1. Is the prompt's uuid stamped or not?
+   - stream-merging.md 60 (table): "clauctl does not stamp `SDKUserMessage.uuid` (the CLI would persist it — `derisk/uuid-stamping/`)".
+   - user-message-tracking.md 60-62: "keyed by the uuid the daemon stamps on the `SDKUserMessage` before handing it to the SDK (the CLI persists that uuid as the prompt's entry uuid)". claude-agent-sdk.md 164 and stream-merging.md 132-134 agree with the second.
+
+2. When does a prompt leave `queuedMessages`?
+   - architecture.md 81-83: "`queuedMessages` (accepted, not yet handed to the SDK), the query session's stream merge (handed over under the uuid the daemon stamped, its entry not yet filed)".
+   - user-message-tracking.md 60, 64-65: "accepted, still in the modeled queue" and "pending on `query` under that uuid: dequeued, its entry not yet filed".
+   - protocol.md 84-85 gives a third wording: "`userMessageDequeued` when it enters the assistant's context"; protocol.md 180 says "where the CLI consumed the prompt".
+   "Handed to the SDK", "dequeued", "consumed", "delivered" and "enters the assistant's context" look like one transition but are not obviously the same moment.
+
+3. How does an attaching TUI get its history?
+   - user-message-tracking.md 93: "history replay (`get-entries`) resolves what the file holds".
+   - architecture.md 90-91 and session-views.md 64-66: it "subscribes with `subscribe-with-history`".
+
+4. "attachment".
+   - audit.md 79-80: "A protocol client that sends `subscribe` with `attachment: {pid, client}` is an **attacher**".
+   - protocol.md 106: "`attachment` entries: file contents when a prompt `@`-includes a file, harness-generated reminders ...".
+
+5. "observer".
+   - architecture.md 103-104: "Observers like `tail` subscribe without an attachment and stay invisible."
+   - user-message-tracking.md 92: "An attaching observer (the TUI) renders each prompt exactly once".
+
+6. "transcript".
+   - The session file: README 45-46 "writes ordinary claude session transcripts"; architecture.md 156 "append-only transcript JSONL".
+   - What the TUI draws: session-views.md 36 "the TUI transcript"; glossary "Transcript" section.
+   - The third place in the prompt-visibility invariant: "or the transcript" (architecture 83), which user-message-tracking.md 66 explains as "the entry arrived, the merge resolved the uuid".
+
+7. "pending".
+   - Merge sense (glossary).
+   - An activity value: protocol.md 214 "activity (`idle`/`pending`/`working`/`compacting`...)", undefined.
+   - Permission: README 163 "listing the pending asks".
+
+8. "excluded".
+   - stream-merging.md 127-128: "the fold excludes the stream that will never carry it".
+   - session-views.md 25-26: "entries the loader always drops marked `excluded`"; protocol.md 94 "excluded siblings stay in".
+
+9. "node".
+   - Glossary: "One id of the merge". protocol.md 148 says "Every `AgentEvent` is a node of exactly one of the two merge streams" (an event is a node), where the glossary says "An event names one node".
+   - session-views.md 47-48: "a dependent builder reads its upstream's nodes through a cursor" (tree nodes).
+
+10. "cursor".
+   - README 184: 'a "cursor" identifying the last entry shown'; architecture 163 "Entry uuids are durable cursors".
+   - session-views.md 48: a builder "reads its upstream's nodes through a cursor".
+
+11. "sink".
+   - src/view/AGENTS.md 37: "A sink only places lines and clauses".
+   - stream-merging.md 260: "Sinks run synchronously inside the read".
+
+12. "run".
+   - user-message-tracking.md 79-81: a run of queued prompts written as one entry.
+   - src/view/AGENTS.md 19: "a coalesced element's clause ... joins its run".
+   - AGENTS.md also uses "run" for a spawned process.
+
+13. "append".
+   - A `shouldQuery: false` prompt: claude-agent-sdk.md 175 "an append (`shouldQuery: false`) is always its own `user` entry".
+   - The daemon writing to the file: protocol.md 102 "clauctl's own boundary appends", and `sessionAppended`.
+
+14. "event".
+   - `AgentEvent` (glossary).
+   - audit.md 19: "`audit.jsonl` — one line per event. Command events ... Attach events".
+   - README 237-238: "raw SDK event feed".
+
+15. "session tree".
+   - README 107-108: the tree `/tree` draws.
+   - architecture.md 92-93 and stream-merging.md 216-218: `SessionTree`, the TUI's holder that "keeps every entry and adds the display tree".
+   - session-views.md 18 calls view 1 "the full occurrence tree" and src/view/AGENTS.md 8 says "the session tree's lines". Whether the drawn tree is the full tree or the display tree is not stated.
+
+16. "leaf". Five names with no stated relation: "transcript leaf" (architecture 69), "current-leaf pointer" (architecture 163), "context leaf" (protocol 172, stream-merging 151), "tree leaf" / "context-tree leaf" (stream-merging 153-154), "tip" (session-views 27). stream-merging.md 151-154 shows the context leaf and the context-tree leaf can differ while a query observation pends.
+
+17. "turn". A unit of assistant work (README 149) and a delivery classification: user-message-tracking.md 48 "(turn, steer, append)". README 18 also says "send a turn".
+
+18. "stopped". README 125 "Politely stops the processes" (archive) versus README 162-163 "the agent is stopped on a permission ask".
+
+19. "detach". `prompt --detach` (README 182) versus leaving the TUI (architecture 98).
+
+20. "seed". Glossary: the state a subscribe response carries. stream-merging.md 252: "The fold state after the scan _is_ the seed"; stream-merging.md 246 "the seed session's file"; claude-agent-sdk.md 60 "its AgentState seed reports no mode until init". These use it for the daemon's starting state or session.
+
+21. "settled". Glossary: a session is settled. stream-merging.md 137-141 adds two more subjects: "A session file is settled" and "The agent is settled when the query file is the tracked file and is settled."
+
+22. "boundary". Compact boundary throughout, versus `showResolvedBoundary` (session-views 79), the seam between resolved and pending parts.
+
+23. "view". The three views of a session (session-views), a `…View` type with `render` (src/view/AGENTS.md), and "resident view" (stream-merging 204).
+
+24. "restart". "The one request that restarts the `Query`" (protocol 279), "restarts the SDK session" (architecture 63), "a restarted daemon" (protocol 65), "both restart the trees" (session-views 81).
+
+25. Display tree definition. Glossary: "the context tree, plus the history before a compact boundary and the display-only entries". session-views.md 36 also says "a prefix of the relinked messages in a compaction boundary are hidden", so the display tree also omits entries the context tree has.
+
+======================================================================
+4. CONTRADICTIONS WITH docs/glossary.md, AND USES OF ITS _Avoid_ WORDS
+======================================================================
+
+Seed (glossary: say "seed"; Avoid "initial state", "cut"):
+- protocol.md 30-32: "a new subscriber gets a **snapshot** (the current `AgentState`)"; 36 "the snapshot, then every event"; 53 "Snapshot, then fold"; 287-290 "handoff between snapshot and stream".
+- protocol.md 257: "no cut between two answers" (the word "cut", in a nearby sense).
+
+Stream (Avoid "channel", "source", "side"):
+- protocol.md 148 and stream-merging.md 17 bold "**merge streams**" where the glossary term is "Stream".
+- "side": protocol.md 237 "pending on the query side"; stream-merging.md 55 "different class on each side"; 64 "`possible` on both sides"; 87 "on both sides".
+- "channel" (protocol.md 21-32) and "source" (audit.md) are used for other concepts, not for a stream.
+
+Tracked file (Avoid "current file", "file session"):
+- architecture.md 158: "The daemon follows the current file live".
+- protocol.md 256: "the seed's file session has observed".
+- stream-merging.md 140: "the query file".
+
+The session the transcript shows (Avoid "query session", "current session", "active session"):
+- architecture.md 82: "the query session's stream merge".
+- protocol.md 225: "the query session's merge pending on `query`".
+- user-message-tracking.md 64: "the query session's stream merge".
+- protocol.md 266: "the canonical entries of the current session".
+- architecture.md 45 and 69: "current session id".
+
+Entry (Avoid "record", "row", "message"):
+- README 236: "_entries_ (the durable session-file records ...)".
+- session-views.md 24 "boundary rows"; 38 "Some rows are **display-only**"; 40 "display-only row". The glossary itself says "display-only entries".
+- session-views.md 36: "the order in which messages appear in the TUI transcript"; "relinked messages".
+- "Entry row" in src/view/AGENTS.md is a separate concept, but it uses an Avoid word.
+
+Frame (Avoid "SDK event", "packet"):
+- README 238: "raw SDK event feed".
+- protocol.md 126 "which SDK messages the file has not yet caught up to"; 296 "every SDK message"; stream-merging.md 153 "Live query messages"; 161 "a query item".
+
+Event (Avoid "step", "update", "message"):
+- protocol.md 234: "a client sees a message on one before its twin on the other".
+- stream-merging.md 196-197: "the message or entry is still folded and broadcast".
+
+Fold step (Avoid "step" alone):
+- user-message-tracking.md 75: "the dequeue step resolves it".
+
+Node (Avoid "uuid" for a node's id, "merge id", "item"):
+- protocol.md 126: "which uuids each fold step observed and resolved"; 236 "which uuids are still pending on which stream".
+- user-message-tracking.md 66 "the merge resolved the uuid"; 94 "the seed's query-pending uuids".
+- stream-merging.md 36 "shared items". The glossary's own Twin entry says "an item's twin".
+
+Twin (Avoid "echo", "pair", "counterpart"):
+- "dequeue echo": protocol.md 152; user-message-tracking.md 97; stream-merging.md 24 "the daemon's echoes", 133 "its dequeue echo". Here "echo" names the daemon-made event, not the twin, but it is the Avoid word.
+
+Observed (Avoid "seen", "received", "recorded"):
+- stream-merging.md 222-223: "node ids and the streams they were seen on".
+
+Pending (Avoid "unresolved" for one stream, "waiting", "in flight"):
+- stream-merging.md 118: "**Pending** on a stream means observed there and unresolved"; 241 "the observed, unresolved tail".
+- protocol.md 340 and stream-merging.md 146: "can still be in flight behind a resolved leaf".
+- protocol.md 173: "the boundaries still waiting for an anchor".
+
+Settled (Avoid "caught up", "synced", "resolved" for a session):
+- stream-merging.md 139: "the file has caught up with everything the SDK has said"; 153 "until the log catches up".
+- protocol.md 126 and session-views.md 73: "has not yet caught up to".
+
+Scan window (Avoid "replay", "reload", "scanning phase"):
+- user-message-tracking.md 93 "history replay"; protocol.md 250 "No history replay". Neither means the scan window, but both use the word.
+
+History entries / Resolved part / Display path (Avoid "history" alone):
+- user-message-tracking.md 93: "history replay (`get-entries`)".
+- stream-merging.md 151: "The context leaf a client cuts history at".
+- session-views.md 36: "pre-compaction history"; the glossary's Display tree entry says "the history before a compact boundary".
+
+Pending part (Avoid "tail", "live part", "preview"):
+- stream-merging.md 241: "the observed, unresolved tail".
+- user-message-tracking.md 96-97: "`queuedMessages` fill the pending area". The glossary's Pending part lists only events whose owner node is pending, so queued prompts are outside its definition.
+
+Notice (Avoid "banner", "system message", "status line"):
+- session-views.md 36: 'the "context compacted" banner'.
+
+Element (Avoid "block", "item", "component"):
+- README 243: "one block per message" (output formatting; borderline).
+
+Context tree / Display tree (Avoid "conversation tree", "message tree", "transcript tree", "view tree"): no uses found.
+
+======================================================================
+5. CONFUSIONS (as a naive reader)
+======================================================================
+
+- protocol.md, stream-merging.md, glossary Settled: "anchor". A boundary "awaits its anchor" in three docs and no doc says what an anchor is. I needed one sentence.
+- protocol.md 339, stream-merging.md 146, 152: "leaf-eligible". Never defined.
+- session-views.md 18, 24; protocol.md 273, 278: "occurrence". Used as a known term ("full occurrence tree", "at an occurrence", "`rewindTo` an occurrence") without saying how an occurrence differs from an entry.
+- protocol.md 93-94: "playlist", "cut", "reparenting", and later "relink". These read as loader vocabulary. session-views.md 92 names the loader's stages but explains none of them.
+- protocol.md 214: activity value `pending`. I could not tell what state it is, or how it relates to the merge sense two paragraphs later.
+- protocol.md 215: "the predictive model/permission mode/effort for the next query". "Predictive" is unexplained.
+- README 157: the `--until` conditions `turn-end`, `idle`, `quiescent`, `no-activity`. Only `input-needed` is explained; `quiescent` versus `idle` is unclear.
+- user-message-tracking.md 19, 33-36, 46: "demoted" / "demotion". Appears before any explanation; I inferred it means a queued prompt turned into a steer.
+- protocol.md 180: "trigger frame". Undefined.
+- stream-merging.md 266-267: "under the writer gate". Undefined.
+- stream-merging.md 260: "Sinks run synchronously inside the read". "Sinks" is undefined here and means something else in src/view.
+- stream-merging.md 177: "head-mismatch". The one anomaly kind not in code font, and "head" is not explained.
+- protocol.md 193 and user-message-tracking.md 84: "run key". protocol.md uses it 100 lines before any doc defines a run; the definition is in a different doc.
+- claude-agent-sdk.md 176-183: "bucket", "mid-drain", "re-ranks". Used without definition.
+- architecture.md 82: "the query session's stream merge" appears in the architecture doc before the stream merge, `query`, or pending are introduced. The reader has to jump to protocol.md and stream-merging.md.
+- architecture.md 92-94: `SessionTree`, `SessionTrees`, `ResolutionBuffer` and "pending events" are named in one parenthesis with only a link.
+- architecture.md 126, 131: marker files and "dormant flavors". I could not tell what `revive.lock` marks as a state, or whether there are flavors beyond archived.
+- architecture.md 169: "recorded lineage". Undefined.
+- session-views.md 79: "The `showResolvedBoundary` setting draws the seam." Neither "seam" nor "resolved boundary" is introduced.
+- session-views.md 96 and src/loader-oracle/AGENTS.md 7: "settled prefix". Settled is defined for a session, not for a prefix.
+- session-views.md 38: "`pathToLeaf`" is used as if known.
+- src/view/AGENTS.md: "level", "coalesced", "clause", "lines level", "sink", "marks", "presentation context", "user-turn part" are all used in the first two bullets with no list of the levels and no statement of what a sink is until the fourth bullet. I could not list the levels from this doc.
+- README 233-239: "messages" are "the conversation units the model sees", but nothing says how they are derived from entries, and the glossary puts "message" under Avoid for an entry and an event without defining "message" itself.
+- overview.md 9: "background daemon" (singular) reads as one central daemon; architecture.md 23 says there is none.
+- protocol.md 132-134 and stream-merging.md 190: "subagent traffic" and "sidechain" are mentioned but never explained, so I could not tell how subagent entries appear in the tracked file.
