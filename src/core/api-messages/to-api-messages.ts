@@ -140,7 +140,7 @@ function isSkipped(entry: SessionEntry): boolean {
 
 /** The CLI's user-into-user merge: adjacent text blocks at the seam are
  *  joined by a newline, tool_results are hoisted to the front (binary
- *  anchor `uuid:e.isMeta?n.uuid:e.uuid`; observed by every
+ *  anchor `.seamsAtRow++`; observed by every
  *  tests/sdk/api-context.test.ts fixture whose attachment precedes the
  *  prompt). */
 function mergeUserContent(
@@ -167,7 +167,7 @@ function mergeUserContent(
 }
 
 /** The CLI's attachment-into-user merge (binary: the reducer over the
- *  attachment's messages next to the anchor `uuid:e.isMeta?n.uuid:e.uuid`).
+ *  attachment's messages next to the anchor `.seamsAtRow++`).
  *  Texts following a tool_result fold into that block's content; anything
  *  else is appended as blocks. Observed by the `attachment after
  *  tool_result` fixture in tests/sdk/api-context.test.ts. */
@@ -221,7 +221,7 @@ class WireBuilder {
    *  (tool_use entries sharing an id, interleaved with their results)
    *  regroup into one message. The CLI forgets the ids at any user
    *  message without a tool_result (binary: the map cleared by the
-   *  "some tool_result" predicate next to `uuid:e.isMeta?n.uuid:e.uuid`).
+   *  "some tool_result" predicate next to `.seamsAtRow++`).
    * */
   private assistantIndexByMessageId = new Map<unknown, number>();
   private pendingSystemTexts: { text: string; entryId: EntryId | undefined }[] =
@@ -387,7 +387,7 @@ class WireBuilder {
     const type = attachment.type;
     // A steer (the user's mid-turn prompt) in mid-conversation system mode
     // is a pending user with the wrapper stripped (binary: the list
-    // flushed at the next assistant, next to `uuid:e.isMeta?n.uuid:e.uuid`).
+    // flushed at the next assistant, next to `.seamsAtRow++`).
     const steer =
       this.inputs.forceMidConversationSystem &&
       type === "queued_command" &&

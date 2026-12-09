@@ -1,11 +1,11 @@
 {
   "versions": {
-    "sdk": "0.3.332"
+    "sdk": "0.3.337"
   },
   "q7": {
     "probeUsage": {
       "input": 10,
-      "cacheCreate": 3547,
+      "cacheCreate": 3551,
       "cacheRead": 12441
     },
     "compactSubtype": "success",
@@ -18,29 +18,29 @@
     },
     "newBoundaryMetadata": {
       "trigger": "manual",
-      "preTokens": 16064,
+      "preTokens": 16063,
       "preCompactOrganizations": [
         "c28d9b80-450a-4c88-a599-0bf26bd4100f"
       ],
-      "durationMs": 12283,
+      "durationMs": 14104,
       "preservedSegment": {
-        "headUuid": "37e4dd78-37d1-4f37-abce-6942c29c85f2",
-        "anchorUuid": "ae174837-90c2-4961-b859-63860eccfcfd",
-        "tailUuid": "6510c888-9892-40c1-954b-a473857f5273"
+        "headUuid": "3002ff58-a8f4-466b-99aa-cf28e73a37e2",
+        "anchorUuid": "6d559ab2-4a4e-4069-89f9-6942690edca6",
+        "tailUuid": "2a6a010e-fdf0-4f66-a662-324c6b548a0f"
       },
       "preservedMessages": {
-        "anchorUuid": "ae174837-90c2-4961-b859-63860eccfcfd",
+        "anchorUuid": "6d559ab2-4a4e-4069-89f9-6942690edca6",
         "uuids": [
-          "37e4dd78-37d1-4f37-abce-6942c29c85f2",
-          "6510c888-9892-40c1-954b-a473857f5273"
+          "3002ff58-a8f4-466b-99aa-cf28e73a37e2",
+          "2a6a010e-fdf0-4f66-a662-324c6b548a0f"
         ],
         "allUuids": [
-          "37e4dd78-37d1-4f37-abce-6942c29c85f2",
-          "6510c888-9892-40c1-954b-a473857f5273"
+          "3002ff58-a8f4-466b-99aa-cf28e73a37e2",
+          "2a6a010e-fdf0-4f66-a662-324c6b548a0f"
         ]
       },
-      "postTokens": 4950,
-      "cumulativeDroppedTokens": 50114
+      "postTokens": 4875,
+      "cumulativeDroppedTokens": 50188
     },
     "postProbe": {
       "nMessages": 3,
@@ -73,12 +73,13 @@
     "contentAfterOnChain": "V1"
   },
   "q9": {
-    "resultToLeafOnDiskMs": 0,
+    "resultToLeafOnDiskMs": 2,
     "fileGrewAfterLeaf": false,
     "bytesAfterLeaf": 0,
     "sentinelSurvivedClose": true,
     "entriesAfterSentinel": [
       "last-prompt",
+      "api-request-route",
       "cost-state"
     ]
   }

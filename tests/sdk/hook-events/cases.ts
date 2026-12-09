@@ -49,6 +49,7 @@ export const EVENT_COVERAGE: Record<HookEvent, EventCoverage> = {
   SessionEnd: COMMON_SESSION,
   Stop: COMMON_SESSION,
   StopFailure: trigger("stopFailure"),
+  Interrupt: trigger("interrupt"),
   SubagentStart: COMMON_SESSION,
   SubagentStop: COMMON_SESSION,
   PreCompact: COMMON_SESSION,

@@ -1,5 +1,5 @@
 // SubagentHandback: a subagent's final report to its caller. claude
-// 2.1.332 draws no row for the call (its renderToolUseMessage returns
+// 2.1.337 draws no row for the call (its renderToolUseMessage returns
 // null; docs/derisk/tool-roster/FINDINGS.md, "Tools only subagents get"),
 // so this look is ours: the tool's name as the header, without an arg;
 // the report as markdown call detail, its first COLLAPSED_TEXT_LINES

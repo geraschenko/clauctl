@@ -11,7 +11,7 @@ import path from "node:path";
 import type { SessionEntry } from "../../src/core/session/file.ts";
 
 export const HAIKU = "claude-haiku-4-5-20251001";
-const FIXTURE_VERSION = "2.1.332";
+const FIXTURE_VERSION = "2.1.337";
 
 export /** A fixture entry before chaining: the helper supplies parentUuid,
  *  timestamp, the session-wide fields and, unless preset, the uuid.

@@ -133,12 +133,18 @@ async function awaitProxyReady(port: number): Promise<void> {
  * fetch, leaving default gate values. Scrub those vars so the capture is a
  * function of the claude version and account, not of who ran the script
  * (verified 2026-08-28: an agent-shell capture differed from a user-shell
- * capture until scrubbed).
+ * capture until scrubbed). DISABLE_TELEMETRY, DO_NOT_TRACK and
+ * DISABLE_GROWTHBOOK turn the feature-gate client off the same way, and
+ * arrive from the invoking session's settings.json `env`
+ * (docs/derisk/tool-roster/FINDINGS.md, "Telemetry variables").
  */
 function scrubbedEnv(): NodeJS.ProcessEnv {
   return Object.fromEntries(
     Object.entries(process.env).filter(
-      ([key]) => !/^(CLAUDE|AI_AGENT)/.test(key),
+      ([key]) =>
+        !/^(CLAUDE|AI_AGENT|DISABLE_TELEMETRY$|DO_NOT_TRACK$|DISABLE_GROWTHBOOK$)/.test(
+          key,
+        ),
     ),
   );
 }

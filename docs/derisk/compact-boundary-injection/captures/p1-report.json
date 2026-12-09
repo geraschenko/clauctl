@@ -1,6 +1,6 @@
 {
   "versions": {
-    "sdk": "0.3.332"
+    "sdk": "0.3.337"
   },
   "a": {
     "name": "a-exact-replay",
@@ -24,8 +24,11 @@
     "appendedTypes": [
       "session-owner",
       "atis-latch",
+      "api-request-route",
       "queue-operation",
       "queue-operation",
+      "api-request-route",
+      "api-request-route",
       "user",
       "attachment",
       "attachment",
@@ -47,13 +50,17 @@
       "mode",
       "session-owner",
       "atis-latch",
+      "api-request-route",
+      "api-request-route",
       "assistant",
       "assistant",
       "attachment",
       "last-prompt",
       "mode",
       "session-owner",
-      "atis-latch"
+      "atis-latch",
+      "api-request-route",
+      "api-request-route"
     ],
     "configDir": "/tmp/clauctl-cbi-derisk/p1-a-exact-replay",
     "file": "/tmp/clauctl-cbi-derisk/p1-a-exact-replay/projects/-tmp-clauctl-cbi-derisk-p0b-native-compact-cwd/c4a1bb69-58cb-4e57-b5f9-7f7e27a9fe36.jsonl"
@@ -78,8 +85,11 @@
     "appendedTypes": [
       "session-owner",
       "atis-latch",
+      "api-request-route",
       "queue-operation",
       "queue-operation",
+      "api-request-route",
+      "api-request-route",
       "user",
       "attachment",
       "attachment",
@@ -101,13 +111,17 @@
       "mode",
       "session-owner",
       "atis-latch",
+      "api-request-route",
+      "api-request-route",
       "assistant",
       "assistant",
       "attachment",
       "last-prompt",
       "mode",
       "session-owner",
-      "atis-latch"
+      "atis-latch",
+      "api-request-route",
+      "api-request-route"
     ],
     "configDir": "/tmp/clauctl-cbi-derisk/p1-b-synthetic",
     "file": "/tmp/clauctl-cbi-derisk/p1-b-synthetic/projects/-tmp-clauctl-cbi-derisk-p0b-native-compact-cwd/c4a1bb69-58cb-4e57-b5f9-7f7e27a9fe36.jsonl"
@@ -143,12 +157,15 @@
       "probeIdx": 2,
       "toolReminderIdx": -1
     },
-    "firstNewUserParent": "7bc3a009-0e7a-4d6a-ae5c-5b7fd207e103",
+    "firstNewUserParent": "2e7b4011-0f59-4bb2-9f17-da6fb7afba9f",
     "appendedTypes": [
       "session-owner",
       "atis-latch",
+      "api-request-route",
       "queue-operation",
       "queue-operation",
+      "api-request-route",
+      "api-request-route",
       "assistant",
       "user",
       "attachment",
@@ -170,13 +187,17 @@
       "mode",
       "session-owner",
       "atis-latch",
+      "api-request-route",
+      "api-request-route",
       "assistant",
       "assistant",
       "attachment",
       "last-prompt",
       "mode",
       "session-owner",
-      "atis-latch"
+      "atis-latch",
+      "api-request-route",
+      "api-request-route"
     ],
     "configDir": "/tmp/clauctl-cbi-derisk/p1-d-bad-uuid",
     "file": "/tmp/clauctl-cbi-derisk/p1-d-bad-uuid/projects/-tmp-clauctl-cbi-derisk-p0b-native-compact-cwd/c4a1bb69-58cb-4e57-b5f9-7f7e27a9fe36.jsonl"

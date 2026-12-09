@@ -23,6 +23,11 @@ Found while writing the suite (2026-11-03):
 - **Concurrent hooks fire in either order.** PostModelSwitch and the
   next prompt's UserPromptSubmit, and in the elicitation trigger
   PermissionRequest and Elicitation, swap between runs.
+- **An interrupt at a permission prompt races two frames (2.1.337,
+  2026-12-09).** The PermissionRequest hook's `cancelled` frame and the
+  turn's error result arrive in either order. The interrupt trigger
+  therefore interrupts while the turn waits for the API, before any byte
+  of the response, when no hook is running.
 - **`dontAsk` streams a `permission_denied` frame** for its deny, but
   fires no PermissionDenied hook.
 - **StopFailure fires after the failed turn's result.** If the input

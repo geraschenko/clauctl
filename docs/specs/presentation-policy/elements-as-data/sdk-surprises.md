@@ -169,6 +169,14 @@ Data flow, live:
   loader code.
 - The loader-oracle audit is a full audit, not only the boundary path.
   The expectation is that nothing changes.
+  - One known input (Anton, 2026-12-09): a session with a manual
+    compaction and a preserved segment fails
+    `capture-api-request.ts --check` from `messages[0]` on, under
+    2.1.332 and 2.1.337 alike
+    (`docs/follow-ups/api-messages-check-failures.md`, section 2). The
+    audit checks whether the loader oracle explains it.
+  - `scripts/binary-read/anchor-diff.py` diffs the code around a binary
+    anchor between two CLI binaries (2.1.337 is the last it can read).
 - The new anchor rule, and whether the display tree changes, follow from
   what those establish; the phase settles them.
 
@@ -195,6 +203,12 @@ Data flow, live:
   permission notices, `turnFailed`, `notification`) is dropped by a
   rebuild, as today.
 - The list is not in `AgentState`: a notice is gone on reattach.
+- **Suppression (Anton, 2026-12-09; not yet designed).** An
+  `unknown-frame` anomaly is noise for a user who is not developing
+  clauctl. The daemon still writes its bundle. Its notice is drawn only
+  when a developer setting or the display policy turns it on. To settle
+  when this phase starts: which of the two carries the switch, its
+  default, and whether other anomaly kinds (`head-mismatch`) follow.
 
 ### Docs
 
@@ -667,3 +681,10 @@ type, `ui_invalidate`, `command_lifecycle` as an input.
     is a rename.
 21. **Decision.** Wide tables are exempt from formatting; rule in
     docs/AGENTS.md.
+
+- 2026-12-09 (during the SDK 0.3.337 bump): an `unknown-frame` anomaly
+  for `system/permission_check_status` reached Anton in the TUI. He asked
+  why the SDK leaves frames undeclared and how to find the others, and
+  decided: triage the 44 undeclared subtypes before the next release (tg
+  88c05bf2); suppress unknown-frame notices for ordinary users (phase 3,
+  above).

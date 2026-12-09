@@ -151,6 +151,7 @@ function systemMessageNotices(
     case "background_tasks_changed":
     case "thinking_tokens":
     case "ui_invalidate":
+    case "permission_check_status":
     case "session_state_changed":
     case "worker_shutting_down":
     case "commands_changed":

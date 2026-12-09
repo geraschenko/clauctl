@@ -28,8 +28,24 @@ export interface UiInvalidateFrame {
   session_id: string;
 }
 
+/** Brackets a tool call's long wait on auto mode's safety check:
+ *  `checking` once the call has waited about four seconds, `done` when
+ *  that wait ends (tests/sdk/permission-check-status.test.ts). Absent from
+ *  sdk.d.ts. */
+export interface PermissionCheckStatusFrame {
+  type: "system";
+  subtype: "permission_check_status";
+  tool_use_id: string;
+  /** The subagent whose call it is; absent for the main agent's. */
+  agent_id?: string;
+  status: "checking" | "done";
+  uuid: UUID;
+  session_id: string;
+}
+
 /** Frames the CLI sends that the SDK does not declare. */
-export type UndeclaredSdkFrame = CommandLifecycleFrame | UiInvalidateFrame;
+export type UndeclaredSdkFrame =
+  CommandLifecycleFrame | UiInvalidateFrame | PermissionCheckStatusFrame;
 
 /** What `knownSdkFrame` tells frames apart by: `type`, or `type/subtype`
  *  for a `system` frame. */
@@ -85,6 +101,7 @@ const KNOWN_SYSTEM_SUBTYPES = {
   model_refusal_fallback: true,
   model_refusal_no_fallback: true,
   notification: true,
+  permission_check_status: true,
   permission_denied: true,
   plugin_install: true,
   session_state_changed: true,

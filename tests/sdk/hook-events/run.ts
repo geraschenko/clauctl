@@ -72,6 +72,9 @@ export type HookMode =
 /** What a scenario's callbacks can see of the running session. */
 export interface RunContext {
   cwd: string;
+  /** The run's Query, once it exists (a permission callback is built
+   *  before it). */
+  liveQueryStarted: Promise<SdkFrameQuery>;
   /** Resolves once hook.ts has logged `event`. */
   waitForHook(event: HookEvent): Promise<void>;
 }
@@ -94,7 +97,9 @@ export interface HookScenario {
   answeredEvents?: readonly HookEvent[];
   setup?: (cwd: string) => void;
   prompts: readonly ScenarioPrompt[];
-  reply?: ShimReply;
+  /** A factory, so the Interrupt trigger can interrupt the query when a
+   *  request reaches the shim. */
+  reply?: (context: RunContext) => ShimReply;
   /** Extra query options; `env` is merged into the base env. */
   options?: Options;
   /** Absent: allow everything. `undefined`: no callback. A factory, so
@@ -176,13 +181,14 @@ export type ClassifierVerdicts = ReadonlyMap<string, ClassifierOutcome>;
 const CLASSIFIER_SAFEGUARD = "dangerous_tool_use";
 
 /** SSE events of an assistant message with `blocks`; `verdicts`, when
- *  the request asked for the classifier. */
-function messageStream(
+ *  the request asked for the classifier. The verdicts travel in the last
+ *  two events (`message_delta`, `message_stop`). */
+function messageStreamEvents(
   model: string,
   blocks: readonly ScriptedBlock[],
   stopReason: "end_turn" | "tool_use",
   verdicts: ClassifierVerdicts | undefined,
-): string {
+): string[] {
   const events: [string, object][] = [
     [
       "message_start",
@@ -217,12 +223,10 @@ function messageStream(
     ],
     ["message_stop", {}],
   ];
-  return events
-    .map(
-      ([type, data]) =>
-        `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`,
-    )
-    .join("");
+  return events.map(
+    ([type, data]) =>
+      `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`,
+  );
 }
 
 function safeguardResults(verdicts: ClassifierVerdicts): object[] {
@@ -264,11 +268,16 @@ export type ScriptedCall = readonly [id: string, name: string, input: unknown];
  *  or a tool use id's result). */
 export interface ScriptStep {
   after: string;
-  /** Parallel tool calls; empty: the shim's "ok"; "error": API_ERROR. */
-  calls: readonly ScriptedCall[] | "error";
+  /** Parallel tool calls; empty: the shim's "ok"; "error": API_ERROR;
+   *  "held": no response, the request stays open. */
+  calls: readonly ScriptedCall[] | "error" | "held";
+  /** Runs when the step's request reaches the shim, before the reply. */
+  onRequest?: () => void;
   /** The classifier's verdict on every call, when the request asks for
    *  it (auto mode); absent: not_flagged. */
   classifierOutcome?: ClassifierOutcome;
+  /** How long the verdict arrives after the calls; absent: at once. */
+  classifierDelayMs?: number;
 }
 
 interface RequestBody {
@@ -295,13 +304,15 @@ export function scriptedReply(steps: readonly ScriptStep[]): ShimReply {
       tail.includes(after.startsWith("toolu_") ? `"${after}"` : after),
     );
     if (step === undefined) return undefined;
+    step.onRequest?.();
     if (step.calls === "error") return API_ERROR;
+    if (step.calls === "held") return { held: true };
     if (step.calls.length === 0) return undefined;
     const asksClassifier = (request.safeguards ?? []).some(
       ({ type }) => type === CLASSIFIER_SAFEGUARD,
     );
     const outcome = step.classifierOutcome ?? "not_flagged";
-    return messageStream(
+    const events = messageStreamEvents(
       request.model ?? "unknown",
       step.calls.map(([id, name, input]) => toolUse(id, name, input)),
       "tool_use",
@@ -309,6 +320,12 @@ export function scriptedReply(steps: readonly ScriptStep[]): ShimReply {
         ? new Map(step.calls.map(([id]) => [id, outcome]))
         : undefined,
     );
+    if (step.classifierDelayMs === undefined) return events.join("");
+    return {
+      head: events.slice(0, -2).join(""),
+      pauseMs: step.classifierDelayMs,
+      tail: events.slice(-2).join(""),
+    };
   };
 }
 
@@ -417,12 +434,17 @@ export async function runHookScenario(
       ],
     ]),
   );
-  const shim = await startAnsweringShim(scenario.reply);
   const paths: RunPaths = { cwd, configDir, hookLog, hookCommand };
+  let resolveLiveQuery: (liveQuery: SdkFrameQuery) => void = () => {};
+  const liveQueryStarted = new Promise<SdkFrameQuery>((resolve) => {
+    resolveLiveQuery = resolve;
+  });
   const runContext: RunContext = {
     cwd,
+    liveQueryStarted,
     waitForHook: (event) => waitForHookCall(hookLog, event),
   };
+  const shim = await startAnsweringShim(scenario.reply?.(runContext));
 
   // Settles the prompt waiting for its result: with its result, on the
   // step timeout, or with undefined once the query has ended.
@@ -438,10 +460,6 @@ export async function runHookScenario(
       };
     });
   const promptOutcomes: PromptOutcome[] = [];
-  let resolveLiveQuery: (liveQuery: SdkFrameQuery) => void = () => {};
-  const liveQueryStarted = new Promise<SdkFrameQuery>((resolve) => {
-    resolveLiveQuery = resolve;
-  });
   async function* input(): AsyncGenerator<SDKUserMessage> {
     for (const prompt of scenario.prompts) {
       if (isLiveQueryEnded) return;

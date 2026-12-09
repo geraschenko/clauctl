@@ -289,6 +289,49 @@ drops `thinking_drop`, `tool_results_cut`, `credential_org`,
 `tool_offer_record`, `prompt_snapshot`, `prompt_render_point`,
 `whole_texts_withdrawn`, `deferred_tools_record`.
 
+### 2.1.337 (read 2026-12-09)
+
+Read by diffing name-normalized slices of the 2.1.332 and 2.1.337 binaries
+around each anchor (`scripts/binary-read/anchor-diff.py diff`). Offsets are omitted: they move with every build.
+
+- **Empty table entries** (anchor `already_read_file:()=>[]`): the 2.1.332
+  list plus `attachment_answer` and `blocked_prompts_withdrawn`. The table
+  gained four rendering types (`attached_file_names`, `auto_mode_rules`,
+  `projects_instructions`, `web_fetch_scope_notice`) and lost `trace`.
+- **Empty switch cases** and the **known-but-unhandled list**: unchanged.
+- **Snapshot replay** is skipped for the same three types.
+- **Message filter** (anchor `?.type==="tool_results_cut"||`): the 2.1.332
+  list plus `attachment_answer` and `blocked_prompts_withdrawn`.
+- **`deferred_tools_delta`** still renders from request-time state; its
+  renderer no longer lists connected apps.
+- **User-into-user merge**: the seam newline now goes through a helper that
+  caches the joined string for texts of 1024 characters or more; it still
+  appends one `"\n"`. The old anchor held minified names and no longer
+  matches; the stable anchor is `.seamsAtRow++`.
+- **Thinking-only drop** (`tengu_filtered_orphaned_thinking_message`): the
+  "every block is thinking" test moved into a helper, with an early return
+  when no message matches. Same keep conditions.
+- **Trailing-thinking strip, `[Empty text removed]`, the reminder wrapper**:
+  unchanged.
+
+**Fold decision (present in 2.1.332 too, not modelled).** Whether an
+attachment's text goes to the system message is decided by the entry's
+recorded role, the top-level `renderedRole` field (`"user"` or `"system"`).
+Only an entry without one, or one of an exempted subset, falls back to
+"known type and not matched by the user-text predicate" (anchor
+`.type==="unknown_command_fallback"||`). That predicate has conditional
+members (`file`, `selected_lines_in_ide` and `edited_text_file` by file
+name; `queued_command` by origin; `plugin_note` and
+`hook_additional_context` by `sentAs`) and in 2.1.337 gained
+`compact_file_reference` with `pathOnly`, `attached_file_names`,
+`projects_instructions`, `routine_fire` and `auto_mode_rules`.
+`NEVER_FOLDED` in `src/core/api-messages/to-api-messages.ts` is a static
+twelve-type list and does not read `renderedRole`. Across 4,283 recorded
+entries in 150 recent sessions the two disagree for `nested_memory` (85
+`user`, predicted system), `file` (34 `user`, 4 `system`, predicted system)
+and `queued_command` (45 `system`, predicted user). Follow-up:
+`docs/follow-ups/api-messages-check-failures.md`.
+
 ## (d) Unresolved
 
 - `WS()`/`e$()`/`L5()` gates on `todo_reminder`/`task_reminder`: the grep

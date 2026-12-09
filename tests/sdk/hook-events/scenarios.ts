@@ -53,31 +53,32 @@ export function commonSessionScenario(
       },
       { text: "/compact" },
     ],
-    reply: scriptedReply([
-      {
-        after: START_PROMPT,
-        calls: [
-          ["toolu_ok", "Bash", { command: "touch ok", description: "ok" }],
-          ["toolu_fail", "Bash", { command: "exit 3", description: "fail" }],
-        ],
-      },
-      {
-        after: "toolu_ok",
-        calls: [
-          [
-            "toolu_agent",
-            "Agent",
-            {
-              description: "probe subagent",
-              prompt: SUBTASK_PROMPT,
-              subagent_type: "general-purpose",
-              run_in_background: false,
-            },
+    reply: () =>
+      scriptedReply([
+        {
+          after: START_PROMPT,
+          calls: [
+            ["toolu_ok", "Bash", { command: "touch ok", description: "ok" }],
+            ["toolu_fail", "Bash", { command: "exit 3", description: "fail" }],
           ],
-        ],
-      },
-      { after: "toolu_agent", calls: [] },
-    ]),
+        },
+        {
+          after: "toolu_ok",
+          calls: [
+            [
+              "toolu_agent",
+              "Agent",
+              {
+                description: "probe subagent",
+                prompt: SUBTASK_PROMPT,
+                subagent_type: "general-purpose",
+                run_in_background: false,
+              },
+            ],
+          ],
+        },
+        { after: "toolu_agent", calls: [] },
+      ]),
   };
 }
 
@@ -174,7 +175,7 @@ export const TRIGGERS = {
     events: ["Notification"],
     scenario: {
       prompts: start,
-      reply: scriptedReply([{ after: START_PROMPT, calls: bashCall }]),
+      reply: () => scriptedReply([{ after: START_PROMPT, calls: bashCall }]),
       // A permission prompt held past the CLI's 6000 ms delay fires
       // Notification (permission_prompt).
       canUseTool:
@@ -240,10 +241,14 @@ export const TRIGGERS = {
           content: { name: "Anton" },
         }),
       },
-      reply: scriptedReply([
-        { after: START_PROMPT, calls: [["toolu_ask", "mcp__elicit__ask", {}]] },
-        { after: "toolu_ask", calls: [] },
-      ]),
+      reply: () =>
+        scriptedReply([
+          {
+            after: START_PROMPT,
+            calls: [["toolu_ask", "mcp__elicit__ask", {}]],
+          },
+          { after: "toolu_ask", calls: [] },
+        ]),
     },
   },
   worktree: {
@@ -252,13 +257,14 @@ export const TRIGGERS = {
     scenario: {
       setup: initGitRepo,
       prompts: start,
-      reply: scriptedReply([
-        {
-          after: START_PROMPT,
-          calls: [["toolu_enter", "EnterWorktree", { name: "probe" }]],
-        },
-        { after: "toolu_enter", calls: [] },
-      ]),
+      reply: () =>
+        scriptedReply([
+          {
+            after: START_PROMPT,
+            calls: [["toolu_enter", "EnterWorktree", { name: "probe" }]],
+          },
+          { after: "toolu_enter", calls: [] },
+        ]),
     },
   },
   permissionDenied: {
@@ -266,7 +272,7 @@ export const TRIGGERS = {
     events: ["PermissionDenied"],
     scenario: {
       prompts: start,
-      reply: scriptedAutoReply,
+      reply: () => scriptedAutoReply,
       canUseTool: undefined,
       options: { permissionMode: "auto" },
     },
@@ -287,6 +293,37 @@ export const TRIGGERS = {
       prompts: [{ text: "/probe-shell" }],
     },
   },
+  interrupt: {
+    name: "interrupt",
+    events: ["Interrupt"],
+    scenario: {
+      // Interrupt fires after the interrupted turn's result, so one more
+      // prompt waits for the hook (as for StopFailure).
+      prompts: [
+        ...start,
+        {
+          text: "after the interrupt",
+          before: ({ waitForHook }) => waitForHook("Interrupt"),
+        },
+      ],
+      // The turn is interrupted while it waits for the API, before any
+      // byte of the response: no other hook is then running, so the
+      // Interrupt hook's frames have one order. (Interrupting at a
+      // permission prompt races the PermissionRequest hook's `cancelled`
+      // frame against the error result.)
+      reply: ({ liveQueryStarted }) =>
+        scriptedReply([
+          {
+            after: START_PROMPT,
+            calls: "held",
+            onRequest: () => {
+              void liveQueryStarted.then((liveQuery) => liveQuery.interrupt());
+            },
+          },
+          { after: "after the interrupt", calls: [] },
+        ]),
+    },
+  },
   stopFailure: {
     name: "stop-failure",
     events: ["StopFailure"],
@@ -300,10 +337,11 @@ export const TRIGGERS = {
           before: ({ waitForHook }) => waitForHook("StopFailure"),
         },
       ],
-      reply: scriptedReply([
-        { after: START_PROMPT, calls: "error" },
-        { after: "after the failure", calls: [] },
-      ]),
+      reply: () =>
+        scriptedReply([
+          { after: START_PROMPT, calls: "error" },
+          { after: "after the failure", calls: [] },
+        ]),
     },
   },
 } satisfies Record<string, Trigger>;
@@ -365,31 +403,36 @@ export const UNFIRED: Record<
         CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "1",
       },
     },
-    reply: scriptedReply([
-      {
-        after: START_PROMPT,
-        calls: [
-          [
-            "toolu_create",
-            "TaskCreate",
-            { subject: "probe", description: "probe task" },
+    reply: () =>
+      scriptedReply([
+        {
+          after: START_PROMPT,
+          calls: [
+            [
+              "toolu_create",
+              "TaskCreate",
+              { subject: "probe", description: "probe task" },
+            ],
           ],
-        ],
-      },
-      {
-        after: "toolu_create",
-        calls: [
-          ["toolu_update", "TaskUpdate", { taskId: "1", status: "completed" }],
-        ],
-      },
-      { after: "toolu_update", calls: [] },
-    ]),
+        },
+        {
+          after: "toolu_create",
+          calls: [
+            [
+              "toolu_update",
+              "TaskUpdate",
+              { taskId: "1", status: "completed" },
+            ],
+          ],
+        },
+        { after: "toolu_update", calls: [] },
+      ]),
   },
   deniedByCallback: {
     name: "permission-denied-callback",
     mode: "additional-context",
     prompts: start,
-    reply: scriptedReply([{ after: START_PROMPT, calls: bashCall }]),
+    reply: () => scriptedReply([{ after: START_PROMPT, calls: bashCall }]),
     canUseTool: () => async () => ({
       behavior: "deny",
       message: "probe denies",
@@ -399,7 +442,7 @@ export const UNFIRED: Record<
     name: "permission-denied-dontask",
     mode: "additional-context",
     prompts: start,
-    reply: scriptedReply([{ after: START_PROMPT, calls: bashCall }]),
+    reply: () => scriptedReply([{ after: START_PROMPT, calls: bashCall }]),
     canUseTool: undefined,
     options: { permissionMode: "dontAsk" },
   },

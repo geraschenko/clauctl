@@ -67,6 +67,30 @@ Linux, no MCP servers or plugins.
 | Projects                                                          | `CLAUDE_PROJECT_UUID` with the `allow_projects_tool` policy only       | 374767798 |
 | propose_skills                                                    | remote skill proposals only                                            | 374925759 |
 
+## Telemetry variables (2.1.337, 2026-12-09)
+
+`DISABLE_TELEMETRY`, `DO_NOT_TRACK` and
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` each turn the feature-gate
+client off (`uk()`, 347778021 in the 2.1.337 binary; `xd()`, 351091000).
+Every gate then reads its compiled-in default and the disk cache is not
+read (see "The web-fetch agent", gate reads). 2.1.332 has the same chain.
+
+Two captures of 2.1.337 on the same account, 2026-12-09, differing only
+in `DISABLE_TELEMETRY=1`:
+
+- With it, four tools are absent: `McpTaskCheck` (gate
+  `tengu_fuzzy_teapot`), `PushNotification`
+  (`tengu_kairos_push_notifications`), `SendToProject` and
+  `SendToProjectContext` (`tengu_amber_tributary_dotterel`). Each gate's
+  default is false. `CronCreate` describes `durable` as persisting to
+  `.claude/scheduled_tasks.json`; with gates on it says durable has no
+  effect.
+- Without it, the roster and every input schema equal the 2.1.332
+  capture.
+
+The variable reached the capture from the invoking session's
+settings.json `env`. capture.ts's `scrubbedEnv` now drops all three.
+
 ## The web-fetch agent (2.1.332)
 
 When the flag is on, nothing named WebFetch is left on the main thread:

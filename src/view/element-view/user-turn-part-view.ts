@@ -127,7 +127,7 @@ function promptLines(text: string, context: PresentationContext): string[] {
 }
 
 /** The prompt's columns: under a markdown theme one short of the width
- *  (claude leaves the band's last column empty: 2.1.332 captures). */
+ *  (claude leaves the band's last column empty: 2.1.337 captures). */
 function promptWidth(context: PresentationContext): number {
   return Math.max(
     1,

@@ -2,7 +2,7 @@
  * The four-bucket partition of the SDK `Options` type
  * (docs/specs/phase-1-lifecycle-core.md, "Options handling"), and the `claude`-flag → `Options` parser that `spawn`
  * uses — the inverse of the SDK's `initialize()` argv builder, pinned to SDK
- * 0.3.332 (read from its sdk.mjs; skills/update-claude-agent-sdk re-checks
+ * 0.3.337 (read from its sdk.mjs; skills/update-claude-agent-sdk re-checks
  * it on every bump).
  *
  * OPTION_BUCKETS is exhaustive over `keyof Options` via `satisfies`, so an SDK

@@ -30,6 +30,12 @@ PHASE_HEADER = "x-clauctl-capture-phase"
 # request-header set of claude 2.1.332).
 AGENT_ID_HEADER = "x-claude-code-agent-id"
 
+# Built-in tools the CLI adds once an MCP server that declares resources
+# has connected (same names as roster-drift.ts's expected absences).
+MCP_RESOURCE_TOOLS = frozenset(
+  {"ListMcpResourcesTool", "ReadMcpResourceTool", "ReadMcpResourceDirTool"}
+)
+
 
 def parse_deferred_roster(text: str) -> list[str] | None:
   """Extract deferred tool names from claude's roster message.
@@ -127,8 +133,12 @@ class CaptureToolSchemas:
         gained = set(parsed) - set(source.roster)
         # Account-level mcp__ connectors load asynchronously and can
         # join the roster mid-capture; they are filtered from the
-        # output, so their arrival is noise, not a missed capture.
-        gained_builtin = {n for n in gained if not n.startswith("mcp__")}
+        # output, so their arrival is noise, not a missed capture. A
+        # connector that declares resources brings the MCP resource
+        # built-ins with it.
+        gained_builtin = {
+          n for n in gained if not n.startswith("mcp__") and n not in MCP_RESOURCE_TOOLS
+        }
         if gained_builtin:
           # A grown built-in roster would mean the first request's
           # roster missed names; treat like drift so the run is redone,
@@ -139,7 +149,7 @@ class CaptureToolSchemas:
           )
           self.drift_detected = True
         elif gained:
-          ctx.log.info(f"Ignoring mcp__ roster growth {label}: {sorted(gained)}")
+          ctx.log.info(f"Ignoring connector roster growth {label}: {sorted(gained)}")
 
   def _accumulate_tools(self, body: dict, source: Source, label: str):
     tools = body.get("tools")

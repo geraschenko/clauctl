@@ -24,7 +24,7 @@ export interface AnsweringShim {
   close(): void;
 }
 
-// What claude 2.1.332 sends to the shim, gathered from the shim-run SDK
+// What claude 2.1.337 sends to the shim, gathered from the shim-run SDK
 // tests (hook-events, amend-allow and the other free tests). Keeper: after
 // an SDK bump, skills/update-claude-agent-sdk/SKILL.md has the updater
 // read the shim's warnings, decide whether the shim must answer each new
@@ -197,9 +197,29 @@ const SYNTHETIC_REPLY: TextReply = { text: "ok" };
 /** Overrides the synthetic reply to one /v1/messages request: an SSE body
  *  (for a streaming request), a text reply, an API error, or undefined
  *  for the synthetic one-word reply. */
+/** An SSE body whose `tail` arrives `pauseMs` after its `head`: a server
+ *  that is slow partway through a response. */
+export interface PausedStreamReply {
+  head: string;
+  pauseMs: number;
+  tail: string;
+}
+
+/** No response at all: the request stays open until the CLI aborts it
+ *  (a turn interrupted while it waits for the API). */
+export interface HeldReply {
+  held: true;
+}
+
 export type ShimReply = (
   body: unknown,
-) => string | TextReply | ApiErrorReply | undefined;
+) =>
+  | string
+  | PausedStreamReply
+  | HeldReply
+  | TextReply
+  | ApiErrorReply
+  | undefined;
 
 function recordedHeaders(
   headers: http.IncomingHttpHeaders,
@@ -265,6 +285,16 @@ export function startAnsweringShim(
             "cache-control": "no-cache",
           });
           response.end(replied);
+        } else if ("pauseMs" in replied) {
+          response.writeHead(200, {
+            "content-type": "text/event-stream",
+            "cache-control": "no-cache",
+          });
+          response.write(replied.head);
+          // The pause is what the reply simulates: server latency.
+          setTimeout(() => response.end(replied.tail), replied.pauseMs);
+        } else if ("held" in replied) {
+          // Nothing is written: the CLI's abort closes the connection.
         } else if ("text" in replied && stream === true) {
           response.writeHead(200, {
             "content-type": "text/event-stream",

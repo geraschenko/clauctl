@@ -1,6 +1,6 @@
 // Custom (formerly a verbatim port of pi coding-agent's user-message.ts;
 // taken out of scripts/update-ports.sh when it stopped tracking pi's
-// layout). Renders claude 2.1.332's user-prompt look —
+// layout). Renders claude 2.1.337's user-prompt look —
 //
 //   ❯ prompt text, word-wrapped,
 //     continuation lines indented 2

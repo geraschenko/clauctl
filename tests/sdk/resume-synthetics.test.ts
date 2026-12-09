@@ -2,7 +2,7 @@
 // for the rows the CLI writes when it resumes a file whose trailing turn
 // has an unanswered call (docs/derisk/compact-boundary-injection/
 // README-20260922.md, "Resume synthetics are written to the file"): the
-// healed `tool_result` and the "No response requested." closer (2.1.332
+// healed `tool_result` and the "No response requested." closer (2.1.337
 // writes no "Continue from where you left off." user for this shape; 2.1.280
 // did). For each, `expectsSdkTwin(entry)` must
 // agree with whether the resumed query stream carries its uuid: `expected`

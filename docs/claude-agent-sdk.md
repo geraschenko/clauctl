@@ -184,6 +184,15 @@ undeclared frames:
   engine: a render of a mod's surface went stale, and a client that draws
   mod surfaces should ask for it again. clauctl draws none and ignores
   the frame. First seen in `tests/sdk/amend-allow.test.ts` (2026-12-07).
+- `system/permission_check_status`: `{ type, subtype, tool_use_id,
+  agent_id?, status: "checking" | "done", uuid, session_id }`. By the
+  CLI's own schema text (read in 2.1.337) it brackets a tool call's long
+  wait on auto mode's safety check: `checking` once the call has waited
+  about four seconds, `done` when that wait ends. clauctl draws nothing
+  for it. First seen as an `unknown-frame` anomaly in a real session on
+  2.1.332 (2026-12-09). Pinned by
+  `tests/sdk/permission-check-status.test.ts`, where the shim delivers the
+  classifier's verdict six seconds late.
 
 clauctl code types the stream as `SdkFrame`
 (`src/core/protocol/sdk-frame.ts`): `SDKMessage` plus `UndeclaredSdkFrame`,

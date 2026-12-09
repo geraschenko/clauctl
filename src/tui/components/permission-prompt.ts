@@ -27,9 +27,10 @@ import type { PermissionBodyLine } from "../permission-views.ts";
 import { theme } from "../theme.ts";
 import { MARKDOWN_THEME, markdownLines } from "../../view/style/index.ts";
 
-/** claude 2.1.332 indents the dialog body 1, like the title and question,
- *  with no blank lines around it: the views' `╌` frame sets it off
- *  (scripts/tui-parity/out/<scenario>.dialog.claude.txt). */
+/** claude 2.1.337 indents the dialog body 1, like the title and question.
+ *  The blank lines around the `╌` frame are the views' own
+ *  (`framedBody`, ../permission-views.ts;
+ *  scripts/tui-parity/out/<scenario>.dialog.claude.txt). */
 const BODY_INDENT = " ";
 
 /** What the permission prompt can do beyond rendering its dialog. */

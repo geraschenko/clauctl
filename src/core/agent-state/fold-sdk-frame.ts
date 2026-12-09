@@ -29,7 +29,7 @@ export function foldSdkFrame(
     // The CLI emits this before the new conversation's init. Despite
     // its name, new_conversation_id is not the transcript session_id
     // announced by that init (tests/sdk/clear-session.test.ts, verified
-    // through SDK 0.3.332); the old context's evidence
+    // through SDK 0.3.337); the old context's evidence
     // stays with its file. Queued future turns still belong to the
     // running process. A /clear prompt is filed under the NEXT session
     // instead, so it is excluded from this file's stream; the reset names

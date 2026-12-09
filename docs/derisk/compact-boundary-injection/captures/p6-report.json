@@ -1,6 +1,6 @@
 {
   "versions": {
-    "sdk": "0.3.332"
+    "sdk": "0.3.337"
   },
   "model": "claude-sonnet-4-6",
   "control": {
@@ -27,7 +27,7 @@
     "name": "with-thinking",
     "error": null,
     "resultSubtype": "success",
-    "resultText": "I don't know the magic word — the fact.txt contents were summarized as \"(details omitted)\" in my context, so I never saw what was inside it; the color you picked was **red**.",
+    "resultText": "I don't know the magic word — the fact.txt contents were summarized as \"details omitted\" in my context, so I can't retrieve it. The color you picked was **Red**.",
     "stderr": null,
     "apiStatuses": [
       200
@@ -48,7 +48,7 @@
     "name": "no-thinking",
     "error": null,
     "resultSubtype": "success",
-    "resultText": "I don't know the magic word — the contents of fact.txt were omitted from my context. The color you picked was **Red**.",
+    "resultText": "I don't know the magic word from fact.txt — its contents were omitted from my context — but the color you picked was **red**.",
     "stderr": null,
     "apiStatuses": [
       200

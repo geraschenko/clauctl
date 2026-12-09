@@ -1,4 +1,4 @@
-// claude 2.1.332's Write rendering, except that success is "Wrote N lines"
+// claude 2.1.337's Write rendering, except that success is "Wrote N lines"
 // where claude's is "Wrote N lines to <path>": the header already names the
 // file (and links it), so repeating it is clutter (a decided divergence,
 // docs/derisk/tui-parity/diff-catalog-2.1.332.html, write-result-hyperlink).

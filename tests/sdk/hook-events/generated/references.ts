@@ -471,6 +471,50 @@ export const REFERENCES: References = {
         ],
       ],
     },
+    interrupt: {
+      promptOutcomes: [
+        {
+          before: undefined,
+          end: "result",
+        },
+        {
+          before: {
+            kind: "done",
+          },
+          end: "result",
+        },
+      ],
+      queryError: undefined,
+      calledEvents: [
+        "Interrupt",
+        "MessageDisplay",
+        "SessionEnd",
+        "SessionStart",
+        "Stop",
+        "UserPromptSubmit",
+      ],
+      transcript: [
+        "user start the probe",
+        "user [Request interrupted by user]",
+        "user after the interrupt",
+        "assistant text ok",
+      ],
+      subagentTranscripts: [],
+      requests: [[], []],
+      frames: [
+        [
+          'hook SessionStart SessionStart:startup success 0 "" "" ""',
+          'hook UserPromptSubmit UserPromptSubmit success 0 "" "" ""',
+          'result error_during_execution true ["[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null"]',
+        ],
+        [
+          'hook MessageDisplay MessageDisplay success 0 "" "" ""',
+          'hook Stop Stop success 0 "" "" ""',
+          'hook UserPromptSubmit UserPromptSubmit success 0 "" "" ""',
+          "result success false ok",
+        ],
+      ],
+    },
     stopFailure: {
       promptOutcomes: [
         {

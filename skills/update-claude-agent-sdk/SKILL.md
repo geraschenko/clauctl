@@ -53,6 +53,11 @@ range.
   literal or capture that newly contains one, find in the binary what the
   CLI checked and why our environment failed it; then fix the environment
   (the shim, the capture's env) rather than bless the degradation.
+- From Claude Code 2.1.339 the bundled binary holds no readable JavaScript,
+  only its strings. Every step below that reads the binary works only up
+  to 2.1.337 (copy at `~/Downloads/claude-v2.1.337`). What replaces them is
+  open: `docs/follow-ups/sdk-checks-without-binary-source.md`. Settle that
+  with the user before bumping past 0.3.337.
 - `maxBudgetUsd` is a turn-level stop, not a hard spending cap: the request that
   crosses it is still billed and may overshoot. Reserve approved headroom based on a
   full first-request cost and report actual result costs.
@@ -163,9 +168,10 @@ range.
      its schema description in the bundled binary (following
      `docs/derisk/AGENTS.md`) and the declarations near any related
      control request in `sdk.d.ts`. Tell the user what capability it
-     points at and whether clauctl should use it. Both frames declared so
-     far did: `command_lifecycle` (cancelling a queued prompt) and
-     `ui_invalidate` (the mods UI engine).
+     points at and whether clauctl should use it. The frames declared so
+     far did: `command_lifecycle` (cancelling a queued prompt),
+     `ui_invalidate` (the mods UI engine) and `permission_check_status`
+     (a spinner for a slow safety check).
    - Sweep for stale version stamps:
      `rg -n '\b[0-9]+\.[0-9]+\.[0-9]+\b' src scripts skills` and triage every
      hit (the bare-literal pattern is deliberate: it finds stamps regardless
@@ -239,7 +245,26 @@ range.
    node scripts/tui-parity/capture-dialogs.ts --recapture-claude
    ```
 
-   The first is free to repeat. The second is live (one haiku call per
+   The first is free to repeat and takes about a minute. The corpus in
+   `scripts/tui-parity/out/` is gitignored, so a fresh worktree has none:
+   copy it from the main checkout.
+
+   Ask the user to run the second one in their own terminal and tell you
+   when it finishes. It takes more than ten minutes (23 scenarios in
+   sequence), which is past your command time limit: run by you it is cut
+   off part-way and leaves a mixed corpus
+   (`docs/follow-ups/parallel-dialog-capture.md`). Hand over the command
+   with its output saved, for example
+   `… capture-dialogs.ts --recapture-claude 2>&1 | tee /tmp/dialogs.log`.
+
+   To triage either recapture, keep a copy of `out/` from before it and
+   compare the `*.claude.txt` files old against new: the model's wording
+   differs on every run, so the `.diff` files alone do not show what the
+   new version changed. A scenario where the model did something else
+   (ran Bash where the scenario wants the MCP tool) did not capture its
+   dialog: rerun that scenario by name.
+
+   The second is live (one haiku call per
    scenario on each side; ask with the step-9 approval): the dialog views in
    `src/tui/permission-views.ts` and `question-dialog.ts` replicate native
    dialogs, and `tests/sdk/ask-user-question.test.ts` and
@@ -327,11 +352,28 @@ range.
      whose comment carries a binary anchor, grep the anchor in the new
      binary
      (`grep -boa ANCHOR node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude`)
-     and re-read the surrounding slice; (3) run
-     `node scripts/capture-api-request.ts <session.jsonl> --check` on a
-     real session written by the new version and judge the
-     `/tmp/capture-api-request-<id>/` files; (4) record the run in this
-     update's spec (step 10). Never widen a tolerance to make a bump pass.
+     and re-read the surrounding slice.
+     `python3 -I scripts/binary-read/anchor-diff.py cited <binary> src/core/api-messages/*.ts`
+     lists every cited anchor with its count in the binary and fails on
+     one that is gone. While the previous binary is still on disk
+     (another checkout's `node_modules`),
+     `python3 -I scripts/binary-read/anchor-diff.py diff <old binary> <new binary> ANCHOR…`
+     prints what changed in the code around each anchor, with minified
+     names normalized: an anchor that still matches says nothing about
+     the code around it. Read the changed fragments against the comment
+     that cites the anchor. An anchor never holds a minified name; one
+     that does stops matching at the next build. Both modes need
+     readable JavaScript in the binary, so they end at 2.1.337
+     (`docs/follow-ups/sdk-checks-without-binary-source.md`); (3) run
+     `CLAUCTL_LIVE_CLI=1 node scripts/capture-api-request.ts <session.jsonl> --check`
+     (free: the answering shim replies) on real sessions and judge the
+     `/tmp/capture-api-request-<id>/` files. Use at least a plain
+     session, one with a `nested_memory` or `file` attachment, and one
+     with a compaction: a plain session passes while the others fail
+     (`docs/follow-ups/api-messages-check-failures.md`). Rerun a
+     failure under the previous SDK to tell a bump regression from an
+     older defect; (4) record the run in this update's spec (step 10).
+     Never widen a tolerance to make a bump pass.
 
    - Read the answering shim's warnings in the test output
      (`answering shim: the CLI sent an unknown …`): a request body key or

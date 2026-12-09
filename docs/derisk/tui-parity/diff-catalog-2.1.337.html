@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TUI parity diff catalog — claude 2.1.337</title>
+<style>
+  body { background: #16161e; color: #d4d4d4; font-family: system-ui, sans-serif;
+         max-width: 1500px; margin: 0 auto; padding: 1rem 2rem 4rem; }
+  h1 { font-weight: 600; }
+  h2 { margin-top: 3rem; border-bottom: 1px solid #333; padding-bottom: .3rem; font-weight: 600; }
+  h3 { margin-top: 2.2rem; font-family: ui-monospace, monospace; font-weight: 600; }
+  p, li { line-height: 1.45; max-width: 75ch; }
+  table { border-collapse: collapse; margin: 1rem 0; }
+  th, td { border: 1px solid #333; padding: .3rem .7rem; text-align: left; font-size: .85rem; }
+  th { color: #aaa; font-weight: 600; }
+  .badge { display: inline-block; font-size: .75rem; font-family: ui-monospace, monospace;
+           padding: .1rem .5rem; border-radius: 999px; vertical-align: middle; margin-left: .6rem; }
+  .match { background: #1c3a1c; color: #7ec87e; }
+  .differ { background: #3a2c1c; color: #d8a860; }
+  .skip { background: #333; color: #999; }
+  .investigate { background: #1c2c3a; color: #6fb3d8; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; margin: .8rem 0; }
+  .pane { min-width: 0; }
+  .pane .label { font-size: .75rem; font-family: ui-monospace, monospace; color: #888;
+                 text-transform: uppercase; letter-spacing: .08em; margin-bottom: .25rem; }
+  pre { background: #0d0d12; border: 1px solid #2a2a35; border-radius: 6px; padding: .7rem .9rem;
+        overflow-x: auto; font-size: .78rem; line-height: 1.35; margin: 0;
+        font-family: ui-monospace, "Cascadia Code", Menlo, monospace; }
+  .src { color: #666; font-size: .72rem; font-family: ui-monospace, monospace; margin-top: .2rem; }
+  .note { color: #aaa; font-size: .9rem; }
+  .om { color: #666; font-style: italic; }
+  .b { font-weight: bold; } .i { font-style: italic; }
+  .white { color: #fff; }
+  .code256 { color: #afd7ff; }
+  .userbg { background: #3a3a44; }
+  .dim { color: #8a8a8a; }
+</style>
+</head>
+<body>
+
+<h1>TUI parity diff catalog — claude 2.1.337</h1>
+<p>Rendering differences between native claude (v2.1.337, left) and clauctl
+(right), from the <code>scripts/tui-parity/out/</code> recapture of 2026-12-09
+(13 transcript subjects, 23 dialog scenarios). Successor to
+<code>diff-catalog-2.1.332.html</code>. The transcript subjects show one native
+change, on a line already decided. The dialogs show three native changes, two of
+which are new differences from clauctl. Triage badges are proposals.</p>
+
+<table>
+<tr><th>Entry</th><th>Status</th><th>Proposed triage</th><th>Scenarios</th></tr>
+<tr><td>dialog-blank-lines</td><td>new in 2.1.337</td><td>match</td><td>amend-no, amend-yes, amend-yes-typing, ask-rule, bash-incwd, bash-outside, bash-plain, edit, write, read-outside, webfetch</td></tr>
+<tr><td>plan-question</td><td>new in 2.1.337</td><td>match</td><td>plan</td></tr>
+<tr><td>plan-subtitle-spacing</td><td>new in 2.1.337 (same layout as dialog-blank-lines)</td><td>match</td><td>plan</td></tr>
+<tr><td>plan-footer-path</td><td>native changed; clauctl's footer already differs</td><td>differ (keep decision)</td><td>plan</td></tr>
+<tr><td>requires-approval-line</td><td>native removed a line clauctl never drew</td><td>nothing to do</td><td>bash-plain</td></tr>
+<tr><td>notice-mark</td><td>native changed, on a line already decided (differ)</td><td>differ for now (Anton, 2026-12-09): the ∷ mark lands with the format-messages overhaul, docs/follow-ups/notice-mark.md</td><td>slash-command</td></tr>
+</table>
+
+<p class="note">How the native changes were found: each <code>*.claude.txt</code>
+was compared with its 2.1.332 capture, because the model's wording differs on
+every run and swamps the <code>.diff</code> files. Every changed native line is
+one of: the version banner, model wording (prose, tool descriptions, spinner
+verb, timings, token counts), a scenario where the model did something else
+(below), or an entry here. The AskUserQuestion dialogs did not change.</p>
+
+<p class="note">Captures that did not show their dialog and need a rerun by
+name: <code>mcp</code> (native side: haiku ran <code>Bash(echo …)</code>, so the
+MCP dialog is unverified on 2.1.337) and <code>webfetch</code> (clauctl side:
+haiku delegated to the web-fetch agent). <code>askuser-notes-enter</code> shows
+an "Invalid tool parameters" line before an unchanged dialog.</p>
+
+<p class="note">Not a native change: on the clauctl side of every dialog
+scenario the <code>permission requested: …</code> notice now wraps to about three
+lines with blank lines around it, where the previous corpus (captured in the
+main checkout) cut it to one. That comes from clauctl changes between the two
+captures, not from the bump; not traced.</p>
+
+<h2>New in 2.1.337</h2>
+
+<h3>dialog-blank-lines <span class="badge match">proposed: match</span></h3>
+<p class="note">Every permission dialog gained two blank lines: one after the
+header block, before the first dashed rule, and one after the second dashed
+rule, before the reason or question. Same position in all eleven scenarios,
+whatever the model wrote.</p>
+<div class="pair">
+<div class="pane"><div class="label">claude</div><pre>
+ Create file
+ b.txt
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+  1 hi
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to create b.txt?
+ ❯ 1. Yes
+</pre><div class="src">write.dialog.claude.txt</div></div>
+<div class="pane"><div class="label">clauctl</div><pre>
+ Create file
+ b.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+  1 hi
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to create b.txt?
+ ❯ 1. Yes
+</pre><div class="src">write.dialog.clauctl.txt</div></div>
+</div>
+
+<h3>plan-question <span class="badge match">proposed: match</span></h3>
+<p class="note">The plan dialog's question lost its first sentence. The old
+sentence is absent from the 2.1.337 binary. clauctl pins the old text in
+<code>src/tui/permission-views.ts</code> (ExitPlanMode).</p>
+<div class="pair">
+<div class="pane"><div class="label">claude</div><pre>
+───────────────────────────────────
+ Would you like to proceed?
+
+ ❯ 1. Yes, auto-accept edits
+</pre><div class="src">plan.dialog.claude.txt</div></div>
+<div class="pane"><div class="label">clauctl</div><pre>
+
+ Claude has written up a plan and is ready to execute. Would you like to proceed?
+ ❯ 1. Yes, auto-accept edits
+</pre><div class="src">plan.dialog.clauctl.txt</div></div>
+</div>
+<p class="note">Also visible: native draws a solid rule above the question and a
+blank line after it. 2.1.332 drew the same rule and blank, so that part is not
+new with this bump.</p>
+
+<h3>plan-subtitle-spacing <span class="badge match">proposed: match</span></h3>
+<p class="note">"Here is Claude's plan:" moved up against the title, and the
+blank line moved below it: the same header-then-blank layout as
+dialog-blank-lines. clauctl's ExitPlanMode view and
+<code>src/tui/permission-dialog.test.ts</code> pin the old spacing.</p>
+<div class="pair">
+<div class="pane"><div class="label">claude</div><pre>
+ Ready to code?
+ Here is Claude's plan:
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Plan: Create c.txt
+</pre><div class="src">plan.dialog.claude.txt</div></div>
+<div class="pane"><div class="label">clauctl</div><pre>
+ Ready to code?
+
+ Here is Claude's plan:
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Plan: Create c.txt
+</pre><div class="src">plan.dialog.clauctl.txt</div></div>
+</div>
+
+<h2>Native changed, no new obligation</h2>
+
+<h3>plan-footer-path <span class="badge differ">decided: differ (keep decision)</span></h3>
+<p class="note">Native now keeps the footer on one line and cuts the plan
+file's path in the middle; 2.1.332 wrapped it onto a second line. clauctl's
+footer never showed the path.</p>
+<div class="pair">
+<div class="pane"><div class="label">claude</div><pre>
+ ctrl+g to edit in Vim · ~/.cache/clauctl-tui-parity/config…/make-a-one-line-plan-lovely-spindle.md
+</pre><div class="src">plan.dialog.claude.txt</div></div>
+<div class="pane"><div class="label">clauctl</div><pre>
+ Esc to cancel · ctrl+g to edit the plan
+</pre><div class="src">plan.dialog.clauctl.txt</div></div>
+</div>
+
+<h3>requires-approval-line <span class="badge skip">nothing to do</span></h3>
+<p class="note">For the same command (<code>curl -sI https://example.com</code>)
+2.1.332 drew "This command requires approval" above the question and 2.1.337
+does not: its reason formatter now returns nothing for that default reason.
+clauctl never drew the line. The reason string itself still reaches
+<code>canUseTool</code>; <code>tests/sdk/permission-suggestions.test.ts</code>
+pins it and the live run confirms it.</p>
+
+<h3>notice-mark <span class="badge investigate">investigate</span></h3>
+<p class="note">Native notices now start with <code>∷</code> where 2.1.332 had
+<code>·</code> (changelog 2.1.337). The one line in the corpus is the
+compaction notice, where clauctl already renders something else. Open
+question: clauctl draws its own notices with <code>·</code>
+(<code>OTHER_ENTRY_GLYPH</code>, src/view/style/glyphs.ts); should it follow?</p>
+<div class="pair">
+<div class="pane"><div class="label">claude 2.1.332</div><pre>
+· Conversation compacted (ctrl+o for the summary)
+</pre><div class="src">slash-command.claude.txt (previous corpus)</div></div>
+<div class="pane"><div class="label">claude 2.1.337</div><pre>
+∷ Conversation compacted (ctrl+o for the summary)
+</pre><div class="src">slash-command.claude.txt</div></div>
+</div>
+
+</body>
+</html>

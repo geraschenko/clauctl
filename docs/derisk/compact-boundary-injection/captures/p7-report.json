@@ -1,70 +1,70 @@
 {
   "versions": {
-    "sdk": "0.3.332"
+    "sdk": "0.3.337"
   },
   "reps": 12,
-  "sessionId": "491309dd-d79b-434d-80dd-9979f38980e4",
+  "sessionId": "29d8afe5-2555-451a-b117-0c53a9ef3d74",
   "allAssertionsPassed": true,
   "leafOnDiskMs": {
     "min": 29,
-    "median": 31,
-    "max": 40
+    "median": 32,
+    "max": 37
   },
   "teardownMs": {
-    "min": 16,
-    "median": 17,
-    "max": 20
+    "min": 18,
+    "median": 19,
+    "max": 127
   },
   "cycles": [
     {
       "cycle": 0,
-      "leafOnDiskMs": 29,
-      "teardownMs": 20
+      "leafOnDiskMs": 33,
+      "teardownMs": 19
     },
     {
       "cycle": 1,
-      "leafOnDiskMs": 29,
-      "teardownMs": 17
+      "leafOnDiskMs": 32,
+      "teardownMs": 21
     },
     {
       "cycle": 2,
       "leafOnDiskMs": 29,
-      "teardownMs": 17
+      "teardownMs": 21
     },
     {
       "cycle": 3,
-      "leafOnDiskMs": 30,
-      "teardownMs": 18
+      "leafOnDiskMs": 33,
+      "teardownMs": 19
     },
     {
       "cycle": 4,
       "leafOnDiskMs": 33,
-      "teardownMs": 17
+      "teardownMs": 20
     },
     {
       "cycle": 5,
-      "leafOnDiskMs": 34,
-      "teardownMs": 18
+      "leafOnDiskMs": 32,
+      "teardownMs": 37
     },
     {
       "cycle": 6,
-      "leafOnDiskMs": 29,
-      "teardownMs": 16
+      "leafOnDiskMs": 33,
+      "teardownMs": 19
     },
     {
       "cycle": 7,
       "leafOnDiskMs": 31,
-      "teardownMs": 18
+      "teardownMs": 127
     },
     {
       "cycle": 8,
-      "leafOnDiskMs": 30,
-      "teardownMs": 17
+      "leafOnDiskMs": 32,
+      "teardownMs": 18
     },
     {
       "cycle": 9,
-      "leafOnDiskMs": 40,
-      "teardownMs": 17
+      "leafOnDiskMs": 31,
+      "teardownMs": 18
     },
     {
       "cycle": 10,
@@ -73,8 +73,8 @@
     },
     {
       "cycle": 11,
-      "leafOnDiskMs": 34,
-      "teardownMs": 16
+      "leafOnDiskMs": 37,
+      "teardownMs": 18
     }
   ]
 }

@@ -20,7 +20,7 @@ function context(overrides: Partial<ToolViewContext> = {}): ToolViewContext {
   };
 }
 
-/** The tool's success result (claude 2.1.332's wording). */
+/** The tool's success result (claude 2.1.337's wording). */
 const DELIVERED: ToolResult = {
   toolUseId: "t",
   content: "Report delivered to your caller.",

@@ -57,9 +57,11 @@ test("bash: description title, framed command; addDirectories wins the row-2 lab
   const dialog = dialogOf("bash-safety-default");
   assert.equal(dialog.title, "Bash: Remove temporary directory");
   assert.deepEqual(dialog.body, [
+    "",
     DASHED_RULE,
     "rm -rf /tmp/clauctl-permprobe-victim",
     DASHED_RULE,
+    "",
   ]);
   assert.equal(dialog.question, "Do you want to proceed?");
   assert.deepEqual(
@@ -93,11 +95,10 @@ test("edit: replacement body between rules; setMode-only → accept-edits label"
   const dialog = dialogOf("edit");
   assert.equal(dialog.title, "Edit file");
   assert.equal(dialog.question, "Do you want to make this edit to a.txt?");
-  assert.equal(dialog.body[0], "a.txt");
-  assert.deepEqual(dialog.body[1], DASHED_RULE);
-  assert.match(String(dialog.body[2]), /^-/);
-  assert.match(String(dialog.body.at(-2)), /^\+/);
-  assert.deepEqual(dialog.body.at(-1), DASHED_RULE);
+  assert.deepEqual(dialog.body.slice(0, 3), ["a.txt", "", DASHED_RULE]);
+  assert.match(String(dialog.body[3]), /^-/);
+  assert.match(String(dialog.body.at(-3)), /^\+/);
+  assert.deepEqual(dialog.body.slice(-2), [DASHED_RULE, ""]);
   assert.equal(
     dialog.rows[1]!.label,
     "Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
@@ -108,13 +109,16 @@ test("write: content in claude's padded line-number cells; read-outside: session
   const write = dialogOf("write");
   assert.equal(write.title, "Create file");
   assert.equal(write.question, "Do you want to create b.txt?");
-  assert.match(String(write.body[2]), /^ 1 \S/);
+  assert.deepEqual(write.body.slice(0, 3), ["b.txt", "", DASHED_RULE]);
+  assert.match(String(write.body[3]), /^ 1 \S/);
   const read = dialogOf("read-outside");
   assert.equal(read.title, "Read file");
   assert.deepEqual(read.body, [
+    "",
     DASHED_RULE,
     "Read(/tmp/clauctl-permprobe-outside/secret.txt)",
     DASHED_RULE,
+    "",
   ]);
   assert.equal(
     read.rows[1]!.label,
@@ -127,9 +131,11 @@ test("webfetch: host line above the framed prompt; mcp: generic dialog with fram
   assert.equal(fetch.title, "Fetch: https://example.com");
   assert.deepEqual(fetch.body, [
     "Claude wants to fetch content from example.com",
+    "",
     DASHED_RULE,
     `prompt: ${String(probeRequest("webfetch").request.input.prompt)}`,
     DASHED_RULE,
+    "",
   ]);
   assert.equal(
     fetch.question,
@@ -154,12 +160,13 @@ test("webfetch: host line above the framed prompt; mcp: generic dialog with fram
   );
 });
 
-test("plan: blank-set framed markdown; ExitPlanMode's three rows, Tab does not amend", () => {
+test("plan: framed markdown under its subtitle; ExitPlanMode's three rows, Tab does not amend", () => {
   const dialog = dialogOf("plan");
   assert.equal(dialog.title, "Ready to code?");
+  assert.equal(dialog.question, "Would you like to proceed?");
   assert.deepEqual(dialog.body, [
-    "",
     "Here is Claude's plan:",
+    "",
     DASHED_RULE,
     { kind: "markdown", markdown: probeRequest("plan").request.input.plan },
     DASHED_RULE,

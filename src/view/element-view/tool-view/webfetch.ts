@@ -1,4 +1,4 @@
-// claude 2.1.332's WebFetch rendering: header `Fetch(url)`, expanded
+// claude 2.1.337's WebFetch rendering: header `Fetch(url)`, expanded
 // `Fetch(url: "…", prompt: "…", offset: N)`; result summary
 // `Received <size> (<code> <codeText>)` from the structured result, the
 // size bold and in claude's units (`577 bytes`, `1.5KB`, `2MB`), with the

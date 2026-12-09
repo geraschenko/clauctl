@@ -25,8 +25,8 @@ export interface AttachmentRendering {
 
 /** Attachment types the CLI's attachment renderer renders to nothing,
  *  whatever the payload: the empty entries of its per-type table and of the
- *  switch after it, and its known-but-unhandled list. Read on 2.1.332
- *  (docs/derisk/api-context-view/P0-binary-read.md, "2.1.332"); binary
+ *  switch after it, and its known-but-unhandled list. Read on 2.1.337
+ *  (docs/derisk/api-context-view/P0-binary-read.md, "2.1.337"); binary
  *  anchors `already_read_file:()=>[]` (table),
  *  `case"attention_budget":return[]` (switch),
  *  `"instruction_files_not_loaded"].includes(` (unhandled list). Observed: `tests/sdk/api-context.test.ts`
@@ -90,12 +90,14 @@ const RENDER_SWITCH_EMPTY_TYPES = [
 
 /** Attachment types the CLI's message filter drops before rendering.
  *  The filter also drops four types listed above as render-switch empty.
- *  Binary anchor `?.type==="tool_results_cut"||`, read on 2.1.332. Observed: `tests/sdk/api-context.test.ts` "credential_org". */
+ *  Binary anchor `?.type==="tool_results_cut"||`, read on 2.1.337. Observed: `tests/sdk/api-context.test.ts` "credential_org". */
 const MESSAGE_FILTER_DROPPED_TYPES = [
   "credential_org",
   "tool_results_cut",
   "tool_offer_record",
+  "attachment_answer",
   "whole_texts_withdrawn",
+  "blocked_prompts_withdrawn",
 ];
 
 /** Attachment types that reach the wire as nothing, whatever the payload. */
@@ -107,7 +109,7 @@ const RENDERS_NOTHING: ReadonlySet<string> = new Set([
 /** Types the CLI renders from request-time state (the current tool set),
  *  ignoring the snapshot's text. Binary anchor `case"deferred_tools_delta":{`
  *  (its renderer, which reads the request's surfaced tool names), read on
- *  2.1.332. */
+ *  2.1.337. */
 const EXTERNAL_STATE_TYPES: ReadonlySet<string> = new Set([
   "deferred_tools_delta",
 ]);

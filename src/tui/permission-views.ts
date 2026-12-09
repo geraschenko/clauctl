@@ -74,7 +74,7 @@ const permissionViews: {
         title:
           description === undefined ? "Bash command" : `Bash: ${description}`,
         question: PROCEED,
-        body: [DASHED_RULE, stringField(args, "command") ?? "", DASHED_RULE],
+        body: framedBody([], [stringField(args, "command") ?? ""]),
       };
     },
   },
@@ -87,17 +87,17 @@ const permissionViews: {
         // Decided divergence from claude's numbered file diff: the
         // replacement itself, unnumbered (the diff exists only once the
         // tool has run).
-        body: [
-          file,
-          DASHED_RULE,
-          ...lines(stringField(args, "old_string") ?? "").map((line) =>
-            style.error(`-${line}`),
-          ),
-          ...lines(stringField(args, "new_string") ?? "").map((line) =>
-            style.success(`+${line}`),
-          ),
-          DASHED_RULE,
-        ],
+        body: framedBody(
+          [file],
+          [
+            ...lines(stringField(args, "old_string") ?? "").map((line) =>
+              style.error(`-${line}`),
+            ),
+            ...lines(stringField(args, "new_string") ?? "").map((line) =>
+              style.success(`+${line}`),
+            ),
+          ],
+        ),
       };
     },
   },
@@ -112,15 +112,13 @@ const permissionViews: {
       return {
         title: "Create file",
         question: `Do you want to create ${file}?`,
-        body: [
-          file,
-          DASHED_RULE,
-          ...content.map(
+        body: framedBody(
+          [file],
+          content.map(
             (line, index) =>
               `${style.dim(` ${String(index + 1).padStart(width)} `)}${line}`,
           ),
-          DASHED_RULE,
-        ],
+        ),
       };
     },
   },
@@ -128,11 +126,7 @@ const permissionViews: {
     render: (args) => ({
       title: "Read file",
       question: PROCEED,
-      body: [
-        DASHED_RULE,
-        `Read(${stringField(args, "file_path") ?? ""})`,
-        DASHED_RULE,
-      ],
+      body: framedBody([], [`Read(${stringField(args, "file_path") ?? ""})`]),
     }),
   },
   // Decided divergence: the url is the title (claude: a `url:` body line).
@@ -148,32 +142,36 @@ const permissionViews: {
       return {
         title: `Fetch: ${url}`,
         question: "Do you want to allow Claude to fetch this content?",
-        body: [
-          `Claude wants to fetch content from ${host}`,
-          DASHED_RULE,
-          `prompt: ${stringField(args, "prompt") ?? ""}`,
-          DASHED_RULE,
-        ],
+        body: framedBody(
+          [`Claude wants to fetch content from ${host}`],
+          [`prompt: ${stringField(args, "prompt") ?? ""}`],
+        ),
       };
     },
   },
   ExitPlanMode: {
     render: (args) => ({
       title: "Ready to code?",
-      question:
-        "Claude has written up a plan and is ready to execute. Would you like to proceed?",
-      // claude sets the plan dialog off with blank lines, unlike the others.
-      body: [
-        "",
-        "Here is Claude's plan:",
-        DASHED_RULE,
-        { kind: "markdown", markdown: stringField(args, "plan") ?? "" },
-        DASHED_RULE,
-        "",
-      ],
+      question: "Would you like to proceed?",
+      body: framedBody(
+        ["Here is Claude's plan:"],
+        [{ kind: "markdown", markdown: stringField(args, "plan") ?? "" }],
+      ),
     }),
   },
 };
+
+/** A dialog body as claude 2.1.337 frames it: the lines under the title,
+ *  a blank, the content between dashed rules, a blank before the question
+ *  (docs/derisk/tui-parity/diff-catalog-2.1.337.html, dialog-blank-lines).
+ *  The generic view keeps its own layout: claude's MCP dialog has neither
+ *  blank. */
+function framedBody(
+  subtitleLines: readonly PermissionBodyLine[],
+  contentLines: readonly PermissionBodyLine[],
+): PermissionBodyLine[] {
+  return [...subtitleLines, "", DASHED_RULE, ...contentLines, DASHED_RULE, ""];
+}
 
 function genericPermissionView(
   toolName: string,

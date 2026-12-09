@@ -338,7 +338,7 @@ export function createRequestHandler(
         try {
           const receipt = await deps.getQuery().interrupt();
           eventHub.emit({ kind: "interruptSent" });
-          // The SDK (0.3.250 through 0.3.332, tests/sdk/interrupt-queue.test.ts)
+          // The SDK (0.3.250 through 0.3.337, tests/sdk/interrupt-queue.test.ts)
           // returns the still-queued receipt when the bundled CLI advertises
           // interrupt_receipt_v1; preserve the Query passthrough.
           return receipt;

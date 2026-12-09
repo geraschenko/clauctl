@@ -3,7 +3,7 @@
 // derived from (docs/specs/permission-prompt.md, "Row 2 label"). Each case
 // makes haiku raise exactly one ask, records the ask's options and denies
 // it; nothing is ever approved. The shapes asserted here were observed
-// with claude 2.1.332 (scripts/tui-parity/out/*.dialog.ask.json).
+// with claude 2.1.337 (scripts/tui-parity/out/*.dialog.ask.json).
 
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";

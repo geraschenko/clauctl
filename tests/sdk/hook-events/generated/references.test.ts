@@ -123,6 +123,17 @@ test("trigger skill-shell-command", async () => {
   );
 });
 
+// TRIGGERS.interrupt (scenarios.ts), no hook answering; pins its timelines as
+// REFERENCES.triggers.interrupt.
+test("trigger interrupt", async () => {
+  const suiteCase = CASES["references/trigger interrupt"]!;
+  const run = await runHookScenario(suiteCase.scenario);
+  assert.deepEqual(
+    suiteCase.observe(run, REFERENCES),
+    REFERENCES.triggers.interrupt,
+  );
+});
+
 // TRIGGERS.stopFailure (scenarios.ts), no hook answering; pins its timelines as
 // REFERENCES.triggers.stopFailure.
 test("trigger stop-failure", async () => {
