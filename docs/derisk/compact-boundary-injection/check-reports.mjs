@@ -324,9 +324,35 @@ const starts = (u, p) => typeof u === "string" && u.startsWith(p);
     r.violations.length === 0 && r.matching.length === 1 && r.matching[0] === "last-boundary-reattach");
 }
 
+// --- p22: rows trailing the leaf load, as their stored `rendered` text ---
+{
+  const r = load("p22-report");
+  const sent = (variant, marker) => r[variant].markerPlaces[marker].length > 0;
+  check("p22 no violations", r.violations.length === 0);
+  check("p22 an attachment under an unanswered prompt reaches the request",
+    sent("prompt", "P22A-PROMPT") && sent("prompt", "P22A-USAGE-RENDERED"));
+  check("p22 attachments under the last reply reach the request",
+    sent("reply", "P22B-USAGE-RENDERED") && sent("reply", "P22B-QUEUED-RENDERED"));
+  check("p22 the attachment payload is not rendered again",
+    !sent("prompt", "71234") && !sent("reply", "82345"));
+}
+
+// --- p23: a checkpoint on another branch than the last row is the leaf ---
+{
+  const r = load("p23-report");
+  const present = (variant) => Object.values(r[variant].markersPresent);
+  check("p23 no violations", r.violations.length === 0);
+  check("p23 branch: the context ends at the checkpoint's prompt",
+    JSON.stringify(present("branch")) === "[true,false,false,false]");
+  check("p23 control: a last row under the checkpoint loads whole",
+    present("control").every(Boolean));
+  check("p23 trailing: a local_command row trailing an unanswered prompt loads",
+    r.trailing.stdoutPresent && r.branch.stdoutPresent && r.control.stdoutPresent);
+}
+
 if (failures.length) {
   console.error(`FAIL — ${failures.length}/${count} assertions failed:`);
   for (const f of failures) console.error("  ✗ " + f);
   process.exit(1);
 }
-console.log(`PASS — ${count} assertions over p0b–p21 reports`);
+console.log(`PASS — ${count} assertions over p0b–p23 reports`);

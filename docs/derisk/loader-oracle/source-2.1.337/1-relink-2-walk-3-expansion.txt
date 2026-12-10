@@ -1,0 +1,442 @@
+==e.queueOrigin?e:{
+...e,origin:o,queueOrigin:s,...o!==e.origin&&o?.kind!=="peer"&&{
+[Lge]:!0}
+}
+}
+function zyc(e){
+if(e.type==="attachment"&&e.attachment.type==="queued_command"&&e.attachment[Lge]===!0)return{
+...e,attachment:{
+...e.attachment,origin:Zfn(e.attachment.origin)}
+}
+;
+if(e.type==="user"&&e[Lge]===!0)return{
+...e,origin:Zfn(e.origin)}
+;
+return e}
+function Zfn(e){
+return e?.kind==="task-notification"?{
+...e,producer:"session-task"}
+:e}
+function kdt(e){
+if(e?.kind!=="task-notification"||e.producer===void 0)return e;
+let{
+producer:o,...s}
+=e;
+return s}
+function CAr(e,o,s){
+let g,h=-1,y=-1,E=new Map,R=0;
+for(let Se of e.values()){
+if(E.set(Se.uuid,R),Tn(Se)){
+y=R;
+let Me=Se.compactMetadata;
+if(Me?.preservedMessages||Me?.preservedSegment)g=Me,h=R}
+R++}
+if(!g)return;
+let U=h===y,z=U?AAr(g,e,o):void 0;
+if(U&&!z)return;
+let Z=z&&z.preserved.uuids.length>0?z.preserved:void 0;
+if(Z?.uuids.some((Se)=>!e.has(Se))){
+if(!o)l("tengu_relink_walk_broken",{
+source:me(z?.source),listed:Z.uuids.length,present:F(Z.uuids,(Se)=>e.has(Se)),anchorInTranscript:e.has(Z.anchorUuid),transcriptSize:e.size}
+);
+return}
+let te=Z?.uuids??[],_e=new Set(te);
+if(Z){
+let Se=te.at(-1),Me=Z.anchorUuid;
+for(let ze of te){
+let Ke=e.get(ze);
+e.set(ze,{
+...Ke,parentUuid:Me}
+),Me=ze}
+for(let[ze,Ke]of e)if(Ke.parentUuid===Z.anchorUuid&&ze!==te[0])e.set(ze,{
+...Ke,parentUuid:Se}
+);
+for(let ze of te){
+let Ke=e.get(ze);
+if(Ke?.type!=="assistant")continue;
+e.set(ze,{
+...Ke,message:{
+...Ke.message,usage:{
+...Ke.message.usage,input_tokens:0,output_tokens:0,cache_creation_input_tokens:0,cache_read_input_tokens:0}
+}
+}
+)}
+}
+let le=[];
+for(let[Se]of e){
+let Me=E.get(Se);
+if(Me!==void 0&&Me<y&&!_e.has(Se))le.push(Se)}
+for(let Se of le)e.delete(Se);
+if(Z&&le.length>0){
+let Se=te.at(-1),Me=new Set(le);
+for(let[ze,Ke]of e)if((Ke.type==="user"||Ke.type==="assistant")&&Ke.parentUuid!==null&&Me.has(Ke.parentUuid))e.set(ze,{
+...Ke,parentUuid:Se}
+),s.add(ze)}
+return te.at(-1)}
+function AAr(e,o,s){
+if(e.preservedMessages)return{
+preserved:e.preservedMessages,source:"list"}
+;
+let g=e.preservedSegment;
+if(!g)return;
+let h=new Set,y=[],E=o.get(g.tailUuid);
+while(E&&!h.has(E.uuid)){
+if(h.add(E.uuid),y.push(E.uuid),E.uuid===g.headUuid)return y.reverse(),{
+preserved:{
+anchorUuid:g.anchorUuid,uuids:y}
+,source:"walk"}
+;
+E=E.parentUuid?o.get(E.parentUuid):void 0}
+if(!s)l("tengu_relink_walk_broken",{
+source:w("walk"),tailInTranscript:o.has(g.tailUuid),headInTranscript:o.has(g.headUuid),anchorInTranscript:o.has(g.anchorUuid),walkSteps:h.size,transcriptSize:o.size}
+);
+return}
+function uY(e,o){
+let s,g=-1/0;
+for(let h of e){
+if(!o(h))continue;
+let y=typeof h.timestamp==="string"?Date.parse(h.timestamp):Number.NaN,E=Number.isNaN(y)?-1/0:y;
+if(E>g||g===-1/0)g=E,s=h}
+return s}
+function iGt(e,o,s){
+let g=[],h=new Set,y={
+entriesBySide:void 0,timedSides:new Map}
+,E=o;
+while(E){
+if(h.has(E.uuid)){
+i(Error(`Cycle detected in parentUuid chain at message ${
+E.uuid}
+. Returning partial transcript.`)),l("tengu_chain_parent_cycle",{
+}
+);
+break}
+h.add(E.uuid),g.push(E);
+let U=E.parentUuid;
+if(!U)break;
+let z=e.get(U);
+if(!z||h.has(z.uuid)){
+if(z=Cgd(y,e,E,h),z)l("tengu_chain_timestamp_fallback",{
+}
+)}
+E=z}
+if(g.reverse(),Zc())for(let U of ndt(e)??[])h.add(U);
+let R=OAr(e,g,h);
+return PAr(o,R,h,s??Xmn(e)),wun(e,R,h),R}
+function QTa(e,o,s){
+let g=0;
+for(let R of e.values()){
+if(R.type!=="user"&&R.type!=="assistant")continue;
+if(R.parentUuid)return;
+g++}
+if(g<=1)return;
+let h=s&&at(s)!==null?s:void 0;
+if(h){
+let{
+warnedUnchainedSessions:R}
+=wp();
+if(R.has(h))return;
+R.add(h)}
+let y=F(o,(R)=>R.type==="user"||R.type==="assistant"),E=`Resume transcript${
+h?` (session ${
+h}
+)`:""}
+ has ${
+g}
+ user/assistant records but none carry parentUuid links;
+ only ${
+y}
+ reached the resumed conversation. Conversation reconstruction walks parentUuid from the last record, so unlinked records are dropped \u2014 the file's producer must chain records (parentUuid null on the first, the previous record's uuid on each subsequent one).`;
+if(l("tengu_resume_unchained_transcript",{
+conversational_records:g,survived:y}
+),t(E,{
+level:"error"}
+),cpe()||r.CLAUDE_CODE_ENTRYPOINT==="bench")process.stderr.write(`Warning: ${
+E}
+
+`)}
+function qdt(e){
+let o=[];
+for(let s of e.values())if(isn(s))o.push(s);
+return o}
+function Xmn(e){
+let o=new Map;
+for(let s of e.values())if(s.parentUuid&&s.type!=="user"&&s.type!=="assistant"){
+let g=o.get(s.parentUuid);
+if(g)g.push(s);
+else o.set(s.parentUuid,[s])}
+return o}
+function PAr(e,o,s,g){
+if(acn()){
+let E=(U,z)=>U.timestamp<z.timestamp?-1:U.timestamp>z.timestamp?1:0,R=[e];
+while(R.length>0){
+let U=R.pop();
+if(U!==e){
+if(s.has(U.uuid))continue;
+s.add(U.uuid),o.push(U)}
+let z=g.get(U.uuid)??[],Z=z.length>1?[...z].sort(E):z;
+for(let te=Z.length-1;
+te>=0;
+te--)if(!s.has(Z[te].uuid))R.push(Z[te])}
+return}
+let h=[],y=[e.uuid];
+while(y.length>0){
+let E=y.shift();
+for(let R of g.get(E)??[]){
+if(s.has(R.uuid))continue;
+s.add(R.uuid),h.push(R),y.push(R.uuid)}
+}
+if(h.length>1)h.sort((E,R)=>E.timestamp<R.timestamp?-1:E.timestamp>R.timestamp?1:0);
+o.push(...h)}
+var epn=16,lpd="tengu_dapper_locket";
+function xAr(e,o,s,g,h,y,E){
+if(!fR()||!Zc())return;
+let R=new Set,U=0,z=0,Z=!1,te=new Set,_e=s?e.get(s):void 0;
+while(_e?.parentUuid&&!te.has(_e.parentUuid))te.add(_e.parentUuid),_e=e.get(_e.parentUuid);
+let le=s&&_e?.parentUuid===null&&!(Tn(_e)&&_e.compactMetadata?.preservedMessages?.anchorUuid===_e.uuid)&&h.every((Qe)=>Qe&&e.has(Qe)&&!te.has(Qe))?e.get(s):void 0,Se=new Set,Me=g.size>0?y:void 0;
+while(Me&&!Se.has(Me))Se.add(Me),Me=e.get(Me)?.parentUuid??void 0;
+let ze=0,Ke=o?e.get(o):void 0;
+while(Ke?.parentUuid&&!R.has(Ke.uuid)){
+R.add(Ke.uuid);
+let Qe=e.get(Ke.parentUuid);
+if(le&&g.has(Ke.uuid)&&(z>0||Se.has(Ke.uuid))&&h.every((Je)=>Je&&R.has(Je))&&z<epn&&Zhn(lpd)){
+let Je=new Set([...R,...g]),tt=tpn(e,Ke,Je),Ze=new Set(R),st=tt;
+while(st?.parentUuid&&st!==le&&!Ze.has(st.uuid))Ze.add(st.uuid),st=e.get(st.parentUuid);
+if(tt&&tt!==le&&st===le)Qe=tt,e.set(Ke.uuid,{
+...Ke,parentUuid:tt.uuid}
+),z++}
+if(!Qe&&U<epn){
+Qe=tpn(e,Ke,R);
+let Je=le!==void 0&&(Ke.type==="user"||Ke.type==="assistant")&&(Qe===void 0||te.has(Qe.uuid))&&Zhn(lpd);
+if(Je)Qe=le,Z=!0;
+if(Qe){
+if(e.set(Ke.uuid,{
+...Ke,parentUuid:Qe.uuid}
+),!Je)ze||=Date.parse(Ke.timestamp)-Date.parse(Qe.timestamp);
+U++}
+}
+Ke=Qe}
+if(le&&Z){
+let Qe=new Set,Je=!1,tt=y?e.get(y):void 0;
+while(tt?.parentUuid&&!Qe.has(tt.uuid)){
+Qe.add(tt.uuid),Je||=tt.type==="user"||tt.type==="assistant";
+let Ze=e.get(tt.parentUuid);
+if(!Ze&&Je)e.set(tt.uuid,{
+...tt,parentUuid:le.uuid}
+);
+tt=Ze}
+}
+if(U>0&&!E)l("tengu_ccr_stored_gap_bridged",{
+bridges:U,newest_gap_ms:ze,message_count:e.size}
+);
+if(Z&&!E)l("tengu_ccr_stored_gap_on_kept_tail",{
+}
+);
+if(z>0&&!E)c("late_row_moved_off_kept_row",{
+count:z}
+)}
+function tpn(e,o,s){
+let g=[];
+for(let E of e.values()){
+if(E.uuid===o.uuid)break;
+if(!E.isSidechain&&E.timestamp<=o.timestamp)g.push(E)}
+let h=new Set(g.map((E)=>E.parentUuid)),y;
+for(let E of g)if(!s.has(E.uuid)&&!h.has(E.uuid)&&!(E.type==="system"&&!E.parentUuid)&&(!y||E.timestamp>=y.timestamp))y=E;
+return y}
+function HIe(e){
+return e.type==="assistant"&&hse(e.message?.content,"tool_use")}
+function ngn(e){
+if(e.type==="assistant")return e.message?.id&&hse(e.message.content,"tool_use")?{
+response:e.message.id}
+:void 0;
+return e.type==="user"&&hse(e.message?.content,"tool_result")?"result":void 0}
+function yfe(e){
+return e.type==="assistant"?ogn(e.message?.content,"tool_use","id"):[]}
+function $1(e){
+return e.type==="user"?ogn(e.message?.content,"tool_result","tool_use_id"):[]}
+function ogn(e,o,s){
+if(!Array.isArray(e))return[];
+let g=[];
+for(let h of e)if(b(h)&&h.type===o){
+let y=h[s];
+if(typeof y==="string")g.push(y)}
+return g}
+function UIe(e,o){
+switch(e.type){
+case"assistant":return o!==null&&e.message?.id===o;
+case"user":return e.isMeta===!0||hse(e.message?.content,"tool_result");
+case"attachment":return!0;
+case"system":return e.subtype!=="compact_boundary";
+default:return!1}
+}
+function rgn(e){
+return R0(e)&&e.type==="assistant"}
+function sgn(e,o){
+return CIe(e)||R0(e)&&(UIe(e,o)||K3o(e))}
+function ign(e,o){
+return rgn(e)&&!K3o(e)?e.message?.id??null:o}
+function agn(e){
+return CIe(e)||R0(e)&&(ssn(e)||K3o(e))}
+function lgn(e){
+return R0(e)&&(e.type==="user"||e.type==="assistant")&&!b(e.message)}
+function OAr(e,o,s){
+let g=o.filter((en)=>en.type==="assistant");
+if(g.length===0)return o;
+let h=Zc(),y=new Map,E=new Map,R=[];
+for(let en of e.values())if(en.type==="assistant"&&en.message.id){
+let mn=y.get(en.message.id);
+if(mn)mn.push(en);
+else y.set(en.message.id,[en])}
+else if(en.type==="user"&&hse(en.message?.content,"tool_result"))R.push(en);
+let U=new Set,z=(en,mn)=>{
+if(U.has(en+`
+`+mn.uuid))return;
+U.add(en+`
+`+mn.uuid);
+let dn=E.get(en);
+if(dn)dn.push(mn);
+else E.set(en,[mn])}
+,Z=(en,mn)=>(en.isSidechain??!1)===(mn.isSidechain??!1)&&en.agentId===mn.agentId,te=[];
+for(let en of R){
+if(en.parentUuid)z(en.parentUuid,en);
+if(!h)continue;
+let mn=en.parentUuid?e.get(en.parentUuid):void 0,dn=new Set(mn?yfe(mn):[]),Ut=$1(en);
+if(Ut.length>0&&Ut.every((_n)=>dn.has(_n)))continue;
+te.push(en)}
+let _e=new Map;
+if(te.length>0)for(let en of y.values())for(let mn of en){
+if(mn.type!=="assistant")continue;
+for(let dn of yfe(mn)){
+let Ut=_e.get(dn);
+_e.set(dn,Ut===void 0||Ut?.message.id===mn.message.id?mn:null)}
+}
+for(let en of te){
+let mn="sourceToolAssistantUUID"in en?en.sourceToolAssistantUUID:void 0,dn=typeof mn==="string"&&mn!==en.parentUuid?e.get(mn):void 0;
+if(dn&&Z(en,dn))z(dn.uuid,en);
+for(let Ut of $1(en)){
+let _n=_e.get(Ut);
+if(_n&&_n.uuid!==en.parentUuid&&Z(en,_n))z(_n.uuid,en)}
+}
+let le,Se=()=>{
+if(le===void 0){
+le=new Set;
+for(let en of o)for(let mn of $1(en))le.add(mn)}
+return le}
+,Me=new Map;
+for(let en=0;
+en<o.length;
+en++)Me.set(o[en].uuid,en);
+let ze=new Set,Ke=[],Qe=0,Je=0,tt=0,Ze,st,kt=new Map,bt=(en)=>kt.get(en.uuid)??qCt(st,en),Dt=(en,mn)=>bt(en)-bt(mn)||qCt(st,en)-qCt(st,mn);
+for(let en of g){
+let mn=en.message.id;
+if(!mn||ze.has(mn))continue;
+ze.add(mn);
+let dn=y.get(mn)??[en],Ut=(co)=>!!co&&dn.some((Bo)=>Bo.uuid===co),_n=dn.filter((co)=>!s.has(co.uuid)),un=[],En=[],Ln=new Set;
+for(let co of dn)for(let Bo of E.get(co.uuid)??[]){
+if(s.has(Bo.uuid)||Ln.has(Bo.uuid))continue;
+if(Ln.add(Bo.uuid),Ut(Bo.parentUuid))un.push(Bo);
+else En.push(Bo)}
+if(En.length>0){
+st??=V3o(e);
+let co=new Set(Se());
+for(let Yo of un)for(let Vo of $1(Yo))co.add(Vo);
+En.sort(Dt);
+let Bo=Math.max(...dn.map((Yo)=>qCt(st,Yo)));
+for(let Yo of En){
+let Vo=$1(Yo);
+if(!Vo.some((_o)=>{
+let Zn=_e.get(_o);
+return!co.has(_o)&&!!Zn&&Ut(Zn.uuid)}
+))continue;
+for(let _o of Vo)co.add(_o);
+kt.set(Yo.uuid,Math.max(qCt(st,Yo),Bo+0.5)),pnn(Yo.uuid),un.push(Yo),tt++}
+}
+let Gn=[..._n,...un];
+for(let co of Gn)s.add(co.uuid);
+let xo=Me.get(en.uuid),Fo=xo+1;
+for(let co of dn){
+let Bo=Me.get(co.uuid);
+if(Bo!==void 0&&Bo>=Fo)Fo=Bo+1}
+while(Fo<o.length&&UIe(o[Fo],mn))Fo++;
+let uo=new Map;
+if(dn.some(HIe)){
+Ze??=Jri(e);
+let co=Ze,Bo=[...dn],Yo=new Set(dn.map((oo)=>oo.uuid));
+for(let oo of dn)for(let _o of E.get(oo.uuid)??[])if(s.has(_o.uuid)&&!Yo.has(_o.uuid))Yo.add(_o.uuid),Bo.push(_o);
+let Vo=(oo,_o)=>{
+let Zn=kt.get(oo.uuid);
+for(let Yn of co.get(oo.uuid)??[]){
+let To=Xri(Yn,oo,co,s);
+for(let or of To)if(s.add(or.uuid),_o.push(or),Zn!==void 0)st??=V3o(e),kt.set(or.uuid,Math.max(qCt(st,or),Zn)),pnn(or.uuid);
+Je+=To.length}
+}
+;
+for(let oo of Bo)Vo(oo,Gn);
+for(let oo of o.slice(xo+1,Fo)){
+if(!ssn(oo))continue;
+let _o=[];
+if(Vo(oo,_o),_o.length>0)uo.set(oo.uuid,_o)}
+}
+if(Gn.length===0&&uo.size===0)continue;
+Qe+=_n.length+un.length,st??=V3o(e),Gn.sort(Dt),Ke.push({
+start:xo,end:Fo,recovered:Gn,anchored:uo}
+)}
+if(Ke.length===0)return o;
+if(l("tengu_chain_parallel_tr_recovered",{
+recovered_count:Qe,recovered_tail_count:Je}
+),tt>0)l("tengu_chain_tool_result_recovered_by_call_id",{
+recovered_count:tt}
+);
+Ke.sort((en,mn)=>en.start-mn.start);
+let Wt=[];
+for(let en of Ke){
+let mn=Wt.at(-1);
+if(mn!==void 0&&en.start<mn.end){
+mn.end=Math.max(mn.end,en.end),mn.recovered=[...mn.recovered,...en.recovered].sort(Dt);
+for(let[dn,Ut]of en.anchored)mn.anchored.set(dn,[...mn.anchored.get(dn)??[],...Ut])}
+else Wt.push(en)}
+let rn=[],Pt=0;
+for(let{
+start:en,end:mn,recovered:dn,anchored:Ut}
+of Wt){
+rn.push(...o.slice(Pt,en+1));
+let _n=0;
+for(let un=en+1;
+un<mn;
+un++){
+let En=o[un],Ln=qCt(st,En);
+while(_n<dn.length&&bt(dn[_n])<Ln)rn.push(dn[_n++]);
+rn.push(En),rn.push(...Ut.get(En.uuid)??[])}
+while(_n<dn.length)rn.push(dn[_n++]);
+Pt=mn}
+return rn.push(...o.slice(Pt)),rn}
+function dpd(e){
+for(let o=e.length-1;
+o>=0;
+o--){
+let s=e[o];
+if(s.type!=="system"||s.subtype!=="turn_duration")continue;
+let g=s.messageCount;
+if(g===void 0)return;
+let h=o;
+l("tengu_resume_consistency_delta",{
+expected:g,actual:h,delta:h-g,chain_length:e.length,checkpoint_age_entries:e.length-1-o}
+);
+return}
+}
+function WIe(e){
+return Array.from(e.values())}
+class CCt extends Error{
+code;
+constructor(e,o){
+super(e);
+this.code=o}
+}
+function zdt(e,o,s,{
+keepsId:g=!1}
+={
+}
+){
+let h=(g?void 0:uY(e.messages.values(),()=>!0)?.sessionId)??s,y={
+...o,messages:[],value:o.value??0,firstPrompt:"",messageCount:0,isSidechain:!1,sessionId:h,customTitle:e.customTitles.get(h)??o.customTitle,aiTitle:e.aiTitles.get(h)??o.aiTitle,tag:e.tags.get(h)??o.tag,agentName:e.agentNames.get(h)??o.agentName,agentColor:e.agentColors.get(h),agentSetting:e.agentSettings.get(h)??o.agentSetting,mode:e.modes.get(h),permissionMode:e.permissionModes.get(h),isolationLatch:e.isolationLatches.get(h),devModsFolder:e.devModsFolders?.get(h),sessionOwner:e.sessionOwners?.get(h)??o.sessionOwner,hybridOrganizationUuid:e.hybridOrganizationMark??o.hybridOrganizationUuid,requestRoutes:e.requestRoutes??o.requestRoutes,memoryModeStamps:e.memoryModeStamps.get(h)??[],atisLatch:e.atisLatches.get(h),denialCounts:e.denialCounts?.get(h),toolsUsed:e.toolsUsedLists?.get(h),...Efe(e.dataFlowBySession,e.derivedFromBySession,h),prNumber:e.prNumbers.get(h)??o.prNumber,prUrl:e.prUrls.get(h)??o.prUrl,prRepository:e.prRepositories.get(h)??o.prRepository,bridgeSessionId:e.bridgeSessionIds.get(h),bridgeLastSeq:e.bridgeLastSeqs.get(h),bridgeDialogKinds:e.bridgeDialogKindsBySession.get(h),bridgeSessionGroupingId:e.bridgeSessionGroupingIds.get(h),bridgeNoHistoryBackfill:e.bridgeNoBackfill.get(h),bridgeOwnerAccountUuid:e.bridgeOwnerAccountUuids.get(h),bridgeOwnerOrganizationUuid:e.bridgeOwnerOrganizationUuids.get(h),sessionHistorySuppressed:e.historySuppressed.has(h)?!0:void 0,worktreeSession:e.worktreeStates.has(h)?e.worktreeStates.get(h):o.worktreeSession,artifactCommentMonitor:e.artifactCommentMonitors.get(h),artifactAutoReactLedger:e.artifactAutoReactLedgers.get(h),costState:e.costStates.get(h),contentReplacements:e.contentReplacements.get(h)??[],rewindAnchorUuid:e.rewindAnchorUuid,rewindCut:Wni(e)}
+;
+return y.replMode=q1.get(e.messages)?.get(h),y.replCloudsOnly=Y1.get(e.messages)?.g

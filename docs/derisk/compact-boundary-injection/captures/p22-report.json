@@ -1,0 +1,61 @@
+{
+  "sdkVersion": "0.3.337",
+  "prompt": {
+    "resultSubtype": "success",
+    "stderr": null,
+    "requestMessages": [
+      "user: [{\"type\":\"text\",\"text\":\"<system-reminder>\\nAvailable agent types for the Agent tool:\\n- claude: Catch-all for any task that doesn't fit a mo",
+      "assistant: [{\"type\":\"thinking\",\"thinking\":\"The user is asking me to read a file called \\\"fact.txt\\\" and find the magic word in it. They've also include",
+      "user: [{\"type\":\"tool_result\",\"content\":\"File does not exist. Note: your current working directory is /tmp/clauctl-cbi-derisk/p0b-native-compact-cw",
+      "assistant: [{\"type\":\"thinking\",\"thinking\":\"The file doesn't exist at /fact.txt. Let me try looking in the current working directory. The current workin",
+      "user: [{\"tool_use_id\":\"toolu_019QEjxGUTxVVwrPKv3YWPD2\",\"type\":\"tool_result\",\"content\":\"1\\tThe magic word is XYLOPHONE-77431.\\n2\\t\"}]",
+      "assistant: [{\"type\":\"thinking\",\"thinking\":\"Perfect! I found the file and can see the magic word clearly.\",\"signature\":\"ErMCCpMBCA8YAipAQmRVJiSqXSCGzkII",
+      "user: \"What is 2+2? Answer with just the number. (tag: NONCE-U2)\"",
+      "assistant: [{\"type\":\"thinking\",\"thinking\":\"The user is asking a simple math question: 2+2. They want just the number as the answer.\\n\\n2+2 = 4\\n\\nThey ",
+      "user: \"Name any primary color, one word. (tag: NONCE-U3)\"",
+      "assistant: [{\"type\":\"thinking\",\"thinking\":\"The user is asking me to name any primary color in one word. The primary colors are typically red, blue, and",
+      "user: [{\"type\":\"text\",\"text\":\"<system-reminder>\\nP22A-USAGE-RENDERED\\n</system-reminder>\\n\"},{\"type\":\"text\",\"text\":\"Name any fruit, one word. (tag",
+      "assistant: [{\"type\":\"text\",\"text\":\"No response requested.\"}]",
+      "user: [{\"type\":\"text\",\"text\":\"<system-reminder>\\n# Environment\\nYou have been invoked in the following environment: \\n - Primary working directory"
+    ],
+    "markerPlaces": {
+      "71234": [],
+      "P22A-PROMPT": [
+        "messages[10] (user)"
+      ],
+      "P22A-USAGE-RENDERED": [
+        "messages[10] (user)"
+      ]
+    }
+  },
+  "reply": {
+    "resultSubtype": "success",
+    "stderr": null,
+    "requestMessages": [
+      "user: [{\"type\":\"text\",\"text\":\"<system-reminder>\\nAvailable agent types for the Agent tool:\\n- claude: Catch-all for any task that doesn't fit a mo",
+      "assistant: [{\"type\":\"thinking\",\"thinking\":\"The user is asking me to read a file called \\\"fact.txt\\\" and find the magic word in it. They've also include",
+      "user: [{\"type\":\"tool_result\",\"content\":\"File does not exist. Note: your current working directory is /tmp/clauctl-cbi-derisk/p0b-native-compact-cw",
+      "assistant: [{\"type\":\"thinking\",\"thinking\":\"The file doesn't exist at /fact.txt. Let me try looking in the current working directory. The current workin",
+      "user: [{\"tool_use_id\":\"toolu_019QEjxGUTxVVwrPKv3YWPD2\",\"type\":\"tool_result\",\"content\":\"1\\tThe magic word is XYLOPHONE-77431.\\n2\\t\"}]",
+      "assistant: [{\"type\":\"thinking\",\"thinking\":\"Perfect! I found the file and can see the magic word clearly.\",\"signature\":\"ErMCCpMBCA8YAipAQmRVJiSqXSCGzkII",
+      "user: \"What is 2+2? Answer with just the number. (tag: NONCE-U2)\"",
+      "assistant: [{\"type\":\"thinking\",\"thinking\":\"The user is asking a simple math question: 2+2. They want just the number as the answer.\\n\\n2+2 = 4\\n\\nThey ",
+      "user: \"Name any primary color, one word. (tag: NONCE-U3)\"",
+      "assistant: [{\"type\":\"thinking\",\"thinking\":\"The user is asking me to name any primary color in one word. The primary colors are typically red, blue, and",
+      "user: [{\"type\":\"text\",\"text\":\"<system-reminder>\\nP22B-USAGE-RENDERED\\n</system-reminder>\"},{\"type\":\"text\",\"text\":\"<system-reminder>\\nP22B-QUEUED-R"
+    ],
+    "markerPlaces": {
+      "82345": [],
+      "P22B-USAGE-RENDERED": [
+        "messages[10] (user)"
+      ],
+      "P22B-QUEUED": [
+        "messages[10] (user)"
+      ],
+      "P22B-QUEUED-RENDERED": [
+        "messages[10] (user)"
+      ]
+    }
+  },
+  "violations": []
+}

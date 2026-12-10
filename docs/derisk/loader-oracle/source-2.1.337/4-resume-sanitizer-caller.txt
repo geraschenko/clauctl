@@ -1,0 +1,272 @@
+k(s) from ${
+rn}
+ message(s) \u2014 interrupted-stream artifact`,{
+level:"warn"}
+);
+let en=ZQe(Pt,{
+site:"resume"}
+);
+for(let Ca of en){
+if(Ca.type==="assistant"&&Ca.wireToolInputs!==void 0){
+let hu=GVo(Ca.wireToolInputs,Ca.message?.content,Ca.batchToolUses);
+if(hu===void 0)delete Ca.wireToolInputs;
+else Ca.wireToolInputs=hu}
+if(Ca.type==="assistant"&&(Ca.wireToolInputs!==void 0||Ca.wireIngestContext!==void 0)){
+let hu=KVo(Ca.wireIngestContext,Ca.wireToolInputs,Ca.message?.content);
+if(hu===void 0)delete Ca.wireIngestContext;
+else Ca.wireIngestContext=hu}
+}
+let mn=new Set(uE),dn=new Set(vkd);
+for(let Ca of en){
+if(Ca.type==="user"&&Ca.permissionMode!==void 0&&!mn.has(Ca.permissionMode))Ca.permissionMode=void 0;
+if(Ca.type==="user"&&Ca.promptId!==void 0)delete Ca.promptId;
+if(Ca.type==="user"&&Ca.turnOrigin!==void 0&&!dn.has(Ca.turnOrigin))delete Ca.turnOrigin;
+if(Ca.type==="user"&&Ca.turnPosition!==void 0&&!bue(Ca.turnPosition))delete Ca.turnPosition;
+if(Ca.type==="user"){
+delete Ca.joinedNoticeOwn;
+for(let hu of["origin","queueOrigin"]){
+let Zu=Ca[hu];
+if(Zu?.kind==="task-notification"&&Zu.producer!==void 0){
+let{
+producer:xp,...Qf}
+=Zu;
+Ca[hu]=Qf}
+else if(Zu?.kind==="peer")Ca[hu]=Fks(Zu)}
+}
+if(Ca.type==="attachment"&&Ca.attachment?.type==="queued_command"&&Ca.attachment.origin?.kind==="task-notification"&&Ca.attachment.origin.producer!==void 0){
+let{
+producer:hu,...Zu}
+=Ca.attachment.origin;
+Ca.attachment={
+...Ca.attachment,origin:Zu}
+}
+}
+let Ut=pst(_co(en)),_n=!1;
+if(Hm()&&Se!==void 0){
+let Ca=new Set(Ut.flatMap((Zu)=>Zu.type==="assistant"&&Array.isArray(Zu.message.content)?Zu.message.content.flatMap((xp)=>xp.type==="tool_use"?[xp.id]:[]):[])),hu=new Set(Ut.flatMap((Zu)=>Zu.type==="user"&&Array.isArray(Zu.message.content)&&!IZ(Zu)?Zu.message.content.flatMap((xp)=>xp.type==="tool_result"?[xp.tool_use_id]:[]):[]));
+_n=Se==="unreadable"||[...Se].every((Zu)=>!Ca.has(Zu)||hu.has(Zu))}
+let un=new Set;
+Qme(Ut,o,{
+outTrailingUnresolvedToolUseIds:un,shutdownUnwindResultsDoNotResolve:!0}
+);
+let En=new Set([...un].some((Ca)=>E?.has(Ca))?[]:Ut.flatMap((Ca)=>zye(Ca,un))),Ln=Ut.filter((Ca)=>Ca.type==="assistant"),Gn=Ln.findLastIndex((Ca)=>Ca.message.model!==ss&&!wie(Ca)),xo=new Set(Ln.slice(0,Gn+1).filter((Ca)=>Ca.message.id!==Ln[Gn]?.message.id).flatMap((Ca)=>zye(Ca,un))),Fo=ze&&(!a5n()||_n),uo=new Set,co=Fo?p6n(Ut,tt,uo,[R,...E??[]]):Ut,Bo=new Set,Yo=new Map,Vo=new Map,oo=new Set,_o=wWe(en,g),Zn=Me===!0&&_e!==void 0&&!o?.size&&!s&&iSs(en,_e),Yn=Me&&!Zn,To=Z?.ownSessionId,or=Me===!0&&To!==void 0&&!tSs(en,(Ca)=>("sessionId"in Ca)&&Ca.sessionId===To),nr=LJs(z),rr=nr?.maxAgeMs??0,qr=zAt(en,rr),wr=Yn&&!o?.size&&!s,Jr=wr&&!qr,Ir=wr&&R===void 0&&X_s(_n),Ss=Ir&&!qr,fs=wr&&qr&&Zc()&&!z&&!Ir&&!ve(),Ps=Qme(co,o,Jr?{
+dropSiblingBlocks:!0,outTrailingUnresolvedToolUseIds:Bo,outSupersededToolNames:Yo,outTrailingUnresolvedCallsByResponse:Vo,shutdownUnwindResultsDoNotResolve:!0,isRescueContinuation:Ke,opensNoTurn:LU}
+:{
+dropSiblingBlocks:fs&&"of_unfinished_replies",outTrailingUnresolvedToolUseIds:oo,isRescueContinuation:Ke,opensNoTurn:LU}
+),Ws=new Set(fs?co.flatMap((Ca)=>Ca.type==="assistant"&&Ca.message.stop_reason===null&&Array.isArray(Ca.message.content)&&Ca.message.content.some((hu)=>hu.type==="tool_use"&&oo.has(hu.id))?[Ca.message.id]:[]):[]),Ti=new Set(Ws.size>0?Ps:[]),Fi=co.filter((Ca)=>Ca.type==="assistant"&&Ws.has(Ca.message.id)&&!Ti.has(Ca)&&!cLe(Ca)),Ms=Fi.length>0;
+if(Fi.some(rL))c("resume_left_out_cut_text");
+let jr=Fo&&Bo.size>0&&R===void 0&&![...Bo].some((Ca)=>E?.has(Ca))?gWe(co,f6n(co,Bo),!0):new Set;
+for(let Ca of jr)Bo.delete(Ca),Yo.delete(Ca);
+let Ts=jr.size===0?Ps:yWe(co,o,jr,jr,tt,{
+dropSiblingBlocks:!0,shutdownUnwindResultsDoNotResolve:!0,isRescueContinuation:Ke,opensNoTurn:LU}
+),zs=B9(Ts);
+Eun(Ms?co:Ts,zs);
+let is=Ts.findLast((Ca)=>Ca.type==="assistant"&&!Son(Ca)||Ca.type==="user"&&!Jme(Ca)&&!dCe(Ca)&&!Xsl(Ca)),Sr=Bo.size===0&&is?.type==="assistant"&&is.message.stop_reason==="end_turn"&&zs.lastIndexOf(is)===-1&&is.message.content.some((Ca)=>Ca.type==="text"&&Ca.text.trim().length>0),us=is?.type==="assistant"&&!is.isApiErrorMessage&&zs.lastIndexOf(is)===-1,di=us&&is.message.stop_reason==="end_turn"&&Bo.size===0&&oo.size===0&&!Ts.slice(Ts.lastIndexOf(is)).some((Ca)=>Ca.type==="attachment"&&(Ca.attachment.type==="hook_additional_context"||Ca.attachment.type==="hook_blocking_error")&&Ca.attachment.hookEvent==="Stop"),vi=di&&tVt(Ts.slice(0,Ts.lastIndexOf(is))),Di=di&&!Ts.slice(Ts.lastIndexOf(is)).some(y5n)&&Zc()&&SEe(gSs),Ji=R!==void 0&&Zc()&&Bo.has(R)?"restored_card":uSs(Vo,Yo,E),qa=jr.size===0?void 0:B9(Ps),ea=Ji==="restored_card"&&!le&&SEe(lSs),Ui=qa&&Eee(qa,!0,Ji,ea),ei=o?.size?void 0:Ui?.state.kind==="none"?Ui:Eee(zs,Bo.size>0,Ji,ea,Sr,is),od=s===!0&&ei?.state.kind==="none"&&ei.state.because==="deliberate_stop_result",Qi=ei===void 0||s?{
+state:{
+kind:"none",because:"not_judged"}
+,skippedApiErrorRow:void 0}
+:ei,Ya=or||_o||wWe(zs,g)||qa!==void 0&&wWe(qa,g),nd=kt.findLast((Ca)=>Ca.type==="user")?.origin?.kind==="voice-call",Qr=h===void 0&&!Me&&r.CLAUDE_CODE_WORKER_EPOCH===void 0&&r.CLAUDE_CODE_SESSION_KIND===void 0&&nd,Ni=S("tengu_partitioned_finch",!0),fd=(Yn||Qr)&&Qi.state.kind==="interrupted_turn"&&Qi.state.tail==="context_rows"&&Bo.size===0&&oo.size===0&&jr.size===0&&!qr&&!zAt(zs,rr)&&!Ya&&Ni,ls=fd&&R===void 0&&!E?.size&&!z,Al=Yn===!0&&S(V3d,!1),Cu=!1,Vc=!1;
+if(ls||Qr){
+let Ca=!1,hu=!1,Zu=!1,xp=-1;
+for(let Ku=kt.length-1;
+Ku>=0&&xp<0;
+Ku--){
+let Es=kt[Ku];
+if(Es.type==="system"||Es.type==="progress"||Ca&&!Zu&&Rh(Es)||dCe(Es)||SNe(Es)||Es.type==="attachment"&&"hookEvent"in Es.attachment&&Es.attachment.hookEvent==="SessionStart")continue;
+if(Ca&&Es.type==="attachment"&&(Es.attachment.type==="prompt_snapshot"||Es.attachment.type==="deferred_tools_record"||nbe(Es)||("hookEvent"in Es.attachment)&&Es.attachment.hookEvent==="Stop"&&(Es.attachment.type==="hook_success"||Es.attachment.type==="hook_non_blocking_error"))){
+Zu=!0;
+continue}
+if(sSs(Es))hu=!0;
+else if(!Zu&&Es.type==="user"&&Es.isMeta===!0&&Es.queueTranscriptOnly===!0)Ca=!0,hu=!1;
+else xp=Ku}
+let Qf=kt[xp],Rg=Qf?.uuid===void 0?-1:zs.findLastIndex((Ku)=>Ku.uuid===Qf.uuid),ip=zs[Rg];
+Vc=Al&&ip?.type==="assistant"&&ip.isApiErrorMessage===!0&&(eRt(ip)||qEt(ip)!==void 0),Cu=Ca&&!hu&&(Qf===void 0&&!Zu||ip?.type==="assistant"&&!Rh(ip)&&!ip.isApiErrorMessage&&ip.message.stop_reason==="end_turn"||Vc||ip?.type==="user"&&dse(ip)&&KEt(zs,Rg,ip)!==void 0||VEt(zs,Rg)||mSs(zs,Rg)||Rg!==-1&&YEt(zs,Rg))}
+let Eu=ls&&Cu,ed=Di&&(Qi.state.kind==="interrupted_turn"||Qi.state.kind==="interrupted_prompt")&&!Ya&&!zAt(zs,rr),Hu=Yn&&fd?cSs(kt):void 0,wi=vi&&Qi.state.kind==="interrupted_turn"&&Qi.state.tail==="tool_result"?{
+state:{
+kind:"none",because:"silent_reply_after_terminal_tool"}
+,skippedApiErrorRow:Qi.skippedApiErrorRow}
+:ed?{
+state:{
+kind:"none",because:"blank_reply"}
+,skippedApiErrorRow:Qi.skippedApiErrorRow}
+:Eu?{
+state:{
+kind:"none",because:"no_reply_note"}
+,skippedApiErrorRow:Qi.skippedApiErrorRow}
+:Hu!==void 0?{
+state:{
+kind:"none",because:Hu}
+,skippedApiErrorRow:Qi.skippedApiErrorRow}
+:Qi,hd=wr&&qr&&wi.state.kind==="none",Si=Zn&&wi.state.kind==="none"?H6n(co,Ke):void 0,{
+state:oa,skippedApiErrorRow:jd}
+=hd?H6n(co,Ke):Si??wi,Pu=wi.endedAtMaxTurns===!0&&oa.kind==="none";
+if(Pu)l("tengu_max_turns_turn_classified_complete",{
+auto_resume:Yn===!0}
+);
+let ju=wi.endedAtStopHookBlockCap===!0&&oa.kind==="none";
+if(ju)l("tengu_resume_stop_hook_block_cap",{
+auto_resume:Yn===!0}
+);
+let pg=Pu||ju,Xf=wi.state.kind==="none"&&wi.state.because==="blank_reply";
+if(Yn&&Xf)c("resume_blank_reply_stays_ended");
+let ud=oa.kind!=="none"&&Ya,Lu=!ud&&oa.kind!=="none"&&(Bo.size>0||hd||Ms?qr:zAt(zs,rr)),tl=HJs(en),Ll=tl===void 0?void 0:Math.floor((Date.now()-tl)/60000);
+if(Lu&&Yn)l("tengu_resume_stale_turn_suppressed",{
+kind:p(oa.kind),...Ll!==void 0&&{
+age_min:Ll}
+,...nr!==void 0&&{
+bound_source:p(nr.source),bound_min:Math.floor(nr.maxAgeMs/60000)}
+}
+);
+let Xu=oa.kind==="none"&&!pg?jd:Y_s(jd,Eee(co,Bo.size>0,Ji,ea).skippedApiErrorRow),Pl=Q6(),ta=!ud&&!Lu&&oa.kind!=="none"&&Xu!==void 0&&kq(Xu,Pl.maxAgeMs),Md=!ud&&!ta&&oa.kind==="interrupted_turn"&&oa.behindRefusal===!0,ri=Md||ta&&oa.kind==="interrupted_turn"&&Ji==="restored_card"&&!le&&c8r()?{
+kind:"none"}
+:void 0;
+if(ri!==void 0)c(Md?"resume_card_behind_refusal":"resume_card_past_error_age_limit");
+let Of=ta&&ri===void 0;
+if(Of&&Yn){
+let Ca=Date.now()-Date.parse(Xu.timestamp??"");
+l("tengu_resume_stale_turn_suppressed",{
+kind:p(oa.kind),tail:w("api_error"),error_kind:p(o5n(Xu)),...Number.isFinite(Ca)&&{
+age_min:Math.floor(Ca/60000)}
+,bound_source:p(Pl.source),bound_min:Math.floor(Pl.maxAgeMs/60000)}
+)}
+let Nu=pg&&(Ya||zAt(zs,rr)||Xu!==void 0&&kq(Xu,Pl.maxAgeMs)),sm=Bo.size===0&&oo.size===0?Xu:void 0,jp=qEt(sm),am=Bo.size>0&&Xu?.failedResponseHadNoToolCall&&!co.slice(co.findIndex((Ca)=>Ca.uuid===Xu.uuid)+1).some((Ca)=>zye(Ca,Bo).length>0)?qEt(Xu):void 0,Bm=Al&&!ud&&!Lu&&!Of&&oa.kind!=="none"&&(jp??am)!==void 0&&R===void 0&&!E?.size&&!z;
+if(Bm||Eu&&Vc)c("resume_failed_turn_stays_ended");
+let kl=Yn===!0&&!ud&&!Lu&&!Of&&oa.kind!=="none"&&jp!==void 0&&jr.size===0&&R===void 0&&!E?.size&&!z&&Ea()&&zs.findLast((Ca)=>Ca.type==="user"&&!JH(Ca)||Ca.type==="assistant"&&!U6r(Ca)||kO(Ca)&&typeof Ca.submitUuid==="string")?.type==="system"&&S(aur,!1);
+if(kl)c("resume_refused_for_later_command");
+let Hr=Yn===!0&&!ud&&!Lu&&!Of&&!Bm&&!kl&&R===void 0&&!E?.size&&!z&&oa.kind==="interrupted_turn"?oa.holdsNoMessage:void 0,md=Hr?.rowsOpenNoTurn===!0;
+if(md)c("resume_no_message_left_alone");
+else if(Hr!==void 0)c("resume_no_message_other_rows_continued");
+let Va={
+apiErrorSteppedOver:Xu!==void 0,invisibleReplyDropped:us}
+,Du=en.findLast((Ca)=>(Ca.type==="user"||Ca.type==="assistant")&&!(("isSidechain"in Ca)&&Ca.isSidechain===!0)),Pc={
+ageMinutes:Ll,shutdownStamped:Du?.type==="user"&&Du.interruptedByShutdown===!0}
+,Wf=ud||Lu||Of||Bm||kl||md||Zn,Kf=Ss&&Bo.size>0&&!Ya&&![...Bo].some((Ca)=>E?.has(Ca))?gWe(co,TVr(co,Bo,JMn,te!==void 0&&oa.kind==="interrupted_turn"&&!Wf&&!y),!0):new Set,Np=F([...Kf],(Ca)=>eAt(Yo.get(Ca))),Hc,Hp=jr,Lc=!1;
+if(Kf.size>0)Hp=new Set([...jr,...Kf]),zs=yWe(co,o,Hp,Hp,tt,{
+dropSiblingBlocks:!0,shutdownUnwindResultsDoNotResolve:!0,isRescueContinuation:Ke,opensNoTurn:LU}
+,oa.kind==="none"||Of,te);
+if(Wf)Hc={
+kind:"none"}
+,Lc=Zn||Ms||!Bm&&zs.some((Ca)=>Ca.type==="assistant");
+else if(oa.kind==="interrupted_turn"||oa.kind==="interrupted_prompt"&&Kf.size>0){
+if(oo.size>0)zs=yWe(co,o,oo,ze?gWe(co,oo,!1):oo,tt,{
+isRescueContinuation:Ke,opensNoTurn:LU}
+),Hp=oo;
+let Ca=oa.kind==="interrupted_turn"&&oa.behindCutContinuation===!0;
+if(Yn&&Ca)c("resume_lost_continuation_read_as_cut");
+let[hu]=k_([$e({
+rowSource:"harness",content:DJs(),isMeta:!0}
+)]);
+if(Yn||!ze)zs.push(hu);
+else Lc=!0;
+let Zu=qJ(co,{
+orSummarizedPrompt:jp==="rate_limit"||jp==="no_request_token"}
+),xp;
+if(Yn&&!y)try{
+xp=Xu===void 0&&Z_s(co)}
+catch(Qf){
+i(Xe(L(Qf),"wasPastItsFirstRequest failed"))}
+Hc={
+kind:"interrupted_prompt",message:hu,...Zu!==void 0&&{
+interruptedTurnUserMessageUuid:Zu}
+,...xp!==void 0&&{
+cutOffMidWork:xp}
+,...ri&&{
+openOnlyForRestoredCard:ri}
+,...Md&&{
+behindRefusal:!0}
+,lastRowAtMs:tl,tail:{
+kind:oa.kind==="interrupted_turn"?oa.tail:"cut_off_call_after_prompt",...Va,...Pc,...Ca&&{
+behindCutContinuation:!0}
+,...Ss&&{
+cutOffCalls:{
+shown:Kf.size,...Np>0&&{
+shownAgentCalls:Np}
+,hidden:Bo.size-Kf.size,...Stn(zs.slice(zs.findLastIndex((Qf)=>qJ([Qf])===Qf.uuid)+1),Kf)}
+}
+}
+,...Yn&&jp!==void 0&&{
+endedOnApiError:jp}
+,...am!==void 0&&{
+endedOnApiErrorPastCalls:am}
+}
+}
+else if(oa.kind==="interrupted_prompt")Hc={
+...oa,lastRowAtMs:tl,tail:{
+kind:"unanswered_prompt",...Va,...Pc}
+}
+;
+else Hc={
+kind:oa.kind}
+,Lc=Xf;
+let cl=ud?or?"not_continued_copied_tail":"not_continued_rewind_anchor":Lu?"not_continued_too_old":ta?"not_continued_api_error_too_old":Bm||kl||Md?"terminal_api_error":md?"no_turn_rows":wi.state.kind==="none"?wi.state.because:void 0,Fu=Hc.kind==="none"?Hc:ri;
+if(Fu!==void 0&&cl!==void 0)Z4n(Fu,en,(Ca)=>{
+let hu=qJ([Ca]);
+return hu!==void 0&&hu===Ca.uuid}
+,(Ca)=>Ca.type==="user"&&eZe(Ca),{
+because:cl,callsWithoutResult:Bo.size+oo.size+jr.size,...Va,apiErrorSteppedOver:Va.apiErrorSteppedOver&&!kl,...Xu!==void 0&&o5n(Xu)==="rate_limit"&&{
+rateLimitRowSteppedOver:!0}
+}
+,U);
+let pf=[...oo].some((Ca)=>E?.has(Ca)??!1),Da=Ir&&qr&&!z&&!E?.size&&Hc.kind==="none",sl=new Set;
+if(Da)Qme(co,o,{
+outTrailingUnresolvedToolUseIds:sl,shutdownUnwindResultsDoNotResolve:!0,isRescueContinuation:Ke,opensNoTurn:LU}
+);
+let _a=Da?TVr(co,sl,JMn,!1):oo,Ra=ze&&(!Yn||Da)&&Hp.size===0&&_a.size>0&&!o?.size&&!s&&!pf&&!Ya?gWe(co,_a,!0):new Set;
+if(Ra.size>0)zs=pst(yWe(co,o,Ra,Ra,tt,{
+isRescueContinuation:Ke,opensNoTurn:LU}
+,Da)),Hp=Ra;
+let Bd=zs.findLastIndex((Ca)=>Ca.type!=="system"&&Ca.type!=="progress"),Nl=zs[Bd]?.type;
+if(Hc.kind==="interrupted_prompt")for(let Ca of zs.slice(Bd+1))d5n.set(Ca,Hc.message.uuid);
+if(!s&&Bd!==-1&&(Nl==="user"||Lc&&Nl==="attachment")&&!Z6(zs,Bd)&&!(Hc.kind==="none"&&dSs(zs,Bd))&&!(oa.kind==="none"&&!Xf&&(dCe(zs[Bd])||Qr&&Cu&&Ni)))zs.splice(Bd+1,0,pl({
+content:vO}
+));
+if(s)a6n(zs,od);
+if(od)c(ei?.endedAtStopHookBlockCap?"reply_on_resume_held_cap":"reply_on_resume_held_stop");
+for(let Ca of Kf)Bo.delete(Ca),Yo.delete(Ca);
+return{
+messages:zs,turnInterruptionState:Hc,supersededToolUseIds:Bo,supersededToolNames:Yo,answeredToolUseIds:new Set([...Hp,...uo]),openCallsOfLastTurn:En,callsWithALaterReply:xo,rescueSuppressed:ud||Lu||Of||kl||Nu||Zn,rerunHeldForPlan:Zn&&oa.kind!=="none"&&!qr&&!ud&&!Lu&&!Of,...{
+}
+,leftForNoMessage:md}
+}
+catch(Me){
+throw i(Me),Me}
+}
+function iSs(e,o){
+try{
+return o(e)}
+catch(s){
+return i(Xe(L(s),"rerunWouldLeaveMode failed")),!0}
+}
+function H6n(e,o){
+let s=new Set,g=Qme(e,void 0,{
+dropSiblingBlocks:!0,outTrailingUnresolvedToolUseIds:s,shutdownUnwindResultsDoNotResolve:!0,isRescueContinuation:o,opensNoTurn:LU}
+);
+if(s.size===0)return{
+state:{
+kind:"none",because:"other"}
+,skippedApiErrorRow:void 0}
+;
+return Eee(B9(g),!0,JEt,!1)}
+function zye(e,o){
+return e.type==="assistant"&&Array.isArray(e.message.content)?e.message.content.flatMap((s)=>s.type==="tool_use"&&o.has(s.id)?[s.id]:[]):[]}
+function gWe(e,o,s){
+let g=B9(e),h=(te)=>uf(te)||!s&&PM(te),y=(te)=>te.type==="user"&&Array.isArray(te.message.content)&&te.message.content.some((_e)=>_e.type==="tool_result"),E=new Set,R=Symbol("ended"),U=R,z=new Set,Z={
+toolResult:!1,classified:!1}
+;
+for(let te of g){
+if(te.type==="assistant"&&!h(te)){
+if(s&&PM(te)){
+U=R,z=new Set;
+continue}
+if(Z&&!Z.classified){
+if(!Z.toolResult)E.clear();
+Z.classified=!0}
+if(E.has(te.message.id)){
+if(te.message.id===U)for(let _e of zye(te,o))z.add(_e);
+continue}
+E.add(te.message.id),U=te.message.id,z=new Set(zye(te,o)),Z=void 0;
+continue}
+if(te.type==="user"&&!uf(te)||kO(te)){
+if(Z??={
+toolResult:!1,classified:!1}
+,y(te))Z.

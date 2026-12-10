@@ -6,17 +6,37 @@
  * and all, rather than being designed for incremental use.
  *
  * Stages: 1 boundary relink + cut (the relink rules live in
- * core/tree/relink.ts, shared with the tree builders), 2 root-to-leaf
- * walk, 3 parallel-tool-group expansion, 4 resume sanitization. Stage 5,
- * wire normalization, happens per request inside the CLI and is out of
- * scope. "The load pipeline" in
- * docs/derisk/compact-boundary-injection/FINDINGS.md specifies the stages
- * as read from the CLI 2.1.332 binary, which this file matches; probe ids
- * in comments (e.g. P10, p14, p20-kill1) cite the same file.
+ * core/tree/relink.ts, shared with the tree builders), 2 leaf choice,
+ * root-to-leaf walk and the rows trailing the leaf, 3 parallel-tool-group
+ * expansion, 4 resume sanitization. Stage 5, wire normalization, happens
+ * per request inside the CLI and is out of scope.
  *
- * Not modeled, since no writer this module meets produces them: the
- * segment-walk fallback for boundaries without preservedMessages, and the
- * flag-gated rewind checkpoints.
+ * The stages were read from the CLI 2.1.337 source, the last version whose
+ * source is readable; docs/derisk/loader-oracle/FINDINGS.md records the
+ * audit and numbers the differences (D1, D2, …) cited below. Probe ids in
+ * comments (e.g. P10, p14, p20-kill1) cite
+ * docs/derisk/compact-boundary-injection/FINDINGS.md.
+ *
+ * Not modeled; each is a shape no current writer produces, or one the
+ * count over real files in the audit did not find:
+ * - D3: a boundary with `preservedSegment` and no `preservedMessages`
+ *   relinks by walking the segment. Here it is a wipe.
+ * - D4: a tool result whose parent does not hold its call is recovered
+ *   through `sourceToolAssistantUUID` or the call id. Here a result is
+ *   found under its parent only.
+ * - D6: `isVirtual` rows (calls and results the CLI synthesized) count as
+ *   tail rows.
+ * - D9: a `last-prompt` checkpoint on another branch than the last row is
+ *   the leaf (probe p23-checkpoint-leaf). Here the leaf is always above the
+ *   last row.
+ * - D10: stage 4 keeps every unanswered call after the last turn opener.
+ *   Here only the last response's calls are kept.
+ * - The reader of files over 5 MB handles boundary rows as it reads, by
+ *   their place in the file. Here a uuid counts at its first occurrence
+ *   (D2), as in the reader of smaller files. The two can differ only when
+ *   a copy of a row follows the last boundary, which CLI 2.1.280 and
+ *   earlier wrote for a rewind past a compaction.
+ * - Flag-gated rewind checkpoints.
  *
  * The wire behavior is pinned by the probe suite
  * (tests/sdk/compact-boundary-suite.test.ts) and
@@ -76,13 +96,13 @@ function tailChainFrom(
   groupRow: SessionEntry,
   childrenOf: ReadonlyMap<EntryId, EntryId[]>,
   byEntryId: ReadonlyMap<EntryId, SessionEntry>,
-  loaded: ReadonlySet<EntryId>,
+  contextEntryIds: ReadonlySet<EntryId>,
 ): EntryId[] {
   const chainEntryIds: EntryId[] = [];
   for (let current: EntryId | undefined = start; current !== undefined;) {
     const entry = byEntryId.get(current)!;
     if (
-      loaded.has(current) ||
+      contextEntryIds.has(current) ||
       entry.isSidechain !== groupRow.isSidechain ||
       !isTailEntry(entry)
     ) {
@@ -90,7 +110,7 @@ function tailChainFrom(
     }
     chainEntryIds.push(current);
     const unloadedChildren: EntryId[] = (childrenOf.get(current) ?? []).filter(
-      (child) => !loaded.has(child),
+      (child) => !contextEntryIds.has(child),
     );
     if (unloadedChildren.length > 1) {
       return [];
@@ -107,6 +127,8 @@ function tailChainFrom(
  *  tail chains (isTailEntry) hanging off its members and results, then
  *  interleave them by file index over the group's on-chain span (first
  *  on-chain member to the last, extended over continuesGroupSpan rows).
+ *  A tail chain hanging off an on-chain tail row of the span goes right
+ *  after that row instead.
  *  On-chain refs keep their positions; a recovered entry enters as
  *  `refOf(uuid)`, its loaded occurrence (a preserved tail row the leaf climb
  *  cut off is relinked). byEntryId, in file order, is both the entry-payload store and the recovery
@@ -134,9 +156,16 @@ function expandParallelToolGroups(
     (fileIndexOf.get(a) ?? Number.MAX_SAFE_INTEGER) -
     (fileIndexOf.get(b) ?? Number.MAX_SAFE_INTEGER);
   const chainIndexOf = new Map(chain.map((ref, index) => [ref.entryId, index]));
-  const loaded = new Set(chainIndexOf.keys());
+  const contextEntryIds = new Set(chainIndexOf.keys());
   const seenGroups = new Set<string>();
-  const splices: { start: number; end: number; recovered: EntryId[] }[] = [];
+  const splices: {
+    start: number;
+    end: number;
+    offChainRows: EntryId[];
+    /** Tail chains placed right after the on-chain span row they hang
+     *  off, keyed by that row. */
+    tailChainsByAnchorRow: Map<EntryId, EntryId[]>;
+  }[] = [];
   for (const [index, ref] of chain.entries()) {
     const entry = byEntryId.get(ref.entryId);
     const apiMessageId =
@@ -150,28 +179,9 @@ function expandParallelToolGroups(
       ...members,
       ...members.flatMap((member) => resultsByCallEntryId.get(member) ?? []),
     ];
-    const recovered = groupRows.filter((row) => !loaded.has(row));
-    for (const row of recovered) {
-      loaded.add(row);
-    }
-    if (members.some((member) => isToolCallEntry(byEntryId.get(member)!))) {
-      for (const row of groupRows) {
-        for (const child of childrenOf.get(row) ?? []) {
-          for (const tail of tailChainFrom(
-            child,
-            byEntryId.get(row)!,
-            childrenOf,
-            byEntryId,
-            loaded,
-          )) {
-            loaded.add(tail);
-            recovered.push(tail);
-          }
-        }
-      }
-    }
-    if (recovered.length === 0) {
-      continue;
+    const offChainRows = groupRows.filter((row) => !contextEntryIds.has(row));
+    for (const row of offChainRows) {
+      contextEntryIds.add(row);
     }
     let end = index + 1;
     for (const member of members) {
@@ -186,44 +196,140 @@ function expandParallelToolGroups(
     ) {
       end++;
     }
-    splices.push({ start: index, end, recovered: recovered.sort(byFileIndex) });
+    const tailChainsByAnchorRow = new Map<EntryId, EntryId[]>();
+    if (members.some((member) => isToolCallEntry(byEntryId.get(member)!))) {
+      const tailChainsUnder = (row: EntryId): EntryId[] => {
+        const tails = (childrenOf.get(row) ?? []).flatMap((child) => {
+          const chainEntryIds = tailChainFrom(
+            child,
+            byEntryId.get(row)!,
+            childrenOf,
+            byEntryId,
+            contextEntryIds,
+          );
+          for (const tail of chainEntryIds) {
+            contextEntryIds.add(tail);
+          }
+          return chainEntryIds;
+        });
+        return tails;
+      };
+      for (const row of groupRows) {
+        offChainRows.push(...tailChainsUnder(row));
+      }
+      for (const ref of chain.slice(index + 1, end)) {
+        if (isTailEntry(byEntryId.get(ref.entryId)!)) {
+          const tails = tailChainsUnder(ref.entryId);
+          if (tails.length > 0) {
+            tailChainsByAnchorRow.set(ref.entryId, tails);
+          }
+        }
+      }
+    }
+    if (offChainRows.length === 0 && tailChainsByAnchorRow.size === 0) {
+      continue;
+    }
+    splices.push({
+      start: index,
+      end,
+      offChainRows: offChainRows.sort(byFileIndex),
+      tailChainsByAnchorRow,
+    });
   }
   if (splices.length === 0) {
     return chain;
   }
   // Groups are visited in chain order, so splices are sorted by start.
-  const merged: typeof splices = [];
+  const disjointSplices: typeof splices = [];
   for (const splice of splices) {
-    const previous = merged.at(-1);
-    if (previous !== undefined && splice.start < previous.end) {
-      previous.end = Math.max(previous.end, splice.end);
-      previous.recovered = [...previous.recovered, ...splice.recovered].sort(
-        byFileIndex,
-      );
+    const lastSplice = disjointSplices.at(-1);
+    if (lastSplice !== undefined && splice.start < lastSplice.end) {
+      lastSplice.end = Math.max(lastSplice.end, splice.end);
+      lastSplice.offChainRows = [
+        ...lastSplice.offChainRows,
+        ...splice.offChainRows,
+      ].sort(byFileIndex);
+      for (const [row, tails] of splice.tailChainsByAnchorRow) {
+        lastSplice.tailChainsByAnchorRow.set(row, [
+          ...(lastSplice.tailChainsByAnchorRow.get(row) ?? []),
+          ...tails,
+        ]);
+      }
     } else {
-      merged.push(splice);
+      disjointSplices.push(splice);
     }
   }
-  const expanded: TreeNodeRef[] = [];
-  let copiedTo = 0;
-  for (const { start, end, recovered } of merged) {
-    expanded.push(...chain.slice(copiedTo, start + 1));
-    let next = 0;
+  const chainWithGroups: TreeNodeRef[] = [];
+  let nextChainIndex = 0;
+  for (const {
+    start,
+    end,
+    offChainRows,
+    tailChainsByAnchorRow,
+  } of disjointSplices) {
+    chainWithGroups.push(...chain.slice(nextChainIndex, start + 1));
+    let nextOffChainRow = 0;
     for (let index = start + 1; index < end; index++) {
       const ref = chain[index]!;
       while (
-        next < recovered.length &&
-        byFileIndex(recovered[next]!, ref.entryId) < 0
+        nextOffChainRow < offChainRows.length &&
+        byFileIndex(offChainRows[nextOffChainRow]!, ref.entryId) < 0
       ) {
-        expanded.push(refOf(recovered[next++]!));
+        chainWithGroups.push(refOf(offChainRows[nextOffChainRow++]!));
       }
-      expanded.push(ref);
+      chainWithGroups.push(
+        ref,
+        ...(tailChainsByAnchorRow.get(ref.entryId) ?? []).map(refOf),
+      );
     }
-    expanded.push(...recovered.slice(next).map(refOf));
-    copiedTo = end;
+    chainWithGroups.push(...offChainRows.slice(nextOffChainRow).map(refOf));
+    nextChainIndex = end;
   }
-  expanded.push(...chain.slice(copiedTo));
-  return expanded;
+  chainWithGroups.push(...chain.slice(nextChainIndex));
+  return chainWithGroups;
+}
+
+/** The rows that trail the leaf: its descendants that are neither user nor
+ *  assistant rows (`trailingChildrenOf` holds only such rows, in file
+ *  order) and are not among `chainEntryIds`, depth-first with siblings in timestamp order. The CLI
+ *  appends them after the expanded chain, and the next turn parents on
+ *  the last of them (probe p22-trailing-attachments in
+ *  tests/sdk/compact-boundary-suite.test.ts). */
+function trailingRows(
+  leaf: EntryId,
+  chainEntryIds: ReadonlySet<EntryId>,
+  trailingChildrenOf: ReadonlyMap<EntryId, EntryId[]>,
+  byEntryId: ReadonlyMap<EntryId, SessionEntry>,
+): EntryId[] {
+  // A row without a timestamp compares equal to every row, as in the CLI.
+  const byTimestamp = (a: EntryId, b: EntryId): number => {
+    const [timestampA, timestampB] = [a, b].map(
+      (entryId) => byEntryId.get(entryId)!.timestamp,
+    );
+    return timestampA! < timestampB! ? -1 : timestampA! > timestampB! ? 1 : 0;
+  };
+  const placedEntryIds = new Set(chainEntryIds);
+  const rows: EntryId[] = [];
+  const stack: EntryId[] = [leaf];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    if (current !== leaf) {
+      if (placedEntryIds.has(current)) {
+        continue;
+      }
+      placedEntryIds.add(current);
+      rows.push(current);
+    }
+    const children = [...(trailingChildrenOf.get(current) ?? [])].sort(
+      byTimestamp,
+    );
+    for (const child of children.reverse()) {
+      if (!placedEntryIds.has(child)) {
+        stack.push(child);
+      }
+    }
+  }
+  return rows;
 }
 
 /** Stage 4, resume sanitization, entry-level, in order: drop tool_use-only
@@ -235,10 +341,9 @@ function expandParallelToolGroups(
  *  with a synthetic error result (p20-kill0, p20-kill1; a wire-level
  *  message, not a file entry, so the presented context holds one more
  *  message than the chain); then drop groups reduced to thinking-only
- *  entries (p19; see file comment). Entry-granularity approximation: a
- *  mixed text + dead-tool_use entry is kept whole where the CLI drops just
- *  the dead block (not a shape the CLI writes — one block per assistant
- *  entry). */
+ *  entries (p19; see file comment). An entry mixing text with dead calls
+ *  is kept whole where the CLI drops it whole (D8; not a shape the CLI
+ *  writes — one block per assistant entry). */
 function sanitizeForResume(
   chain: TreeNodeRef[],
   byEntryId: Map<EntryId, SessionEntry>,
@@ -311,37 +416,43 @@ function sanitizeForResume(
  *  normalization: adjacent-user merge, same-id regrouping, cross-model
  *  thinking strip) is out of scope — it reshapes API messages, not which
  *  entries are present. An element carries viaBoundary iff
- *  its uuid is among the boundary's preserved uuids. Duplicated raw uuids
- *  are last-wins, matching the loader's uuid-keyed map (legal re-persisted
- *  copies; see Edge cases in docs/specs/session-tree.md). */
+ *  its uuid is among the boundary's preserved uuids. A duplicated raw uuid
+ *  (a legal re-persisted copy; see Edge cases in
+ *  docs/specs/session-tree.md) takes the payload of its last copy and the
+ *  file position of its first, as in the loader's uuid-keyed map. */
 export function loadedContext(
   entries: SessionEntry[],
   onInvalid: OnInvalid,
 ): TreeNodeRef[] {
   const byEntryId = new Map<EntryId, SessionEntry>();
+  /** A uuid's position is its first occurrence: the loader's uuid-keyed
+   *  map keeps the position of the first copy and the payload of the last. */
   const firstIndexOf = new Map<EntryId, number>();
-  const lastIndexOf = new Map<EntryId, number>();
   for (const [index, entry] of entries.entries()) {
     if (entry.uuid !== undefined) {
       byEntryId.set(entry.uuid, entry);
       if (!firstIndexOf.has(entry.uuid)) {
         firstIndexOf.set(entry.uuid, index);
       }
-      lastIndexOf.set(entry.uuid, index);
     }
   }
 
   const cutIndex = entries.findLastIndex(
-    (entry) => entry.subtype === "compact_boundary" && entry.uuid !== undefined,
+    (entry, index) =>
+      entry.subtype === "compact_boundary" &&
+      entry.uuid !== undefined &&
+      firstIndexOf.get(entry.uuid) === index,
   );
   let boundary =
-    cutIndex === -1 ? undefined : compactBoundaryOf(entries[cutIndex]!);
+    cutIndex === -1
+      ? undefined
+      : compactBoundaryOf(byEntryId.get(entries[cutIndex]!.uuid!)!);
   if (boundary !== undefined) {
     // The walk treats boundaries as chain ends because the CLI writes them
     // with a null parentUuid (their placement is logicalParentUuid, a
     // tree-domain concern). A raw parent here means the producer changed
     // and the relink model needs re-deriving against the new binary.
-    if (entries[cutIndex]!.parentUuid != null) {
+    if (byEntryId.get(boundary.entryId)!.parentUuid != null) {
       onInvalid(
         `boundary ${boundary.entryId} has a raw parentUuid — unexpected producer behavior; the loaded context may be wrong`,
       );
@@ -380,12 +491,13 @@ export function loadedContext(
         ? { entryId: preservedUuids.at(-1)!, viaBoundary: boundary.entryId }
         : { entryId: boundary.preservedMessages.anchorUuid };
 
-  /** Cut away by the boundary: last occurrence before it and not preserved. */
+  /** Cut away by the boundary: first written before it and not preserved
+   *  (a copy re-persisted after the boundary is cut with its original). */
   const deleted = (entryId: EntryId): boolean => {
-    const lastIndex = lastIndexOf.get(entryId);
+    const firstIndex = firstIndexOf.get(entryId);
     return (
-      lastIndex !== undefined &&
-      lastIndex < cutIndex &&
+      firstIndex !== undefined &&
+      firstIndex < cutIndex &&
       !preservedIndex.has(entryId)
     );
   };
@@ -423,7 +535,7 @@ export function loadedContext(
   };
 
   // One walk from the last surviving entry: climb silently to the nearest
-  // user/assistant (trailing system entries are not context), then append
+  // user/assistant (the leaf; trailingRows adds what hangs under it), then append
   // every entry until a boundary ends the chain. Reaching the boundary
   // (the file ends at it) or its anchor (the file ends at an up_to
   // summary, whose preserved uuids are PRESENTED after it) before
@@ -494,8 +606,29 @@ export function loadedContext(
   const survivingByEntryId = new Map(
     [...byEntryId].filter(([entryId]) => !deleted(entryId)),
   );
-  return sanitizeForResume(
-    expandParallelToolGroups(chain, survivingByEntryId, refOf),
-    survivingByEntryId,
-  );
+  const contextRefs = [
+    ...expandParallelToolGroups(chain, survivingByEntryId, refOf),
+  ];
+  const leaf = chain.at(-1);
+  if (leaf !== undefined) {
+    const trailingChildrenOf = new Map<EntryId, EntryId[]>();
+    for (const [entryId, entry] of survivingByEntryId) {
+      const parent =
+        entry.type === "user" || entry.type === "assistant"
+          ? undefined
+          : parentOf(refOf(entryId));
+      if (parent !== undefined) {
+        appendToIndex(trailingChildrenOf, parent.entryId, entryId);
+      }
+    }
+    contextRefs.push(
+      ...trailingRows(
+        leaf.entryId,
+        new Set(contextRefs.map((ref) => ref.entryId)),
+        trailingChildrenOf,
+        survivingByEntryId,
+      ).map(refOf),
+    );
+  }
+  return sanitizeForResume(contextRefs, survivingByEntryId);
 }

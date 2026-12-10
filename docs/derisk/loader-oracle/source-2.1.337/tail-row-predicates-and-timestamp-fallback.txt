@@ -1,0 +1,137 @@
+ignal:new AbortController().signal,origin:t}
+;
+return async()=>{
+try{
+let{
+rowsAnswered:f}
+=await s();
+return(await f(e,a,o,n?.()??[])).answers}
+catch(f){
+if(!Ne(f))i(Error("prompt.attachment: an ask before the store threw"));
+return}
+}
+}
+async function uxa(e,o){
+(await Kft.get()?.().catch(()=>{
+return}
+))?.silenceRepeats(e,o)}
+var fxa="state:kept",ece=(e)=>JO(e)&&e.pluginRow?.name===fxa,hw=jo();
+function hse(e,o){
+return Array.isArray(e)&&e.some((t)=>b(t)&&t.type===o)}
+function Xri(e,o,t,n){
+let s=[],p=e;
+while(p!==void 0){
+if(n.has(p.uuid)||!Te(p,o))return[];
+s.push(p);
+let a=(t.get(p.uuid)??[]).filter((f)=>!n.has(f.uuid));
+if(a.length>1)return[];
+p=a[0]}
+return s}
+function Te(e,o){
+return e.isSidechain===o.isSidechain&&(ssn(e)||K3o(e))}
+function K3o(e){
+return(e.type==="assistant"||e.type==="user")&&e.isVirtual===!0&&hse(e.message?.content,e.type==="assistant"?"tool_use":"tool_result")}
+function ssn(e){
+if(e.type==="attachment")return!0;
+if(e.type==="system")return e.subtype!=="compact_boundary";
+return e.type==="user"&&e.isMeta===!0&&!hse(e.message?.content,"tool_result")}
+function qCt(e,o){
+return e?.get(o.uuid)??Number.MAX_SAFE_INTEGER}
+function V3o(e){
+let o=new Map,t=0;
+for(let n of e.keys())o.set(n,t++);
+return o}
+function Jri(e){
+let o=new Map;
+for(let t of e.values()){
+if(!t.parentUuid)continue;
+let n=o.get(t.parentUuid);
+if(n)n.push(t);
+else o.set(t.parentUuid,[t])}
+return o}
+function isn(e){
+return e.type==="system"&&e.subtype==="file_snapshot"}
+var ve=5000;
+function Cgd(e,o,t,n){
+let s=new Date(t.timestamp).getTime();
+if(Number.isNaN(s))return;
+let p=e.timedSides.get(t.isSidechain);
+if(!p){
+e.entriesBySide??=Map.groupBy(o.values(),(c)=>c.isSidechain);
+let u=[];
+for(let c of e.entriesBySide.get(t.isSidechain)??[]){
+if(n.has(c.uuid))continue;
+if(isn(c))continue;
+let y=new Date(c.timestamp).getTime();
+if(!Number.isNaN(y))u.push({
+time:y,entry:c}
+)}
+u.reverse().sort((c,y)=>c.time-y.time),p={
+timedEntries:u,previousCandidate:Int32Array.from(u.keys())}
+,e.timedSides.set(t.isSidechain,p)}
+let a=p.timedEntries.length,f=0;
+while(f<a){
+let u=f+a>>>1;
+if(H(p.timedEntries,u).time<=s)f=u+1;
+else a=u}
+let m=a-1;
+while(m>=0){
+let u=p.previousCandidate[m];
+if(u!==m)m=u;
+else if(n.has(H(p.timedEntries,m).entry.uuid))p.previousCandidate[m]=m-1,m-=1;
+else break}
+let d=a-1;
+while(d>m){
+let u=p.previousCandidate[d];
+p.previousCandidate[d]=m,d=u}
+let l=p.timedEntries[m];
+return l&&s-l.time<=ve?l.entry:void 0}
+function Rgd({
+messages:e,terminalMessages:o,hasUserAssistantChild:t,leafUuids:n}
+){
+let s=new Map,p=!1;
+for(let a of o){
+let f=[],m="root",d=a;
+while(d){
+if(d.type==="user"||d.type==="assistant"){
+m=d;
+break}
+let l=s.get(d.uuid);
+if(l!==void 0){
+m=l;
+break}
+s.set(d.uuid,"cycle"),f.push(d.uuid),d=d.parentUuid?e.get(d.parentUuid):void 0}
+for(let l of f)s.set(l,m);
+if(m==="cycle")p=!0;
+else if(m!=="root"&&!t.has(m.uuid))n.add(m.uuid)}
+return p}
+var wxa="_boundary";
+var Q3o=new Set(["queued_command","poll_events","teammate_mailbox"]);
+var bxa=[lg,Ib,...QSn].map((e)=>`<${
+e}
+>`);
+function kxa(e){
+let{
+content:o}
+=e.message;
+if(typeof o==="string")return o;
+let t=o.findLast((n)=>n.type==="text");
+return t?.type==="text"?t.text:void 0}
+function Exa(e){
+let{
+content:o}
+=e.message;
+if(Array.isArray(o)&&o.some((a)=>a.type==="tool_result"))return"tool-result";
+if(e.isCompactSummary===!0)return"compaction";
+if(e.sourceToolUseID!==void 0)return"tool-message";
+let n=kxa(e);
+if(e.dispatchEcho===!0||e.stackedExpansion===!0||n!==void 0&&bxa.some((a)=>n.startsWith(a)))return"command";
+return e.promptId!==void 0||e.promptSource!==void 0||e.origin!==void 0?"prompt":"note"}
+function qZe(e){
+if(e.type!=="attachment")return;
+let{
+attachment:o,uuid:t}
+=e;
+if(!(o.type==="poll_events"&&w2d(o.kinds)&&Array.isArray(o.envelopes)))return;
+let s=o.envelopes.flatMap((p)=>b2d(p)??[]);
+return s.length

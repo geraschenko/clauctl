@@ -309,7 +309,7 @@ test("orphan reparent lands a surviving turn on the preserved tail", () => {
 
 // --- loadedContext: leaf selection ------------------------------------------
 
-test("the leaf climb starts at the last file entry and skips trailing system entries", () => {
+test("the leaf climb starts at the last file entry; the system entry trailing the leaf loads after it", () => {
   const sessionId = newSessionId();
   const u1 = userEntry(null, sessionId);
   const a1 = assistantEntry(u1.uuid, sessionId);
@@ -323,7 +323,8 @@ test("the leaf climb starts at the last file entry and skips trailing system ent
   // Two branches off the preserved tail: the later one wins.
   const u2a = userEntry(a1.uuid, sessionId);
   const u2b = userEntry(a1.uuid, sessionId);
-  // A trailing system entry: the climb finds the nearest user/assistant.
+  // A trailing system entry: the climb finds the nearest user/assistant,
+  // the leaf, and the entry loads as a row trailing it.
   const duration: SessionEntry = {
     uuid: entryId(),
     parentUuid: u2b.uuid,
@@ -336,7 +337,56 @@ test("the leaf climb starts at the last file entry and skips trailing system ent
       [u1, a1, boundary, summary, u2a, u2b, duration],
       failOnInvalid,
     ),
-    [summaryEntryId, u1.uuid, a1.uuid, u2b.uuid],
+    [summaryEntryId, u1.uuid, a1.uuid, u2b.uuid, duration.uuid],
+  );
+});
+
+test("rows trailing the leaf load depth-first, siblings in timestamp order (p22)", () => {
+  const sessionId = newSessionId();
+  const u1 = userEntry(null, sessionId);
+  const a1 = assistantEntry(u1.uuid, sessionId);
+  const trailing = (parent: EntryId, timestamp: string) => ({
+    ...systemEntry(parent, sessionId),
+    timestamp,
+  });
+  const later = trailing(a1.uuid, "T3");
+  const earlier = trailing(a1.uuid, "T1");
+  const underEarlier = trailing(earlier.uuid, "T4");
+  const underLater = trailing(later.uuid, "T2");
+  // A user row under a trailing row is another branch, not a trailing row.
+  const otherBranch = userEntry(earlier.uuid, sessionId);
+  assert.deepEqual(
+    loadedContextEntryIds(
+      [u1, a1, otherBranch, later, earlier, underEarlier, underLater],
+      failOnInvalid,
+    ),
+    [u1, a1, earlier, underEarlier, later, underLater].map(
+      (entry) => entry.uuid,
+    ),
+  );
+});
+
+test("a uuid counts at its first occurrence: a copy re-persisted after the boundary is still cut, and a copy of the boundary does not move the cut", () => {
+  const sessionId = newSessionId();
+  const u1 = userEntry(null, sessionId);
+  const a1 = assistantEntry(u1.uuid, sessionId);
+  const boundary = boundaryEntry({ sessionId, uuids: [], anchor: "own" });
+  const summary = summaryEntry(boundary.uuid, sessionId);
+  const u2 = userEntry(summary.uuid, sessionId);
+  assert.deepEqual(
+    loadedContextEntryIds(
+      [u1, a1, boundary, summary, u2, { ...a1 }],
+      failOnInvalid,
+    ),
+    [summary.uuid, u2.uuid],
+  );
+  const a2 = assistantEntry(u2.uuid, sessionId);
+  assert.deepEqual(
+    loadedContextEntryIds(
+      [u1, a1, boundary, summary, u2, { ...boundary }, { ...summary }, a2],
+      failOnInvalid,
+    ),
+    [summary.uuid, u2.uuid, a2.uuid],
   );
 });
 
@@ -523,6 +573,27 @@ test("stage 3: a tail chain that continues into a non-tail entry is not recovere
   assert.deepEqual(
     loadedContextEntryIds([...entries, branch, next], failOnInvalid),
     [...entries.slice(0, 6), entries.at(-1)!, next].map((entry) => entry.uuid),
+  );
+});
+
+test("stage 3: a tail chain under an on-chain tail row of the span goes right after that row", () => {
+  const sessionId = newSessionId();
+  const u1 = userEntry(null, sessionId);
+  const call = callEntry(u1.uuid, sessionId, "msg_anchored", "toolu_A");
+  const result = resultEntry(call, sessionId);
+  const onChain = systemEntry(result.uuid, sessionId);
+  const onChainNext = systemEntry(onChain.uuid, sessionId);
+  const offChain = systemEntry(onChain.uuid, sessionId);
+  const offChainNext = systemEntry(offChain.uuid, sessionId);
+  const u2 = userEntry(onChainNext.uuid, sessionId);
+  assert.deepEqual(
+    loadedContextEntryIds(
+      [u1, call, result, onChain, onChainNext, offChain, offChainNext, u2],
+      failOnInvalid,
+    ),
+    [u1, call, result, onChain, offChain, offChainNext, onChainNext, u2].map(
+      (entry) => entry.uuid,
+    ),
   );
 });
 
@@ -797,6 +868,7 @@ test("a rewind past a compaction loads the last boundary's chain, the rewound tu
       { entryId: a3.uuid, viaBoundary: boundary2.uuid },
       { entryId: rewound.uuid },
       { entryId: rewoundReply.uuid },
+      { entryId: modelCommand.uuid },
     ],
   );
 });

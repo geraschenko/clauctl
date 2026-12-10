@@ -1,0 +1,562 @@
+.isMeta!==!0}
+function _pn(e,o,s){
+let g=new Set,h=e.get(o);
+while(h&&h.uuid!==s&&!g.has(h.uuid)){
+if(h.type==="user"&&h.promptSource!==void 0||lx(h)==="user_prompt"||!h.parentUuid)return h.uuid;
+g.add(h.uuid),h=e.get(h.parentUuid)}
+return}
+function wpn(e,o,s,g,h,y){
+if(o===void 0)return!1;
+let E=!1,R=s;
+for(let z=0;
+R&&o.has(R)&&z<o.size;
+z++){
+let Z=e.get(R),te=o.get(R);
+if(!Z||R===h||te===h)return!1;
+let _e=!!te&&!e.has(te)&&!!Z.parentUuid&&o.has(Z.parentUuid);
+if(Z.parentUuid!==te&&!_e)return!1;
+E||=Pgn(Z),R=Z.parentUuid}
+if(!E||!R||o.has(R))return!1;
+let U=_pn(e,R,h);
+if(U===void 0||U!==_pn(e,g,h)||!fR()||!Zc())return!1;
+if(!y)c("transcript_new_prompt_past_rewind");
+return!0}
+var iPr="tengu_snug_ember",tSc="tengu_sorted_metcalfe";
+function bpn(e,o,s,g){
+let h=e.get(s);
+if(h?.type!=="assistant"||!HIe(h)||!Zc()||!SEe(tSc)||!xgn(e,o,h,!1,h.timestamp))return!1;
+if(!g)c("transcript_past_unanswered_call"),$at();
+return!0}
+function Tpn(e,o,s,g){
+let h=e.get(s),y=h;
+for(let E=0;
+y?.type==="system"&&y.parentUuid&&E<e.size;
+E++)y=e.get(y.parentUuid);
+if(h===void 0||y?.type!=="assistant"||!aPr(y)||!Zc()||!xgn(e,o,y,!0,h.timestamp))return!1;
+if(!g)c("transcript_past_silent_reply"),$at();
+return!0}
+function aPr(e){
+let o=e.message?.content;
+return Array.isArray(o)&&o.length>0&&o.every((s)=>Oe(s)&&typeof s.type==="string"&&(s.text===void 0||typeof s.text==="string")&&!yTe({
+type:s.type,text:s.text}
+))}
+function xgn(e,o,s,g,h){
+let y=new Set([s.uuid]),E=s.parentUuid?e.get(s.parentUuid):void 0;
+while(E?.type==="assistant"&&s.message?.id!==void 0&&E.message?.id===s.message.id&&!y.has(E.uuid))y.add(E.uuid),E=E.parentUuid?e.get(E.parentUuid):void 0;
+if(!E)return!1;
+let R=new Set([E.uuid]);
+while(E.type==="system"&&E.parentUuid){
+let le=e.get(E.parentUuid);
+if(!le||R.has(le.uuid))break;
+R.add(le.uuid),E=le}
+let U=new Set,z=!1,Z,te=o;
+while(te&&!R.has(te)){
+if(U.has(te))return!1;
+U.add(te);
+let le=e.get(te);
+if(!y.has(te)){
+Z=le;
+let Se=lx(le);
+z||=Se==="assistant_text"||Se==="assistant_calls"}
+te=le?.parentUuid??void 0}
+if(!te||!z||!Z||!(Z.timestamp>h))return!1;
+let _e=(le)=>{
+let Se=new Set,Me=le.parentUuid;
+while(Me&&Me!==s.uuid&&!Se.has(Me)){
+Se.add(Me);
+let ze=g?e.get(Me):void 0;
+Me=ze?.type==="system"?ze.parentUuid:null}
+return Me===s.uuid}
+;
+for(let le of e.values())if(_e(le)&&!(g&&le.type==="system")||le.parentUuid===o&&!le.isSidechain&&!ssn(le))return!1;
+return!0}
+function vpn(e,o,s,{
+direct:g,throughBatch:h}
+){
+let y,E=[],R=!1;
+if(h){
+let Me=new Set,ze,Ke=e.get(s);
+while(Ke&&(ssn(Ke)||K3o(Ke))&&!Me.has(Ke.uuid))Me.add(Ke.uuid),ze=Ke,Ke=Ke.parentUuid?e.get(Ke.parentUuid):void 0;
+if(Ke?.type==="user"&&hse(Ke.message?.content,"tool_result"))E=$1(Ke),y=Ke.parentUuid?e.get(Ke.parentUuid):void 0;
+else if(ze){
+let Qe=ze.type==="attachment"&&b(ze.attachment)&&"toolUseID"in ze.attachment?ze.attachment.toolUseID:void 0,Je=Ke?.type==="assistant"?Ke.message?.id:void 0;
+y=Ke&&Je&&typeof Qe==="string"?[Ke,...Odt(e,Ke,Je)].find((tt)=>yfe(tt).includes(Qe)):void 0,E=y&&typeof Qe==="string"?[Qe]:[],R=E.length>0}
+else y=Ke}
+let U=y?yfe(y):[],z=y?.type==="assistant"&&U.length>0&&y.message?.id?y.message.id:void 0,Z=new Set(y&&z?Odt(e,y,z).map((Me)=>Me.uuid):[]),te=new Set,_e,le=!1,Se=o;
+while(Se&&!te.has(Se)){
+if(g&&Se===s)return!0;
+te.add(Se);
+let Me=e.get(Se);
+if(y&&z&&Me){
+if(le&&Me.uuid===y.uuid)return!0;
+if(Me.type==="assistant"&&Me.uuid!==y.uuid&&Me.message?.id===z&&HIe(Me)){
+if(Z.has(Me.uuid))return!0;
+le=!0}
+else if(!UIe(Me,z))le=!1}
+if(y&&Me?.uuid===y.uuid&&_e&&E.some((ze)=>U.includes(ze))&&$1(_e).some((ze)=>U.includes(ze)&&(R?U.length>1:!E.includes(ze))))return!0;
+_e=Me,Se=Me?.parentUuid??void 0}
+return!1}
+function Cpn(e,o,s,g,h,y){
+let E=e.get(s),R=E?.type==="assistant"?E.message?.id:void 0;
+if(!E||!R||o===s||!Zc())return!1;
+let U=Odt(e,E,R),z=U.findLastIndex((Ke)=>Ke.type==="assistant"),Z=[E,...U.filter((Ke)=>Ke.type==="assistant")],te=U.slice(0,Math.max(z,0)).filter((Ke)=>Ke.type!=="assistant"),_e=te[0];
+if(!_e||Z.some(HIe)||!te.every((Ke)=>Ke.type==="attachment"||Ke.type==="system"&&!kO(Ke)))return!1;
+let le=new Set,Se=!1,Me,ze=o;
+while(ze&&ze!==_e.uuid){
+if(le.has(ze))return!1;
+le.add(ze),Me=e.get(ze),Se||=Me?.type==="assistant"||Me?.type==="user"&&Me.isMeta!==!0&&!hse(Me.message?.content,"tool_result"),ze=Me?.parentUuid??void 0}
+if(!ze||!Se||!Me||!(Me.timestamp>E.timestamp)||g&&!h?.has(Me.uuid))return!1;
+for(let Ke of e.values())if(Ke.parentUuid===s||Ke.parentUuid===o&&!Ke.isSidechain&&!ssn(Ke))return!1;
+if(!y)c("transcript_beside_split_reply");
+return!0}
+function Odt(e,o,s){
+let g=[],h=new Set([o.uuid]),y=o.parentUuid?e.get(o.parentUuid):void 0;
+while(y&&!h.has(y.uuid)&&UIe(y,s))h.add(y.uuid),g.push(y),y=y.parentUuid?e.get(y.parentUuid):void 0;
+return g}
+function dPr(e,o){
+let s=Ogn(e);
+if(typeof s==="string")D_i(e,L_i(o.byAgent,s));
+else D_i(e,L_i(o.bySession,s.session),o.bySession.values());
+if(e.type==="data-flow-records"&&e.snapshot===!0)o.boundaryUncovered.delete(typeof s==="string"?s:s.session)}
+function Ogn(e){
+return typeof e.agentId==="string"&&e.agentId!==""&&e.isSidechain!==!1?e.agentId:{
+session:e.sessionId}
+}
+function lPr(e){
+for(let o of e.boundaryUncovered){
+let s=e.bySession.get(o)??e.byAgent.get(o);
+if(s!==void 0)Xcn(s,pfc)}
+}
+function Mgn(e,o=!1,s=!1,g){
+let h=new Map,y=new Map,E=new Map,R=new Set,U=new Map,z=new Map,Z=new Map,te=new Map,_e=new Map,le=new Map,Se=new Map,Me=new Map,ze=new Map,Ke=new Map,Qe=new Map,Je=new Map,tt=new Map,Ze=new Map,st=new Map,kt=new Map,bt=new Set,Dt=new Map,Wt=new Map,rn=new Map,Pt=new Map,en=new Map,mn,dn,Ut=new Map,_n=new Map,un=new Map,En=new Map,Ln=new Map,Gn={
+bySession:new Map,byAgent:new Map,boundaryUncovered:new Set}
+,xo=new Map,Fo=new Map,uo=new Map,co=new Map,Bo=new Map,Yo=new Map,Vo=new Map,oo=new Map,_o=new Map,Zn=new Map,Yn=new Map,To=!1,or,nr,rr="",qr,wr=new UMe,Jr,Ir=!1,Ss=!1,fs=!1,Ps=!1,Ws=new Set,Ti,Fi=!1,Ms=!1,jr=!1,Ts=0,zs,is=[],Sr,us,di="leaf_scan",vi,Di=!1,Ji,qa=0,ea=new Map,Ui=lfn(o),ei=ucn(h),od=()=>{
+qr=void 0,wr.forget(),Ir=!1,Ss=!1,Ms=!1}
+,Qi=!1,Ya=(Ni,fd=!0)=>{
+let ls=Hdn(Cbr(Ni),h);
+if(!Fdt(ls))return;
+if(ls.type==="system"&&ls.subtype==="voice_call_talk"&&!Qi&&!o)Qi=!0,t("Transcript: a line of talk from a voice call is damaged, and is kept as a system row"),a("voice_call_talk","stored_line_damaged");
+if(CIe(ls)){
+if(!o)Dfn("seen");
+let Al=ls.parentUuid;
+ea.set(ls.uuid,Al&&ea.has(Al)?ea.get(Al)??null:Al);
+return}
+if(R0(ls)){
+if(ls.parentUuid&&ea.has(ls.parentUuid)){
+if(!o)Dfn("rewrote");
+ls.parentUuid=ea.get(ls.parentUuid)??null}
+if(Ji!==void 0&&!ls.isSidechain&&!isn(ls)){
+if(ls.parentUuid===null&&!Tn(ls))ls.parentUuid=Ji;
+Ji=void 0}
+if(!Ui.admit(ls,h))return;
+if(fd)L3n(ls);
+if(he())xIn(ls);
+if(ls.type==="assistant"&&ls.wireToolInputs!==void 0){
+let Cu=GVo(ls.wireToolInputs,ls.message?.content,ls.batchToolUses);
+if(Cu===void 0)delete ls.wireToolInputs;
+else ls.wireToolInputs=Cu}
+if(ls.type==="assistant"&&(ls.wireToolInputs!==void 0||ls.wireIngestContext!==void 0)){
+let Cu=KVo(ls.wireIngestContext,ls.wireToolInputs,ls.message?.content);
+if(Cu===void 0)delete ls.wireIngestContext;
+else ls.wireIngestContext=Cu}
+if(iD(ls))Object.assign(ls,eNe(ls));
+let Al=!h.has(ls.uuid);
+if(h.set(ls.uuid,ls),isn(ls))qa++;
+else if(!ls.isSidechain&&!Apn(ls)){
+if(Al)zs?.set(ls.uuid,ls.parentUuid);
+if(ei.noteRow(ls),or=ls.uuid,qa=0,Ts++,wr.stored([ls.uuid,ls.parentUuid,ngn(ls)]),typeof ls.timestamp==="string"&&ls.timestamp>rr)nr=ls.uuid,rr=ls.timestamp;
+if(Ir=!1,fs=!1,Fi=!1,ls.parentUuid===null&&!Tn(ls)&&Ws.size>0&&!Ws.has(ls.sessionId)&&TMs(ls.sessionId)&&!TMs(g?.toLowerCase()))Ti=ls.sessionId;
+if(Ws.add(ls.sessionId),ls.type==="user"||ls.type==="assistant"){
+if(Ps=!1,Ti!==void 0&&ls.sessionId===Ti){
+if(Ti=void 0,Zc()&&Zhn(iPr)){
+if(!o&&qr!==void 0)c("transcript_new_conversation");
+od()}
+}
+}
+}
+if(ls.dataFlowOn!==!0&&!Apn(ls))for(let Cu of[Gn.bySession,Gn.byAgent])for(let Vc of Cu.values())Xcn(Vc,ffc);
+if(Tn(ls)){
+if(Al&&!ls.isSidechain)is=[];
+od(),Ps=!1,ei.noteCompactBoundary();
+let Cu=Ogn({
+...ls,sessionId:ls.sessionId}
+);
+if(Gn.boundaryUncovered.add(typeof Cu==="string"?Cu:Cu.session),typeof Cu!=="string")for(let Vc of[...Gn.bySession.values(),...Gn.byAgent.values()])Vc.records=Vc.records.filter((Eu)=>Eu.response_id===void 0)}
+}
+else if(ls.type==="summary"&&ls.leafUuid)y.set(ls.leafUuid,ls.summary);
+else if(ls.type==="last-prompt"){
+if(ei.noteCheckpoint(ls),ls.rewound===!0||ls.leafUuid===null&&ls.explicit===!0)is.push(ls.leafUuid??null);
+if(ls.leafUuid!==void 0)jr=!0;
+if(ls.leafUuid)us=ls.rewound===!0?ls.cutUuid:Fi&&ls.leafUuid===qr?us:void 0,Ir=ls.explicit===!0||Ir&&ls.leafUuid===qr,Ss=ls.explicit===!0||Ss&&ls.leafUuid===qr,Ms=ls.rewound===!0||Ms&&ls.leafUuid===qr,Fi=ls.rewound===!0||Fi&&ls.leafUuid===qr,zs=ls.rewound===!0?new Map:void 0,Sr=ls.rewound===!0?ls.cutUuid:void 0,qr=ls.leafUuid,wr.checkpointOn(ls.leafUuid,h.get(ls.leafUuid)?.parentUuid??null,Ss),Jr=ls.sessionId,Ts=0,fs=!1;
+else if(ls.leafUuid===null&&ls.explicit===!0)fs=!0,Ps=ls.rewound===!0,us=ls.rewound===!0?ls.cutUuid:void 0,qr=void 0,wr.forget(),Ir=!1,Ss=!1,Ms=!1,Fi=!1,Ji=void 0}
+else if(ls.type==="custom-title"&&ls.sessionId){
+if(typeof ls.customTitle==="string")E.set(ls.sessionId,ls.customTitle)}
+else if(ls.type==="ended-by-model"&&ls.sessionId&&!Rts())R.add(ls.sessionId);
+else if(ls.type==="ai-title"&&ls.sessionId){
+if(typeof ls.aiTitle==="string")U.set(ls.sessionId,ls.aiTitle)}
+else if(ls.type==="tag"&&ls.sessionId)z.set(ls.sessionId,ls.tag);
+else if(ls.type==="relocated"&&ls.sessionId)Z.set(ls.sessionId,ls.relocatedCwd);
+else if(ls.type==="agent-name"&&ls.sessionId){
+if(typeof ls.agentName==="string")te.set(ls.sessionId,ls.agentName)}
+else if(ls.type==="agent-color"&&ls.sessionId)_e.set(ls.sessionId,ls.agentColor);
+else if(ls.type==="agent-setting"&&ls.sessionId)le.set(ls.sessionId,ls.agentSetting);
+else if(ls.type==="mode"&&ls.sessionId)Dt.set(ls.sessionId,ls.mode);
+else if(ls.type==="permission-mode"&&ls.sessionId)Wt.set(ls.sessionId,ls.permissionMode);
+else if(ls.type==="repl-mode"&&ls.sessionId){
+if(typeof ls.replMode==="boolean"){
+let Al=q1.get(h);
+if(Al===void 0)Al=new Map,q1.set(h,Al);
+Al.set(ls.sessionId,ls.replMode);
+let Cu=xdt.get(h);
+if(Cu===void 0)Cu=new Set,xdt.set(h,Cu);
+if(ls.typedEvents===!0)Cu.add(ls.sessionId);
+else Cu.delete(ls.sessionId);
+let Vc=Y1.get(h);
+if(Vc===void 0)Vc=new Map,Y1.set(h,Vc);
+Vc.set(ls.sessionId,ls.cloudsOnly===!0&&Vc.get(ls.sessionId)!==!1)}
+}
+else if(ls.type==="isolation-latch"&&ls.sessionId)rn.set(ls.sessionId,ls.side);
+else if(ls.type==="session-owner"&&ls.sessionId){
+let Al=mfn(ls);
+if(Al){
+if(en.set(ls.sessionId,Al),Al.restricted)mn??=Al}
+}
+else if(ls.type==="hybrid-organization")dn=Djn(dn,ls.organizationUuid);
+else if(ls.type===sQ){
+let Al=huo(ls);
+if(Al!==void 0)Ut.set(guo(Al),Al)}
+else if(ls.type==="dev-mods"&&ls.sessionId){
+if(typeof ls.folder==="string"&&jso(ls.folder,ls.sessionId))Pt.set(ls.sessionId,ls.folder);
+else if(!o)t("dev mods: dropped a dev-mods entry naming a folder not its own")}
+else if(ls.type==="memory-mode"&&ls.sessionId&&(ls.mode==="on"||ls.mode==="off")&&(typeof ls.afterUuid==="string"||ls.afterUuid===null)&&typeof ls.timestamp==="string"){
+let Al=_n.get(ls.sessionId)??[];
+_n.set(ls.sessionId,Al),Al.push({
+mode:ls.mode,afterUuid:ls.afterUuid,timestamp:ls.timestamp,...(ls.reason==="paused"||ls.reason==="account_off"||ls.reason==="account_read_only"||ls.reason==="session_shape"||ls.reason==="server_off")&&{
+reason:ls.reason}
+,...typeof ls.account==="string"&&{
+account:ls.account}
+,...(ls.accountChoice==="on"||ls.accountChoice==="read_only"||ls.accountChoice==="off")&&{
+accountChoice:ls.accountChoice}
+}
+)}
+else if(ls.type==="atis-latch"&&ls.sessionId){
+if(typeof ls.atis==="string"&&/^[\x21-\x7e]*$/.test(ls.atis))un.set(ls.sessionId,ls.atis)}
+else if(ls.type==="denial-counts"&&ls.sessionId){
+if([ls.consecutive,ls.total].every((Al)=>Number.isSafeInteger(Al)&&Al>=0))En.set(ls.sessionId,ls)}
+else if(ls.type==="tools-used"&&ls.sessionId){
+if(Array.isArray(ls.tools))Ln.set(ls.sessionId,ls.tools.filter((Al)=>typeof Al==="string"&&Al!==""))}
+else if((ls.type==="data-flow-records"||ls.type==="data-flow-incomplete")&&ls.sessionId)dPr(ls,Gn);
+else if(ls.type==="derived-from"&&ls.sessionId){
+let{
+sessions:Al,lost:Cu}
+=_Ud(ls);
+if(xo.set(ls.sessionId,Cu?LRe([...xo.get(ls.sessionId)??[],...Al]):Al),Cu)Xcn(L_i(Gn.bySession,ls.sessionId),hIo)}
+else if(ls.type==="worktree-state"&&ls.sessionId)Fo.set(ls.sessionId,ls.worktreeSession);
+else if(ls.type==="artifact-comment-monitor"&&ls.sessionId){
+let Al=uo.get(ls.sessionId);
+uo.set(ls.sessionId,Al===void 0?ls:jni(Al,ls))}
+else if(ls.type==="artifact-autoreact-ledger"&&ls.sessionId)co.set(ls.sessionId,ls);
+else if(ls.type==="cost-state"&&ls.sessionId){
+let Al=RIn().safeParse(ls);
+if(Al.success)Bo.set(ls.sessionId,{
+...Al.data,sessionId:ls.sessionId}
+)}
+else if(ls.type==="pr-link"&&ls.sessionId)Se.set(ls.sessionId,ls.prNumber),Me.set(ls.sessionId,ls.prUrl),ze.set(ls.sessionId,ls.prRepository);
+else if(ls.type==="bridge-session"&&ls.sessionId){
+if(Ke.set(ls.sessionId,ls.bridgeSessionId),Qe.set(ls.sessionId,ls.lastSequenceNum),ls.sessionGroupingId)tt.set(ls.sessionId,ls.sessionGroupingId);
+else tt.delete(ls.sessionId);
+if(ls.noHistoryBackfill)Ze.set(ls.sessionId,!0);
+else Ze.delete(ls.sessionId);
+{
+let{
+ownerAccountUuid:Cu,ownerOrganizationUuid:Vc}
+=ls,Eu=Cu!==void 0&&!W7e(Cu)||Vc!==void 0&&!W7e(Vc);
+if(!Eu&&Cu)st.set(ls.sessionId,Cu);
+else st.delete(ls.sessionId);
+if(!Eu&&Vc)kt.set(ls.sessionId,Vc);
+else kt.delete(ls.sessionId)}
+let Al=Hje(ls.declaredDialogKinds);
+if(Al.length>0)Je.set(ls.sessionId,Al);
+else Je.delete(ls.sessionId)}
+else if(ls.type==="history-suppression"&&ls.sessionId)bt.add(ls.sessionId);
+else if(ls.type==="file-history-snapshot")Yo.set(ls.messageId,ls);
+else if(ls.type==="file-history-delta"){
+let Al=Vo.get(ls.messageId);
+if(Al)Al.push(ls);
+else Vo.set(ls.messageId,[ls])}
+else if(ls.type==="attribution-snapshot")oo.clear(),oo.set(ls.messageId,ls);
+else if(ls.type==="content-replacement"){
+if(Array.isArray(ls.replacements)){
+let Al=ls.replacements.filter(b);
+if(ls.agentId){
+let Cu=Zn.get(ls.agentId)??[];
+Zn.set(ls.agentId,Cu),Cu.push(...Al)}
+else{
+let Cu=_o.get(ls.sessionId)??[];
+_o.set(ls.sessionId,Cu),Cu.push(...Al)}
+}
+}
+else if(ls.type==="fork-context-ref")Yn.set(ls.agentId,ls)}
+;
+return{
+processEntry:Ya,precede:(Ni)=>{
+for(let fd of Ni)Ya(fd);
+Ji=Ni.findLast((fd)=>Gme(fd)&&h.has(fd.uuid))?.uuid}
+,dropPreBoundaryEntries:()=>{
+h.clear(),Yo.clear(),Vo.clear(),ea.clear()}
+,messages:h,attributionSnapshots:oo,artifactCommentMonitors:uo,artifactAutoReactLedgers:co,markPrunedBeforeFold:()=>{
+Di=!0}
+,setTailTorn:(Ni)=>{
+To=Ni}
+,finish:()=>{
+if(Ui.finish(h),ei.publish(),lPr(Gn),Gn.bySession.size>1){
+let ls=yUd([...Gn.bySession.values()]);
+for(let Al of Gn.bySession.keys())Gn.bySession.set(Al,ls)}
+let Ni=new Set,fd=CAr(h,o,Ni);
+if(!e)xAr(h,nr,fd,Ni,is,or,o);
+if(za()||gR())wfn(h);
+return nd(fd)}
+}
+;
+function nd(Ni){
+if(To)for(let[wi,hd]of uo)uo.set(wi,{
+...hd,tailTorn:!0}
+);
+if(!e&&qa>0&&!o){
+let wi=qr&&h.get(qr);
+l("tengu_transcript_ends_on_file_snapshot",{
+trailing_snapshot_rows:qa,pruned_before_fold:Di,newest_checkpoint:fs?w("rewind_to_empty"):qr===void 0?jr?w("dropped"):w("none"):wi&&isn(wi)?w("on_snapshot"):w("elsewhere")}
+)}
+if(!e&&fs)return Qr(new Set);
+let fd=new Set,ls=Ir&&qr&&h.has(qr)&&!h.get(qr)?.isSidechain,Al=(wi)=>{
+let hd=new Map([[wi,!0]]),Si=(Pu)=>{
+let ju=[],pg=!1,Xf=Pu;
+while(Xf){
+let ud=hd.get(Xf);
+if(ud!==void 0){
+pg=ud;
+break}
+hd.set(Xf,!1),ju.push(Xf),Xf=h.get(Xf)?.parentUuid??void 0}
+for(let ud of ju)hd.set(ud,pg);
+return pg}
+,oa=wi,jd="";
+for(let Pu of h.values())if(!Pu.isSidechain&&Pu.uuid!==wi&&typeof Pu.timestamp==="string"&&Pu.timestamp>=jd&&Si(Pu.uuid))oa=Pu.uuid,jd=Pu.timestamp;
+return oa}
+,Cu=or;
+if(!e&&!jr&&Cu&&nr&&nr!==Cu)Cu=Al(Cu);
+if(!e&&(!Ni||ls)){
+let wi=qr&&h.has(qr)?qr:void 0;
+if(wi&&!Ir&&or&&h.has(or)&&or!==wi&&(vpn(h,or,wi,{
+direct:!0,throughBatch:!Ss}
+)||!Ss&&(bpn(h,or,wi,o)||Tpn(h,or,wi,o))||Cpn(h,or,wi,Ms,zs,o)))wi=or;
+let hd=wi!==void 0&&wi!==or&&wpn(h,zs,or,wi,Sr,o);
+if(hd)wi=or;
+if(!Ni&&qa===0)wi??=Cu;
+if(wi&&h.has(wi)){
+let Si=new Set,oa=h.get(wi);
+while(oa){
+if(Si.has(oa.uuid)){
+if(!o)l("tengu_transcript_parent_cycle",{
+}
+);
+break}
+if(Si.add(oa.uuid),oa.type==="user"||oa.type==="assistant"){
+fd.add(oa.uuid);
+break}
+oa=oa.parentUuid?h.get(oa.parentUuid):void 0}
+if(fd.size===1){
+let jd=zs?.keys().some((Pu)=>Pgn(h.get(Pu)));
+return di=hd?"last_row_new_prompt":wi===qr?jd?"checkpoint_left_out_prompt":"checkpoint":wi===or?"last_row":"inferred",Qr(fd)}
+if(Ps&&Zc()&&h.values().some((jd)=>jd.type==="user"||jd.type==="assistant")){
+if(!o)c("transcript_stays_empty_after_rewind");
+return fs=!0,Qr(new Set)}
+}
+}
+let Vc=new Set,Eu=new Set;
+for(let wi of h.values())if(wi.parentUuid!==null){
+if(Vc.add(wi.parentUuid),wi.type==="user"||wi.type==="assistant")Eu.add(wi.parentUuid)}
+let ed=[];
+for(let wi of h.values())if(!Vc.has(wi.uuid))ed.push(wi);
+if(Rgd({
+messages:h,terminalMessages:ed,hasUserAssistantChild:Eu,leafUuids:fd}
+)&&!o)l("tengu_transcript_parent_cycle",{
+}
+);
+if(!e&&fd.size>1){
+let hd=zs!==void 0&&!Ir&&qr!==void 0&&or!==void 0&&fR()&&Zc()&&SEe(ppd)&&sPr(h,zs,or,qr,SEe(eSc)?rPr(h,zs,Sr,qr,or):new Set)?or:qr&&fd.has(qr)&&(Ir||!or||!(vpn(h,or,qr,{
+direct:!1,throughBatch:!Ss}
+)||!Ss&&(bpn(h,or,qr,o)||Tpn(h,or,qr,o))||Cpn(h,or,qr,Ms,zs,o)))?qr:qa>0?void 0:or,Si=hd!==or&&qr!==void 0&&wpn(h,zs,or,qr,Sr,o);
+if(Si)hd=or;
+if(!hd||!h.has(hd))return Qr(fd);
+let oa=new Set,jd=h.get(hd);
+while(jd){
+if(oa.has(jd.uuid))break;
+if(oa.add(jd.uuid),jd.type==="user"||jd.type==="assistant"){
+if(fd.clear(),fd.add(jd.uuid),di=Si?"last_row_new_prompt":hd===qr?"checkpoint_pruned":"last_row_pruned",di==="checkpoint_pruned"&&qr!==void 0&&or!==void 0)vi=Wun({
+rows:h,storedSince:zs,isCheckpointExplicit:Ir,isCloudSession:fR(),isFamilySwitchedOn:Zc,isFlagOn:()=>SEe(ppd),lastRow:or,checkpoint:qr,cut:Sr}
+);
+break}
+jd=jd.parentUuid?h.get(jd.parentUuid):void 0}
+}
+return Qr(fd)}
+function Qr(Ni){
+if(mn){
+for(let[fd,ls]of en)en.set(fd,Fwi(mn,ls));
+for(let fd of h.values()){
+let ls=fd.sessionId;
+if(!en.has(ls))en.set(ls,mn)}
+}
+if(s&&typeof Jr==="string"){
+if(qr===void 0||!h.has(qr))wr.forget();
+if(Wat(Jr,wr),g!==void 0)Wat(g,wr)}
+return Yun(h,{
+chose:di,checkpoint:qr,checkpointEverExplicit:Ss,lastRow:or,newestRow:nr,rowsAfterLastCheckpoint:Ts,prunedBeforeFold:Di,...vi!==void 0&&{
+turnsPastRewindLeftOutBy:vi}
+}
+),{
+messages:h,summaries:y,customTitles:E,endedSessions:R,aiTitles:U,tags:z,relocatedCwds:Z,agentNames:te,agentColors:_e,agentSettings:le,prNumbers:Se,prUrls:Me,prRepositories:ze,bridgeSessionIds:Ke,bridgeLastSeqs:Qe,bridgeDialogKindsBySession:Je,bridgeSessionGroupingIds:tt,bridgeNoBackfill:Ze,bridgeOwnerAccountUuids:st,bridgeOwnerOrganizationUuids:kt,historySuppressed:bt,modes:Dt,permissionModes:Wt,isolationLatches:rn,...Pt.size>0&&{
+devModsFolders:Pt}
+,...en.size>0&&{
+sessionOwners:en}
+,...dn!==void 0&&{
+hybridOrganizationMark:dn}
+,...Ut.size>0&&{
+requestRoutes:[...Ut.values()]}
+,memoryModeStamps:_n,atisLatches:un,...En.size>0&&{
+denialCounts:En}
+,...Ln.size>0&&{
+toolsUsedLists:Ln}
+,...Gn.bySession.size>0&&{
+dataFlowBySession:Gn.bySession}
+,...Gn.byAgent.size>0&&{
+dataFlowByAgent:Gn.byAgent}
+,...xo.size>0&&{
+derivedFromBySession:xo}
+,worktreeStates:Fo,artifactCommentMonitors:uo,artifactAutoReactLedgers:co,costStates:Bo,fileHistorySnapshots:Yo,fileHistoryDeltas:Vo,attributionSnapshots:oo,contentReplacements:_o,agentContentReplacements:Zn,forkContextRefs:Yn,leafUuids:Ni,clearedToEmpty:!e&&fs,rewindAnchorUuid:Fi?qr:void 0,rewindCutUuid:Fi||!e&&fs?us:void 0}
+}
+}
+function I1e(e,o){
+let s=Mgn(o?.keepAllLeaves??!1);
+for(let g of e)s.processEntry(g);
+return s.finish()}
+function Wni(e){
+let o=e.rewindCutUuid===void 0?void 0:e.messages.get(e.rewindCutUuid),s=e.clearedToEmpty?null:e.rewindAnchorUuid;
+return s===void 0||o===void 0?void 0:{
+anchorUuid:s,cutRow:o}
+}
+async function zde(e,o){
+let s=o?.resumeHeadTrial,g=Mgn(o?.keepAllLeaves??!1,s!==void 0,s===void 0&&!(o?.keepAllLeaves??!1),at(NR(e,".jsonl"))??void 0),{
+processEntry:h,artifactCommentMonitors:y,artifactAutoReactLedgers:E}
+=g,R=o?.resumeHead?Jpn():void 0,U;
+if(R==="verify"&&o?.precedingEntries?.length)try{
+U=jl(o.precedingEntries)}
+catch(Me){
+U=L(Me)}
+g.precede(o?.precedingEntries??[]);
+let z=r.CLAUDE_CODE_DISABLE_PRECOMPACT_SKIP,Z=wp().skipsUnusedRows()?(Me)=>g.messages.has(Me):void 0;
+if(ae()&&o?.storageV5){
+let{
+backend:Me,key:ze}
+=o.storageV5,Ke=await Me.read([ze]),Qe=Ke.ok?void 0:dIo(Ke.error)?await Gfn(Me,ze):cAr(Ke.error)?await Gfn(Me,ze,dfe):void 0,Je=Ke.ok?void 0:Qe===void 0?Ke.error:Qe!==null&&("failure"in Qe)?Qe.failure:void 0;
+if(Je!==void 0){
+if(Je.code==="Failed"&&Je.failureClass==="permission")return t("loadTranscriptFile: v5 read inaccessible (permission) \u2014 empty result"),Object.assign(g.finish(),{
+servedBy:"inaccessible"}
+);
+t(`loadTranscriptFile: v5 read failed (${
+Je.code}
+)`,{
+level:"error"}
+);
+let Dt=Spe("telemetryCode"in Je?Je.telemetryCode:void 0),Wt=Object.assign(Error("loadTranscriptFile: transcript unreadable via storage backend",{
+cause:Je}
+),Dt===void 0?{
+}
+:{
+code:Dt}
+);
+if(gst(Wt))i(Xe(Wt,QOe));
+throw Wt}
+let tt=Ke.ok?Ke.value.items[0]:void 0,Ze=Qe!==void 0&&Qe!==null&&"bytes"in Qe?Qe:void 0,st=tt?.found?{
+servedBy:"v5",v5Read:{
+mtimeMs:tt.mtimeMs}
+}
+:Ze?{
+servedBy:"v5-records",v5Read:{
+mtimeMs:Ze.mtimeMs}
+}
+:{
+servedBy:"absent"}
+,kt=tt?.found?tt.value:Ze?.bytes,bt=tt?.found?tt.storedBytes:Ze?.storedBytes;
+if(kt!==void 0){
+let Dt=Buffer.from(kt.buffer,kt.byteOffset,kt.byteLength),Wt=async()=>{
+if(Ze!==void 0)return Ze.tornTailBytes>0;
+let en=await Me.stat(ze);
+return en.ok&&(en.value.tornTailBytes??0)>0}
+;
+if(!z&&(bt??Dt.length)>pIe){
+let en=zIe(kgn(Dt),h,g.dropPreBoundaryEntries,o?.keepAllLeaves??!1,void 0,Z),mn=o.pausesWhileLoading?await Xdt(en):hIe(en),dn=tPr(Dt,mn.lastAttributionOffset,mn.lastAttributionLength);
+if(dn)g.attributionSnapshots.set(dn.messageId,dn);
+g.markPrunedBeforeFold();
+let Ut=mn.finalLine.offset>=0&&mn.ledgerLines.at(-1)?.offset!==mn.finalLine.offset&&(mn.ledgerLines.length>0||E.size>0),_n=(Ut?[...mn.ledgerLines,mn.finalLine]:mn.ledgerLines).map(({
+offset:En,length:Ln}
+)=>Dt.subarray(En,En+Ln)),un=Ut&&lfe(_n.pop()??null);
+if(eIe(_n,E,un),y.size>0||E.size>0){
+let En=await Wt();
+if(g.setTailTorn(En),En)for(let[Ln,Gn]of E)E.set(Ln,iat(Gn,!1))}
+return Object.assign(g.finish(),st)}
+let rn=lfe(cpn(Dt));
+if(!o?.keepAllLeaves&&Dt.length>pIe)Dt=dpn(Dt),g.markPrunedBeforeFold();
+let Pt=z||yIe(Dt);
+for(let en of upn(Dt))h(en,Pt);
+if(eIe(ppn(Dt),E,rn),y.size>0||E.size>0){
+let en=await Wt();
+if(g.setTailTorn(en),en)for(let[mn,dn]of E)E.set(mn,iat(dn,!1))}
+}
+return Object.assign(g.finish(),st)}
+if(K())return g.finish();
+let te=R===void 0||o?.keepAllLeaves||z||Tl()?null:Mce(e,wm()),_e,le=!1,Se=!1;
+try{
+if(!z){
+let Qe=s?.opened.size??(await Av(e)).size;
+if(Qe>pIe){
+let Je=s!==void 0?s.opened:te===null?void 0:o?.resumeHeadAbandoned!==void 0?`abandoned_${
+o.resumeHeadAbandoned}
+`:await Tgn(e,te);
+if(te!==null&&typeof Je==="string"&&!Pat.has(Je))Bce(te,null);
+let tt=typeof Je==="object"?Je.size:Qe,Ze;
+if(R==="verify"&&typeof Je==="object"){
+let uo={
+opened:Je}
+;
+try{
+if(U instanceof Error)throw U;
+await zde(e,{
+precedingEntries:U,stopsForShutdown:o?.stopsForShutdown,resumeHeadTrial:uo}
+),Ze=uo.ended??"verify_abandoned_failed"}
+catch(co){
+if(co instanceof tGt)throw Fce(Je),co;
+Ze=`verify_abandoned_${
+Adt(co).reason}
+`}
+if(!uo.tookOver)Fce(Je)}
+let st=Ze===void 0&&typeof Je==="object";
+if(await _ni(e,st?Je.head.boundaryOffset:0)&&o?.stopsForShutdown&&Go()){
+if(st&&s===void 0)Fce(Je);
+throw new tGt}
+if(s!==void 0)s.tookOver=!0;
+let bt=[e,tt,h,g.dropPreBoundaryEntries,o?.keepAllLeaves??!1,Z],{
+attr:Dt,opened:Wt,from:rn}
+=Je!==void 0?typeof Ze==="object"?{
+attr:Egn(e,tt,h,g.dropPreBoundaryEntries),opened:void 0,from:void 0}
+:XAr(e,tt,Ze??Je,s!==void 0,h,g.dropPreBoundaryEntries):{
+attr:o?.pausesWhileLoading?await zAr(...bt):hIe(bgn(...bt)),opened:void 0,from:void 0}
+;
+if(Dt===void 0)return t("Another file took the path of this transcript during its load. Loading it once more, without pauses."),zde(e,{
+...o,pausesWhileLoading:!1}
+);
+if(le=Wt!==void 0,Dt.readEndedEarly){
+if(s!==void 0)throw new aO("read_ended_early");
+if(!o?.afterEarlyEnd){
+QMe("loaded_again");
+try{
+let uo=await z

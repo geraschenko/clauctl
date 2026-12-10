@@ -26,6 +26,7 @@ const PROBES = [
   "p13-fork-plain-resume", "p14-duplicate-uuid", "p15a-stacked-invalid-tail",
   "p16-cut-discriminator", "p17-call-without-result", "p18-parallel-ordering",
   "p19-thinking-exclusion", "p20-eye-battery", "p21-rewind-past-compaction",
+  "p22-trailing-attachments", "p23-checkpoint-leaf",
 ];
 // A hung CLI (auth prompt, stalled stream) must not stall the whole suite.
 const PROBE_TIMEOUT_MS = 10 * 60 * 1000;

@@ -1,0 +1,336 @@
+...o]}
+let y=o.filter((U)=>U.type!=="tool_result"),E=o.filter((U)=>U.type==="tool_result");
+if(y.length===0)return[...e,...o];
+let R=eet(h,y);
+if(R===null)return[...e,...o];
+return[...e.slice(0,-1),R,...E]}
+function X5t(e){
+let o="";
+try{
+o=_(e)}
+catch{
+i(Error("jsonStringify threw on a refused input"))}
+return{
+[Qit]:{
+raw:oe(o,2048),len:o.length,why:aOo}
+}
+}
+function y3o(e,o,s,g,h,y,E,R){
+if(!e)return[];
+return e.flatMap((U)=>{
+switch(U.type){
+case"tool_use":{
+if(typeof U.input!=="string"&&(typeof U.input!=="object"||U.input===null))throw Error("Tool use input must be a string or object");
+let z=Opr(U.name);
+if(z!==void 0){
+let _e=typeof U.name!=="string";
+l("tengu_content_block_healed",{
+blockType:w("tool_use"),action:_e?w("name_filled"):w("name_truncated"),...!_e&&{
+nameUtf16Length:U.name.length}
+,request_id:Ce(g?.requestId)??w("unknown"),messageID:Ce(g?.messageId)??w("unknown")}
+),t(_e?`the API host sent a tool_use block with no string name;
+ stored it as ${
+qrt}
+, so the call will fail with "No such tool available"`:`tool_use name is over the API's ${
+xVn}
+-character limit for requests;
+ kept its first ${
+xVn}
+ characters`,{
+level:"warn"}
+)}
+let Z=z??U.name,te;
+if(typeof U.input==="string"){
+let _e=qe(U.input,!1);
+if(_e===null&&U.input.trim()!=="null"&&U.input.length>0){
+let Se=qt(o,Z);
+l("tengu_tool_input_json_parse_fail",{
+toolName:Se?No(Z):HEe(Z),isMcp:Se?.isMcp??Z.startsWith("mcp__"),inputLen:U.input.length,request_id:g?.requestId==null?w("unknown"):Ce(g.requestId),messageID:g?.messageId==null?w("unknown"):Ce(g.messageId)}
+),te={
+[Qit]:{
+raw:oe(U.input,2048),len:U.input.length}
+}
+}
+else te=_e??{
+}
+}
+else te=U.input;
+try{
+let _e=te;
+if(te=_Ka(_e),te!==_e&&eae(qt(o,Z)??{
+name:Z}
+))te=LSl()}
+catch{
+i(Error("withoutProtoKeys threw")),te=LSl()}
+if(Noe(te)){
+let{
+why:_e,...le}
+=te[Qit];
+te={
+[Qit]:le}
+}
+if(typeof te==="object"&&te!==null&&!Noe(te)){
+let _e=qt(o,Z),le=_e?void 0:y?.(Z,te);
+if(le==="unreadable")te=X5t(te),l("tengu_mcp_call_refused_by_entry",{
+cause:w("could_not_tell")}
+);
+else if(le==="json_text"||le==="escape")te=X5t(te),l("tengu_mcp_call_refused_by_entry",{
+cause:w("schema_not_seen"),is_json_text:le==="json_text"}
+);
+else if(le&&b(te))try{
+te=gKa(Z,le,te)}
+catch{
+i(Error("repairStreamedMcpToolInput threw")),te=X5t(te),l("tengu_mcp_call_refused_by_entry",{
+cause:w("repair_threw")}
+)}
+if(_e){
+let Se="repairStreamedToolInput";
+try{
+let Me=Z1n(_e,te,{
+keepsMcpEscapes:R?.(Z,te),judgeRepairedBy:E&&(()=>E(Z)),received:typeof U.input==="string"?U.input:void 0}
+);
+te=Me,Se="normalizeToolInput",te=AAt(_e,Me,s,h)}
+catch(Me){
+let ze=`requestId=${
+g?.requestId??"unknown"}
+, messageId=${
+g?.messageId??"unknown"}
+`;
+if(Me instanceof Error&&Me.name==="ZodError"){
+let Ke=Me instanceof oK?C(Me.issues.map((Qe)=>Qe.code)).join(","):"unknown";
+t(`Error normalizing tool input (tool=${
+C_(_e)}
+, ${
+ze}
+): issues=${
+Ke}
+ errorChars=${
+Me.message.length}
+`,{
+level:"error"}
+)}
+else{
+let Ke=C_(_e),Qe=oyi(_e),Je=`${
+jIe(Me)}
+ was thrown by ${
+Se}
+;
+ its text is not logged`;
+i(Xe(Error(`Error normalizing tool input (tool=${
+Ke}
+, ${
+ze}
+): ${
+Je}
+`),`Error normalizing tool input (tool=${
+Qe}
+): ${
+Je}
+ and the request ids are not reported`))}
+}
+}
+}
+return{
+...U,name:Z,input:te}
+}
+case"text":if(typeof U.text!=="string")return l("tengu_content_block_healed",{
+blockType:w("text"),action:w("dropped"),missingText:!0,request_id:Ce(g?.requestId)??w("unknown"),messageID:Ce(g?.messageId)??w("unknown")}
+),[];
+if(U.text.trim().length===0)l("tengu_model_whitespace_response",{
+length:U.text.length,request_id:g?.requestId==null?w("unknown"):Ce(g.requestId),messageID:g?.messageId==null?w("unknown"):Ce(g.messageId)}
+);
+return U;
+case"thinking":{
+let z=typeof U.thinking==="string",Z=typeof U.signature==="string";
+if(z&&Z)return U;
+return l("tengu_content_block_healed",{
+blockType:w("thinking"),action:w("healed"),missingThinking:!z,missingSignature:!Z,request_id:Ce(g?.requestId)??w("unknown"),messageID:Ce(g?.messageId)??w("unknown")}
+),{
+...U,thinking:z?U.thinking:"",signature:Z?U.signature:""}
+}
+case"code_execution_tool_result":case"mcp_tool_use":case"mcp_tool_result":case"container_upload":return U;
+case"server_tool_use":if(typeof U.input==="string")return{
+...U,input:qe(U.input,!1)??{
+}
+}
+;
+return U;
+default:return U}
+}
+)}
+function yco(e){
+return lae(e).trim()===""||e.trim()===Pf}
+function U9(e){
+switch(e.type){
+case"attachment":if(gco(e)||C3t(e))return e.attachment.toolUseID;
+return null;
+case"assistant":if(e.message.content[0]?.type!=="tool_use")return null;
+return e.message.content[0].id;
+case"user":if(e.sourceToolUseID)return e.sourceToolUseID;
+if(e.message.content[0]?.type!=="tool_result")return null;
+return e.message.content[0].tool_use_id;
+case"progress":return e.toolUseID;
+case"system":return e.subtype==="informational"?e.toolUseID??null:null}
+}
+function J5t(e,o,s){
+let g=Zc()?lW:Jme,h=!1;
+for(let y=o-1;
+y>=0;
+y--){
+let E=e[y];
+if(E.type==="assistant"){
+h=!0;
+continue}
+if(E.type!=="user")continue;
+let R=E.message.content;
+if(Array.isArray(R)&&R.some((U)=>U.type==="tool_result"))continue;
+if(E.interruptedByShutdown===!0||s?.(E)===!0||!h&&g(E))continue;
+return y+1}
+return 0}
+function Qme(e,o,s){
+let g=new Set,h=new Set,y=s?.shutdownUnwindResultsDoNotResolve===!0,E=J5t(e,e.length),R=y&&s?.opensNoTurn?J5t(e,e.length,s.opensNoTurn):E,U=new Set;
+if(s?.isRescueContinuation){
+for(let Me=0;
+Me<e.length;
+Me++)if(s.isRescueContinuation(e[Me]))for(let ze=J5t(e,Me,s?.opensNoTurn);
+ze<Me;
+ze++)U.add(ze)}
+let z=new Set,Z=new Set;
+for(let[Me,ze]of e.entries()){
+if(ze.type!=="user"&&ze.type!=="assistant")continue;
+let Ke=ze.message.content;
+if(!Array.isArray(Ke))continue;
+let Qe=ze.type==="user"&&IZ(ze),Je=Qe&&(y&&Me>=R||U.has(Me));
+if(Je)z.add(ze);
+for(let tt of Ke){
+if(tt.type==="tool_use")g.add(tt.id);
+if(tt.type==="tool_result"&&!Je)h.add(tt.tool_use_id);
+if(tt.type==="tool_result"&&!Qe)Z.add(tt.tool_use_id)}
+}
+if(y){
+for(let Me of e)if(Me.type==="user"&&IZ(Me)&&Array.isArray(Me.message.content)&&Me.message.content.every((ze)=>ze.type!=="tool_result"||Z.has(ze.tool_use_id)))z.add(Me)}
+let te=new Set([...g].filter((Me)=>!h.has(Me)&&!o?.has(Me)));
+if(te.size===0){
+if(z.size===0)return e;
+return e.filter((Me)=>!z.has(Me))}
+if(s?.outTrailingUnresolvedToolUseIds)for(let Me=e.length-1;
+Me>=E;
+Me--){
+let ze=e[Me];
+if(ze.type!=="assistant"||!Array.isArray(ze.message.content))continue;
+for(let Ke of ze.message.content)if(Ke.type==="tool_use"&&te.has(Ke.id)){
+if(s.outTrailingUnresolvedToolUseIds.add(Ke.id),typeof Ke.name==="string")s.outSupersededToolNames?.set(Ke.id,Ke.name);
+let Qe=s.outTrailingUnresolvedCallsByResponse;
+if(Qe&&ze.message.id){
+let Je=Qe.get(ze.message.id)??[];
+Je.push(Ke.id),Qe.set(ze.message.id,Je)}
+}
+}
+let _e=new Set,le=new Set,Se=e.filter((Me,ze)=>{
+if(Me.type!=="assistant")return!z.has(Me);
+let Ke=Me.message.content;
+if(!Array.isArray(Ke))return!0;
+let Qe=[];
+for(let Je of Ke)if(Je.type==="tool_use")Qe.push(Je.id);
+if(Qe.length===0)return!0;
+if(Qe.every((Je)=>te.has(Je))){
+if((s?.dropSiblingBlocks===!0||s?.dropSiblingBlocks==="of_unfinished_replies"&&ze>=E&&Me.message.stop_reason===null||U.has(ze))&&Me.message.id)_e.add(Me.message.id);
+return!1}
+if(Me.message.id)le.add(Me.message.id);
+return!0}
+);
+for(let Me of le)_e.delete(Me);
+if(_e.size===0)return Se;
+return Se.filter((Me)=>{
+if(Me.type!=="assistant"||!Me.message.id)return!0;
+if(!_e.has(Me.message.id))return!0;
+let ze=Me.message.content;
+if(!Array.isArray(ze))return!0;
+for(let Ke of ze)if(Ke.type==="tool_use")return!0;
+return!1}
+)}
+function rL(e){
+if(e.type!=="assistant")return null;
+if(Array.isArray(e.message.content))return e.message.content.map((o)=>{
+if(o.type==="text")return o.text;
+return""}
+).filter((o)=>o!=="").join(`
+`).trim()||null;
+return null}
+function G_(e){
+if(e.type!=="user")return null;
+let o=e.message.content;
+return zf(o)}
+function _md(e,o){
+let s=e.stackedOriginalInput;
+if(!s)return null;
+let g=G_(e),h=g?Fa(g,_G):null,y=g?Fa(g,lg):null;
+if(!h||!y)return null;
+let E=[y];
+for(let z of o){
+if(z.type!=="user"||!z.stackedExpansion)continue;
+let Z=G_(z),te=Z?Fa(Z,lg):null;
+if(te)E.push(te)}
+let R=E.join(" "),U=s.replace(/^(?:\/\S+\s+)*\/\S+\s*/,"").trimStart();
+return{
+value:`${
+R}
+ ${
+h}
+`,preExpansionValue:U?`${
+R}
+ ${
+U}
+`:R}
+}
+function ymd(e){
+if(e.stackedOriginalInput)return{
+text:e.stackedOriginalInput,mode:"prompt"}
+;
+let o=G_(e);
+if(o===null)return null;
+let s=jAt(e.message.content);
+if(s)return{
+text:`${
+s.name}
+ ${
+s.args}
+`,mode:"prompt"}
+;
+let g=Jre(e.message.content);
+if(g)return{
+text:g,mode:"bash"}
+;
+return{
+text:lbo(o),mode:"prompt"}
+}
+function Is(e,o=""){
+return e.filter((s)=>s.type==="text").map((s)=>s.text).join(o)}
+function zf(e){
+if(typeof e==="string")return e;
+if(Array.isArray(e))return Is(e,`
+`).trim()||null;
+return null}
+function s9r(e){
+return Math.round(e*0.75)}
+function OCa(e){
+return Math.ceil(e.length/4)}
+function d7i(e){
+return e.usage?.output_tokens??null}
+var Grr=1e6,l7i=256,u7i=32768;
+function NLn(e,o){
+let{
+onMessage:s,onTombstone:g,onStreamingThinking:h,onApiMetrics:y,onStreamingText:E}
+=o;
+if(!y2n(e)){
+if(e.type==="tombstone"){
+g?.(e.message);
+return}
+if(e.type==="tool_use_summary")return;
+if(e.type==="notification"){
+o.onNotification?.(e.notification);
+return}
+if(e.type==="set_expanded_view"){
+o.onExpandedView?.(e.expandedView);
+return}
+if(e.type==="post_turn_summary"

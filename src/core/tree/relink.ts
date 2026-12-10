@@ -2,9 +2,10 @@
  * The claude CLI loader's boundary relink: how a compact_boundary
  * re-parents the entries it preserves. This is stage 1 of the load
  * pipeline that "The load pipeline" in
- * docs/derisk/compact-boundary-injection/FINDINGS.md specifies, as read
- * from the CLI 2.1.332 binary; probe ids in comments (e.g. P10, p14) cite
- * that file. Not modeled, since no writer this module meets produces
+ * docs/derisk/compact-boundary-injection/FINDINGS.md specifies; probe ids
+ * in comments (e.g. P10, p14) cite that file. The rules were checked
+ * against the CLI 2.1.337 source, the last readable version
+ * (docs/derisk/loader-oracle/FINDINGS.md). Not modeled, since no writer this module meets produces
  * them: the segment-walk fallback for boundaries without
  * preservedMessages, and the flag-gated rewind checkpoints.
  * This module owns every relink rule: buildTree, the display transform and

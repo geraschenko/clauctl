@@ -552,7 +552,14 @@ rewind-and-append.
   file cuts the parent and reattaches the turn under the last boundary's
   preserved tail, as `loadedContext` does (FINDINGS "Rewind past a
   compaction"). `check-context-at` reports every prefix after the
-  rewind. Not decided: which of the two views clauctl presents.
+  rewind. Accepted divergence (Anton, 2026-12-10): the context tree keeps
+  the raw parent. Reason: the native CLI is inconsistent with itself here
+  (the live process and a resume send different contexts), and clauctl
+  always changes context through a boundary, so it never writes the
+  shape. CLI 2.1.280 and earlier wrote copies of the old chain after the
+  boundary instead; the oracle counts a copy at its first occurrence, so
+  those files report the same way
+  (`docs/derisk/loader-oracle/FINDINGS.md`, "D2 in real files").
 - **An interrupted last group** keeps its unanswered calls (the CLI heals
   them) until a later response or turn opener (`opensTurn`) arrives;
   system rows and in-turn user rows after it don't decide it, as in

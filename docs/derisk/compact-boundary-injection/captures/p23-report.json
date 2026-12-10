@@ -1,0 +1,57 @@
+{
+  "sdkVersion": "0.3.337",
+  "branch": {
+    "resultSubtype": "success",
+    "stderr": null,
+    "requestTail": [
+      "assistant: [{\"type\":\"thinking\",\"thinking\":\"The user is asking me to name any primary color in one word. The primary colors are typically red, blue, and",
+      "user: \"Note this tag: P23-COMMAND\"",
+      "assistant: [{\"type\":\"text\",\"text\":\"No response requested.\"}]",
+      "user: [{\"type\":\"text\",\"text\":\"<system-reminder>\\n# Environment\\nYou have been invoked in the following environment: \\n - Primary working directory"
+    ],
+    "stdoutPresent": true,
+    "markersPresent": {
+      "P23-COMMAND": true,
+      "P23-REPLY-ONE": false,
+      "P23-PROMPT": false,
+      "P23-REPLY-TWO": false
+    }
+  },
+  "control": {
+    "resultSubtype": "success",
+    "stderr": null,
+    "requestTail": [
+      "assistant: [{\"type\":\"thinking\",\"thinking\":\"The user is asking me to name any primary color in one word. The primary colors are typically red, blue, and",
+      "user: [{\"type\":\"text\",\"text\":\"Note this tag: P23-COMMAND\\n\"},{\"type\":\"text\",\"text\":\"<local-command-stdout>P23-STDOUT</local-command-stdout>\"}]",
+      "assistant: [{\"type\":\"text\",\"text\":\"Noted. P23-REPLY-ONE\"}]",
+      "user: \"Name any fruit. (tag: P23-PROMPT)\"",
+      "assistant: [{\"type\":\"text\",\"text\":\"Apple. P23-REPLY-TWO\"}]",
+      "user: [{\"type\":\"text\",\"text\":\"<system-reminder>\\n# Environment\\nYou have been invoked in the following environment: \\n - Primary working directory"
+    ],
+    "stdoutPresent": true,
+    "markersPresent": {
+      "P23-COMMAND": true,
+      "P23-REPLY-ONE": true,
+      "P23-PROMPT": true,
+      "P23-REPLY-TWO": true
+    }
+  },
+  "trailing": {
+    "resultSubtype": "success",
+    "stderr": null,
+    "requestTail": [
+      "assistant: [{\"type\":\"thinking\",\"thinking\":\"The user is asking me to name any primary color in one word. The primary colors are typically red, blue, and",
+      "user: \"Note this tag: P23-COMMAND\"",
+      "assistant: [{\"type\":\"text\",\"text\":\"No response requested.\"}]",
+      "user: [{\"type\":\"text\",\"text\":\"<system-reminder>\\n# Environment\\nYou have been invoked in the following environment: \\n - Primary working directory"
+    ],
+    "stdoutPresent": true,
+    "markersPresent": {
+      "P23-COMMAND": true,
+      "P23-REPLY-ONE": false,
+      "P23-PROMPT": false,
+      "P23-REPLY-TWO": false
+    }
+  },
+  "violations": []
+}

@@ -76,15 +76,18 @@ message is then off by one role.
 `compactMetadata.preservedSegment`; line 55 is the summary
 (`isCompactSummary`), whose parent is the boundary. Written by 2.1.332.
 
-**Not yet known:** whether the fault is in the entries `--check` hands to
-`toApiMessages` (`leafContext` in `src/commands/format.ts`,
-`splitPromptTurn`), in the relink of the preserved segment
-(`src/core/tree/relink.ts`), or in `toApiMessages` itself. Start by
-listing which entries the synthesis consumed for `messages[0]`
-(`/tmp/capture-api-request-<id>/split.json`). Anton (2026-12-09): the loader-oracle audit (tg def6680a,
-`docs/specs/presentation-policy/elements-as-data/sdk-surprises.md`
-phase 2) looks at this first; it may also be the same defect as the
-auto-compact anchor (tg b558f36c). No separate task yet.
+**Diagnosis (2026-12-09, loader-oracle audit):** a native rewind past a
+compaction. The prompt at line 100 parents on line 41, which the boundary
+cuts. A resume reattaches it under the preserved tail, and
+`loadedContext` agrees with the captured request. The context tree
+follows the raw parent, which is what the rewinding process itself sent.
+So `--check` compares a resume with the live view. Resolved as an
+accepted divergence (2026-12-10): the context tree keeps the raw parent
+(`docs/specs/context-tree.md`, Edge cases, "A native rewind past a
+compaction"), so this failure is expected and needs no work;
+`check-context-at` reports the same session. Details:
+`docs/derisk/loader-oracle/FINDINGS.md`. Not the auto-compact anchor
+defect (tg b558f36c). No task yet.
 
 ## Process gap
 

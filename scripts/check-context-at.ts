@@ -7,6 +7,10 @@
  * are expected on old files. Read-only. Usage:
  *   node scripts/check-context-at.ts <session.jsonl>...
  * Exit 1 on any mismatch.
+ *
+ * Cost: quadratic in a file's length, because the oracle loads each
+ * settled prefix from scratch; a file of tens of thousands of rows takes
+ * minutes. Pass named files, not every session file on the machine.
  */
 
 import { readSessionEntries } from "../src/core/session/file.ts";

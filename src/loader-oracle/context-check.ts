@@ -16,17 +16,9 @@ import { buildTree } from "../core/tree/build-tree.ts";
 import { toContextTree } from "../core/tree/context-tree.ts";
 import { loadedContext } from "./loaded-context.ts";
 import { compactBoundaryOf } from "../core/tree/relink.ts";
-import {
-  isToolCallEntry,
-  opensTurn,
-} from "../core/session/entry-predicates.ts";
+import { opensTurn } from "../core/session/entry-predicates.ts";
 import { ToolGroupLinearizer } from "../core/tree/tool-group-linearizer.ts";
-import {
-  formatTreeNodeRef,
-  parseTreeNodeRef,
-  pathToLeaf,
-  type TreeNodeRef,
-} from "../core/tree/nodes.ts";
+import { formatTreeNodeRef, parseTreeNodeRef } from "../core/tree/nodes.ts";
 
 /** Lengths of the settled prefixes of `entries`: nothing in the prefix
  *  awaits a later entry — no tool call awaits its result (a group's calls
@@ -150,48 +142,8 @@ export function contextAtMismatches(entries: SessionEntry[]): {
   return { checked, mismatches };
 }
 
-/** The leaf context as the loader presents it for a file ending at the
- *  leaf: the loader climbs past the trailing system/attachment rows to the
- *  nearest user/assistant, excluded ones included (stage 4 drops those
- *  later; sdk test "thinking-only assistant dropped…"), then stage 3
- *  recovers the tail rows continuing a group that made a tool call.
- *  `leafPath` is the leaf's whole path, excluded rows included. */
-function loadedLeafContext(
-  leafPath: TreeNodeRef[],
-  excluded: ReadonlySet<EntryId>,
-  byEntryId: ReadonlyMap<EntryId, SessionEntry>,
-): TreeNodeRef[] {
-  let keptLength = 0;
-  let toolGroupLinearizer: ToolGroupLinearizer | undefined;
-  let groupMadeCall = false;
-  for (const [index, ref] of leafPath.entries()) {
-    const entry = byEntryId.get(ref.entryId)!;
-    if (!hasUuid(entry)) {
-      throw new Error(`loadedLeafContext: ${ref.entryId} names no uuid entry`);
-    }
-    const inGroup = toolGroupLinearizer?.push(entry) !== undefined;
-    if (!inGroup) {
-      toolGroupLinearizer =
-        entry.type === "assistant" ? new ToolGroupLinearizer(entry) : undefined;
-      groupMadeCall = false;
-    }
-    groupMadeCall ||= isToolCallEntry(entry);
-    if (
-      entry.type === "user" ||
-      entry.type === "assistant" ||
-      (inGroup && groupMadeCall)
-    ) {
-      keptLength = index + 1;
-    }
-  }
-  return leafPath
-    .slice(0, keptLength)
-    .filter((ref) => !excluded.has(ref.entryId));
-}
-
-/** The whole file's `contextAt(leaf)`, as the loader presents it
- *  (loadedLeafContext), against loadedContext, as the {expected, actual}
- *  pair when they present different contexts.
+/** The whole file's `contextAt(leaf)` against loadedContext, as the
+ *  {expected, actual} pair when they present different contexts.
  *  Whole-file only: the leaf is a property of one materialization walk,
  *  so checking it per settled prefix would rebuild the tree per prefix.
  *  Once the tree is built incrementally (the tail -f model) the leaf
@@ -205,10 +157,17 @@ export function leafContextMismatch(
     buildTree(entries, () => {}),
     byEntryId,
   );
-  const actual = loadedLeafContext(
-    pathToLeaf(contextTree.parentMap, byEntryId, contextTree.leaf),
-    contextTree.excludedIds,
-    byEntryId,
+  const leafContext =
+    contextTree.leaf === null ? [] : contextTree.contextAt(contextTree.leaf);
+  // The loader's leaf is a user or assistant row, so a file without one
+  // loads nothing, while the tree's leaf is then a system or attachment row.
+  const actual = (
+    leafContext.some((ref) => {
+      const type = byEntryId.get(ref.entryId)?.type;
+      return type === "user" || type === "assistant";
+    })
+      ? leafContext
+      : []
   ).map(formatTreeNodeRef);
   const expected = loadedContext(entries, () => {}).map(formatTreeNodeRef);
   return presentsAlike(actual, expected, byEntryId)

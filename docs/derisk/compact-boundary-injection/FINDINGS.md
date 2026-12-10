@@ -48,7 +48,7 @@ the identifiers and offsets of their own builds;
 **probe-indirect** = jsonl/report observations. Upgrade-regression gate on
 every SDK bump: `CLAUCTL_LIVE_CLI=1 node run-suite.mjs` reruns every probe in order (p10+ fail
 their process on violations) and then `check-reports.mjs`, which
-hard-asserts over the full p0b–p21 report set, pinning the current
+hard-asserts over the full p0b–p23 report set, pinning the current
 version's behavior only (history: "Version drift observed"); it is a standing step of
 the update-claude-agent-sdk skill (live, about $1).
 

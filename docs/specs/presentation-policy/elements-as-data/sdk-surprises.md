@@ -344,10 +344,28 @@ encountered.
 
 Task graph: parent task tg d5e9aa74, under the clauctl umbrella de59e1f2.
 
-- [ ] Task 1: phase 1, frames (with the docs changes) (tg 6779df01)
-- [ ] Task 2: phase 2, loader-oracle audit (tg def6680a)
+- [x] Task 1: phase 1, frames (with the docs changes) (tg 6779df01)
+- [x] Task 2: phase 2, loader-oracle audit (tg def6680a)
 - [ ] Task 3: phase 2, auto-compact scenario and the anchor rule (tg b558f36c, blocked by the audit)
 - [ ] Task 4: phase 3, anomaly notices (after step 6a merges) (tg f7b3fcc8)
+
+## Phase 2a, loader-oracle audit (closed 2026-12-10)
+
+No phase spec; the record is `docs/derisk/loader-oracle/FINDINGS.md`.
+
+- The oracle was audited against the CLI 2.1.337 source, the last
+  readable version; the source regions are archived beside the findings.
+- Fixed in the oracle: rows trailing the leaf load (D1, probe p22), a
+  uuid counts at its first occurrence (D2), a tail chain under an
+  on-chain tail row goes right after it (D5). The product trees needed
+  no change.
+- Documented divergences, listed in the oracle's file comment: D3, D4,
+  D6, D9 (probe p23), D10, and the CLI's separate reader for files over
+  5 MB.
+- Accepted divergence: a native rewind past a compaction
+  (`docs/specs/context-tree.md`, Edge cases).
+- For phase 2b: the loader does not reorder boundary, attachments and
+  summary (FINDINGS, "Order of boundary, attachments and summary").
 
 ## Phase 1 (started 2026-12-07, after the rebase onto step 6a)
 
