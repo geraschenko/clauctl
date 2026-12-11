@@ -63,6 +63,7 @@ class ScriptedTerminal implements Terminal {
   clearScreen(): void {}
   setTitle(): void {}
   setProgress(): void {}
+  setProgramStatus(): void {}
 }
 
 export interface Deferred<T> {

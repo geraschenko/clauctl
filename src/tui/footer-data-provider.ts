@@ -1,9 +1,9 @@
-// Ported from pi coding-agent src/core/footer-data-provider.ts @ 0.99.2
+// Ported from pi coding-agent src/core/footer-data-provider.ts @ 1.9.1
 //
 // Differences from the pi original, kept minimal for mirror-diffing
 // (see scripts/update-ports.sh for the update procedure):
-// - imports fs-watch from ./fs-watch.ts (the co-ported utility) and uses
-//   node:-prefixed builtin specifiers;
+// - imports fs-watch from ./fs-watch.ts and isWSL from ./wsl.ts (the
+//   co-ported utilities) and uses node:-prefixed builtin specifiers;
 // - the trailing ReadonlyFooterDataProvider type alias is dropped: pi
 //   exports that type through its package entrypoint (only the class is
 //   unimportable), so consumers type against the pi-coding-agent import.
@@ -28,6 +28,7 @@ import {
   FS_WATCH_RETRY_DELAY_MS,
   watchWithErrorHandler,
 } from "./fs-watch.ts";
+import { isWSL } from "./wsl.ts";
 
 export type GitPaths = {
   repoDir: string;
@@ -110,19 +111,12 @@ function resolveBranchWithGitAsync(repoDir: string): Promise<string | null> {
   });
 }
 
-function isWslEnvironment(): boolean {
-  return (
-    process.platform === "linux" &&
-    !!(process.env.WSL_DISTRO_NAME || process.env.WSL_INTEROP)
-  );
-}
-
 function isWindowsMountedRepoPath(repoDir: string): boolean {
   return /^\/mnt\/[a-z](?:\/|$)/i.test(repoDir);
 }
 
 function shouldPollGitHead(repoDir: string): boolean {
-  return isWslEnvironment() && isWindowsMountedRepoPath(repoDir);
+  return isWSL() && isWindowsMountedRepoPath(repoDir);
 }
 
 /**

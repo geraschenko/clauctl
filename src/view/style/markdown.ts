@@ -72,7 +72,7 @@ export function markdownLines(
   width: number,
   theme: MarkdownTheme,
   options: MarkdownOptions = {},
-): string[] {
+): readonly string[] {
   return new Markdown(
     text,
     options.paddingX ?? 0,

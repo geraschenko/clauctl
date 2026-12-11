@@ -411,3 +411,18 @@ transcript and snapshot-seeded footer, and conversation continues.
   `npm audit fix` cannot move its nested `brace-expansion@5.0.9`; root
   `overrides` do not win over a shrinkwrap either. That advisory clears
   only when pi regenerates its shrinkwrap.
+
+- 2026-12-11: pi 0.99.2 → 1.9.1 (`pi-tui` and `pi-coding-agent`), to
+  clear the `npm audit` findings frozen in pi 0.99.2's shrinkwrap
+  (`cross-spawn`, `undici`, `ws`, `minimatch`, `brace-expansion`); none
+  was reachable through clauctl. Changes: upstream moved the WSL check of
+  `footer-data-provider.ts` into `utils/wsl.ts`, co-ported as
+  `src/tui/wsl.ts` and added to `PORTS`; `render()` returns
+  `readonly string[]` since pi 1.6.0 (a `Container` reuses its array
+  while its children's lines are unchanged, so output must not be
+  modified in place), widening three of our return types; `Terminal`
+  gained `setProgramStatus`, a no-op in the test terminal. No other
+  breaking change in the pi changelogs touches what we import. `npm
+  audit fix` then cleared the rest. Left: two low findings for the
+  `minimatch@11` in pi 1.9.1's shrinkwrap, which only a pi release
+  clears (audit's suggested fix is a downgrade to 1.7.0).

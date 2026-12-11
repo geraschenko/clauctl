@@ -24,7 +24,7 @@ import { Transcript } from "../../src/tui/transcript/index.ts";
 export function renderSessionFile(
   sessionFilePath: string,
   width: number,
-): string[] {
+): readonly string[] {
   initTheme("dark");
   const entries = readSessionEntries(sessionFilePath);
   const onInvalid = (message: string): void => {

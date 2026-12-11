@@ -14,7 +14,7 @@ export function coalescedRunLines(
   run: CoalescedRun,
   hint: string | undefined,
   width: number,
-): string[] {
+): readonly string[] {
   const line = coalescedLine(run, ANSI_STYLE);
   // The hint is cut into the line rather than wrapped below it; Text's
   // one-column side padding and the leading space leave width - 3.

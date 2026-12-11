@@ -24,6 +24,7 @@ PRETTIER="$REPO_ROOT/node_modules/.bin/prettier"
 PORTS=(
   "src/tui/footer-data-provider.ts:packages/coding-agent/src/core/footer-data-provider.ts"
   "src/tui/fs-watch.ts:packages/coding-agent/src/utils/fs-watch.ts"
+  "src/tui/wsl.ts:packages/coding-agent/src/utils/wsl.ts"
 )
 
 if [[ $# -ne 2 ]]; then
