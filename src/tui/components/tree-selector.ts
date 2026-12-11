@@ -28,7 +28,11 @@ import {
   type TreeNodeStr,
 } from "../../core/tree/nodes.ts";
 import { dagLineText, type DagLine, treeLines } from "../../view/tree/index.ts";
-import { extractTextContent } from "../../core/generated/text.ts";
+import {
+  type UserTurnPart,
+  userContent,
+  userTurnParts,
+} from "../../view/element/index.ts";
 import {
   atMostOneLine,
   CONVERSATION_SOURCE,
@@ -140,10 +144,35 @@ export function resolveTreePick(
   const parent = contextTree.parentMap.get(formatTreeNodeRef(pick)) ?? null;
   return {
     rewindTo: parent === null ? null : parseTreeNodeRef(parent),
-    editorText: extractTextContent(
-      (pickedEntry.message as { content?: unknown }).content,
-    ),
+    editorText: typedTurnText(userTurnParts(userContent(pickedEntry) ?? "")),
   };
+}
+
+/**
+ * A prompt as it was typed, to edit and send again. The session file
+ * stores a slash command and a `!` shell command as the CLI's tags; what
+ * the CLI added around the typed text (command output, context tags) is
+ * left out.
+ */
+function typedTurnText(userTurnParts: readonly UserTurnPart[]): string {
+  return userTurnParts
+    .flatMap((part): string[] => {
+      switch (part.kind) {
+        case "prompt":
+          return [part.text];
+        case "slashCommand":
+          return [
+            part.args === "" ? part.command : `${part.command} ${part.args}`,
+          ];
+        case "bashInput":
+          return [`!${part.command}`];
+        case "slashCommandOutput":
+        case "bashOutput":
+        case "contextTag":
+          return [];
+      }
+    })
+    .join("\n");
 }
 
 /** Printable input (no C0/C1 control characters) appends to the search. */

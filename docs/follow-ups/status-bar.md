@@ -1,3 +1,19 @@
-I'd like the status bar below the input box in the TUI to have some more info, like pi has. Specifically, I want to see total spend in dollars (maybe also tokens, split input/output) and cache hit rate.
+# Status bar: session totals and cache time
 
-Also time since the last message, when we believe the next message will hit the prompt cache. This shouldn't change quickly or be obtrusive. In the typical case (where the user sends a message within a few minutes) maybe we shouldn't show anything at all. Maybe something like "cache time: 12m" to indicate that a message sent in the next 12 minutes will still hit the cache. Whatever our predictor is for whether we'll hit the cache, we can of course verify it by looking at the usage field of the next response.
+The footer shows the last request's context size and how much of its
+input the prompt cache served (`cache 97%`, or `cache ✗` for a complete
+miss; `src/tui/components/footer.ts`). Still wanted:
+
+- **Session totals.** Total spend in dollars, maybe also tokens split
+  input/output, as pi's footer has. Anton wants `AgentState` to track
+  them. Re-evaluate the cache indicator then: a session-wide hit rate may
+  replace the last request's.
+  - **Experiment first:** what does the result frame's `total_cost_usd`
+    cover? Find out whether it counts sub-agent requests, whether it
+    resets on resume or after a compaction, and how to total a session
+    loaded from its file (history entries carry `usage` and no cost).
+- **Cache time.** How long a prompt sent now would still hit the prompt
+  cache, e.g. `cache time: 12m`. It should not change quickly or draw the
+  eye; in the usual case (a prompt within a few minutes) maybe show
+  nothing. The next response's `usage` verifies whatever predictor we
+  pick.

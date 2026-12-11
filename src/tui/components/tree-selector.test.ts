@@ -223,6 +223,33 @@ test("resolveTreePick: root user pick is the empty context with editorText", () 
   });
 });
 
+// The tag shapes are the CLI's, parsed by userTurnPartsFromText
+// (src/view/element/user-turn-parts.ts).
+test("resolveTreePick: editorText is the prompt as typed, not the CLI's tags", () => {
+  const editorTextOf = (text: string): unknown =>
+    (
+      resolveIn([userEntry(entryIdN(1), text)], { entryId: entryIdN(1) }) as {
+        editorText?: string;
+      }
+    ).editorText;
+  assert.equal(
+    editorTextOf(
+      "<command-message>spec</command-message>\n<command-name>/spec</command-name>\n<command-args>the footer</command-args>",
+    ),
+    "/spec the footer",
+  );
+  assert.equal(
+    editorTextOf(
+      "<command-name>/cost</command-name>\n<command-message>cost</command-message>\n<command-args></command-args>",
+    ),
+    "/cost",
+  );
+  assert.equal(
+    editorTextOf("<bash-input>git show 6752fdd</bash-input>"),
+    "!git show 6752fdd",
+  );
+});
+
 // A summary whose parent is not a boundary (corrupt or hand-crafted file)
 // is an ordinary user prompt.
 test("resolveTreePick: malformed summary pick uses user-row semantics", () => {

@@ -50,6 +50,9 @@ function formatCwdForFooter(cwd: string, home: string | undefined): string {
 /** Mode indicators with claude's glyphs and colors but our own shortened
  *  labels — a deliberate branding divergence (Agent SDK guidelines: no
  *  verbatim Claude Code visual elements). */
+/** A request whose cache share is below this is shown as a cache miss. */
+const CACHE_MISS_SHARE = 0.5;
+
 const MODE_INDICATORS: Record<
   PermissionMode,
   { label: string; color: (text: string) => string }
@@ -117,6 +120,8 @@ export class FooterComponent implements Component {
       leftWidth = visibleWidth(left);
     }
 
+    // Each part is styled on its own: a part with its own colour ends by
+    // resetting the foreground, which would end a grey around the whole.
     const rightParts: string[] = [];
     const usage = lastUsage(this.state);
     if (usage !== undefined) {
@@ -127,19 +132,38 @@ export class FooterComponent implements Component {
       const percent = Math.round(
         (tokens / contextWindow(this.state.model)) * 100,
       );
-      rightParts.push(`${formatTokens(tokens)} (${percent}%)`);
+      rightParts.push(ANSI_STYLE.grey(`${formatTokens(tokens)} (${percent}%)`));
+      // How much of the last request's input the prompt cache served.
+      // Under half is marked as a miss, the costly case: a request that
+      // lost the conversation's cache still reads the system prompt's, so
+      // a miss is rarely 0%.
+      if (tokens > 0) {
+        const cacheRead = usage.cache_read_input_tokens;
+        const cacheShare = cacheRead / tokens;
+        const cachePart =
+          cacheRead === 0
+            ? "cache ✗"
+            : `cache ${Math.round(cacheShare * 100)}%`;
+        rightParts.push(
+          cacheShare < CACHE_MISS_SHARE
+            ? ANSI_STYLE.warning(cachePart)
+            : ANSI_STYLE.grey(cachePart),
+        );
+      }
     }
     const liveTaskCount = liveTasks(this.state).length;
     if (liveTaskCount > 0) {
       rightParts.push(
-        `${liveTaskCount} subagent${liveTaskCount === 1 ? "" : "s"}`,
+        ANSI_STYLE.grey(
+          `${liveTaskCount} subagent${liveTaskCount === 1 ? "" : "s"}`,
+        ),
       );
     }
-    rightParts.push(this.state.model ?? "unset model");
+    rightParts.push(ANSI_STYLE.grey(this.state.model ?? "unset model"));
     if (this.state.effortLevel !== undefined) {
-      rightParts.push(this.state.effortLevel);
+      rightParts.push(ANSI_STYLE.grey(this.state.effortLevel));
     }
-    const right = ANSI_STYLE.grey(rightParts.join(" • "));
+    const right = rightParts.join(ANSI_STYLE.grey(" • "));
     const rightWidth = visibleWidth(right);
 
     const minPadding = 2;

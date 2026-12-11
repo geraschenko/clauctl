@@ -18,6 +18,7 @@ import {
   readKeybindingsConfig,
 } from "../keybindings.ts";
 import { readSettings, settingsPath } from "../../core/settings.ts";
+import { openBrowser } from "../open-browser.ts";
 import { theme } from "../theme.ts";
 import {
   InteractiveMode,
@@ -127,6 +128,10 @@ function createTui(
       searchMatchStyle: (text) => theme.underline(styleSearchMatch(text)),
       searchCurrentMatchStyle: (text) =>
         theme.bold(theme.inverse(styleSearchMatch(text))),
+      // Mouse reporting takes clicks from the terminal, so the terminal's
+      // own link opening never sees one; pi-tui opens an OSC 8 link on a
+      // plain click through this.
+      openUrl: openBrowser,
       copySelection: async (text) => {
         try {
           await copyToClipboard(text);

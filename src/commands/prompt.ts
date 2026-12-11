@@ -53,6 +53,7 @@ import {
   UntilTimeoutError,
   type UntilCondition,
 } from "../core/generated/until-engine.ts";
+import { readStdin } from "../core/generated/read-input.ts";
 import { UsageError } from "../core/generated/util.ts";
 import { ensureAgentRunning } from "./lifecycle.ts";
 import { agentSocketPath, type AgentRecord } from "../core/registry.ts";
@@ -347,10 +348,31 @@ async function promptEvents(
   }
 }
 
+/**
+ * The turn text a `prompt` argument names: the argument itself, or all of
+ * stdin for `-` (pictl's `<message|->` form, which the heredoc briefs agents
+ * write rely on). The shell's trailing newline is not part of the text.
+ */
+export async function turnTextFrom(
+  argument: string,
+  stdin: AsyncIterable<Buffer | string>,
+): Promise<string> {
+  if (argument !== "-") {
+    return argument;
+  }
+  const text = (await readStdin(stdin)).replace(/\n$/, "");
+  if (text === "") {
+    // An empty turn would exit 0 and hide a heredoc or pipe that produced
+    // nothing.
+    throw new UsageError("prompt -: stdin is empty, so there is no turn text");
+  }
+  return text;
+}
+
 async function promptCommand(
   this: CommandContext,
   flags: PromptFlags,
-  text: string,
+  argument: string,
 ): Promise<void> {
   const type = flags.type ?? "messages";
   const condition: UntilCondition = flags.until ?? {
@@ -377,6 +399,12 @@ async function promptCommand(
     ...DEFAULT_MESSAGE_FORMAT_OPTIONS,
     presentationPolicy: policyFromFlags(DEFAULT_SOURCE, flags),
   };
+  // Reading stdin is Node-specific; Stricli's process type models portable
+  // stdio only.
+  const text = await turnTextFrom(
+    argument,
+    (this.process as NodeJS.Process).stdin,
+  );
   const agent = await ensureAgentRunning(oneTarget(this).id);
   if (detach) {
     await submitPrompt(agent, flags, text);
@@ -415,7 +443,9 @@ export const promptRoute = {
       aliases: { d: "detach" },
       positional: {
         kind: "tuple",
-        parameters: [stringArg("Turn text", "text")],
+        parameters: [
+          stringArg("Turn text, or - to read it from stdin", "text|-"),
+        ],
       },
     },
     audited: true,

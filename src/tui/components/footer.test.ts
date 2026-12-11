@@ -9,6 +9,7 @@ import {
 } from "../../core/agent-state/index.ts";
 import type { AgentState } from "../../core/protocol/index.ts";
 import { stripAnsi } from "../../core/generated/text.ts";
+import { ANSI_STYLE } from "../../view/style/index.ts";
 import { FooterComponent } from "./footer.ts";
 
 const provider: ReadonlyFooterDataProvider = {
@@ -32,12 +33,15 @@ const usage = {
 } as NonNullableUsage;
 
 /** `base` with a query file whose last assistant reported `usage`. */
-function withUsage(base: AgentState): AgentState {
+function withUsage(
+  base: AgentState,
+  lastUsage: NonNullableUsage = usage,
+): AgentState {
   const sessionId = testSessionId("aaaaaaaa-0000-4000-8000-000000000001");
   return {
     ...base,
     querySessionId: sessionId,
-    sessions: { [sessionId]: { ...freshSessionState(), lastUsage: usage } },
+    sessions: { [sessionId]: { ...freshSessionState(), lastUsage } },
   };
 }
 
@@ -47,6 +51,37 @@ test("cwd line: ~-abbreviated cwd with the provider's branch", () => {
     cwd: `${process.env.HOME}/repo`,
   });
   assert.equal(stripAnsi(lines[0]!), "~/repo (main)");
+});
+
+test("status line: a request the cache served nothing of is marked as a miss", () => {
+  const line = footerLines(
+    withUsage(
+      { ...initialAgentState(), model: "claude-opus-4-8" },
+      { ...usage, cache_read_input_tokens: 0 },
+    ),
+    80,
+  )[1]!;
+  assert.ok(stripAnsi(line).includes("(1%) • cache ✗ • claude-opus-4-8"));
+});
+
+test("status line: a cache share under half is coloured as a miss, a higher one is not", () => {
+  const statusLineOf = (cacheRead: number): string => {
+    const line = footerLines(
+      withUsage(
+        { ...initialAgentState(), model: "claude-opus-4-8" },
+        {
+          ...usage,
+          cache_read_input_tokens: cacheRead,
+          cache_creation_input_tokens: 85_000 - cacheRead,
+        },
+      ),
+      80,
+    )[1]!;
+    return line;
+  };
+  assert.ok(statusLineOf(6_000).includes(ANSI_STYLE.warning("cache 7%")));
+  assert.ok(statusLineOf(0).includes(ANSI_STYLE.warning("cache ✗")));
+  assert.ok(statusLineOf(84_000).includes(ANSI_STYLE.grey("cache 98%")));
 });
 
 test("status line: colored mode left, context • model • effort right-aligned", () => {
@@ -62,8 +97,8 @@ test("status line: colored mode left, context • model • effort right-aligned
   const text = stripAnsi(line);
   assert.equal(text.length, 80);
   assert.ok(text.startsWith("⏸ manual"));
-  // 86k of the 200k window is 43%.
-  assert.ok(text.endsWith("86k (43%) • claude-opus-4-8 • high"));
+  // 86k of the 200k window is 43%; the cache served 84k of the 86k.
+  assert.ok(text.endsWith("86k (43%) • cache 98% • claude-opus-4-8 • high"));
   assert.ok(line.includes("\u001b[38;5;246m⏸ manual"));
 });
 
@@ -93,7 +128,7 @@ test("1M-suffixed models use the 1M context window", () => {
       withUsage({ ...initialAgentState(), model: "claude-sonnet-5[1m]" }),
     )[1]!,
   );
-  assert.ok(text.includes("86k (9%) • claude-sonnet-5[1m]"));
+  assert.ok(text.includes("86k (9%) • cache 98% • claude-sonnet-5[1m]"));
 });
 
 test("no provider: cwd line renders without a branch", () => {
