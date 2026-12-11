@@ -31,7 +31,7 @@ import { EventFormatter } from "../format/events.ts";
 import { DEFAULT_MESSAGE_FORMAT_OPTIONS } from "../format/messages.ts";
 import type { MessageFormatOptions, TailRecord } from "../format/types.ts";
 import { DEFAULT_SOURCE } from "../view/presentation-policy/index.ts";
-import { policyFromFlags, showFlags } from "./show-flag.ts";
+import { docsWithShowSyntax, policyFromFlags, showFlags } from "./show-flag.ts";
 import {
   describeSession,
   querySession,
@@ -469,7 +469,9 @@ async function tail(this: CommandContext, flags: TailFlags): Promise<void> {
 export const tailRoute = {
   tail: commandOneTarget<TailFlags>({
     common: true,
-    docs: { brief: "follow the agent as messages, entries, or events" },
+    docs: docsWithShowSyntax(
+      "follow the agent as messages, entries, or events",
+    ),
     parameters: { flags: tailFlags },
     func: tail,
   }),

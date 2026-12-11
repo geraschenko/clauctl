@@ -41,7 +41,7 @@ import {
   atMostOneLineSource,
   DEFAULT_SOURCE,
 } from "../view/presentation-policy/index.ts";
-import { policyFromFlags, showFlags } from "./show-flag.ts";
+import { docsWithShowSyntax, policyFromFlags, showFlags } from "./show-flag.ts";
 
 function parsePositiveInteger(input: string): number {
   const value = Number(input);
@@ -286,16 +286,15 @@ export const formatRoute = {
       routes: {
         messages: commandNoTarget<FormatFlags, [string | undefined]>({
           common: true,
-          docs: {
-            brief:
-              "format session-entry or canonical message JSONL as plain text",
-          },
+          docs: docsWithShowSyntax(
+            "format session-entry or canonical message JSONL as plain text",
+          ),
           parameters: { flags: formatFlags, positional: filePositional },
           func: formatMessages,
         }),
         events: commandNoTarget<FormatFlags, [string | undefined]>({
           common: true,
-          docs: { brief: "format the tail stream as plain text" },
+          docs: docsWithShowSyntax("format the tail stream as plain text"),
           parameters: { flags: formatFlags, positional: filePositional },
           func: formatEvents,
         }),
@@ -310,10 +309,9 @@ export const formatRoute = {
         }),
         tree: commandNoTarget<TreeFlags, [string | undefined]>({
           common: true,
-          docs: {
-            brief:
-              "format get-entries output or session-file JSONL as a chronological DAG",
-          },
+          docs: docsWithShowSyntax(
+            "format get-entries output or session-file JSONL as a chronological DAG",
+          ),
           parameters: { flags: treeFlags, positional: filePositional },
           func: formatTree,
         }),

@@ -57,7 +57,15 @@ const SHOW_KIND_STRINGS: readonly string[] = [
  *  flag help adds what its output does with the levels. Lists are
  *  formatted in a fixed locale (en-GB), not the user's, so the help text is
  *  the same everywhere. */
-export const POLICY_SYNTAX_HELP = `Presentation level: <kind>=<level>, or a preset (${[...PRESETS.keys()].join(", ")}); repeatable, later wins. Kinds: ${SHOW_KIND_STRINGS.join(", ")}. Notices: ${NOTICE_NAMES.join(", ")}. Hook outputs: ${HOOK_OUTPUT_KINDS.join(", ")}. ${new Intl.ListFormat("en-GB").format(CALL_HOOK_EVENTS)} output belongs to its call: hidden when the call is hidden. Levels: ${EXPANSION_LEVELS.join(", ")}`;
+export const POLICY_SYNTAX_HELP = [
+  "--show sets the presentation level of a kind of element: <kind>=<level>, or a preset. Repeatable; a later --show wins.",
+  `  Presets:      ${[...PRESETS.keys()].join(", ")}`,
+  `  Levels:       ${EXPANSION_LEVELS.join(", ")}`,
+  `  Kinds:        ${SHOW_KIND_STRINGS.join(", ")}`,
+  `  Notices:      ${NOTICE_NAMES.join(", ")}`,
+  `  Hook outputs: ${HOOK_OUTPUT_KINDS.join(", ")}`,
+  `${new Intl.ListFormat("en-GB").format(CALL_HOOK_EVENTS)} output belongs to its call: it is hidden when the call is hidden.`,
+].join("\n");
 
 function parsePattern(text: string): KindPattern {
   if (text === "*") {

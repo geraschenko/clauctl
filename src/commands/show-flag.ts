@@ -14,11 +14,27 @@ import {
  *  specificity. A malformed argument fails at parse (UsageError). */
 export const showFlags = {
   show: variadicParsedFlag(
-    `${POLICY_SYNTAX_HELP}. Events show hidden and coalesced elements at one-line`,
+    "Presentation level, or a preset (repeatable; the syntax is above)",
     parseShow,
     "kind=level",
   ),
 };
+
+/**
+ * The docs of a command that takes `--show`: the syntax follows the brief
+ * in the command's description. It cannot be the flag's own brief, because
+ * Stricli pads every flag's brief to the longest one, and a terminal wraps
+ * that padding into blank lines.
+ */
+export function docsWithShowSyntax(brief: string): {
+  brief: string;
+  fullDescription: string;
+} {
+  return {
+    brief,
+    fullDescription: `${brief}\n\n${POLICY_SYNTAX_HELP}\nEvents show hidden and coalesced elements at one-line.`,
+  };
+}
 
 export function policyFromFlags(
   base: PolicySource,

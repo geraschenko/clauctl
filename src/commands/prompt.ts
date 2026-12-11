@@ -32,7 +32,7 @@ import { EventFormatter } from "../format/events.ts";
 import { DEFAULT_MESSAGE_FORMAT_OPTIONS } from "../format/messages.ts";
 import type { MessageFormatOptions, TailRecord } from "../format/types.ts";
 import { DEFAULT_SOURCE } from "../view/presentation-policy/index.ts";
-import { policyFromFlags, showFlags } from "./show-flag.ts";
+import { docsWithShowSyntax, policyFromFlags, showFlags } from "./show-flag.ts";
 import { entrySink } from "./entry-sink.ts";
 import {
   booleanFlag,
@@ -409,7 +409,7 @@ async function promptCommand(
 export const promptRoute = {
   prompt: commandOneTarget<PromptFlags, [string]>({
     common: true,
-    docs: { brief: "send a turn to the agent and stream it" },
+    docs: docsWithShowSyntax("send a turn to the agent and stream it"),
     parameters: {
       flags: promptFlags,
       aliases: { d: "detach" },
