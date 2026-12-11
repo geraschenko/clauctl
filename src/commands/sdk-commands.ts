@@ -47,7 +47,6 @@ import {
   type ProtocolClient,
 } from "../core/protocol-client/index.ts";
 import {
-  parseSetContextRequest,
   type GetContextResponse,
   type EntryPayload,
   type FlagSettings,
@@ -486,9 +485,14 @@ async function setContext(
     flags.rewindTo !== undefined &&
     (flags.summary !== undefined || flags.empty)
   ) {
+    // A summary is written ahead of the kept entries, so with a rewind it
+    // would precede the context it is meant to follow.
     throw new UsageError(
       "--rewind-to is mutually exclusive with --summary/--empty",
     );
+  }
+  if (flags.summary === "") {
+    throw new UsageError("--summary must not be empty");
   }
   if (flags.empty && (uuids.length > 0 || flags.summary !== undefined)) {
     // Summary-only context is already expressible via --summary alone.
@@ -527,58 +531,45 @@ async function setContext(
     }
   }
 
-  const buildRequest = (
-    rewindTo: TreeNodeRef | undefined,
-    fullUuids: readonly string[],
-  ): SetContextRequest => {
-    try {
-      return parseSetContextRequest(
-        rewindTo !== undefined
-          ? {
-              rewindTo,
-              ...(fullUuids.length > 0 && { append: [...fullUuids] }),
-            }
-          : {
-              uuids: flags.empty ? [] : [...fullUuids],
-              ...(flags.summary !== undefined && {
-                summaryText: flags.summary,
-              }),
-            },
-      );
-    } catch (error) {
-      throw new UsageError(
-        error instanceof Error ? error.message : String(error),
-      );
-    }
-  };
-
   const needsResolution = [...uuids, ...rewindHalves].some(
     (ref) => !UUID_PATTERN.test(ref),
   );
-  if (!needsResolution) {
-    await sendRequest(
-      this,
-      buildRequest(
-        flags.rewindTo === undefined
-          ? undefined
-          : resolveNodeRefText(flags.rewindTo, "--rewind-to", new Set()),
-        uuids,
-      ),
-    );
-    return;
-  }
   await withClient(this, async (client) => {
-    const entryIds = await fetchEntryIds(client);
-    const request = buildRequest(
+    // Only a prefix is looked up among the session's entry ids.
+    const sessionEntryIds = needsResolution
+      ? await fetchEntryIds(client)
+      : new Set<EntryId>();
+    const rewindTo =
       flags.rewindTo === undefined
         ? undefined
-        : resolveNodeRefText(flags.rewindTo, "--rewind-to", entryIds),
-      uuids.map((uuid) =>
-        UUID_PATTERN.test(uuid) ? uuid : resolveEntryIdPrefix(uuid, entryIds),
-      ),
+        : resolveNodeRefText(flags.rewindTo, "--rewind-to", sessionEntryIds);
+    const entryIds = uuids.map(
+      (uuid) =>
+        parseEntryId(uuid) ?? resolveEntryIdPrefix(uuid, sessionEntryIds),
     );
+    const request = setContextRequest(flags, rewindTo, entryIds);
     printData(this, await client.request(request));
   });
+}
+
+/** The request a `set-context` invocation sends: a rewind to `rewindTo`
+ *  with `entryIds` appended, or `entryIds` as the whole context. */
+export function setContextRequest(
+  flags: Pick<SetContextFlags, "summary" | "empty">,
+  rewindTo: TreeNodeRef | undefined,
+  entryIds: readonly EntryId[],
+): SetContextRequest {
+  return rewindTo !== undefined
+    ? {
+        type: "set-context",
+        rewindTo,
+        ...(entryIds.length > 0 && { append: [...entryIds] }),
+      }
+    : {
+        type: "set-context",
+        entryIds: flags.empty ? [] : [...entryIds],
+        ...(flags.summary !== undefined && { summaryText: flags.summary }),
+      };
 }
 
 // --- reads with arguments ------------------------------------------------------

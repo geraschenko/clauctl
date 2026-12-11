@@ -9,7 +9,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { sdkRoutes } from "./sdk-commands.ts";
+import { newEntryId } from "../core/ids.ts";
+import { parseSetContextRequest } from "../core/protocol/index.ts";
+import { sdkRoutes, setContextRequest } from "./sdk-commands.ts";
 
 const SDK_DTS = fileURLToPath(
   new URL(
@@ -53,4 +55,19 @@ test("every Query method is a subcommand or an exclusion documented at the mappi
     return !(subcommand in sdkRoutes) && !mappingSite.includes(method);
   });
   assert.deepEqual(uncovered, []);
+});
+
+test("the daemon's parser accepts every set-context request the CLI builds", () => {
+  const entryIds = [newEntryId(), newEntryId()];
+  const rewindTo = { entryId: newEntryId(), viaBoundary: newEntryId() };
+  for (const request of [
+    setContextRequest({ empty: false }, undefined, entryIds),
+    setContextRequest({ summary: "so far", empty: false }, undefined, entryIds),
+    setContextRequest({ summary: "so far", empty: false }, undefined, []),
+    setContextRequest({ empty: true }, undefined, []),
+    setContextRequest({ empty: false }, rewindTo, []),
+    setContextRequest({ empty: false }, rewindTo, entryIds),
+  ]) {
+    assert.deepEqual(parseSetContextRequest({ ...request }), request);
+  }
 });
