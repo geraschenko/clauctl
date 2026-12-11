@@ -35,7 +35,7 @@
  * a session load rebuilding per append would be quadratic, hence `batch`.
  */
 
-import { asEntryId, type NodeId } from "../../core/ids.ts";
+import { asEntryId, type EntryId, type NodeId } from "../../core/ids.ts";
 import type { PresentationPolicy } from "../../view/presentation-policy/index.ts";
 import { type Component, Container } from "@earendil-works/pi-tui";
 import type { SessionEntry } from "../../core/session/file.ts";
@@ -69,7 +69,6 @@ import type {
   ElementKind,
   ExpansionLevel,
 } from "../../view/element-view/index.ts";
-import { queuedCommandSourceEntryId } from "../../core/session/file.ts";
 import { timestampMs } from "../../core/session/record-time.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import { bannerComponent, type Banner } from "./banner.ts";
@@ -96,7 +95,7 @@ import {
   transcriptShows,
   type TranscriptToggles,
 } from "./transcript-levels.ts";
-import type { SdkFrame } from "../../core/protocol/index.ts";
+import { entryOwnerNode, type SdkFrame } from "../../core/protocol/index.ts";
 
 /** The fields `placeElements` keys and stamps by, from a frame or an
  *  entry. */
@@ -155,6 +154,9 @@ export class Transcript {
     NodeId,
     AssistantItem | UserTurnItem
   >();
+  /** The owner node of each resolved entry stored under another uuid
+   *  than its prompt's (`entryOwnerNode`), by the entry's own uuid. */
+  private readonly ownerNodeByEntryId = new Map<EntryId, NodeId>();
   private transcriptToggles: TranscriptToggles = {
     toolsExpanded: false,
     showThinking: false,
@@ -396,6 +398,7 @@ export class Transcript {
     this.assistantComponents.length = 0;
     this.renderedNodeIds.clear();
     this.itemsByNodeId.clear();
+    this.ownerNodeByEntryId.clear();
     this.expectedSummaryNodeId = undefined;
     this.frameElements.clear();
     this.transcriptElements = new TranscriptElements((toolCallId) =>
@@ -608,12 +611,16 @@ export class Transcript {
 
   /** The output target of an entry: the user turn its `parentUuid` names
    *  (the command it answers, tests/sdk/slash-command-output.test.ts),
-   *  wherever that item now is. */
+   *  wherever that item now is. A refused command's line is keyed by its
+   *  prompt's uuid while its output names the line's own
+   *  (tests/sdk/refused-slash-command.test.ts). */
   private parentUserTurnItem(entry: SessionEntry): UserTurnItem | undefined {
     const parent =
       entry.parentUuid === undefined || entry.parentUuid === null
         ? undefined
-        : this.itemsByNodeId.get(entry.parentUuid);
+        : this.itemsByNodeId.get(
+            this.ownerNodeByEntryId.get(entry.parentUuid) ?? entry.parentUuid,
+          );
     return parent?.kind === "userTurn" ? parent : undefined;
   }
 
@@ -625,9 +632,8 @@ export class Transcript {
    * Render one resolved session entry as `append` renders its query
    * message, through `placeElements`: a hook output under the tool it
    * names, a command's output under the command its `parentUuid` names; a
-   * steered prompt's `queued_command` attachment is keyed by the prompt's
-   * own uuid (`queuedCommandSourceEntryId`, kept by tests/sdk/
-   * stream-classification.test.ts). The entry never pended here: its items
+   * an entry that records a prompt under a uuid of its own is keyed by the
+   * prompt's uuid (`entryOwnerNode`). The entry never pended here: its items
    * go to the end of the resolved part.
    */
   appendResolvedEntry(entry: SessionEntry): void {
@@ -644,6 +650,10 @@ export class Transcript {
    *  all, in order. */
   private pushEntry(entry: SessionEntry): PushedEntry {
     this.frameElements.trackEntry(entry);
+    const ownerNode = entryOwnerNode(entry);
+    if (entry.uuid !== undefined && ownerNode !== entry.uuid) {
+      this.ownerNodeByEntryId.set(entry.uuid, ownerNode!);
+    }
     const { notices, entryElements } = this.transcriptElements.pushEntry(entry);
     return {
       entry,
@@ -699,7 +709,7 @@ export class Transcript {
 
   private placeEntryElements({ entry, elements }: PushedEntry): void {
     const placedNode: PlacedNode = {
-      nodeId: queuedCommandSourceEntryId(entry) ?? entry.uuid,
+      nodeId: entryOwnerNode(entry),
       parentToolUseId: null,
       timestampMs: timestampMs(entry.timestamp),
       messageId:

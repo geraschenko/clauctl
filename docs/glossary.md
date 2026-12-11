@@ -81,14 +81,16 @@ _Avoid_: channel, source, side (as a noun for a stream)
 **Node**:
 One id of the merge of a session's two **streams** (`NodeId`): an
 entry's uuid, or an id the daemon stamps on an **event** that has none.
-An event names one node, except a steer's `queued_command` attachment,
-which names two (`eventNodes`).
+An event names one node, except a steer's `queued_command` attachment and
+a refused slash command's line, which name two (`eventNodes`).
 _Avoid_: merge id, item, uuid (for a node's id)
 
 **Owner node**:
 The **node** an **event** or **entry** is content of (`eventOwnerNode`,
-`entryOwnerNode`). It is the event's only node, except that a steer's
-attachment is content of the prompt it steered.
+`entryOwnerNode`). It is the event's only node, except for an entry that
+records a prompt under a uuid of its own: a steer's attachment is content
+of the prompt it steered, and a refused slash command's line is content
+of the prompt that sent it.
 _Avoid_: first node, primary node
 
 **Twin**:

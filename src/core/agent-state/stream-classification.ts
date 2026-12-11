@@ -7,6 +7,7 @@
  */
 
 import type { NodeId } from "../ids.ts";
+import { entryOwnerNode } from "../protocol/index.ts";
 import type {
   AgentEvent,
   MergeStream,
@@ -15,10 +16,7 @@ import type {
   TwinExpectation,
   SdkFrame,
 } from "../protocol/index.ts";
-import {
-  queuedCommandSourceEntryId,
-  type SessionEntry,
-} from "../session/file.ts";
+import { submittedEntryId, type SessionEntry } from "../session/file.ts";
 import {
   isToolResultEntry,
   syntheticAssistantKind,
@@ -106,10 +104,13 @@ export function expectsSdkTwin(entry: SessionEntry): TwinExpectation {
         ? "expected"
         : "none";
     case "system":
-      // The query stream carries a `local_command` as an `assistant`.
-      return entry.subtype === "local_command"
-        ? "expected"
-        : systemTwinExpectation(entry.subtype);
+      // The query stream carries a `local_command` as an `assistant`,
+      // except a refused command's line, which no frame carries
+      // (tests/sdk/refused-slash-command.test.ts).
+      if (entry.subtype === "local_command") {
+        return submittedEntryId(entry) === undefined ? "expected" : "none";
+      }
+      return systemTwinExpectation(entry.subtype);
     case undefined:
     default:
       return "none";
@@ -167,7 +168,8 @@ export function twinOnOther(
       const awaitsDequeue = state.queuedMessages.some(
         (queued) => queued.entryId === node,
       );
-      if (node === queuedCommandSourceEntryId(event.entry)) {
+      // The prompt's node, named by an entry stored under another uuid.
+      if (node !== event.entry.uuid && node === entryOwnerNode(event.entry)) {
         return awaitsDequeue ? "expected" : "none";
       }
       if (event.entry.uuid === undefined) return "none";

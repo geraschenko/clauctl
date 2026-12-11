@@ -12,6 +12,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import {
   queuedCommandSourceEntryId,
+  submittedEntryId,
   type SessionEntry,
 } from "../session/file.ts";
 import type { TreeNodeRef } from "../tree/nodes.ts";
@@ -189,22 +190,27 @@ export type Unstamped<E> = E extends { nodeId: NodeId }
   ? Omit<E, "nodeId" | "bundlePath">
   : E;
 
-/** The node that holds `entry` as its content. A `queued_command`
- *  attachment is content of the prompt it steered, so its owner is that
- *  prompt's node. Any other entry is content of its own node. Undefined
+/** The node that holds `entry` as its content. An entry that records a
+ *  prompt under a uuid of its own is content of that prompt's node: a
+ *  `queued_command` attachment (the prompt it steered) and a refused slash
+ *  command's line (`submittedEntryId`). Any other entry is content of its
+ *  own node. Undefined
  *  for an entry without a uuid: its node is the uuid stamped on its
  *  `sessionEntry` event. */
 export function entryOwnerNode(entry: SessionEntry): EntryId | undefined {
-  return queuedCommandSourceEntryId(entry) ?? entry.uuid;
+  return (
+    queuedCommandSourceEntryId(entry) ?? submittedEntryId(entry) ?? entry.uuid
+  );
 }
 
 /** The event's merge nodes in stream order, its identity last — the
  *  payload's uuid when it carries one (a frame's, an entry's, a
  *  dequeue's run key, a session start's session id), else the stamped
- *  `nodeId`. A `queued_command` attachment entry first observes the steered
- *  prompt's `source_uuid` (the dequeue's `query` node it meets), so the
- *  attachment's own node, a `session`-only one, resolves only behind the
- *  steer it records: never before its dequeue. */
+ *  `nodeId`. An entry whose owner node is not its own
+ *  (`entryOwnerNode`) first observes that prompt's node (the dequeue's
+ *  `query` node it meets), so the entry's own node, a `session`-only one,
+ *  resolves only behind the prompt it records: never before its dequeue,
+ *  when the stream has one (a scan of a session file has none). */
 export function eventNodes(event: AgentEvent): readonly [NodeId, ...NodeId[]] {
   switch (event.kind) {
     case "userMessageDequeued":
@@ -243,10 +249,10 @@ export function eventNodes(event: AgentEvent): readonly [NodeId, ...NodeId[]] {
 }
 
 /** The merge node the event is content of: the first of
- *  `eventNodes(event)`. It differs from `eventNodeId` only for a steer's
- *  `queued_command` attachment, which is the entry of the prompt it
- *  steered: under `source_uuid` it twins with that prompt's dequeue. The
- *  attachment's own node orders it and resolves with no content. */
+ *  `eventNodes(event)`. It differs from `eventNodeId` only for an entry
+ *  that records a prompt under a uuid of its own (`entryOwnerNode`): under
+ *  the prompt's uuid it twins with that prompt's dequeue. The entry's own
+ *  node orders it and resolves with no content. */
 export function eventOwnerNode(event: AgentEvent): NodeId {
   return eventNodes(event)[0];
 }

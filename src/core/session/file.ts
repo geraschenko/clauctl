@@ -178,6 +178,18 @@ export function queuedCommandSourceEntryId(
   return typeof sourceUuid === "string" ? parseEntryId(sourceUuid) : undefined;
 }
 
+/** The uuid the client stamped on the prompt a refused slash command's
+ *  entry records under a uuid of its own: `submitUuid` of a `system`
+ *  entry, which is where the CLI itself reads the field. The one entry
+ *  the CLI writes it on is a refused command's `system/local_command`
+ *  line (tests/sdk/refused-slash-command.test.ts). */
+export function submittedEntryId(entry: SessionEntry): EntryId | undefined {
+  const submitUuid = entry["submitUuid"];
+  return entry.type === "system" && typeof submitUuid === "string"
+    ? parseEntryId(submitUuid)
+    : undefined;
+}
+
 /** The boundary fields readers use: `MessageControl`'s compaction variant
  *  and the compact boundary element carry them. */
 export interface CompactionMetadata {

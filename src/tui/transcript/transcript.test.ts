@@ -1273,6 +1273,38 @@ test("output entry with unknown parent renders standalone", () => {
   assert.equal(renderedText(container), "❯ /login\n\n  ⤷  Login successful");
 });
 
+// A refused command's line is keyed by its prompt's uuid (`submitUuid`),
+// while its output names the line's own uuid
+// (tests/sdk/refused-slash-command.test.ts).
+test("a refused command's output attaches under its line, drawn as the user's prompt", () => {
+  const { renderer, container } = makeRenderer();
+  appendEntry(
+    renderer,
+    sessionEntry({
+      type: "system",
+      subtype: "local_command",
+      uuid: ENTRY_ID.loginCommand,
+      submitUuid: ENTRY_ID.o1,
+      content: "/remote-control",
+    }),
+  );
+  appendEntry(
+    renderer,
+    sessionEntry({
+      type: "system",
+      subtype: "local_command",
+      uuid: ENTRY_ID.loginOutput,
+      parentUuid: ENTRY_ID.loginCommand,
+      content:
+        "<local-command-stdout>/remote-control isn't available in this environment.</local-command-stdout>",
+    }),
+  );
+  assert.equal(
+    renderedText(container),
+    "❯ /remote-control\n  ⤷  /remote-control isn't available in this environment.",
+  );
+});
+
 test("/compact stdout attaches as the command's result line; 'No response requested.' is hidden", () => {
   const { renderer, container } = makeRenderer();
   const command = userMessage(
@@ -2023,6 +2055,48 @@ test("resolve: a dequeue echo's user turn is replaced in place by its entry, kee
   assert.match(
     renderedText(container).split("\n")[1]!,
     /⤷ {2}Login successful/u,
+  );
+});
+
+test("resolve: a refused command's echo is replaced by its line, and its output frame moves under it once", () => {
+  const { renderer, container } = makeRenderer();
+  const echo = userMessage("/remote-control");
+  renderer.append(echo);
+  const outputText = "/remote-control isn't available in this environment.";
+  renderer.append({
+    ...assistantMessage([{ type: "text", text: outputText }]),
+    uuid: ENTRY_ID.loginOutput,
+  } as SDKMessage);
+  // The line's entry resolves the prompt's node (its owner node); its own
+  // node resolves empty.
+  renderer.resolve(
+    resolvedNode(
+      asEntryId(echo.uuid!),
+      sessionEntry({
+        type: "system",
+        subtype: "local_command",
+        uuid: ENTRY_ID.loginCommand,
+        submitUuid: echo.uuid,
+        content: "/remote-control",
+      }),
+    ),
+  );
+  renderer.resolve(resolvedNode(ENTRY_ID.loginCommand, undefined));
+  renderer.resolve(
+    resolvedNode(
+      ENTRY_ID.loginOutput,
+      sessionEntry({
+        type: "system",
+        subtype: "local_command",
+        uuid: ENTRY_ID.loginOutput,
+        parentUuid: ENTRY_ID.loginCommand,
+        content: `<local-command-stdout>${outputText}</local-command-stdout>`,
+      }),
+    ),
+  );
+  assert.equal(
+    renderedText(container),
+    `❯ /remote-control\n  ⤷  ${outputText}`,
   );
 });
 

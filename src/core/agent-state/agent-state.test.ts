@@ -853,6 +853,38 @@ test("an event's owner node is its identity, except a steer attachment's, which 
   assert.equal(eventNodeId(steerEntry(5, 1)), entryIdN(5));
 });
 
+// A refused slash command (tests/sdk/refused-slash-command.test.ts): its
+// line is an entry under a fresh uuid naming the stamped one in
+// `submitUuid`; its output is that entry's child, twinned with a frame.
+test("a refused command's line resolves its prompt's dequeue; its own node expects no frame", () => {
+  const commandLine = sessionEntry({
+    type: "system",
+    subtype: "local_command",
+    content: "/remote-control",
+    uuid: entryIdN(5),
+    submitUuid: entryIdN(1),
+  });
+  assert.equal(eventOwnerNode(commandLine), entryIdN(1));
+  assert.equal(eventNodeId(commandLine), entryIdN(5));
+  const refused = run([
+    ...withQuerySession,
+    queued(1),
+    dequeued("turn", [1]),
+    assistantQuery(6),
+    commandLine,
+    sessionEntry({
+      type: "system",
+      subtype: "local_command",
+      content: "<local-command-stdout>refused</local-command-stdout>",
+      uuid: entryIdN(6),
+      parentUuid: entryIdN(5),
+    }),
+  ]);
+  assert.equal(refused.anomaly, undefined);
+  assert.deepEqual(fileA(refused).merge.nodes, {});
+  assert.equal(settled(refused), true);
+});
+
 test("each steer dequeue observes its uuid without predicting a leaf; each attachment's source_uuid resolves its own", () => {
   const steered = run([
     ...withQuerySession,

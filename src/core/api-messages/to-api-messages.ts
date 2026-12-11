@@ -62,8 +62,9 @@ const SYSTEM_REMINDER_OPEN = "<system-reminder>\n";
 const SYSTEM_REMINDER_CLOSE = "\n</system-reminder>";
 
 /** Attachment types the CLI keeps as user text even under
- *  mid-conversation system (binary anchor `unknown_command_fallback`,
- *  the switch preceding the system-message flush). */
+ *  mid-conversation system, for an entry without a recorded role
+ *  (`recordedRole`; binary anchor `unknown_command_fallback`, the switch
+ *  preceding the system-message flush). */
 const NEVER_FOLDED: ReadonlySet<string> = new Set([
   "queued_command",
   "session_context",
@@ -78,6 +79,49 @@ const NEVER_FOLDED: ReadonlySet<string> = new Set([
   "dir_sync_notice",
   "unknown_command_fallback",
 ]);
+
+/** Attachment types whose recorded role the CLI ignores (binary anchor
+ *  `==="auto_mode_rules"||e==="poll_events"||`). */
+const ROLE_NEVER_RECORDED: ReadonlySet<string> = new Set([
+  "auto_mode_rules",
+  "poll_events",
+  "project_doc_reads",
+  "message_pdf_reads",
+]);
+
+/** Attachment types whose text, recorded with role `user`, the CLI adds
+ *  to the trailing user message as blocks of its own under
+ *  mid-conversation system, where any other user-role text joins a
+ *  preceding tool_result's content. Kept by the tests/sdk/api-context.test.ts
+ *  "recorded role user after a tool_result" fixture (`nested_memory`); the
+ *  other two are read from the binary (the set
+ *  `["nested_memory","file","directory"]`) and not pinned. The conditions
+ *  the binary has beside this set, which nothing here implements:
+ *  docs/derisk/api-context-view/P0-binary-read.md, "Beside the tool
+ *  results". */
+const BESIDE_TOOL_RESULTS_AS_USER: ReadonlySet<string> = new Set([
+  "nested_memory",
+  "file",
+  "directory",
+]);
+
+/** The role the CLI recorded for an attachment entry's text when it
+ *  rendered it (the entry's top-level `renderedRole`), which decides
+ *  whether the text folds into the system message; undefined for an entry
+ *  without one, or of a type the CLI decides afresh. Kept by the
+ *  tests/sdk/api-context.test.ts "recorded role" fixture; the binary's
+ *  decision: docs/derisk/api-context-view/P0-binary-read.md, "2.1.337". */
+function recordedRole(entry: SessionEntry): "user" | "system" | undefined {
+  const attachment = isRecord(entry.attachment) ? entry.attachment : {};
+  const role = entry["renderedRole"];
+  return (role === "user" || role === "system") &&
+    !(
+      typeof attachment.type === "string" &&
+      ROLE_NEVER_RECORDED.has(attachment.type)
+    )
+    ? role
+    : undefined;
+}
 
 function wrapSystemReminder(text: string): string {
   return `${SYSTEM_REMINDER_OPEN}${text}${SYSTEM_REMINDER_CLOSE}`;
@@ -394,9 +438,12 @@ class WireBuilder {
       attachment.humanTurn === true &&
       attachment.commandMode === "prompt" &&
       entry.isMeta !== true;
+    const role = recordedRole(entry);
     const toSystem =
       this.inputs.forceMidConversationSystem &&
-      !(typeof type === "string" && NEVER_FOLDED.has(type));
+      (role !== undefined
+        ? role === "system"
+        : !(typeof type === "string" && NEVER_FOLDED.has(type)));
     // Snapshots are persisted wrapped; the fallback is bare.
     const wireTexts = rendering.texts.map((text) =>
       toSystem || steer
@@ -441,7 +488,14 @@ class WireBuilder {
       }
       return;
     }
-    trailing.content = mergeAttachmentTexts(trailing.content, wireTexts);
+    const staysBesideToolResults =
+      this.inputs.forceMidConversationSystem &&
+      role === "user" &&
+      typeof type === "string" &&
+      BESIDE_TOOL_RESULTS_AS_USER.has(type);
+    trailing.content = staysBesideToolResults
+      ? mergeUserContent(trailing.content, wireTexts.map(textBlock))
+      : mergeAttachmentTexts(trailing.content, wireTexts);
     if (entry.uuid !== undefined) {
       this.entryIdsByMessage.at(-1)!.push(entry.uuid);
     }

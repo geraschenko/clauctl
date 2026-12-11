@@ -369,8 +369,15 @@ range.
      (free: the answering shim replies) on real sessions and judge the
      `/tmp/capture-api-request-<id>/` files. Use at least a plain
      session, one with a `nested_memory` or `file` attachment, and one
-     with a compaction: a plain session passes while the others fail
-     (`docs/follow-ups/api-messages-check-failures.md`). Rerun a
+     with a compaction: a plain session hides what the others show.
+     Two differences are known: a `Tool loaded.` block
+     (`docs/specs/api-messages.md`), and a session natively rewound
+     past a compaction, which differs from `messages[0]` on
+     (`docs/derisk/loader-oracle/FINDINGS.md`). An attachment the CLI
+     keeps as a block beside a tool_result and the synthesis joins into
+     it is a keep-beside case not implemented yet
+     (`docs/derisk/api-context-view/P0-binary-read.md`, "Beside the
+     tool results"). Rerun a
      failure under the previous SDK to tell a bump regression from an
      older defect; (4) record the run in this update's spec (step 10).
      Never widen a tolerance to make a bump pass.

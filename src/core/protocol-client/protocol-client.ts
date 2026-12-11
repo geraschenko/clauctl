@@ -101,9 +101,12 @@ export class ProtocolClient {
     // readline scans only each new chunk, so a multi-MB line (a long
     // session's get-entries snapshot) splits in linear time, and its
     // decoder keeps a UTF-8 character split across chunks intact.
-    createInterface({ input: socket, crlfDelay: Infinity }).on(
-      "line",
-      (line) => {
+    createInterface({ input: socket, crlfDelay: Infinity })
+      // readline repeats the socket's error on itself, where an unhandled
+      // one would end the process; the socket's own handler has dealt
+      // with it.
+      .on("error", () => {})
+      .on("line", (line) => {
         if (line.trim() === "") {
           return;
         }
@@ -119,8 +122,7 @@ export class ProtocolClient {
         } else {
           client.dispatchLine(line);
         }
-      },
-    );
+      });
 
     socket.on("close", () => {
       if (!helloSeen) {

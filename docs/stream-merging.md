@@ -54,6 +54,7 @@ other stream will never show it.
 | `assistant` (API-error synthetics included: model `<synthetic>`, `isApiErrorMessage: true`)                                                               | ✓                            | ✓         |                                                                                                                                                                                                                 |
 | `assistant` resume turn closer: model `<synthetic>`, "No response requested.", not `isApiErrorMessage`                                                    |                              | ✓         | the resumed CLI closes a turn the file left open (an interrupt); persisted with the next prompt, never emitted                                                                                                  |
 | `system/local_command` (slash-command output)                                                                                                             | ✓ as `assistant`             | ✓         | same uuid, different class on each stream                                                                                                                                                                       |
+| `system/local_command` with `submitUuid` (a refused slash command's line) |  | ✓ | a fresh uuid no frame carries; `submitUuid` is the stamped prompt's uuid, the entry's owner node, so the entry twins with the prompt's dequeue (`tests/sdk/refused-slash-command.test.ts`, [`derisk/submit-uuid-alias/FINDINGS.md`](derisk/submit-uuid-alias/FINDINGS.md)) |
 | `user` tool results, compaction summary                                                                                                                   | ✓                            | ✓         |                                                                                                                                                                                                                 |
 | `user` `<local-command-stdout>` (a slash command's output logged as a `user` entry; `/compact`'s "Compacted")                                             | ✓ with `isReplay: true`      | ✓         | never `isMeta`; the CLI replays the entry to the SDK consumer                                                                                                                                                   |
 | `system/compact_boundary`                                                                                                                                 | ✓                            | ✓         |                                                                                                                                                                                                                 |
@@ -245,8 +246,9 @@ file had delivered one, and the events this subscriber did receive,
 which may be none (if its events went out before the subscribe). A node
 first observed after the seed is a `subscription` node holding every
 event of it. An event or history entry is filed under its owner node
-(`eventOwnerNode`, `entryOwnerNode`), so a steer's `queued_command`
-attachment twins with its dequeue; an event is filed only when the fold
+(`eventOwnerNode`, `entryOwnerNode`), so an entry that records a prompt
+under a uuid of its own (a steer's `queued_command` attachment, a refused
+slash command's line) twins with that prompt's dequeue; an event is filed only when the fold
 step observed that node (`SessionState.observedNodes`). A
 `sessionFileChanged` drops the session's held history entries and
 session-stream events: the rescan delivers them again. `pendingEvents` gives the observed, unresolved tail a client

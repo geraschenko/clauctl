@@ -72,9 +72,12 @@ export function startProtocolServer(
     };
     // readline: linear-time splitting and chunk-safe UTF-8 decoding (see
     // ProtocolClient.connect).
-    createInterface({ input: socket, crlfDelay: Infinity }).on(
-      "line",
-      (line) => {
+    createInterface({ input: socket, crlfDelay: Infinity })
+      // readline repeats the socket's error on itself, where an unhandled
+      // one would end the process; the socket's own handler has dealt
+      // with it.
+      .on("error", () => {})
+      .on("line", (line) => {
         if (line.trim() === "") {
           return;
         }
@@ -101,8 +104,7 @@ export function startProtocolServer(
               error: error instanceof Error ? error.message : String(error),
             }),
         );
-      },
-    );
+      });
   });
   server.listen(socketPath);
   return server;

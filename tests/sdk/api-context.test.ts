@@ -483,6 +483,147 @@ test("mid-conversation system (forced): one system tail block, wrappers stripped
   assert.deepEqual(comparison.tolerated, []);
 });
 
+// "recorded role": under mid-conversation system, an attachment entry
+// whose `renderedRole` is "user" stays wrapped user text, though the same
+// attachment without the field folds into the system tail (the fixture
+// above); one recorded "system" folds. `recordedRole`
+// (src/core/api-messages/to-api-messages.ts) relies on it.
+test("recorded role: renderedRole decides whether an attachment folds into the system tail", async () => {
+  const asUser = nonce("as-user");
+  const asSystem = nonce("as-system");
+  const { body, comparison } = await captureFixture(
+    [
+      {
+        ...attachmentEntry(
+          {
+            type: "nested_memory",
+            path: "/m/CLAUDE.md",
+            displayPath: "/m/CLAUDE.md",
+            content: { path: "/m/CLAUDE.md", type: "Project", content: asUser },
+          },
+          [
+            {
+              content: `${SR_OPEN}Contents of /m/CLAUDE.md:\n\n${asUser}\n</system-reminder>`,
+            },
+          ],
+        ),
+        renderedRole: "user",
+      },
+      {
+        ...attachmentEntry({ type: "total_tokens_reminder", text: "payload" }, [
+          { content: `<total_tokens>${asSystem}</total_tokens>` },
+        ]),
+        renderedRole: "system",
+      },
+    ],
+    { env: { CLAUDE_CODE_FORCE_MID_CONVERSATION_SYSTEM: "1" } },
+  );
+  const textOf = (message: (typeof body.messages)[number]): string =>
+    typeof message.content === "string"
+      ? message.content
+      : message.content.map((block) => block.text ?? "").join("\n");
+  const rolesHolding = (needle: string): string[] =>
+    body.messages
+      .filter((message) => textOf(message).includes(needle))
+      .map((message) => message.role);
+  assert.deepEqual(rolesHolding(asUser), ["user"]);
+  assert.deepEqual(rolesHolding(asSystem), ["system"]);
+  assert.ok(
+    body.messages.some((message) =>
+      textOf(message).includes(`${SR_OPEN}Contents of /m/CLAUDE.md:`),
+    ),
+    "the user-role text keeps its wrapper",
+  );
+  assert.deepEqual(comparison.tolerated, []);
+});
+
+test("recorded role user after a tool_result: a nested_memory text is a block of its own; another type's joins the result", async () => {
+  const beside = nonce("beside");
+  const joined = nonce("joined");
+  const memoryText = `${SR_OPEN}Contents of /m/CLAUDE.md:\n\n${beside}\n</system-reminder>`;
+  const tokensText = `${SR_OPEN}<total_tokens>${joined}</total_tokens>\n</system-reminder>`;
+  const exchange = (
+    toolUseId: string,
+    attachment: FixtureEntry,
+  ): FixtureEntry[] => [
+    assistantReply(
+      [
+        {
+          type: "tool_use",
+          id: toolUseId,
+          name: "Read",
+          input: { file_path: "/n.txt" },
+        },
+      ],
+      HAIKU,
+      `msg_${toolUseId}`,
+    ),
+    {
+      type: "user",
+      message: {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: toolUseId, content: "ok" },
+        ],
+      },
+    },
+    { ...attachment, renderedRole: "user" },
+  ];
+  const { body, comparison } = await captureFixture(
+    [
+      ...exchange(
+        "toolu_fixture_beside",
+        attachmentEntry(
+          {
+            type: "nested_memory",
+            path: "/m/CLAUDE.md",
+            displayPath: "/m/CLAUDE.md",
+            content: { path: "/m/CLAUDE.md", type: "Project", content: beside },
+          },
+          [{ content: memoryText }],
+        ),
+      ),
+      ...exchange(
+        "toolu_fixture_joined",
+        attachmentEntry({ type: "total_tokens_reminder", text: "payload" }, [
+          { content: tokensText },
+        ]),
+      ),
+      assistantReply(
+        [{ type: "text", text: "read" }],
+        HAIKU,
+        "msg_fixture_done",
+      ),
+    ],
+    { env: { CLAUDE_CODE_FORCE_MID_CONVERSATION_SYSTEM: "1" } },
+  );
+  const userContents = body.messages
+    .filter((message) => message.role === "user")
+    .map((message) => message.content);
+  assert.deepEqual(
+    userContents.find((content) => JSON.stringify(content).includes(beside)),
+    [
+      {
+        type: "tool_result",
+        tool_use_id: "toolu_fixture_beside",
+        content: "ok",
+      },
+      { type: "text", text: memoryText },
+    ],
+  );
+  assert.deepEqual(
+    userContents.find((content) => JSON.stringify(content).includes(joined)),
+    [
+      {
+        type: "tool_result",
+        tool_use_id: "toolu_fixture_joined",
+        content: `ok\n\n${tokensText}`,
+      },
+    ],
+  );
+  assert.deepEqual(comparison.tolerated, []);
+});
+
 // Verification table, "model-gated mid-conversation system": no env; the
 // session's last assistant model turns the mode on, and the CLI adds an
 // empty system message after the first user message.

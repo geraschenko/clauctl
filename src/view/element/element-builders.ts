@@ -15,6 +15,7 @@ import {
   compactionMetadata,
   messageContent,
   queuedCommandPrompt,
+  submittedEntryId,
   type SessionEntry,
 } from "../../core/session/file.ts";
 import {
@@ -249,11 +250,29 @@ export function entryElements(
         entry.subtype === "local_command" &&
         typeof entry.content === "string"
       ) {
-        return userMessageElements(
-          userTurnPartsFromText(entry.content),
-          interruptMarkerText(entry),
-          "injected",
-        );
+        // A refused command's line is the prompt the user sent, as typed
+        // (`/name args`, tests/sdk/refused-slash-command.test.ts).
+        const refusedCommand =
+          submittedEntryId(entry) === undefined
+            ? undefined
+            : /^(\S+)\s*([\s\S]*)$/.exec(entry.content.trim());
+        return refusedCommand
+          ? userMessageElements(
+              [
+                {
+                  kind: "slashCommand",
+                  command: refusedCommand[1]!,
+                  args: refusedCommand[2]!,
+                },
+              ],
+              interruptMarkerText(entry),
+              "prompt",
+            )
+          : userMessageElements(
+              userTurnPartsFromText(entry.content),
+              interruptMarkerText(entry),
+              "injected",
+            );
       }
       return otherElements();
     case "user":

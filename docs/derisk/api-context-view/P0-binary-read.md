@@ -325,12 +325,31 @@ name; `queued_command` by origin; `plugin_note` and
 `hook_additional_context` by `sentAs`) and in 2.1.337 gained
 `compact_file_reference` with `pathOnly`, `attached_file_names`,
 `projects_instructions`, `routine_fire` and `auto_mode_rules`.
-`NEVER_FOLDED` in `src/core/api-messages/to-api-messages.ts` is a static
-twelve-type list and does not read `renderedRole`. Across 4,283 recorded
+Until tg 6081191b (2026-12-11) `NEVER_FOLDED` in
+`src/core/api-messages/to-api-messages.ts` was the whole decision; it is
+now the fallback behind `recordedRole`. Across 4,283 recorded
 entries in 150 recent sessions the two disagree for `nested_memory` (85
 `user`, predicted system), `file` (34 `user`, 4 `system`, predicted system)
-and `queued_command` (45 `system`, predicted user). Follow-up:
-`docs/follow-ups/api-messages-check-failures.md`.
+and `queued_command` (45 `system`, predicted user).
+
+**Beside the tool results (read 2026-12-11).** Under mid-conversation
+system, the reducer that adds a user-role attachment's messages to the
+trailing user message is the user-into-user merge (blocks appended) when
+the attachment is one of a list, and otherwise the fold into the last
+tool_result's content. The list: `account_memory_recall`,
+`cowork_memory_context`, `auto_mode_rules`, `attached_file_names`,
+`relevant_memories` with `fromTools`, `instructions` or `queued_command`
+with `besideToolResults`, `invoked_skills` holding an MCP skill, and,
+when the recorded role is `user`: `nested_memory`, `file`, `directory`,
+`compact_file_reference` with `pathOnly`, `hook_additional_context` for
+`prompt.submit`/`prompt.mention` without `sentAs`, `plugin_note` with
+`sentAs: "beside"`. Anchor: `.type==="attached_file_names"||`. clauctl
+implements `nested_memory`, `file` and `directory`
+(`BESIDE_TOOL_RESULTS_AS_USER` in
+`src/core/api-messages/to-api-messages.ts`, tg 6081191b). The rest
+occurred nowhere in 470 of Anton's sessions (2026-12-11); to add one,
+write a fixture like "recorded role user after a tool_result" in
+`tests/sdk/api-context.test.ts` first.
 
 ## (d) Unresolved
 
