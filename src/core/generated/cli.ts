@@ -39,6 +39,7 @@ import {
   singleTargetFlags,
   type CommandContext,
 } from "./targets.ts";
+import { argumentText } from "./read-input.ts";
 import { UsageError } from "./util.ts";
 
 type CommandRoute = Command<CommandContext> & { common?: true };
@@ -324,6 +325,47 @@ export function stringArg(
   proposeCompletions?: CompletionFn,
 ) {
   return { brief, placeholder, parse: String, proposeCompletions } as const;
+}
+
+/** What every text argument's help says after its brief. */
+const TEXT_ARGUMENT_FORMS = "or - for stdin, or @path for a file's contents";
+
+/** A text argument's parser: the command receives the text it stands for
+ *  (`argumentText`). */
+function parseTextArgument(
+  this: CommandContext,
+  textArgument: string,
+): Promise<string> {
+  return argumentText(textArgument, this);
+}
+
+/** A positional that takes free text, which may be long. */
+export function textArg(brief: string, placeholder: string) {
+  return {
+    brief: `${brief}, ${TEXT_ARGUMENT_FORMS}`,
+    placeholder,
+    parse: parseTextArgument,
+  } as const;
+}
+
+/** An optional flag that takes free text, which may be long. */
+export function textFlag(
+  brief: string,
+  placeholder: string,
+): CliFlag<
+  string | undefined,
+  TypedFlagParameter<string | undefined, CommandContext>
+> {
+  return {
+    kind: "parsed",
+    parse: parseTextArgument,
+    brief: `${brief}, ${TEXT_ARGUMENT_FORMS}`,
+    placeholder,
+    optional: true,
+  } as unknown as CliFlag<
+    string | undefined,
+    TypedFlagParameter<string | undefined, CommandContext>
+  >;
 }
 
 function markCommon(

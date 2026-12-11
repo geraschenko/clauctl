@@ -27,6 +27,54 @@ export async function readStdin(
   return data;
 }
 
+/** The stdin streams a text argument has read: a second `-` would read
+ *  nothing, so `argumentText` refuses it. */
+const stdinsRead = new WeakSet<object>();
+
+/**
+ * The text a text argument stands for (`textArg`, `textFlag` in ./cli.ts):
+ * `-` is all of stdin, `@path` (an `@` followed by no whitespace) is that
+ * file's contents, and anything else is the text itself, so a prompt like
+ * `@src/foo.ts explain this` is sent as typed. One trailing newline, the
+ * shell's or the editor's, is not part of the text. Stdin or a file that
+ * holds no text is a usage error, as is a second `-` in one command.
+ */
+export async function argumentText(
+  textArgument: string,
+  context: CommandContext,
+): Promise<string> {
+  let text: string;
+  let source: string;
+  if (textArgument === "-") {
+    // Reading stdin is Node-specific; Stricli's process type models
+    // portable stdio only.
+    const stdin = (context.process as NodeJS.Process).stdin;
+    if (stdinsRead.has(stdin)) {
+      throw new UsageError("only one argument of a command may be - (stdin)");
+    }
+    stdinsRead.add(stdin);
+    text = await readStdin(stdin);
+    source = "stdin";
+  } else if (/^@\S+$/u.test(textArgument)) {
+    const path = textArgument.slice(1);
+    try {
+      text = await readFile(path, "utf8");
+    } catch (error) {
+      throw new UsageError(
+        `cannot read ${path}, named by the argument ${textArgument}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    source = path;
+  } else {
+    return textArgument;
+  }
+  text = text.replace(/\r?\n$/u, "");
+  if (text === "") {
+    throw new UsageError(`${source} is empty, so the argument has no text`);
+  }
+  return text;
+}
+
 export async function readInputFile(
   context: CommandContext,
   file: string | undefined,

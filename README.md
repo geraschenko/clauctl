@@ -93,6 +93,10 @@ export CLAUCTL_TARGET=<ID>
 ```sh
 clauctl prompt "Say hello. Keep it short"
 
+# A text argument (a prompt, --summary, a JSON argument) can also come
+# from stdin with - or from a file with @path.
+clauctl prompt @task.md
+
 # SDK control commands return JSON (or nothing, for pure mutations).
 clauctl set-permission-mode dontAsk
 clauctl get-context-usage

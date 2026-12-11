@@ -264,21 +264,28 @@ const EFFORT_LEVELS = [
 const THINKING_DISPLAYS = ["summarized", "omitted"] as const;
 
 /**
- * Inline-JSON-or-file-path MCP server config (matching the claude CLI's
- * `--mcp-config`; `set-mcp-servers` reuses the same parse). The SDK wraps the
- * servers as `{"mcpServers": {...}}` when emitting the flag; accept both the
- * wrapped and bare forms. `what` names the flag/argument in errors.
+ * The claude CLI's `--mcp-config` value: inline JSON or a file path.
  */
-export function parseMcpConfig(
-  value: string,
-  what = "--mcp-config",
+function parseMcpConfig(value: string): Record<string, McpServerConfig> {
+  return mcpServersFromJson(
+    value.trimStart().startsWith("{") ? value : readFileSync(value, "utf8"),
+    "--mcp-config",
+  );
+}
+
+/**
+ * MCP servers from config JSON. The SDK wraps the servers as
+ * `{"mcpServers": {...}}` when emitting `--mcp-config`; both the wrapped
+ * and bare forms are accepted. `what` names the flag/argument in errors.
+ */
+export function mcpServersFromJson(
+  json: string,
+  what: string,
 ): Record<string, McpServerConfig> {
-  const raw = value.trimStart().startsWith("{")
-    ? value
-    : readFileSync(value, "utf8");
+  // TDC: "parsed" and "wrapped" are bad names. Let's fix them please. See the naming guidelines. If there are any other nearby past participles or adjective variable names, let's fix those too.
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = JSON.parse(json);
   } catch (error) {
     throw new UsageError(`${what} is not valid JSON: ${String(error)}`);
   }

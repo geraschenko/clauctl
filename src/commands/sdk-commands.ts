@@ -18,7 +18,6 @@ import {
   resolveEntryIdPrefix,
   type EntryId,
 } from "../core/ids.ts";
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   type PermissionResult,
@@ -35,12 +34,14 @@ import {
   restArgs,
   stringArg,
   stringFlag,
+  textArg,
+  textFlag,
   variadicStringFlag,
   type InferFlags,
 } from "../core/generated/cli.ts";
 import { oneTarget, type CommandContext } from "../core/generated/targets.ts";
 import { ensureAgentRunning } from "./lifecycle.ts";
-import { parseMcpConfig } from "../core/options.ts";
+import { mcpServersFromJson } from "../core/options.ts";
 import { agentSocketPath } from "../core/registry.ts";
 import {
   connectWithRetry,
@@ -249,18 +250,15 @@ async function setMaxThinkingTokens(
   });
 }
 
-/** Inline-JSON-or-file object argument (settings, a permission decision);
- *  `what` names it in usage errors. */
+/** The JSON object a text argument holds (settings, a permission
+ *  decision); `what` names it in usage errors. */
 function parseJsonObjectArg(
-  value: string,
+  json: string,
   what: string,
 ): Record<string, unknown> {
-  const raw = value.trimStart().startsWith("{")
-    ? value
-    : readFileSync(value, "utf8");
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = JSON.parse(json);
   } catch (error) {
     throw new UsageError(`${what} is not valid JSON: ${String(error)}`);
   }
@@ -283,7 +281,7 @@ async function applyFlagSettings(
 
 const permissionResponseFlags = {
   toolUseId: requiredStringFlag("The pending ask's tool use id", "id"),
-  feedback: stringFlag(
+  feedback: textFlag(
     "Allow feedback: text the agent sees with the tool's result",
     "text",
   ),
@@ -328,7 +326,7 @@ async function setMcpServers(
 ): Promise<void> {
   await sendRequest(this, {
     type: "set-mcp-servers",
-    servers: parseMcpConfig(servers, "servers"),
+    servers: mcpServersFromJson(servers, "servers"),
   });
 }
 
@@ -459,7 +457,7 @@ async function seedReadState(
 // --- set-context ----------------------------------------------------------------
 
 const setContextFlags = {
-  summary: stringFlag(
+  summary: textFlag(
     "Summary text written as the compact summary (context reads summary first, then uuids)",
     "text",
   ),
@@ -813,9 +811,7 @@ export const sdkRoutes = {
     parameters: {
       positional: {
         kind: "tuple",
-        parameters: [
-          stringArg("Inline JSON or a settings file path", "json-or-path"),
-        ],
+        parameters: [textArg("Settings JSON", "json")],
       },
     },
     audited: true,
@@ -830,12 +826,7 @@ export const sdkRoutes = {
       flags: permissionResponseFlags,
       positional: {
         kind: "tuple",
-        parameters: [
-          stringArg(
-            "Inline JSON or a PermissionResult file path",
-            "json-or-path",
-          ),
-        ],
+        parameters: [textArg("PermissionResult JSON", "json")],
       },
     },
     audited: true,
@@ -855,7 +846,7 @@ export const sdkRoutes = {
             "source",
             completeChoices(SETTINGS_SOURCES),
           ),
-          stringArg("Inline JSON or a settings file path", "json-or-path"),
+          textArg("Settings JSON", "json"),
         ],
       },
     },
@@ -867,9 +858,7 @@ export const sdkRoutes = {
     parameters: {
       positional: {
         kind: "tuple",
-        parameters: [
-          stringArg("Inline JSON or a config file path", "json-or-path"),
-        ],
+        parameters: [textArg("MCP server config JSON", "json")],
       },
     },
     audited: true,
