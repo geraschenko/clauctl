@@ -1,8 +1,7 @@
 /**
  * Mounts an `InteractiveMode` for a test to observe as a user would: keys
  * go in through a scripted terminal, assertions read the rendered screen,
- * and the protocol client answers when the test says so (the harness
- * docs/follow-ups/old/interactive-mode-test-harness.md asks for).
+ * and the protocol client answers when the test says so).
  *
  * Read `screen()` before sending a key to a component that has just
  * mounted: a component may lay itself out only when it renders (the tree

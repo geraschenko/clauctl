@@ -1,8 +1,7 @@
 /**
  * InteractiveMode's permission-dialog glue, observed as a user would: keys
- * go in through the terminal, assertions read the rendered screen (the
- * harness docs/follow-ups/old/interactive-mode-test-harness.md asks for,
- * limited to the paths docs/specs/permission-prompt.md needs). Fixture:
+ * go in through the terminal, assertions read the rendered screen,
+ * limited to the paths docs/specs/permission-prompt.md needs. Fixture:
  * the `bash-safety-default` derisk probe ask (docs/derisk/permission-prompt/out).
  */
 

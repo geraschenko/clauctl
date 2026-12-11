@@ -29,8 +29,10 @@ Scope of the rename, when it happens:
   `twinOnOther`, `scanExcluded` wording,
   `querySessionId`/`fileSessionId` (the former becomes `sdkSessionId`).
 - `sessionEntry.twinExpectation` (three-valued `TwinExpectation`) — Anton's
-  `expectsQueryMessage` proposal (docs/follow-ups/session-tracker-follow-ups.md)
-  is folded into this overhaul; under the new names the question is
+  `expectsQueryMessage` proposal (a plain prompt entry is `none` although
+  it meets a query node, its dequeue; that knowledge lives in
+  `twinOnOther`) is folded into this overhaul: decide whether the
+  predicate moves before renaming; under the new names the question is
   whether the field predicts an SDK twin or "not excluded from `sdk`".
 - Wire: `AgentState` and `SessionState` cross the socket, so `seenOn`/
   `excludedFrom` values change on the wire; subscribers run the same fold
