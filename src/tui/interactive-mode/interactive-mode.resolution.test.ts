@@ -10,7 +10,7 @@
  */
 
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import { nextAgentState } from "../../core/agent-state/index.ts";
 import { permissionRequestOf } from "../../core/protocol-server/index.ts";
 import type {
@@ -38,7 +38,10 @@ import {
 import { assistantEntry } from "../../core/session/entry-fixtures.ts";
 import type { SessionEntry } from "../../core/session/file.ts";
 import { entryIdN } from "../../core/id-fixtures.ts";
-import { mount, type MountedMode } from "./tests/mount.ts";
+import {
+  attachModeUnderTest,
+  transcriptLines,
+} from "./tests/mode-under-test.ts";
 
 const USAGE = { input_tokens: 5, output_tokens: 7 };
 
@@ -75,68 +78,6 @@ const failedResult = (n: number): AgentEvent =>
   });
 
 const TURN_FAILED = "turn failed: error_during_execution";
-
-/** The transcript's lines in its two parts, read off the screen: the
- *  resolved part runs from the welcome line to the boundary rule, the
- *  pending part from there to the status area (the activity spinner) or
- *  the editor's top rule. Lines are trimmed, blank ones dropped, and the
- *  terminal's OSC 133 prompt marks removed. */
-function transcriptParts(screen: string): {
-  resolved: string[];
-  pending: string[];
-} {
-  const lines = screen
-    .split("\n")
-    // eslint-disable-next-line no-control-regex
-    .map((line) => line.replaceAll(/\u001b?\]133;[A-Z]\u0007?/g, "").trim())
-    .filter((line) => line !== "");
-  const isRule = (line: string): boolean => /^─+$/.test(line);
-  const welcome = lines.findIndex((line) => line.startsWith("Welcome to"));
-  assert.notEqual(welcome, -1, "no welcome line");
-  const boundary = lines.findIndex(isRule);
-  assert.ok(boundary > welcome, "no resolved boundary");
-  const afterBoundary = lines.slice(boundary + 1);
-  const pendingEnd = afterBoundary.findIndex(
-    (line) => isRule(line) || /^[⠀-⣿] /.test(line),
-  );
-  assert.notEqual(pendingEnd, -1, "no end of the pending part");
-  return {
-    resolved: lines.slice(welcome + 1, boundary),
-    pending: afterBoundary.slice(0, pendingEnd),
-  };
-}
-
-interface ModeUnderTest extends MountedMode {
-  /** Folds each event and delivers it with its state, as the protocol
-   *  client does. */
-  deliver: (...events: AgentEvent[]) => void;
-  parts: () => ReturnType<typeof transcriptParts>;
-}
-
-/** A mode attached at `seed` with the history entries the seed has
- *  observed. */
-function attachModeUnderTest(
-  t: TestContext,
-  seed: AgentState,
-  historyEntries: readonly SessionEntry[],
-): ModeUnderTest {
-  const mountedMode = mount(seed, historyEntries, {
-    showResolvedBoundary: true,
-  });
-  // A working agent's spinner would keep the process alive.
-  t.after(() => mountedMode.mode.dispose());
-  let state = seed;
-  return {
-    ...mountedMode,
-    deliver: (...events) => {
-      for (const event of events) {
-        state = nextAgentState(state, event);
-        mountedMode.mode.handleEvent(event, state);
-      }
-    },
-    parts: () => transcriptParts(mountedMode.screen()),
-  };
-}
 
 test("a query frame is drawn pending when it arrives and moves to the resolved part, re-rendered from its entry, when the entry resolves it", (t) => {
   const { deliver, parts } = attachModeUnderTest(t, announcedA, []);
@@ -179,11 +120,6 @@ test("a prompt whose entry arrived first is drawn once, resolved, in its dequeue
 
 /** Both parts in order, for steps where the boundary's place is not
  *  under test. */
-const transcriptLines = ({
-  resolved,
-  pending,
-}: ReturnType<typeof transcriptParts>): string[] => [...resolved, ...pending];
-
 test("a failed result resolving in its own step draws its notice once, in the resolved part: a later file-only entry lands below it", (t) => {
   const { deliver, parts } = attachModeUnderTest(t, announcedA, []);
   deliver(...fileOpenA, init, failedResult(3));

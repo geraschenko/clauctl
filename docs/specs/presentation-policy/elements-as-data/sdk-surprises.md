@@ -179,6 +179,34 @@ Data flow, live:
     anchor between two CLI binaries (2.1.337 is the last it can read).
 - The new anchor rule, and whether the display tree changes, follow from
   what those establish; the phase settles them.
+- **Settled (2026-12-10).** Pinned by `tests/sdk/auto-compact.test.ts` on
+  CLI 2.1.337:
+  - Auto trigger: boundary → `instructions` → `session_context` → `date`
+    → summary. `instructions` is written only when a CLAUDE.md applies.
+  - Manual trigger: boundary → summary.
+  - Both: each entry parents on the entry before it, and the boundary
+    names the summary as its anchor when the compaction preserves a
+    segment.
+  - The request sent after the compaction by the same process and the
+    one sent after a resume carry the same messages.
+- **The anchor rule (Anton, 2026-12-10).** While a boundary awaits its
+  anchor, each new entry must parent on the entry before it, starting at
+  the boundary and including the anchor; an entry off that chain raises
+  `awaiting-anchor` (`anchorChainStep`,
+  src/core/protocol-server/tracked-session-log.ts). An entry without a
+  uuid is on no chain and is skipped. The SDK test runs the rule over
+  the files the CLI wrote.
+  Rejected: an allow-list of the three attachment types, which raises
+  anomalies when the CLI adds a fourth; dropping the check, which lets a
+  CLI that writes other entries before the anchor go unnoticed.
+- **The trees do not change.** The test compares the resumed request with
+  the conversion of the context tree, the context tree with the loader
+  oracle, and the display path with the file order of the boundary's
+  entries; all agree.
+- **The scenario costs nothing.** The CLI measures the context from the
+  `usage` the API reports, so the answering shim claims 90,000 input
+  tokens on one reply and the next prompt compacts. How the threshold is
+  computed: `docs/derisk/auto-compact/FINDINGS.md`.
 
 ### Anomaly notices (phase 3)
 
@@ -203,12 +231,38 @@ Data flow, live:
   permission notices, `turnFailed`, `notification`) is dropped by a
   rebuild, as today.
 - The list is not in `AgentState`: a notice is gone on reattach.
-- **Suppression (Anton, 2026-12-09; not yet designed).** An
-  `unknown-frame` anomaly is noise for a user who is not developing
-  clauctl. The daemon still writes its bundle. Its notice is drawn only
-  when a developer setting or the display policy turns it on. To settle
-  when this phase starts: which of the two carries the switch, its
-  default, and whether other anomaly kinds (`head-mismatch`) follow.
+- **Settled (Anton, 2026-12-10).** The rule as built is in
+  docs/session-views.md, "Unacknowledged notices"; where it differs from
+  the bullets above, it wins.
+  - **Types.** `UnacknowledgedNotice` is
+    `{ kind: "trackerAnomaly"; event } | { kind: "startupWarning"; text }`
+    (src/tui/interactive-mode/unacknowledged-notice.ts). The list holds
+    the whole event.
+  - **Listed on arrival, not when drawn.** An anomaly reported inside a
+    scan window is drawn by the rebuild that closes the window. Before,
+    it was never shown.
+  - **Startup warnings follow the same rule** (tg f7b3fcc8, added
+    2026-12-06). They head the transcript at attach and are at the bottom
+    after a rebuild, until acknowledged.
+  - **A redrawn notice is unkeyed.** It sits below the pending items and
+    joins the resolved part when they do. A rebuild's replay of a pending
+    anomaly report draws nothing, so no notice is drawn twice and an
+    acknowledged one does not come back.
+  - **A local command acknowledges nothing** (`/model`, `/effort`,
+    `/tree` before a pick, `/keybindings`).
+  - **An action inside a scan window acknowledges nothing**: the
+    transcript is blank there, so no notice is on screen (review).
+  - **A `conversation_reset` frame counts as a rebuild**: its arrival
+    empties the transcript, so the list is drawn again under it (review;
+    Anton agreed).
+  - **An interrupt and a permission-mode change acknowledge nothing**:
+    the rule names four interactions and these are not among them
+    (Anton agreed).
+  - **No suppression.** An `unknown-frame` notice is shown to every user:
+    Anton wants a user who meets one to contact him. tg 88c0 first adds
+    the system subtypes the CLI can send, so that the notice is rare. No
+    anomaly kind is hidden, so the question whether `head-mismatch`
+    follows does not arise.
 
 ### Docs
 
@@ -346,8 +400,88 @@ Task graph: parent task tg d5e9aa74, under the clauctl umbrella de59e1f2.
 
 - [x] Task 1: phase 1, frames (with the docs changes) (tg 6779df01)
 - [x] Task 2: phase 2, loader-oracle audit (tg def6680a)
-- [ ] Task 3: phase 2, auto-compact scenario and the anchor rule (tg b558f36c, blocked by the audit)
-- [ ] Task 4: phase 3, anomaly notices (after step 6a merges) (tg f7b3fcc8)
+- [x] Task 3: phase 2, auto-compact scenario and the anchor rule (tg b558f36c)
+- [x] Task 4: phase 3, anomaly notices (tg f7b3fcc8)
+- [x] Task 5: triage the 44 undeclared `system` subtypes (tg 88c05bf2)
+
+## Undeclared subtype triage (tg 88c05bf2, 2026-12-10)
+
+Record: docs/derisk/undeclared-system-frames/FINDINGS.md.
+
+- Six subtypes arrive in a plain local session and are now undeclared
+  frames, pinned by tests/sdk/undeclared-system-frames.test.ts:
+  `model_fallback`, `per_turn_effort_changed`, `dev_intent`,
+  `vcs_state_changed`, `code_change_published`, `session_title_changed`.
+  The view ignores them (docs/follow-ups/undeclared-frame-displays.md).
+- **Decision (Anton): unpinned frames.** Nine subtypes the CLI's code can
+  send, and no test has provoked, are accepted by subtype and ignored
+  (`UnpinnedSystemFrame`), so that a user with a mod meets no
+  `unknown-frame` notice per frame. The SDK test harness fails a test
+  that receives one, which is how one gets pinned.
+- **Decision (Anton): `peer_message_hold` and `model_consent_fallback`
+  stay unknown.** Their arrival means the user is missing something, and
+  the anomaly is the only sign of it.
+- The other 25 need an opt-in clauctl does not make, or cannot arrive
+  locally; this rests on a reading of the 2.1.337 binary, not on a test.
+- A fresh-context reviewer read this task's change against 1d7bec8d. Its main finding: `model_fallback` has a session-file twin with the same uuid, so its twin expectation is `possible` (pinned in tests/sdk/undeclared-system-frames.test.ts). It also had the test isolate git config and assert each frame's `uuid` and `session_id`, and had claims read from the binary but not pinned labelled as such (FINDINGS.md).
+- Open: docs/follow-ups/undeclared-frames-unpinned.md.
+
+## Phase 3, unacknowledged notices (2026-12-10)
+
+- **Wipe confirmed first.** A throwaway mounted test drew an anomaly
+  notice between two entries; a `contextChanged` rebuild removed it.
+- **Built** as "Anomaly notices (phase 3) > Settled" describes. Tests:
+  src/tui/interactive-mode/interactive-mode.unacknowledged-notices.test.ts.
+- **Test helpers moved.** `attachModeUnderTest`, `transcriptParts` and
+  `transcriptLines` are in src/tui/interactive-mode/tests/mode-under-test.ts,
+  shared by the resolution test and the new one.
+- **Found while testing.** The tree selector lays out its rows when it
+  renders, so a key sent before its first render picks nothing. A real
+  terminal always renders first; a mounted test must read the screen
+  before it sends the key.
+- **Review (fresh-context agent), all fixed.**
+  - An acknowledging action inside a scan window emptied the list of an
+    anomaly the blank transcript never showed.
+  - A `conversation_reset` frame emptied the transcript and the notices
+    stayed gone until the next rebuild.
+  - The anomaly's arrival was drawn in `handleEvent`, beside
+    `renderArrival`; it is back in `renderArrival`, and the rebuild's
+    replay skips anomaly reports.
+  - `TrackerAnomalyEvent` separated `Unstamped` from its doc comment.
+  - The doc did not say what an interrupt or a permission-mode change
+    does, and the glossary entry used two terms it did not define.
+  - Test gaps: joining the resolved part, a report pending at a rebuild,
+    the busy gate, arrival order.
+- **Not tested.** An AskUserQuestion answer (it shares
+  `sendPermissionResponse` with a permission answer, which is tested);
+  `/effort`, `/keybindings` and a cancelled `/tree` as local commands;
+  the absence of a session filter.
+- **Not done.** src/tui/interactive-mode/interactive-mode.ts was over the
+  1000-line ceiling before this phase (1064) and is 1108 after it.
+
+## Phase 2b, auto-compact scenario and the anchor rule (2026-12-10)
+
+No phase spec; the decisions are under "The anchor (phase 2)".
+
+- `tests/sdk/auto-compact.test.ts` pins criterion 5 for both triggers and
+  checks criterion 7's trees against it. It runs against the answering
+  shim.
+- `anchorChainStep` replaces the next-entry check; a unit test feeds it
+  the auto-compaction chain.
+- The answering shim's replies can state `inputTokens`. Every reply has
+  its own message id, as the API gives; with one shared id a compaction
+  fails or preserves no segment. Five hook-events literals whose
+  scenarios compact were regenerated for it.
+- Review (fresh-context agent): entries without a uuid raised the
+  anomaly and the SDK test filtered them out; the anchor's own parent
+  was unchecked; the tip did not follow a second boundary; the shim
+  ignored the new fields on non-streaming replies. All fixed, and the
+  SDK test now runs `anchorChainStep` over the real files. Left as
+  history: `docs/specs/session-tracker.md` and its phase 3 spec still
+  describe the next-entry rule.
+- Deviation from the brief: no live API run was needed, so the smallest
+  `autoCompactWindow` was read from the source (100,000) instead of
+  searched for.
 
 ## Phase 2a, loader-oracle audit (closed 2026-12-10)
 

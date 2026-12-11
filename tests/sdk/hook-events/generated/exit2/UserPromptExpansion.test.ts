@@ -40,10 +40,6 @@ test("exit 2", async () => {
       '+ [1] informational warning "UserPromptExpansion operation blocked by hook:\\n[<hook-command>]: ERR2-UserPromptExpansion\\n\\n\\nOriginal prompt: /probe-cmd hello"',
       '+ [1] result success false "UserPromptExpansion operation blocked by hook:\\n[<hook-command>]: ERR2-UserPromptExpansion\\n\\n\\nOriginal prompt: /probe-cmd hello"',
       "  [2]",
-      "@@ -35,2 +34,3 @@",
-      '  [3] hook SubagentStop SubagentStop success 0 "" "" ""',
-      '+ [3] informational warning "UserPromptExpansion operation blocked by hook:\\n[<hook-command>]: ERR2-UserPromptExpansion\\n\\n\\nOriginal prompt: /probe-cmd hello"',
-      '  [3] result success false ""',
     ],
   });
 });

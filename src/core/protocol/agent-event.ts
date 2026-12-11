@@ -177,6 +177,12 @@ export type AgentEvent =
   // kernel buffers, so a lost line degrades to an unannounced close.
   | { kind: "shutdown"; nodeId: NodeId; reason: string };
 
+/** The report of one anomaly the daemon detected. */
+export type TrackerAnomalyEvent = Extract<
+  AgentEvent,
+  { kind: "trackerAnomaly" }
+>;
+
 /** An event as its emitter hands it to the hub: without the `nodeId` the hub
  *  stamps (optional payload-side uuids are the emitter's to set). */
 export type Unstamped<E> = E extends { nodeId: NodeId }

@@ -20,7 +20,8 @@ _Avoid_: record, row, message (for a line of the file)
 
 **Frame**:
 One `SdkFrame` the SDK's `Query` yields, carried by an `sdkFrame`
-**event**: an `SDKMessage`, or an **undeclared frame**.
+**event**: an `SDKMessage`, an **undeclared frame**, or an **unpinned
+frame**.
 _Avoid_: SDK event, packet
 
 **Undeclared frame**:
@@ -28,6 +29,15 @@ A **frame** the CLI sends that `sdk.d.ts` does not declare and clauctl
 declares itself (`UndeclaredSdkFrame`).
 ([`claude-agent-sdk.md`](claude-agent-sdk.md), "The query stream carries
 frames the SDK does not declare")
+
+**Unpinned frame**:
+A `system` **frame** the CLI can send by its own code, that `sdk.d.ts`
+does not declare and no SDK test has provoked (`UnpinnedSystemFrame`).
+clauctl knows its subtype alone and reads nothing else of it. It becomes
+an **undeclared frame** once a test provokes it.
+([`claude-agent-sdk.md`](claude-agent-sdk.md), "The query stream carries
+frames the SDK does not declare")
+_Avoid_: bare frame, bare variant
 
 **Unknown frame**:
 Something the `Query` yields that is no **frame**: neither the SDK nor
@@ -186,6 +196,14 @@ An **element** that reports something beside the conversation
 `system` **entry** records (`entryNotices`: informational text, a model
 refusal), or a change of model or permission mode between entries.
 _Avoid_: system message, status line
+
+**Unacknowledged notice**:
+A warning from the TUI's startup (a keybindings or settings problem), or
+the **notice** of a `trackerAnomaly` **event**, that arrived after the
+user's last acknowledging interaction in this TUI
+(`UnacknowledgedNotice`). Every transcript rebuild draws it again
+([`session-views.md`](session-views.md), "Unacknowledged notices").
+_Avoid_: sticky notice, pinned notice
 
 **Resolved part**:
 The part of the transcript drawn from **resolved nodes**. After a

@@ -1328,13 +1328,14 @@ test("the query stream skipping a result whose twin is only possible is no anoma
   assert.ok(expected.anomaly?.detail.includes(entryIdN(3)));
 });
 
-test("system/informational and refusals: frame and entry with one uuid resolve once, in either order", () => {
+test("system/informational, model_fallback and refusals: frame and entry with one uuid resolve once, in either order", () => {
   const twins = (subtype: string): AgentEvent[] => [
     sdkFrameEvent("system", { subtype, uuid: entryIdN(3) }),
     sessionEntry({ type: "system", subtype, uuid: entryIdN(3) }),
   ];
   for (const pair of [
     "informational",
+    "model_fallback",
     "model_refusal_fallback",
     "model_refusal_no_fallback",
   ].flatMap((subtype) => [twins(subtype), twins(subtype).reverse()])) {

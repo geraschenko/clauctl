@@ -16,7 +16,7 @@ import {
 import { existsSync } from "node:fs";
 import { awaitFileExists } from "line-follower";
 import { SessionLogFollower } from "../session/entry-stream.ts";
-import { malformedLineMessage } from "../session/file.ts";
+import { malformedLineMessage, type SessionEntry } from "../session/file.ts";
 import { pendingIds } from "../stream-merge.ts";
 import type { OnInvalid } from "../tree/build-tree.ts";
 import type { EventHub } from "./event-hub.ts";
@@ -29,21 +29,50 @@ const SESSION_FILE_TIMEOUT_MS = 10_000;
 /** Quiet window on the old file before a switch to the query's file. */
 const SESSION_FILE_QUIET_MS = 500;
 
-/** A CLI-written log has at most one boundary awaiting its anchor, and only
- *  until the next entry (its summary); the detail of the `awaiting-anchor`
- *  anomaly when a push leaves either expectation failed (spec, Log entries
- *  are never buffered), else undefined. */
-function awaitingAnchorAnomaly(
-  before: readonly EntryId[],
-  after: readonly EntryId[],
-): string | undefined {
-  if (after.length > 1) {
-    return `boundaries awaiting anchors: [${after.join(", ")}]`;
+/** Where the follower stands on the chain the CLI writes from a compact
+ *  boundary to its anchor. */
+interface AnchorChainStep {
+  /** The last entry on the chain while a boundary awaits its anchor: the
+   *  boundary, or an entry written after it. */
+  tip: EntryId | undefined;
+  /** Detail of the `awaiting-anchor` anomaly this entry raises. */
+  anomalyDetail: string | undefined;
+}
+
+/** The step `entry` makes from `tip`, where `awaitingAnchors` are the
+ *  boundaries awaiting once it is pushed. A CLI-written log has at most
+ *  one boundary awaiting its anchor, and each entry from that boundary
+ *  through the anchor parents on the entry before it: an auto-compaction
+ *  writes attachments in between, a manual one nothing
+ *  (tests/sdk/auto-compact.test.ts, which also runs this over the files
+ *  the CLI wrote). An entry without a uuid is on no chain and leaves the
+ *  tip alone; an entry off the chain raises the anomaly. */
+export function anchorChainStep(
+  tip: EntryId | undefined,
+  entry: SessionEntry,
+  awaitingAnchors: readonly EntryId[],
+): AnchorChainStep {
+  if (entry.uuid === undefined) {
+    return { tip, anomalyDetail: undefined };
   }
-  const stale = before.find((boundary) => after.includes(boundary));
-  return stale === undefined
-    ? undefined
-    : `boundary ${stale} still awaiting its anchor after the next entry`;
+  const [boundary, ...otherBoundaries] = awaitingAnchors;
+  if (otherBoundaries.length > 0) {
+    return {
+      tip: entry.uuid,
+      anomalyDetail: `boundaries awaiting anchors: [${awaitingAnchors.join(", ")}]`,
+    };
+  }
+  const tipAfterChained = boundary === undefined ? undefined : entry.uuid;
+  if (tip === undefined || entry.parentUuid === tip) {
+    return { tip: tipAfterChained, anomalyDetail: undefined };
+  }
+  return {
+    tip: boundary === undefined ? undefined : tip,
+    anomalyDetail:
+      boundary === undefined
+        ? `anchor ${entry.uuid} parents on ${entry.parentUuid}, not on the entry before it (${tip})`
+        : `boundary ${boundary} awaits its anchor, and entry ${entry.uuid} parents on ${entry.parentUuid}, not on the entry before it (${tip})`,
+  };
 }
 
 export interface TrackedSessionLogDeps {
@@ -219,7 +248,7 @@ export class TrackedSessionLog {
         ? { kind: "sessionFileChanged", sessionId, nodeId: newNodeId() }
         : { kind: "sessionFileChanged", sessionId },
     );
-    let awaitingAnchors: readonly EntryId[] = [];
+    let anchorChainTip: EntryId | undefined;
     const follower = new SessionLogFollower(
       path,
       (parsed) => {
@@ -231,16 +260,20 @@ export class TrackedSessionLog {
         if (pushed === undefined) {
           return;
         }
-        const detail = awaitingAnchorAnomaly(
-          awaitingAnchors,
+        const { tip, anomalyDetail } = anchorChainStep(
+          anchorChainTip,
+          pushed.entry,
           pushed.awaitingAnchors,
         );
-        awaitingAnchors = pushed.awaitingAnchors;
-        if (detail !== undefined) {
+        anchorChainTip = tip;
+        if (anomalyDetail !== undefined) {
           this.deps.eventHub.emit({
             kind: "trackerAnomaly",
             stream: "session",
-            anomaly: { kind: "awaiting-anchor", detail: `${path}: ${detail}` },
+            anomaly: {
+              kind: "awaiting-anchor",
+              detail: `${path}: ${anomalyDetail}`,
+            },
           });
         }
       },

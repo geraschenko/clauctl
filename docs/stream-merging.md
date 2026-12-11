@@ -176,7 +176,7 @@ An anomaly is an observation our model says cannot happen. Kinds:
 - `merge-error`: the merge rejected an observation, for example an id observed on a stream that already passed it (the merge's `order-violation`, a missed duplicate)
 - `classification`: the table is wrong for this uuid
 - `head-mismatch`: an id resolved with a stream that should have carried it but didn't
-- `awaiting-anchor`: a boundary's anchor did not arrive as the very next entry after the boundary
+- `awaiting-anchor`: an entry written from a boundary through its anchor does not parent on the entry before it, or a second boundary began to wait. The CLI writes one parent chain from a boundary through its anchor, with attachments in between after an auto-compaction (`tests/sdk/auto-compact.test.ts`)
 - `malformed-line`: a jsonl line is not valid json
 - `follower-failure`: file truncation, inode replacement, or read error
 

@@ -193,14 +193,52 @@ undeclared frames:
   2.1.332 (2026-12-09). Pinned by
   `tests/sdk/permission-check-status.test.ts`, where the shim delivers the
   classifier's verdict six seconds late.
+- Six more `system` frames, pinned by
+  `tests/sdk/undeclared-system-frames.test.ts`, which shows what provokes
+  each. The TUI draws nothing for them yet; what it should show,
+  `model_fallback` first, is in
+  [`follow-ups/undeclared-frame-displays.md`](follow-ups/undeclared-frame-displays.md).
+  `clauctl tail` prints each as a one-line annotation, as it does any
+  `system` frame:
+  - `model_fallback`: `{ trigger, original_model, fallback_model, content }`.
+    The turn moved to the fallback model because the primary failed.
+    The session file holds an entry with the same uuid.
+  - `per_turn_effort_changed`: `{ per_turn_effort_active: false }`. The API
+    refused per-turn effort.
+  - `dev_intent`: `{ kind, trigger? }`. The assistant's tool use looks like
+    iOS or Android work.
+  - `vcs_state_changed`: `{ kind, cwd, branch? }`. A Bash call committed,
+    pushed, merged or rebased.
+  - `code_change_published`: `{ provider, url, repo, identifier, action? }`.
+    A Bash call opened or touched a pull request.
+  - `session_title_changed`: `{ title }`. The session's name, at startup
+    and after a rename; it can precede `system/init`.
+
+Nine more `system` subtypes are unpinned frames (`UnpinnedSystemFrame`):
+the CLI's code can send them to a session clauctl hosts, and no SDK test
+has provoked one. They are the mod-driven `ui_log`, `ui_toast`,
+`ui_status`, `ui_placed`, `ui_panes`, `ui_scroll` and `ui_focus`, and
+`session_metadata` and `feedback_draft_queued`. clauctl accepts one by
+its subtype and reads nothing else of it, so that a user with a mod
+gets no `unknown-frame` anomaly per frame. Ignoring these nine costs the user little: the most is a `ui_log` line a mod or the mods engine wrote. Two other subtypes that can arrive are left unknown on
+purpose, because their arrival means the user is missing something and
+the anomaly is the only sign of it: `peer_message_hold` (a message from
+another session is held) and `model_consent_fallback` (the session
+changed model).
+
+Which of the CLI's other undeclared `system` subtypes can arrive, and why
+most cannot: `derisk/undeclared-system-frames/FINDINGS.md`.
 
 clauctl code types the stream as `SdkFrame`
 (`src/core/protocol/sdk-frame.ts`): `SDKMessage` plus `UndeclaredSdkFrame`,
-where each undeclared frame is declared. Three checks keep it true:
+where each undeclared frame is declared, plus `UnpinnedSystemFrame`. Three
+checks keep it true:
 
 - `tests/sdk/harness.ts` `query`, the only way an SDK test starts the CLI
   (eslint), fails the test on a frame `knownSdkFrame` rejects. A new
-  undeclared frame, or a new `system` subtype, fails the live run.
+  undeclared frame, or a new `system` subtype, fails the live run. So does
+  an unpinned frame: the test that received it shows how to provoke it,
+  and the frame is then declared with its fields.
 - `stillUndeclared` in `sdk-frame.ts` fails typecheck when the SDK starts
   declaring a frame we declare ourselves.
 - The tables `knownSdkFrame` reads are keyed by `SdkFrame`'s types, so a

@@ -76,7 +76,8 @@ Two holders run the same builders with different retention:
   pending event's notices from `eventNotices`. A rebuild recovers the
   notices entries record (`entryNotices`: informational, model refusals;
   model and permission-mode changes) and loses those only an event
-  carried. The `showResolvedBoundary` setting draws the seam.
+  carried, except the unacknowledged notices (below). The
+  `showResolvedBoundary` setting draws the seam.
 
 Both restart the trees on `sessionFileChanged` and rebuild them from the
 new file's scan (the TUI keeps the entries: first-wins per uuid, the scan
@@ -84,6 +85,38 @@ re-emits them). How the entry stream reaches a client, and why the
 daemon's and the TUI's trees agree, is in
 [`protocol.md`](protocol.md) and
 [`stream-merging.md`](stream-merging.md).
+
+### Unacknowledged notices
+
+An anomaly report is in no session file, and anomalies cluster around
+context changes, which rebuild the transcript. So the TUI keeps the
+notices the user may not have seen and draws them again after every
+rebuild (`UnacknowledgedNotice`,
+src/tui/interactive-mode/unacknowledged-notice.ts).
+
+- **What is listed.** Each startup warning (a problem the TUI found in
+  the keybindings or settings file when it started), and each anomaly
+  report (a `trackerAnomaly` event) when it arrives, inside a scan window too. No other notice an
+  event carries is listed: a rebuild drops `compacting`, the permission
+  notices, `turnFailed` and `notification`.
+- **What acknowledges.** Submitting a prompt, answering a permission
+  request or an AskUserQuestion, or changing the context (`/tree`
+  navigation, a rewind), in this TUI. The list empties when the user
+  acts, before the request is sent: an anomaly the action provokes
+  arrives afterwards and is unacknowledged. Inside a scan window the
+  transcript is blank, so an action there empties nothing. Nor do a local
+  command (`/model`, `/effort`), an interrupt, a permission-mode change,
+  or a context change made by another client.
+- **At a rebuild.** A `conversation_reset` frame empties the transcript
+  and counts as one. The listed notices are drawn at the bottom of the
+  rebuilt transcript, in arrival order, below any pending items; they
+  join the resolved part when those items do. They stay listed. An
+  acknowledged notice is not drawn again.
+- **Between rebuilds.** Nothing moves or disappears, acknowledged or not.
+- **No session filter.** A listed anomaly is redrawn whichever session
+  file it concerned.
+- **Not in `AgentState`.** The list is this TUI's; a reattach starts with
+  the new process's startup warnings only.
 
 ## Historical note: `loadedContext`
 

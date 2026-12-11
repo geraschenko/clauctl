@@ -86,6 +86,10 @@ import {
   type InputSlotOccupant,
 } from "./input-slot-occupant.ts";
 import { askPromptOccupant, type AskPromptHandlers } from "./ask-prompt.ts";
+import {
+  drawUnacknowledgedNotice,
+  type UnacknowledgedNotice,
+} from "./unacknowledged-notice.ts";
 
 /** How an interactive session ended; attach.ts turns this into the exit
  *  message and code. */
@@ -148,6 +152,11 @@ export class InteractiveMode {
   private showThinking = false;
   private readonly settings: ClauctlSettings;
 
+  /** The startup warnings and the anomaly reports received since the
+   *  user's last acknowledging interaction, in arrival order
+   *  (docs/session-views.md, "Unacknowledged notices"). */
+  private unacknowledgedNotices: UnacknowledgedNotice[];
+
   /** Between `sessionFileChanged` and `scanComplete` the transcript is
    *  blank and nothing renders live: the scan's entries and the query
    *  messages arriving meanwhile reach it through the rebuild at the end.
@@ -181,6 +190,10 @@ export class InteractiveMode {
     this.agentState = seedState;
     this.keybindings = getKeybindings();
     this.settings = settings;
+    this.unacknowledgedNotices = startupWarnings.map((text) => ({
+      kind: "startupWarning",
+      text,
+    }));
     this.transcript = this.freshTranscript();
     this.sessionTrees = new SessionTrees(this.onInvalid);
     for (const { entryId, message } of seedState.queuedMessages) {
@@ -253,9 +266,9 @@ export class InteractiveMode {
         userText(entry.message.message.content),
       );
     }
-    for (const warning of startupWarnings) {
-      this.transcript.addBanner({ text: warning, color: "warning" });
-    }
+    // At attach the startup warnings head the transcript, under the
+    // welcome line.
+    this.drawUnacknowledgedNotices();
     this.resolutionBuffer = new ResolutionBuffer(
       seedState,
       historyEntries,
@@ -319,10 +332,29 @@ export class InteractiveMode {
     return transcript;
   }
 
-  /** Replaces the transcript with a fresh one (`drawTranscript`). */
+  /** Replaces the transcript with a fresh one (`drawTranscript`), the
+   *  unacknowledged notices at its bottom. */
   private rebuildTranscript(): void {
     this.resetTranscript();
     this.drawTranscript();
+    this.drawUnacknowledgedNotices();
+  }
+
+  private drawUnacknowledgedNotices(): void {
+    for (const unacknowledgedNotice of this.unacknowledgedNotices) {
+      drawUnacknowledgedNotice(this.transcript, unacknowledgedNotice);
+    }
+  }
+
+  /** The user acted on the session from this TUI, so has seen the notices
+   *  on screen. Call before sending the action's request: an anomaly the
+   *  action provokes arrives afterwards and is unacknowledged. Inside a
+   *  scan window the transcript is blank and shows no notice, so nothing
+   *  is acknowledged. */
+  private acknowledgeNotices(): void {
+    if (!this.scanning) {
+      this.unacknowledgedNotices = [];
+    }
   }
 
   /** Fills an empty transcript with the session `querySessionId` names:
@@ -343,7 +375,11 @@ export class InteractiveMode {
         );
       }
       for (const event of this.resolutionBuffer.pendingEvents(querySessionId)) {
-        this.renderArrival(event);
+        // A pending anomaly report is not replayed: the rebuild draws it
+        // from `unacknowledgedNotices`, or not at all once acknowledged.
+        if (event.kind !== "trackerAnomaly") {
+          this.renderArrival(event);
+        }
       }
     });
   }
@@ -390,6 +426,18 @@ export class InteractiveMode {
     // rebuild.
     if (!this.scanning) {
       this.renderArrival(event);
+    }
+    if (event.kind === "trackerAnomaly") {
+      // Listed inside a scan window too, where nothing is drawn: the
+      // rebuild that closes the window draws it.
+      this.unacknowledgedNotices.push({ kind: "trackerAnomaly", event });
+    } else if (
+      event.kind === "sdkFrame" &&
+      event.frame.type === "conversation_reset" &&
+      !this.scanning
+    ) {
+      // The frame's arrival emptied the transcript (`Transcript.append`).
+      this.drawUnacknowledgedNotices();
     }
     this.resolutionBuffer.observe(event, state);
     const newlyResolvedNodes = this.newlyResolvedNodes;
@@ -573,6 +621,7 @@ export class InteractiveMode {
       this.addBanners(reloadKeybindings(this.keybindings));
       return;
     }
+    this.acknowledgeNotices();
     // The queued echo comes back as a userMessageQueued event; nothing is
     // rendered here.
     void this.client
@@ -786,6 +835,7 @@ export class InteractiveMode {
     decision: PermissionResult,
     feedback?: string,
   ): void {
+    this.acknowledgeNotices();
     void this.client
       .request({
         type: "permission-response",
@@ -936,6 +986,7 @@ export class InteractiveMode {
       pick,
     );
     this.occupyInputSlot({ kind: "editor" });
+    this.acknowledgeNotices();
     const request =
       action.rewindTo === null
         ? { type: "set-context" as const, entryIds: [] }

@@ -3,6 +3,10 @@
  * go in through a scripted terminal, assertions read the rendered screen,
  * and the protocol client answers when the test says so (the harness
  * docs/follow-ups/old/interactive-mode-test-harness.md asks for).
+ *
+ * Read `screen()` before sending a key to a component that has just
+ * mounted: a component may lay itself out only when it renders (the tree
+ * selector builds its rows there), and a key sent earlier does nothing.
  */
 
 import assert from "node:assert/strict";
@@ -121,7 +125,10 @@ export interface MountedMode extends ScriptedClient {
 export function mount(
   seed: AgentState,
   historyEntries: readonly SessionEntry[],
-  { showResolvedBoundary = false }: { showResolvedBoundary?: boolean } = {},
+  {
+    showResolvedBoundary = false,
+    startupWarnings = [],
+  }: { showResolvedBoundary?: boolean; startupWarnings?: string[] } = {},
 ): MountedMode {
   const scriptedClient = newScriptedClient();
   const terminal = new ScriptedTerminal();
@@ -131,7 +138,7 @@ export function mount(
     scriptedClient.client,
     seed,
     historyEntries,
-    [],
+    startupWarnings,
     {
       tuiMode: "fullscreen",
       showResolvedBoundary,

@@ -16,7 +16,7 @@ import { tempDir } from "../../test-support/temp-dir.ts";
 import { AnomalyRecorder } from "./anomaly-bundle.ts";
 import { EventHub } from "./event-hub.ts";
 import { RwGate } from "./rw-gate.ts";
-import { TrackedSessionLog } from "./tracked-session-log.ts";
+import { anchorChainStep, TrackedSessionLog } from "./tracked-session-log.ts";
 import { assistantEntry, userEntry } from "../session/entry-fixtures.ts";
 
 function assistantMessage(entryId: EntryId, sessionId: SessionId): SDKMessage {
@@ -257,9 +257,10 @@ test("malformed line: anomaly naming the byte range; the entries around it are t
   }
 });
 
-// A boundary whose anchor (its summary) is not the next entry is reported;
-// the anchor still completes it when it arrives (criterion 11).
-test("awaiting-anchor: a boundary still awaiting after the next entry is reported; the anchor completes it", async (t) => {
+// An entry written while a boundary awaits its anchor (its summary) is
+// reported unless it continues the parent chain from the boundary; the
+// anchor still completes the boundary when it arrives (criterion 11).
+test("awaiting-anchor: an entry off the chain from the boundary is reported; the anchor completes it", async (t) => {
   const { dir, eventHub, trackedLog, drain } = harness(t);
   const fileA = newSessionId();
   const path = join(dir, `${fileA}.jsonl`);
@@ -304,4 +305,85 @@ test("awaiting-anchor: a boundary still awaiting after the next entry is reporte
   } finally {
     trackedLog.close();
   }
+});
+
+// The entries an auto-compaction writes between the boundary and its
+// anchor continue the parent chain from the boundary (order pinned by
+// tests/sdk/auto-compact.test.ts), so they raise no anomaly.
+test("awaiting-anchor: attachments chained from the boundary to its anchor raise no anomaly", async (t) => {
+  const { dir, eventHub, trackedLog, drain } = harness(t);
+  const fileA = newSessionId();
+  const path = join(dir, `${fileA}.jsonl`);
+  const [prompt, reply, boundary, instructions, sessionContext, date, summary] =
+    Array.from({ length: 7 }, () => newEntryId());
+  const attachmentEntry = (
+    entryId: EntryId,
+    attachmentType: string,
+    parent: EntryId,
+  ): SessionEntry => ({
+    uuid: entryId,
+    parentUuid: parent,
+    type: "attachment",
+    attachment: { type: attachmentType },
+  });
+  writeFileSync(
+    path,
+    [userEntry(prompt, "hi", null), assistantEntry(reply, "reply", prompt)]
+      .map(line)
+      .join(""),
+  );
+  try {
+    trackedLog.start(fileA);
+    drain();
+    appendFileSync(
+      path,
+      [
+        boundaryEntry(boundary, [prompt, reply], summary, reply),
+        attachmentEntry(instructions!, "instructions", boundary!),
+        attachmentEntry(sessionContext!, "session_context", instructions!),
+        attachmentEntry(date!, "date", sessionContext!),
+        summaryEntry(summary!, date!),
+      ]
+        .map(line)
+        .join(""),
+    );
+    trackedLog.drain();
+    assert.deepEqual(anomalies(drain()), []);
+    assert.deepEqual(eventHub.agentState.sessions[fileA]?.awaitingAnchors, []);
+    await eventHub.whenSettled();
+  } finally {
+    trackedLog.close();
+  }
+});
+
+test("anchorChainStep: a uuid-less entry leaves the tip; an anchor off the chain is reported; a second boundary moves the tip", () => {
+  const [boundary, attachment, anchor, secondBoundary] = Array.from(
+    { length: 4 },
+    () => newEntryId(),
+  );
+  // A row without a uuid (a queue operation) is on no chain.
+  assert.deepEqual(
+    anchorChainStep(boundary, { type: "queue-operation" }, [boundary!]),
+    { tip: boundary, anomalyDetail: undefined },
+  );
+  // The anchor completes the boundary, and must still continue the chain.
+  const anchorStep = anchorChainStep(
+    attachment,
+    { uuid: anchor, parentUuid: boundary },
+    [],
+  );
+  assert.equal(anchorStep.tip, undefined);
+  assert.match(anchorStep.anomalyDetail ?? "", new RegExp(`anchor ${anchor}`));
+  assert.deepEqual(
+    anchorChainStep(attachment, { uuid: anchor, parentUuid: attachment }, []),
+    { tip: undefined, anomalyDetail: undefined },
+  );
+  // A second awaiting boundary is reported and becomes the tip.
+  const secondStep = anchorChainStep(
+    boundary,
+    { uuid: secondBoundary, parentUuid: null },
+    [boundary!, secondBoundary!],
+  );
+  assert.equal(secondStep.tip, secondBoundary);
+  assert.match(secondStep.anomalyDetail ?? "", /boundaries awaiting anchors/);
 });

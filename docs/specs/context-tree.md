@@ -1045,6 +1045,10 @@ Comments as recorded before addressing:
   prompt. Which of those the tree should model is the open question;
   FINDINGS §2 needs this shape ("queued prompt races the boundary
   write") recorded either way.
+- B, reattach verified (2026-12-10, CLI 2.1.337): on resume the binary
+  reattaches an entry whose parent was cut; it does not drop it. A
+  hand-crafted file shows it: `docs/derisk/auto-compact/FINDINGS.md`,
+  "Hand-crafted anchor paths", case c.
 - **A DONE** (2026-09-06): `buildTree` defers a raw row whose effective
   parent is a pending block row (or a row already deferred behind one)
   into that block's list (`pendingBlockOf` key → block) and flushes the

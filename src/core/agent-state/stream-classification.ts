@@ -39,7 +39,11 @@ export function classOf(item: { type?: string; subtype?: string }): string {
  *  (tests/sdk/notice-sources.test.ts). Refusals are `expected` on belief:
  *  real session files hold the entries and the SDK declares the frames,
  *  but no test provokes a refusal; a head-mismatch anomaly is what would
- *  disprove it. */
+ *  disprove it. `model_fallback` is `possible`: a fallback during a turn
+ *  gives a frame and an entry with one uuid
+ *  (tests/sdk/undeclared-system-frames.test.ts); by the CLI's code a
+ *  fallback at startup gives a frame alone
+ *  (docs/derisk/undeclared-system-frames/FINDINGS.md). */
 function systemTwinExpectation(subtype: string | undefined): TwinExpectation {
   switch (subtype) {
     case "compact_boundary":
@@ -47,6 +51,7 @@ function systemTwinExpectation(subtype: string | undefined): TwinExpectation {
     case "model_refusal_no_fallback":
       return "expected";
     case "informational":
+    case "model_fallback":
       return "possible";
     case undefined:
     default:

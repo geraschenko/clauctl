@@ -41,7 +41,11 @@ import path from "node:path";
 import { after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { query as sdkQuery, type Query } from "@anthropic-ai/claude-agent-sdk";
-import { knownSdkFrame, type SdkFrame } from "../../src/core/protocol/index.ts";
+import {
+  isUnpinnedSystemFrame,
+  knownSdkFrame,
+  type SdkFrame,
+} from "../../src/core/protocol/index.ts";
 import { writeCredentialCopy } from "./credential-copies.ts";
 
 if (process.env.CLAUCTL_LIVE_CLI !== "1") {
@@ -153,7 +157,8 @@ after(() => {
 });
 
 /** The SDK's `query`; iterating it fails on a frame `knownSdkFrame`
- *  rejects. Every test under tests/sdk starts its CLI through this one
+ *  rejects, and on an unpinned one, which the test has then shown how to
+ *  provoke. Every test under tests/sdk starts its CLI through this one
  *  (eslint `no-restricted-imports`), so a live run that passes saw no frame
  *  outside `SdkFrame` (src/core/protocol/sdk-frame.ts). */
 export function query(params: Parameters<typeof sdkQuery>[0]): SdkFrameQuery {
@@ -162,14 +167,22 @@ export function query(params: Parameters<typeof sdkQuery>[0]): SdkFrameQuery {
   const sdkNext = checkedQuery.next.bind(checkedQuery);
   checkedQuery.next = async (...args) => {
     const result = await sdkNext(...args);
-    if (result.done !== true && knownSdkFrame(result.value) === undefined) {
-      // `for await` does not close an iterator whose `next` rejects, and
-      // the CLI left running would keep the test file alive.
-      checkedQuery.close();
-      throw new Error(
-        "the CLI sent a frame outside SdkFrame; declare it in " +
-          `src/core/protocol/sdk-frame.ts: ${JSON.stringify(result.value)}`,
-      );
+    if (result.done !== true) {
+      const frame = knownSdkFrame(result.value);
+      const complaint =
+        frame === undefined
+          ? "the CLI sent a frame outside SdkFrame; declare it in " +
+            "src/core/protocol/sdk-frame.ts"
+          : isUnpinnedSystemFrame(frame)
+            ? "this test provoked an unpinned frame; pin it " +
+              "(docs/follow-ups/undeclared-frames-unpinned.md)"
+            : undefined;
+      if (complaint !== undefined) {
+        // `for await` does not close an iterator whose `next` rejects, and
+        // the CLI left running would keep the test file alive.
+        checkedQuery.close();
+        throw new Error(`${complaint}: ${JSON.stringify(result.value)}`);
+      }
     }
     return result;
   };

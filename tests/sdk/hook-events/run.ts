@@ -100,7 +100,8 @@ export interface HookScenario {
   /** A factory, so the Interrupt trigger can interrupt the query when a
    *  request reaches the shim. */
   reply?: (context: RunContext) => ShimReply;
-  /** Extra query options; `env` is merged into the base env. */
+  /** Extra query options; `env` is merged into the base env. The run's
+   *  model is GATED_MODEL, not HAIKU, unless `model` is set here. */
   options?: Options;
   /** Absent: allow everything. `undefined`: no callback. A factory, so
    *  the Notification trigger can hold a permission prompt until its

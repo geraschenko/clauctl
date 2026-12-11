@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { knownSdkFrame, unknownFrameClass } from "./sdk-frame.ts";
+import {
+  isUnpinnedSystemFrame,
+  knownSdkFrame,
+  unknownFrameClass,
+} from "./sdk-frame.ts";
 
 test("knownSdkFrame accepts a declared frame and the undeclared command_lifecycle", () => {
   // docs/derisk/uuid-stamping/captures/events.jsonl, first line.
@@ -43,4 +47,13 @@ test("unknownFrameClass is type/subtype, the type alone without a subtype, and ?
   );
   assert.equal(unknownFrameClass({ state: "queued" }), "?");
   assert.equal(unknownFrameClass("system"), "?");
+});
+
+test("an unpinned system frame is known, and told apart from a pinned one", () => {
+  const log = { type: "system", subtype: "ui_log" };
+  const frame = knownSdkFrame(log);
+  assert.equal(frame, log);
+  assert.equal(frame !== undefined && isUnpinnedSystemFrame(frame), true);
+  const status = knownSdkFrame({ type: "system", subtype: "status" });
+  assert.equal(status !== undefined && isUnpinnedSystemFrame(status), false);
 });

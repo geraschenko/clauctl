@@ -11,11 +11,13 @@ export {
   eventOwnerNode,
   eventNodeId,
   type MessageDelivery,
+  type TrackerAnomalyEvent,
   type TwinExpectation,
   type Unstamped,
 } from "./agent-event.ts";
 export {
   type CommandLifecycleFrame,
+  isUnpinnedSystemFrame,
   knownSdkFrame,
   unknownFrameClass,
   type SdkFrame,

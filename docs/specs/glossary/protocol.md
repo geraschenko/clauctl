@@ -226,8 +226,9 @@ it, and the skip was not tolerated (`applyMergeStep`).
 Could not verify what "head" refers to. No code or living doc says.
 
 **`awaiting-anchor`** (anomaly):
-More than one boundary awaits its **anchor**, or a boundary still awaits
-it after the next entry (`awaitingAnchorAnomaly`).
+More than one boundary awaits its **anchor**, or an entry written from a
+boundary through its anchor does not parent on the entry before it
+(`anchorChainStep`).
 
 **`malformed-line`** (anomaly):
 A line of the tracked file is not a valid entry.

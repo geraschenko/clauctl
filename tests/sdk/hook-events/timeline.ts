@@ -305,6 +305,21 @@ function systemFrameLines(
     case "thinking_tokens":
     case "ui_invalidate":
     case "permission_check_status":
+    case "model_fallback":
+    case "per_turn_effort_changed":
+    case "dev_intent":
+    case "vcs_state_changed":
+    case "code_change_published":
+    case "session_title_changed":
+    case "ui_log":
+    case "ui_toast":
+    case "ui_status":
+    case "ui_placed":
+    case "ui_panes":
+    case "ui_scroll":
+    case "ui_focus":
+    case "session_metadata":
+    case "feedback_draft_queued":
     case "session_state_changed":
     case "worker_shutting_down":
     case "commands_changed":

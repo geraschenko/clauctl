@@ -7,6 +7,7 @@
  * was not reviewed against (KNOWN_BODY_KEYS, KNOWN_BETAS).
  */
 
+import { randomUUID } from "node:crypto";
 import http from "node:http";
 
 export interface CapturedRequest {
@@ -94,7 +95,20 @@ const warnedFeatureLabels = new Set<string>();
 
 const REDACTED_HEADERS = new Set(["authorization", "x-api-key", "cookie"]);
 
-const SYNTHETIC_MESSAGE_ID = "msg_answering_shim";
+/** A message id no other reply has, as the API gives. The CLI groups
+ *  assistant entries by message id, and a compaction fails or preserves
+ *  no segment when the groups are too few
+ *  (tests/sdk/auto-compact.test.ts). */
+function syntheticMessageId(): string {
+  return `msg_answering_shim_${randomUUID()}`;
+}
+
+/** What a reply says about itself beside its content. */
+interface ReplyMetadata {
+  /** `usage.input_tokens`, 1 when absent. The CLI measures the context
+   *  from it (tests/sdk/auto-compact.test.ts). */
+  inputTokens?: number;
+}
 
 /** The SSE events of an assistant message with one content block. */
 function singleBlockStream(
@@ -102,20 +116,21 @@ function singleBlockStream(
   contentBlock: object,
   delta: object,
   stopReason: "end_turn" | "tool_use",
+  { inputTokens = 1 }: ReplyMetadata = {},
 ): string {
   const events: [string, object][] = [
     [
       "message_start",
       {
         message: {
-          id: SYNTHETIC_MESSAGE_ID,
+          id: syntheticMessageId(),
           type: "message",
           role: "assistant",
           model,
           content: [],
           stop_reason: null,
           stop_sequence: null,
-          usage: { input_tokens: 1, output_tokens: 1 },
+          usage: { input_tokens: inputTokens, output_tokens: 1 },
         },
       },
     ],
@@ -140,26 +155,27 @@ function singleBlockStream(
 }
 
 /** An end_turn reply with one text block, for a non-streaming request. */
-function textMessage(model: string, text: string): object {
+function textMessage(model: string, reply: TextReply): object {
   return {
-    id: SYNTHETIC_MESSAGE_ID,
+    id: syntheticMessageId(),
     type: "message",
     role: "assistant",
     model,
-    content: [{ type: "text", text }],
+    content: [{ type: "text", text: reply.text }],
     stop_reason: "end_turn",
     stop_sequence: null,
-    usage: { input_tokens: 1, output_tokens: 1 },
+    usage: { input_tokens: reply.inputTokens ?? 1, output_tokens: 1 },
   };
 }
 
 /** An end_turn reply with one text block, streamed. */
-function textStream(model: string, text: string): string {
+function textStream(model: string, reply: TextReply): string {
   return singleBlockStream(
     model,
     { type: "text", text: "" },
-    { type: "text_delta", text },
+    { type: "text_delta", text: reply.text },
     "end_turn",
+    reply,
   );
 }
 
@@ -188,15 +204,12 @@ export interface ApiErrorReply {
 
 /** An end_turn reply with one text block, streamed or whole as the
  *  request asks. */
-export interface TextReply {
+export interface TextReply extends ReplyMetadata {
   text: string;
 }
 
 const SYNTHETIC_REPLY: TextReply = { text: "ok" };
 
-/** Overrides the synthetic reply to one /v1/messages request: an SSE body
- *  (for a streaming request), a text reply, an API error, or undefined
- *  for the synthetic one-word reply. */
 /** An SSE body whose `tail` arrives `pauseMs` after its `head`: a server
  *  that is slow partway through a response. */
 export interface PausedStreamReply {
@@ -211,6 +224,9 @@ export interface HeldReply {
   held: true;
 }
 
+/** Overrides the synthetic reply to one /v1/messages request: an SSE body
+ *  (for a streaming request), a text reply, an API error, or undefined
+ *  for the synthetic one-word reply. */
 export type ShimReply = (
   body: unknown,
 ) =>
@@ -248,13 +264,13 @@ export function startAnsweringShim(
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
-      const raw = Buffer.concat(chunks).toString("utf8");
+      const bodyText = Buffer.concat(chunks).toString("utf8");
       let body: unknown = null;
-      if (raw.length > 0) {
+      if (bodyText.length > 0) {
         try {
-          body = JSON.parse(raw);
+          body = JSON.parse(bodyText);
         } catch {
-          body = { unparsed: raw.slice(0, 2000) };
+          body = { unparsed: bodyText.slice(0, 2000) };
         }
       }
       const path = request.url ?? "";
@@ -278,41 +294,41 @@ export function startAnsweringShim(
         stream?: boolean;
       };
       if (isMessages) {
-        const replied = reply(body) ?? SYNTHETIC_REPLY;
-        if (typeof replied === "string") {
+        const answer = reply(body) ?? SYNTHETIC_REPLY;
+        if (typeof answer === "string") {
           response.writeHead(200, {
             "content-type": "text/event-stream",
             "cache-control": "no-cache",
           });
-          response.end(replied);
-        } else if ("pauseMs" in replied) {
+          response.end(answer);
+        } else if ("pauseMs" in answer) {
           response.writeHead(200, {
             "content-type": "text/event-stream",
             "cache-control": "no-cache",
           });
-          response.write(replied.head);
+          response.write(answer.head);
           // The pause is what the reply simulates: server latency.
-          setTimeout(() => response.end(replied.tail), replied.pauseMs);
-        } else if ("held" in replied) {
+          setTimeout(() => response.end(answer.tail), answer.pauseMs);
+        } else if ("held" in answer) {
           // Nothing is written: the CLI's abort closes the connection.
-        } else if ("text" in replied && stream === true) {
+        } else if ("text" in answer && stream === true) {
           response.writeHead(200, {
             "content-type": "text/event-stream",
             "cache-control": "no-cache",
           });
-          response.end(textStream(model, replied.text));
-        } else if ("text" in replied) {
+          response.end(textStream(model, answer));
+        } else if ("text" in answer) {
           // Non-streaming requests: setModel's model validation.
           response.writeHead(200, { "content-type": "application/json" });
-          response.end(JSON.stringify(textMessage(model, replied.text)));
+          response.end(JSON.stringify(textMessage(model, answer)));
         } else {
-          response.writeHead(replied.status, {
+          response.writeHead(answer.status, {
             "content-type": "application/json",
           });
           response.end(
             JSON.stringify({
               type: "error",
-              error: { type: replied.errorType, message: replied.message },
+              error: { type: answer.errorType, message: answer.message },
             }),
           );
         }

@@ -21,6 +21,10 @@ No spawned claude or clauctl instance (derisk probes, `tests/sdk/`, the `scripts
 - Every assumption about Claude Code or SDK behaviour (message shapes, tool schemas, native wording, event ordering) is pinned by an SDK test in `tests/sdk/` or a scenario in `scripts/tui-parity/`, and the code relying on it names that test.
 - Minified identifiers from decompiled code belong only in the derisk findings docs, never in product code or comments.
 
+## Barrels
+
+- A barrel directory (the list is `barrelPatterns` in `eslint.config.js`) is imported from outside only through its `index.ts`. This holds for every importer: product code, tests, `tests/sdk/` and scripts. When a file outside needs a symbol the barrel lacks, export it from the barrel. A barrel directory's `*-fixtures.ts` is its second surface, for tests only. Inside the directory, siblings import each other and never their own barrel.
+
 ## Naming
 
 - `docs/glossary.md` defines the repo's terms (event, node, resolved node, seed, history entries, notice, …) and lists the words to avoid for each. Use its terms in names, comments, docs and reports. Before coining a word for a concept, look there; when work names a new concept or renames one, update the glossary in the same change (`docs/AGENTS.md`, "The glossary").

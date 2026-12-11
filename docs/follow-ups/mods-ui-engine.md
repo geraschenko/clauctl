@@ -35,6 +35,14 @@ Little, and none of it from a test of ours.
   far as its code shows, no mod. Whether every SDK client gets it is
   unverified: the other 25 test files saw none.
 
+- **A loaded mod makes the CLI send more undeclared frames** (read from
+  the 2.1.337 binary, not tested:
+  docs/derisk/undeclared-system-frames/FINDINGS.md). `ui_log`, `ui_toast`,
+  `ui_status`, `ui_placed` and `ui_panes` are sent when a mod calls the
+  matching `$.ui.*` function, with no client attached. clauctl accepts
+  them as unpinned frames (`UnpinnedSystemFrame`) and ignores them. `ui_invalidate` arrives with no mod because the
+  engine sends it when plugins load.
+
 ## Decided (Anton, 2026-12-08)
 
 - Anton suspects clauctl will want to support mods. Nothing else is

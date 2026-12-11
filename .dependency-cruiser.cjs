@@ -224,6 +224,10 @@ module.exports = {
           "[.]d[.]ts$", // TypeScript declaration files
           "(^|/)tsconfig[.]json$", // TypeScript config
           "(^|/)(?:babel|webpack)[.]config[.](?:js|cjs|mjs|ts|cts|mts|json)$", // other configs
+          // A test is run, never imported, and one that spawns the program
+          // under test (src/exit-on-closed-stdout.test.ts) imports nothing
+          // from src either.
+          "[.]test[.]ts$",
         ],
       },
       to: {},

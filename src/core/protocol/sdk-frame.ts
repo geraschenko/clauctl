@@ -1,8 +1,9 @@
 /**
- * What the Query yields: the SDK's declared frames plus those the CLI
- * sends undeclared. Keepers: tests/sdk/harness.ts `query` fails any live
- * SDK test on a frame `knownSdkFrame` rejects; `stillUndeclared` below
- * fails typecheck once the SDK declares an `UndeclaredSdkFrame`.
+ * What the Query yields: the SDK's declared frames, those the CLI sends
+ * undeclared, and those it can send that no test has provoked (unpinned).
+ * Keepers: tests/sdk/harness.ts `query` fails any live SDK test on a
+ * frame `knownSdkFrame` rejects and on an unpinned one; `stillUndeclared`
+ * below fails typecheck once the SDK declares one of ours.
  */
 
 import type { UUID } from "node:crypto";
@@ -43,9 +44,121 @@ export interface PermissionCheckStatusFrame {
   session_id: string;
 }
 
-/** Frames the CLI sends that the SDK does not declare. */
+/** What the frames below share with every `system` frame. */
+interface UndeclaredSystemFrame {
+  type: "system";
+  uuid: UUID;
+  session_id: string;
+}
+
+/** The turn moved to the fallback model because the primary model failed.
+ *  `content` is the CLI's wording of the switch. The session file holds
+ *  an entry with the same uuid. `trigger` is an open set (`model_not_found` is
+ *  the one seen). Absent from sdk.d.ts; pinned, like the five frames
+ *  below, by tests/sdk/undeclared-system-frames.test.ts. */
+export interface ModelFallbackFrame extends UndeclaredSystemFrame {
+  subtype: "model_fallback";
+  trigger: string;
+  original_model: string;
+  fallback_model: string;
+  content: string;
+}
+
+/** The conversation stopped sending effort per turn, because the API
+ *  refused it. Absent from sdk.d.ts. */
+export interface PerTurnEffortChangedFrame extends UndeclaredSystemFrame {
+  subtype: "per_turn_effort_changed";
+  per_turn_effort_active: false;
+}
+
+/** A Bash call's command and output look like work on a kind of app
+ *  (`ios_app`, `android_app`, …; an open set). Absent from sdk.d.ts. */
+export interface DevIntentFrame extends UndeclaredSystemFrame {
+  subtype: "dev_intent";
+  kind: string;
+  /** The evidence, such as `ios_command`. */
+  trigger?: string;
+}
+
+/** A Bash call changed repository state: `kind` is `commit`, `push`,
+ *  `merge` or `rebase` (an open set). A prompt to re-read git state, not a
+ *  claim about it. Absent from sdk.d.ts. */
+export interface VcsStateChangedFrame extends UndeclaredSystemFrame {
+  subtype: "vcs_state_changed";
+  kind: string;
+  /** Where the shell was when the command finished. */
+  cwd: string;
+  branch?: string;
+}
+
+/** A Bash call opened or touched a pull request, as read from the
+ *  command and its output: `url` is unverified text. Absent from
+ *  sdk.d.ts. */
+export interface CodeChangePublishedFrame extends UndeclaredSystemFrame {
+  subtype: "code_change_published";
+  provider: string;
+  url: string;
+  repo: string;
+  identifier: string;
+  /** `created`, `edited`, `merged`, `pushed`, …: an open set. */
+  action?: string;
+}
+
+/** The session's name: sent at startup when the session has one (it can
+ *  precede `system/init`). Absent from sdk.d.ts. */
+export interface SessionTitleChangedFrame extends UndeclaredSystemFrame {
+  subtype: "session_title_changed";
+  title: string;
+}
+
+/** Frames the CLI sends that the SDK does not declare. Which undeclared
+ *  frames can reach clauctl, and why the rest stay out:
+ *  docs/derisk/undeclared-system-frames/FINDINGS.md. */
 export type UndeclaredSdkFrame =
-  CommandLifecycleFrame | UiInvalidateFrame | PermissionCheckStatusFrame;
+  | CommandLifecycleFrame
+  | UiInvalidateFrame
+  | PermissionCheckStatusFrame
+  | ModelFallbackFrame
+  | PerTurnEffortChangedFrame
+  | DevIntentFrame
+  | VcsStateChangedFrame
+  | CodeChangePublishedFrame
+  | SessionTitleChangedFrame;
+
+/** The `system` subtypes of an `UnpinnedSystemFrame`. Source: the CLI
+ *  2.1.337 binary, as read in
+ *  docs/derisk/undeclared-system-frames/FINDINGS.md ("Can arrive, not
+ *  pinned"); no test keeps this list. To pin one:
+ *  docs/follow-ups/undeclared-frames-unpinned.md. */
+const UNPINNED_SYSTEM_SUBTYPES = {
+  ui_log: true,
+  ui_toast: true,
+  ui_status: true,
+  ui_placed: true,
+  ui_panes: true,
+  ui_scroll: true,
+  ui_focus: true,
+  session_metadata: true,
+  feedback_draft_queued: true,
+} as const;
+
+/** A `system` frame the CLI can send by its own code and that no SDK test
+ *  has provoked. Only its subtype is known: the fields below are assumed from every
+ *  other `system` frame, and nothing reads any further field. It is accepted so that its arrival raises no `unknown-frame`
+ *  anomaly. Once a test provokes one, it becomes an `UndeclaredSdkFrame`
+ *  with its fields. */
+export interface UnpinnedSystemFrame extends UndeclaredSystemFrame {
+  subtype: keyof typeof UNPINNED_SYSTEM_SUBTYPES;
+}
+
+export function isUnpinnedSystemFrame(
+  frame: SdkFrame,
+): frame is UnpinnedSystemFrame {
+  return (
+    frame.type === "system" &&
+    Object.hasOwn(UNPINNED_SYSTEM_SUBTYPES, frame.subtype)
+  );
+}
 
 /** What `knownSdkFrame` tells frames apart by: `type`, or `type/subtype`
  *  for a `system` frame. */
@@ -58,13 +171,13 @@ type FrameClass<Frame> = Frame extends { type: "system"; subtype: string }
 // Fails to compile when the SDK declares one of these frames: delete ours
 // and use the SDK's.
 const stillUndeclared: [
-  FrameClass<UndeclaredSdkFrame> & FrameClass<SDKMessage>,
+  FrameClass<UndeclaredSdkFrame | UnpinnedSystemFrame> & FrameClass<SDKMessage>,
 ] extends [never]
   ? true
   : false = true;
 void stillUndeclared;
 
-export type SdkFrame = SDKMessage | UndeclaredSdkFrame;
+export type SdkFrame = SDKMessage | UndeclaredSdkFrame | UnpinnedSystemFrame;
 
 type SystemSubtype = Extract<SdkFrame, { type: "system" }>["subtype"];
 
@@ -114,6 +227,13 @@ const KNOWN_SYSTEM_SUBTYPES = {
   task_updated: true,
   thinking_tokens: true,
   ui_invalidate: true,
+  model_fallback: true,
+  per_turn_effort_changed: true,
+  dev_intent: true,
+  vcs_state_changed: true,
+  code_change_published: true,
+  session_title_changed: true,
+  ...UNPINNED_SYSTEM_SUBTYPES,
   worker_shutting_down: true,
 } satisfies Record<SystemSubtype, true>;
 

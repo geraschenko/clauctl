@@ -45,10 +45,10 @@ Each needs a replacement before the next bump
 
 The 2.1.337 binary defines a schema for these `system` subtypes that
 `sdk.d.ts` 0.3.337 does not declare (each marked `@internal` in its schema
-text, which is why the declarations leave it out). Not all reach the query
-stream: some are session-file entries only. One of them arriving as an
-`unknown-frame` anomaly is expected; read its schema in the saved binary
-and declare it (`src/core/protocol/sdk-frame.ts`).
+text, which is why the declarations leave it out).
+`docs/derisk/undeclared-system-frames/FINDINGS.md` says for each whether
+it can reach a session clauctl hosts; eight are declared
+(`src/core/protocol/sdk-frame.ts`).
 
 `agents_killed`, `api_error`, `away_summary`, `cloud_session_delta`, `code_change_published`, `dev_intent`, `feedback_draft_queued`, `file_attachments_missing`, `file_snapshot`, `inherited_asks_settled`, `instruction_size_warning`, `late_allow_not_run`, `memory_saved`, `model_consent_fallback`, `model_fallback`, `peer_message_hold`, `permission_check_status`, `permission_retry`, `per_turn_effort_changed`, `post_turn_summary`, `scheduled_task_fire`, `session_metadata`, `session_title_changed`, `shell_cwd`, `stop_hook_summary`, `subagent_file_changes`, `task_list_statuses`, `task_summary`, `thinking`, `turn_duration`, `turn_handoff_available`, `turn_preempted`, `ui_focus`, `ui_invalidate`, `ui_log`, `ui_notify`, `ui_notify_cancel`, `ui_panes`, `ui_placed`, `ui_scroll`, `ui_status`, `ui_toast`, `upgrade_relay_marker`, `vcs_state_changed`
 
