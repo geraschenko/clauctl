@@ -108,6 +108,30 @@ interface ReplyMetadata {
   /** `usage.input_tokens`, 1 when absent. The CLI measures the context
    *  from it (tests/sdk/auto-compact.test.ts). */
   inputTokens?: number;
+  /** `usage.cache_creation`, with its sum as
+   *  `usage.cache_creation_input_tokens`: the cache writes the reply
+   *  reports. The usage has neither field when this is absent. */
+  cacheCreation?: {
+    ephemeral5mInputTokens: number;
+    ephemeral1hInputTokens: number;
+  };
+}
+
+/** The `usage` a reply's first event (or whole message) carries. */
+function replyUsage({ inputTokens = 1, cacheCreation }: ReplyMetadata): object {
+  return {
+    input_tokens: inputTokens,
+    output_tokens: 1,
+    ...(cacheCreation !== undefined && {
+      cache_creation_input_tokens:
+        cacheCreation.ephemeral5mInputTokens +
+        cacheCreation.ephemeral1hInputTokens,
+      cache_creation: {
+        ephemeral_5m_input_tokens: cacheCreation.ephemeral5mInputTokens,
+        ephemeral_1h_input_tokens: cacheCreation.ephemeral1hInputTokens,
+      },
+    }),
+  };
 }
 
 /** The SSE events of an assistant message with one content block. */
@@ -116,7 +140,7 @@ function singleBlockStream(
   contentBlock: object,
   delta: object,
   stopReason: "end_turn" | "tool_use",
-  { inputTokens = 1 }: ReplyMetadata = {},
+  replyMetadata: ReplyMetadata = {},
 ): string {
   const events: [string, object][] = [
     [
@@ -130,7 +154,7 @@ function singleBlockStream(
           content: [],
           stop_reason: null,
           stop_sequence: null,
-          usage: { input_tokens: inputTokens, output_tokens: 1 },
+          usage: replyUsage(replyMetadata),
         },
       },
     ],
@@ -164,7 +188,7 @@ function textMessage(model: string, reply: TextReply): object {
     content: [{ type: "text", text: reply.text }],
     stop_reason: "end_turn",
     stop_sequence: null,
-    usage: { input_tokens: reply.inputTokens ?? 1, output_tokens: 1 },
+    usage: replyUsage(reply),
   };
 }
 

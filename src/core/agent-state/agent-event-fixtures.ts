@@ -41,6 +41,8 @@ export function sdkMessage(
       parent_tool_use_id: null,
       message: { content: [], usage: { input_tokens: 5, output_tokens: 7 } },
     }),
+    // Every result frame carries totals; `fields` can replace these.
+    ...(type === "result" && { total_cost_usd: 0, modelUsage: {} }),
     ...fields,
   } as unknown as SDKMessage;
 }
@@ -86,9 +88,12 @@ export const entryEvent = (
 });
 
 /** A uuid-less entry as the hub emits it: stamped `entryIdN(eventStamp)`. */
-export const uuidlessEntryEvent = (eventStamp: number): AgentEvent => ({
+export const uuidlessEntryEvent = (
+  eventStamp: number,
+  entry: SessionEntry = { type: "summary", summary: "s" } as SessionEntry,
+): AgentEvent => ({
   kind: "sessionEntry",
-  entry: { type: "summary", summary: "s" } as SessionEntry,
+  entry,
   nodeId: entryIdN(eventStamp),
   twinExpectation: "none",
   leaf: null,

@@ -23,6 +23,12 @@ export {
   type SdkFrame,
   /** @public */ type UndeclaredSdkFrame,
 } from "./sdk-frame.ts";
+export { MODEL_FACTS_FIELDS, type ModelFacts } from "./model-facts.ts";
+export type { ResultSessionTotals, SessionTotals } from "./session-totals.ts";
+export type {
+  /** @public */ CostStateSessionTotals,
+  ModelTotals,
+} from "../session/cost-state.ts";
 export {
   /** @public */ type AgentActivity,
   type AgentState,

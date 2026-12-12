@@ -57,6 +57,8 @@ function sdkMessage(
       },
       parent_tool_use_id: null,
     }),
+    // The state fold reads the running totals off every result.
+    ...(type === "result" && { total_cost_usd: 0, modelUsage: {} }),
     ...fields,
   } as unknown as SDKMessage;
 }

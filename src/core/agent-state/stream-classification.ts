@@ -58,7 +58,9 @@ function systemTwinExpectation(subtype: string | undefined): TwinExpectation {
 }
 
 /** The classification table, one function per side: whether the other
- *  stream carries this occurrence's twin. `expectsSdkTwin` needs the
+ *  stream carries this occurrence's twin. An occurrence with no twin
+ *  (`none`) is still a node of the stream merge: it resolves only after
+ *  every node before it on its own stream has (docs/stream-merging.md). `expectsSdkTwin` needs the
  *  complete entry (it reads `message.content`), so the tracker calls it
  *  once per entry and publishes the answer as the event's
  *  `twinExpectation`; the fold reads that. */

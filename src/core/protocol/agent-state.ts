@@ -7,6 +7,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import type { PermissionRequest } from "./permission.ts";
 import type { SessionState } from "./session-state.ts";
+import type { ModelFacts } from "./model-facts.ts";
 import type { TrackerAnomaly } from "./tracker-anomaly.ts";
 
 export type AgentActivity = "idle" | "pending" | "working" | "compacting";
@@ -70,6 +71,11 @@ export interface AgentState {
   }[];
   /** Plain record (it crosses the wire in `subscribe`). */
   readonly sessions: Readonly<Record<SessionId, SessionState>>;
+  /** What result frames have said about each model, keyed by model id
+   *  as a result's `modelUsage` keys it. The facts belong to the agent
+   *  and survive a `/clear`: a model's context window is the same in
+   *  every session. Empty before the first result of a daemon run. */
+  readonly modelFacts: Readonly<Record<string, ModelFacts>>;
   /** The query file: the session `querySessionChanged` last announced —
    *  the daemon's chosen id from hub construction on, then each new id
    *  before its first query message. */

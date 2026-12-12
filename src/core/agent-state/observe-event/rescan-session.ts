@@ -10,8 +10,9 @@ import { type Observation, observeOn } from "./observe-on.ts";
 
 /** The tracked file's session rebuilt for a same-file rescan: fresh
  *  merge, the old session's pending query ids re-observed on `query`
- *  with their `session` twin expectations, `pendingLeaf` and
- *  usage/model evidence kept; everything the log told us forgotten. */
+ *  with their `session` twin expectations, `pendingLeaf` and the usage,
+ *  model, totals and cache expiry evidence kept; everything else the
+ *  log told us forgotten. */
 export function rescanSession(trackedSession: SessionState): Observation {
   let session: SessionState = {
     ...freshSessionState(),
@@ -20,6 +21,12 @@ export function rescanSession(trackedSession: SessionState): Observation {
       lastUsage: trackedSession.lastUsage,
     }),
     ...(trackedSession.model !== undefined && { model: trackedSession.model }),
+    ...(trackedSession.sessionTotals !== undefined && {
+      sessionTotals: trackedSession.sessionTotals,
+    }),
+    ...(trackedSession.cacheExpiryEstimateMs !== undefined && {
+      cacheExpiryEstimateMs: trackedSession.cacheExpiryEstimateMs,
+    }),
   };
   const anomalies: TrackerAnomaly[] = [];
   for (const nodeId of pendingIds(trackedSession.merge, "query")) {

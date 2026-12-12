@@ -5,7 +5,7 @@ import type { AgentEvent, AgentState, TaskState } from "../protocol/index.ts";
 import { isSubagentTraffic } from "./stream-classification.ts";
 import { excludeResetPrompt } from "./observe-event/index.ts";
 import { withObservedPermissionMode } from "./observed-permission-mode.ts";
-import { withModelAndUsage } from "./frame-evidence.ts";
+import { withFrameEvidence } from "./frame-evidence.ts";
 import { liveTasks, queryingCount } from "./selectors.ts";
 import { withSession } from "./with-session.ts";
 import { withTask } from "./with-permission.ts";
@@ -19,7 +19,7 @@ export function foldSdkFrame(
   event: Extract<AgentEvent, { kind: "sdkFrame" }>,
 ): AgentState {
   const frame = event.frame;
-  state = withUnresolvedTools(withModelAndUsage(state, event), frame);
+  state = withUnresolvedTools(withFrameEvidence(state, event), frame);
   if (isSubagentTraffic(frame)) {
     // Observed for its place in the query order only: the activity and
     // settings below describe this agent's own turn.

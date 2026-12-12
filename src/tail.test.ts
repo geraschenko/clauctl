@@ -78,7 +78,13 @@ function resultEvent(sessionId: SessionId): AgentEvent {
   return {
     kind: "sdkFrame",
     nodeId: newEntryId(),
-    frame: { type: "result", session_id: sessionId } as unknown as SDKMessage,
+    // The state fold reads the running totals off every result.
+    frame: {
+      type: "result",
+      session_id: sessionId,
+      total_cost_usd: 0,
+      modelUsage: {},
+    } as unknown as SDKMessage,
   };
 }
 

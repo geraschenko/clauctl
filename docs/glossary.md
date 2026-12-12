@@ -67,6 +67,27 @@ running. It is ahead of the **tracked file** between a `/clear` and the
 follower's switch.
 _Avoid_: query session, current session, active session
 
+**Session totals**:
+A session's running cost and per-model token counts so far, as the CLI
+last reported them (`SessionTotals`): in a result frame, or in a
+`cost-state` entry of the **tracked file**. They
+include the session's sub-agents, and a fork's include its parent's.
+`SessionState.sessionTotals` holds the last report.
+_Avoid_: usage (that is one request's token counts), spend, cost (alone)
+
+**Cache expiry estimate**:
+When a session's prompt cache is expected to expire: the timestamp of
+the last assistant entry that wrote to the cache, plus the lifetime its
+usage names (`SessionState.cacheExpiryEstimateMs`). The footer shows the
+time left as the cache time. An estimate: a request can miss before it
+and hit after it (`docs/derisk/cache-lifetime/FINDINGS.md`).
+_Avoid_: cache timeout, TTL (alone)
+
+**Model facts**:
+What a result frame says about a model itself and not about a session:
+its context window, its output limit and how it was priced
+(`ModelFacts`). `AgentState.modelFacts` keeps them by model id.
+
 ## Stream merge
 
 Mechanism: [`stream-merging.md`](stream-merging.md).

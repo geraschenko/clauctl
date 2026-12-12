@@ -35,6 +35,7 @@ import {
   isIdle,
   joinedPrompt,
   type PendingAsk,
+  getCacheExpiryEstimateMs,
 } from "../../core/agent-state/index.ts";
 import {
   type AgentState,
@@ -47,7 +48,10 @@ import type { TreeNodeRef } from "../../core/tree/nodes.ts";
 import type { ProtocolClient } from "../../core/protocol-client/index.ts";
 import { findFd, TuiAutocompleteProvider } from "../autocomplete.ts";
 import { EffortSelectorComponent } from "../components/effort-selector.ts";
-import { FooterComponent } from "../components/footer.ts";
+import {
+  FooterComponent,
+  msUntilCacheTimeChanges,
+} from "../components/footer.ts";
 import { FooterDataProvider } from "../footer-data-provider.ts";
 import { ModelSelectorComponent } from "../components/model-selector.ts";
 import { PendingMessagesComponent } from "../components/pending-messages.ts";
@@ -141,6 +145,9 @@ export class InteractiveMode {
    *  the footer then simply never shows a branch. */
   private readonly footerData: FooterDataProvider | undefined;
   private readonly footer: FooterComponent;
+  /** The timer that fires when the footer's cache time next reads
+   *  differently (`scheduleCacheTimeRender`). */
+  private cacheTimeTimer: NodeJS.Timeout | undefined;
 
   /** All transcript content renders through this (recreated on reload). */
   private transcript: Transcript;
@@ -243,7 +250,7 @@ export class InteractiveMode {
       this.footerData = new FooterDataProvider(seedState.cwd);
       this.footerData.onBranchChange(() => this.ui.requestRender());
     }
-    this.footer = new FooterComponent(this.footerData);
+    this.footer = new FooterComponent(this.footerData, Date.now);
 
     this.inputSlot.addChild(this.editor);
     mountParts(ui, {
@@ -1057,15 +1064,34 @@ export class InteractiveMode {
   }
 
   /** Release everything that would keep the process alive after the TUI
-   *  stops: the footer's git watchers and the activity spinner's interval
-   *  (running whenever the agent is not idle at detach time). */
+   *  stops: the footer's git watchers, the activity spinner's interval
+   *  (running whenever the agent is not idle at detach time) and the
+   *  cache-time timer. */
   dispose(): void {
     this.footerData?.dispose();
     this.loader.stop();
+    clearTimeout(this.cacheTimeTimer);
+  }
+
+  /** Redraws the footer when its cache time next reads differently, with
+   *  one timer rescheduled after every state change and every firing.
+   *  The awaited condition is the clock: the reading depends on nothing
+   *  else. The timer never keeps the process alive. */
+  private scheduleCacheTimeRender(): void {
+    clearTimeout(this.cacheTimeTimer);
+    const cacheExpiryEstimateMs = getCacheExpiryEstimateMs(this.agentState);
+    if (cacheExpiryEstimateMs === undefined) return;
+    const delayMs = msUntilCacheTimeChanges(cacheExpiryEstimateMs, Date.now());
+    if (delayMs === undefined) return;
+    this.cacheTimeTimer = setTimeout(() => {
+      this.ui.requestRender();
+      this.scheduleCacheTimeRender();
+    }, delayMs).unref();
   }
 
   private syncActivity(): void {
     this.footer.setState(this.agentState);
+    this.scheduleCacheTimeRender();
     this.transcript.setCwd(this.agentState.cwd);
     if (this.agentState.cwd !== undefined) {
       this.footerData?.setCwd(this.agentState.cwd);

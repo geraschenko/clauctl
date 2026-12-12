@@ -1,14 +1,20 @@
 /**
  * What the fold takes from a frame besides merging it: the evidence a
  * top-level frame gives about its session (the next leaf, the model, the
- * context size).
+ * context size, the session totals) and about the models it names.
  */
 
 import { asEntryId, asSessionId, type EntryId } from "../ids.ts";
-import type { NonNullableUsage } from "@anthropic-ai/claude-agent-sdk";
+import type {
+  NonNullableUsage,
+  SDKResultMessage,
+} from "@anthropic-ai/claude-agent-sdk";
 import {
   type AgentEvent,
   type AgentState,
+  type ModelFacts,
+  type ModelTotals,
+  type ResultSessionTotals,
   type SessionState,
   type SdkFrame,
 } from "../protocol/index.ts";
@@ -56,9 +62,46 @@ export function withPendingLeaf(
   });
 }
 
-/** After the observation: per-session usage/model evidence from
- *  top-level frames. */
-export function withModelAndUsage(
+/** A result frame's running totals and what it says about each model it
+ *  names. Every per-model field is one or the other
+ *  (tests/sdk/session-totals.test.ts). */
+function resultReport(frame: SDKResultMessage): {
+  readonly sessionTotals: ResultSessionTotals;
+  readonly modelFacts: Readonly<Record<string, ModelFacts>>;
+} {
+  const modelTotals: Record<string, ModelTotals> = {};
+  const modelFacts: Record<string, ModelFacts> = {};
+  for (const [modelId, usage] of Object.entries(frame.modelUsage)) {
+    const {
+      contextWindow,
+      maxOutputTokens,
+      canonicalModel,
+      provider,
+      costBasis,
+      ...totals
+    } = usage;
+    modelTotals[modelId] = totals;
+    modelFacts[modelId] = {
+      contextWindow,
+      maxOutputTokens,
+      ...(canonicalModel !== undefined && { canonicalModel }),
+      ...(provider !== undefined && { provider }),
+      ...(costBasis !== undefined && { costBasis }),
+    };
+  }
+  return {
+    sessionTotals: {
+      source: "result",
+      totalCostUsd: frame.total_cost_usd,
+      modelTotals,
+    },
+    modelFacts,
+  };
+}
+
+/** After the observation: per-session evidence from top-level frames
+ *  (usage, model, totals), and the model facts a result frame carries. */
+export function withFrameEvidence(
   state: AgentState,
   event: Extract<AgentEvent, { kind: "sdkFrame" }>,
 ): AgentState {
@@ -77,6 +120,28 @@ export function withModelAndUsage(
       state,
       asSessionId(frame.session_id!),
       withPostTokens(session, frame.compact_metadata.post_tokens),
+    );
+  }
+  if (frame.type === "result") {
+    const report = resultReport(frame);
+    // A result's 0 does not replace a known total: the SDK type docs say
+    // a crash or startup-error result may carry zeroes (no test produces
+    // one). A session with no total takes it: the result of a `/clear`
+    // turn reports a true 0 (tests/sdk/session-totals.test.ts). A
+    // `cost-state` entry has no such guard: the CLI saves one only from
+    // a ledger that belongs to the session.
+    const sessionTotals =
+      report.sessionTotals.totalCostUsd === 0 &&
+      session.sessionTotals !== undefined
+        ? session.sessionTotals
+        : report.sessionTotals;
+    return withSession(
+      {
+        ...state,
+        modelFacts: { ...state.modelFacts, ...report.modelFacts },
+      },
+      asSessionId(frame.session_id),
+      { ...session, sessionTotals },
     );
   }
   return state;

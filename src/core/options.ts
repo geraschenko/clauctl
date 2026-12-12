@@ -187,7 +187,7 @@ export async function settingsSeed(
   permissionMode?: PermissionMode;
   effortLevel?: EffortLevel;
 }> {
-  const resolved = await resolveSettings({
+  const settings = await resolveSettings({
     cwd,
     ...(persisted.settingSources !== undefined && {
       settingSources: persisted.settingSources,
@@ -196,12 +196,12 @@ export async function settingsSeed(
       managedSettings: persisted.managedSettings,
     }),
   });
-  const model = resolved.effective.model;
+  const model = settings.effective.model;
   // The CLI's trust filter: escalating defaultModes from repo-committed
   // files are not honored, so they must not be predicted either.
   const permissionMode =
-    filterEscalatingDefaultMode(resolved).permissions?.defaultMode;
-  const effortLevel = resolved.effective.effortLevel;
+    filterEscalatingDefaultMode(settings).permissions?.defaultMode;
+  const effortLevel = settings.effective.effortLevel;
   return {
     ...(model !== undefined && { model }),
     ...(permissionMode !== undefined && { permissionMode }),
@@ -282,32 +282,30 @@ export function mcpServersFromJson(
   json: string,
   what: string,
 ): Record<string, McpServerConfig> {
-  // TDC: "parsed" and "wrapped" are bad names. Let's fix them please. See the naming guidelines. If there are any other nearby past participles or adjective variable names, let's fix those too.
-  let parsed: unknown;
+  let config: unknown;
   try {
-    parsed = JSON.parse(json);
+    config = JSON.parse(json);
   } catch (error) {
     throw new UsageError(`${what} is not valid JSON: ${String(error)}`);
   }
-  if (typeof parsed !== "object" || parsed === null) {
+  if (typeof config !== "object" || config === null) {
     throw new UsageError(`${what} must be a JSON object`);
   }
-  const wrapped = (parsed as { mcpServers?: unknown }).mcpServers;
-  const servers = wrapped ?? parsed;
+  const servers = (config as { mcpServers?: unknown }).mcpServers ?? config;
   if (typeof servers !== "object" || servers === null) {
     throw new UsageError(`${what} .mcpServers must be a JSON object`);
   }
   return servers as Record<string, McpServerConfig>;
 }
 
-function parsePositiveNumber(flag: string, value: string): number {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed < 0) {
+function parsePositiveNumber(flag: string, text: string): number {
+  const value = Number(text);
+  if (!Number.isFinite(value) || value < 0) {
     throw new UsageError(
-      `${flag} expects a non-negative number, got '${value}'`,
+      `${flag} expects a non-negative number, got '${text}'`,
     );
   }
-  return parsed;
+  return value;
 }
 
 /**
@@ -317,16 +315,16 @@ function parsePositiveNumber(flag: string, value: string): number {
  * `claude_code` preset when no prompt flag was given).
  */
 function withSystemPromptSnapshot(
-  current: Options["systemPrompt"],
+  systemPrompt: Options["systemPrompt"],
   snapshot: boolean,
 ): Options["systemPrompt"] {
-  if (current === undefined) {
+  if (systemPrompt === undefined) {
     return { type: "preset", preset: "claude_code", snapshot };
   }
-  if (typeof current === "string" || Array.isArray(current)) {
-    return { type: "custom", prompt: current, snapshot };
+  if (typeof systemPrompt === "string" || Array.isArray(systemPrompt)) {
+    return { type: "custom", prompt: systemPrompt, snapshot };
   }
-  return { ...current, snapshot };
+  return { ...systemPrompt, snapshot };
 }
 
 /** Split "a,b,c"; the SDK joins list flags with commas, this is the inverse. */

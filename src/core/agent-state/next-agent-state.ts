@@ -61,6 +61,7 @@ export function initialAgentState(): AgentState {
     observedPermissionModes: [],
     queuedMessages: [],
     sessions: {},
+    modelFacts: {},
     tasks: [],
     pendingPermissions: [],
     unresolvedToolUses: [],

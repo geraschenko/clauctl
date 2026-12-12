@@ -13,7 +13,7 @@
 
 import { newEntryId, type EntryId, type SessionId } from "../ids.ts";
 import type { NonNullableUsage } from "@anthropic-ai/claude-agent-sdk";
-import { isQuiescent, lastUsage } from "../agent-state/index.ts";
+import { isQuiescent, getLastUsage } from "../agent-state/index.ts";
 import { invalidRelinkReason } from "../tree/relink.ts";
 import {
   isThinkingOnlyEntry,
@@ -403,7 +403,7 @@ export function createSetContextHandler(
             ? null
             : parseTreeNodeRef(branchPoint).entryId,
         version: state.claudeCodeVersion,
-        preTokens: preTokensOf(lastUsage(state)),
+        preTokens: preTokensOf(getLastUsage(state)),
       });
       await deps.teardownQuery();
       // Past teardown there is no Query; any failure leaves the daemon

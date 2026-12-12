@@ -6,6 +6,7 @@ import type {
 import { pendingIds } from "../stream-merge.ts";
 import type { TreeNodeRef } from "../tree/nodes.ts";
 import type {
+  SessionTotals,
   AgentState,
   PermissionRequest,
   SessionState,
@@ -31,14 +32,27 @@ export const leaf = (state: AgentState): TreeNodeRef | null => {
 
 /** Usage of the last assistant message on the query file's context (its
  *  token counters approximate the current context size). */
-export const lastUsage = (state: AgentState): NonNullableUsage | undefined =>
+export const getLastUsage = (state: AgentState): NonNullableUsage | undefined =>
   querySession(state)?.lastUsage;
+
+/** The query session's totals; undefined until the CLI has reported any. */
+export const getSessionTotals = (
+  state: AgentState,
+): SessionTotals | undefined => querySession(state)?.sessionTotals;
+
+/** When the query session's prompt cache is expected to expire, in epoch
+ *  ms; undefined until an entry has written to the cache. */
+export const getCacheExpiryEstimateMs = (
+  state: AgentState,
+): number | undefined => querySession(state)?.cacheExpiryEstimateMs;
 
 /** "The file has caught up to the query": no query observation awaits
  *  the log, except the session start itself (`sessionId`, pending until
  *  the file exists and is followed; it cannot lag a file that is not
  *  there), what is queued behind it that the file never carries, and what
- *  the file may skip (`skipTolerated`: no entry may ever come). */
+ *  the file may skip (`skipTolerated`: no entry may ever come). A node
+ *  the file never carries (a result frame) can still be pending while
+ *  the session is unsettled: it waits behind a node the file owes. */
 export const sessionSettled = (
   file: SessionState,
   sessionId: SessionId,

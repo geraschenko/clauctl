@@ -4,12 +4,17 @@
  * —
  *
  *   ~/repo (main)
- *   ⏸ manual                      86k (43%) • claude-opus-4-8 • high
+ *   ⏸ manual   context 86k • cache 97%|92% 43min • $1.23 • claude-opus-4-8 • high
  *
  * Line 1 is the ~-abbreviated cwd with the current git branch. Line 2 shows the
  * permission mode with claude 2.1.211's per-mode glyphs and colors (labels are
  * our own; see MODE_INDICATORS), and
- * right-aligns context usage • model • effort level. Display conventions (the
+ * right-aligns the live subagent count (only while there is one) •
+ * context tokens • cache share of the last request|of the
+ * session, then how long the cache is expected to live • session cost •
+ * model • effort level. The context has no
+ * percentage: the share of the window says little without the user's
+ * autocompact threshold, which we do not know. Display conventions (the
  * "? unset mode" / "unset model" fallbacks for a not-yet-observed mode/model)
  * live here, not in the event dispatch.
  */
@@ -24,11 +29,13 @@ import type { ReadonlyFooterDataProvider } from "@earendil-works/pi-coding-agent
 import type { PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import {
   initialAgentState,
-  lastUsage,
+  getLastUsage,
   liveTasks,
+  getCacheExpiryEstimateMs,
+  getSessionTotals,
 } from "../../core/agent-state/index.ts";
-import type { AgentState } from "../../core/protocol/index.ts";
-import { ANSI_STYLE, formatTokens } from "../../view/style/index.ts";
+import type { AgentState, SessionTotals } from "../../core/protocol/index.ts";
+import { ANSI_STYLE, formatTokens, formatUsd } from "../../view/style/index.ts";
 
 /** Copied from pi's footer.ts: ~-abbreviate cwd when it is inside home. */
 function formatCwdForFooter(cwd: string, home: string | undefined): string {
@@ -47,12 +54,14 @@ function formatCwdForFooter(cwd: string, home: string | undefined): string {
   return relativeToHome === "" ? "~" : `~${sep}${relativeToHome}`;
 }
 
+/** A request whose cache share is below this is shown as a cache miss. */
+const CACHE_MISS_THRESHOLD = 0.5;
+
+const MINUTE_MS = 60_000;
+
 /** Mode indicators with claude's glyphs and colors but our own shortened
  *  labels — a deliberate branding divergence (Agent SDK guidelines: no
  *  verbatim Claude Code visual elements). */
-/** A request whose cache share is below this is shown as a cache miss. */
-const CACHE_MISS_SHARE = 0.5;
-
 const MODE_INDICATORS: Record<
   PermissionMode,
   { label: string; color: (text: string) => string }
@@ -65,25 +74,60 @@ const MODE_INDICATORS: Record<
   bypassPermissions: { label: "⏵⏵ bypass permissions", color: sgr256(211) },
 };
 
+/** How much of the session's input the prompt cache served, over every
+ *  model the totals name; undefined when they count no input. */
+function sessionCacheShare(totals: SessionTotals): number | undefined {
+  let cacheReadTokens = 0;
+  let inputTokens = 0;
+  for (const modelTotals of Object.values(totals.modelTotals)) {
+    cacheReadTokens += modelTotals.cacheReadInputTokens;
+    inputTokens +=
+      modelTotals.inputTokens +
+      modelTotals.cacheReadInputTokens +
+      modelTotals.cacheCreationInputTokens;
+  }
+  return inputTokens === 0 ? undefined : cacheReadTokens / inputTokens;
+}
+
+/** What the footer shows for a cache expected to expire at
+ *  `cacheExpiryEstimateMs`: whole minutes left, rounded down (`43min`,
+ *  `0min` in the last minute), or `expired`. */
+function cacheTimeLeft(cacheExpiryEstimateMs: number, nowMs: number): string {
+  const msLeft = cacheExpiryEstimateMs - nowMs;
+  return msLeft <= 0 ? "expired" : `${Math.floor(msLeft / MINUTE_MS)}min`;
+}
+
+/** Ms from `nowMs` until `cacheTimeLeft` next reads differently;
+ *  undefined once it reads `expired`. */
+export function msUntilCacheTimeChanges(
+  cacheExpiryEstimateMs: number,
+  nowMs: number,
+): number | undefined {
+  const msLeft = cacheExpiryEstimateMs - nowMs;
+  if (msLeft <= 0) return undefined;
+  // `k` whole minutes left read as `k`min down to exactly `k` minutes,
+  // so the reading changes one ms past that; `0min` changes at expiry.
+  return msLeft < MINUTE_MS ? msLeft : (msLeft % MINUTE_MS) + 1;
+}
+
 /** Claude's footer palette for the permission-mode indicators (256-color
  *  foreground). */
 function sgr256(color: number): (text: string) => string {
   return (text) => `\x1b[38;5;${color}m${text}\x1b[39m`;
 }
 
-/** The CLI's 1M-context beta models carry a "[1m]" model-id suffix; every
- *  other (or unknown) model assumes the standard 200k window, so a
- *  percentage always shows. */
-function contextWindow(model: string | undefined): number {
-  return model !== undefined && model.includes("[1m]") ? 1_000_000 : 200_000;
-}
-
 export class FooterComponent implements Component {
   private readonly dataProvider: ReadonlyFooterDataProvider | undefined;
+  private readonly nowMs: () => number;
   private state: AgentState = initialAgentState();
 
-  constructor(dataProvider: ReadonlyFooterDataProvider | undefined) {
+  /** `nowMs` is the clock the cache time is measured against. */
+  constructor(
+    dataProvider: ReadonlyFooterDataProvider | undefined,
+    nowMs: () => number,
+  ) {
     this.dataProvider = dataProvider;
+    this.nowMs = nowMs;
   }
 
   setState(state: AgentState): void {
@@ -123,34 +167,8 @@ export class FooterComponent implements Component {
     // Each part is styled on its own: a part with its own colour ends by
     // resetting the foreground, which would end a grey around the whole.
     const rightParts: string[] = [];
-    const usage = lastUsage(this.state);
-    if (usage !== undefined) {
-      const tokens =
-        usage.input_tokens +
-        usage.cache_read_input_tokens +
-        usage.cache_creation_input_tokens;
-      const percent = Math.round(
-        (tokens / contextWindow(this.state.model)) * 100,
-      );
-      rightParts.push(ANSI_STYLE.grey(`${formatTokens(tokens)} (${percent}%)`));
-      // How much of the last request's input the prompt cache served.
-      // Under half is marked as a miss, the costly case: a request that
-      // lost the conversation's cache still reads the system prompt's, so
-      // a miss is rarely 0%.
-      if (tokens > 0) {
-        const cacheRead = usage.cache_read_input_tokens;
-        const cacheShare = cacheRead / tokens;
-        const cachePart =
-          cacheRead === 0
-            ? "cache ✗"
-            : `cache ${Math.round(cacheShare * 100)}%`;
-        rightParts.push(
-          cacheShare < CACHE_MISS_SHARE
-            ? ANSI_STYLE.warning(cachePart)
-            : ANSI_STYLE.grey(cachePart),
-        );
-      }
-    }
+    // The live task count comes and goes, so it sits leftmost: the parts
+    // to its right, which are always there, keep their columns.
     const liveTaskCount = liveTasks(this.state).length;
     if (liveTaskCount > 0) {
       rightParts.push(
@@ -158,6 +176,45 @@ export class FooterComponent implements Component {
           `${liveTaskCount} subagent${liveTaskCount === 1 ? "" : "s"}`,
         ),
       );
+    }
+    const usage = getLastUsage(this.state);
+    const totals = getSessionTotals(this.state);
+    if (usage !== undefined) {
+      const tokens =
+        usage.input_tokens +
+        usage.cache_read_input_tokens +
+        usage.cache_creation_input_tokens;
+      rightParts.push(ANSI_STYLE.grey(`context ${formatTokens(tokens)}`));
+      // How much of the last request's input the prompt cache served.
+      // Under half is marked as a miss, the costly case: a request that
+      // lost the conversation's cache still reads the system prompt's, so
+      // a miss is rarely 0%. The session's share follows after a `|`,
+      // once its totals count any input. The cache time comes last
+      // (docs/specs/cache-timer.md).
+      if (tokens > 0) {
+        const cacheShare = usage.cache_read_input_tokens / tokens;
+        const cachePart = `cache ${Math.round(cacheShare * 100)}%`;
+        const sessionShare =
+          totals === undefined ? undefined : sessionCacheShare(totals);
+        const cacheExpiryEstimateMs = getCacheExpiryEstimateMs(this.state);
+        rightParts.push(
+          (cacheShare < CACHE_MISS_THRESHOLD
+            ? ANSI_STYLE.warning(cachePart)
+            : ANSI_STYLE.grey(cachePart)) +
+            (sessionShare === undefined
+              ? ""
+              : ANSI_STYLE.grey(`|${Math.round(sessionShare * 100)}%`)) +
+            (cacheExpiryEstimateMs === undefined
+              ? ""
+              : ANSI_STYLE.grey(
+                  ` ${cacheTimeLeft(cacheExpiryEstimateMs, this.nowMs())}`,
+                )),
+        );
+      }
+    }
+    // What the session has cost so far, as the CLI estimates it.
+    if (totals !== undefined) {
+      rightParts.push(ANSI_STYLE.grey(formatUsd(totals.totalCostUsd)));
     }
     rightParts.push(ANSI_STYLE.grey(this.state.model ?? "unset model"));
     if (this.state.effortLevel !== undefined) {

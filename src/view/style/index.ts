@@ -1,4 +1,5 @@
 export { formatTokens } from "./format-tokens.ts";
+export { formatUsd } from "./format-usd.ts";
 export {
   ASSISTANT_GLYPH,
   ATTACHMENT_GLYPH,

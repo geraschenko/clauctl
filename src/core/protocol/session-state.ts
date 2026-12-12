@@ -2,6 +2,7 @@ import type { EntryId, NodeId } from "../ids.ts";
 import type { NonNullableUsage } from "@anthropic-ai/claude-agent-sdk";
 import type { MergeState, Resolved } from "../stream-merge.ts";
 import type { TreeNodeRef } from "../tree/nodes.ts";
+import type { SessionTotals } from "./session-totals.ts";
 
 export type MergeStream = "query" | "session";
 
@@ -24,6 +25,17 @@ export interface SessionState {
    *  (from the query stream while unsettled, from the file once settled). */
   readonly lastUsage?: NonNullableUsage;
   readonly model?: string;
+  /** The session's totals as last reported by a result frame of the
+   *  query or by a `cost-state` entry. An entry on an unsettled file
+   *  counts only when its total is higher. Absent before either
+   *  arrives. */
+  readonly sessionTotals?: SessionTotals;
+  /** When the session's prompt cache is expected to expire, in epoch
+   *  ms: `entryCacheExpiryEstimateMs` of the last entry of the file
+   *  that gave one. An estimate, not a promise
+   *  (docs/derisk/cache-lifetime/FINDINGS.md). Absent until such an
+   *  entry arrives. */
+  readonly cacheExpiryEstimateMs?: number;
   /** While true, session observations are excluded from `query`: the
    *  scan has not yet met an id the query stream reported. */
   readonly scanExcluded: boolean;

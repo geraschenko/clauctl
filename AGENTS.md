@@ -21,6 +21,22 @@ No spawned claude or clauctl instance (derisk probes, `tests/sdk/`, the `scripts
 - Every assumption about Claude Code or SDK behaviour (message shapes, tool schemas, native wording, event ordering) is pinned by an SDK test in `tests/sdk/` or a scenario in `scripts/tui-parity/`, and the code relying on it names that test.
 - Minified identifiers from decompiled code belong only in the derisk findings docs, never in product code or comments.
 
+## Stream merge
+
+clauctl sees a session twice: as frames on the SDK query stream and as
+entries in the session file, which lags. `docs/stream-merging.md`
+explains how the two are merged; read it before reasoning about the
+order of a frame and an entry, or about what the state holds while the
+file is behind.
+
+- Every event is a node of the merge, including one the other stream
+  never carries (a result frame, a `cost-state` entry).
+- A node is resolved only after every node before it on its stream is.
+  So a result frame stays unresolved until the file has delivered the
+  twin of each frame before it.
+- A session is settled when nothing the file owes is pending. Evidence
+  from the file (usage, model, session totals) counts by that rule.
+
 ## Barrels
 
 - A barrel directory (the list is `barrelPatterns` in `eslint.config.js`) is imported from outside only through its `index.ts`. This holds for every importer: product code, tests, `tests/sdk/` and scripts. When a file outside needs a symbol the barrel lacks, export it from the barrel. A barrel directory's `*-fixtures.ts` is its second surface, for tests only. Inside the directory, siblings import each other and never their own barrel.
