@@ -9,7 +9,12 @@ import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { initialAgentState } from "./agent-state/index.ts";
 import { RESPONSE_SENT, startProtocolServer } from "./protocol-server/index.ts";
 import type { StreamEvent } from "./generated/streaming/driver.ts";
-import type { AgentEvent, AgentState } from "./protocol/index.ts";
+import {
+  PROTOCOL_NAME,
+  PROTOCOL_VERSION,
+  type AgentEvent,
+  type AgentState,
+} from "./protocol/index.ts";
 import { ProtocolClient } from "./protocol-client/index.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "clauctl-protocol-"));
@@ -113,6 +118,108 @@ test("hello version mismatch rejects connect, match connects", async () => {
     matched.close();
   }
 });
+
+// A regression here hangs (the lost line's request never settles), so the
+// timeout turns it into a failure.
+test(
+  "a request and its response carry U+2028 intact",
+  { timeout: 5000 },
+  async () => {
+    // JSON.stringify leaves U+2028 raw on the wire, in both directions.
+    const socketPath = join(dir, "line-separator.sock");
+    const server = startProtocolServer(socketPath, (request) =>
+      Promise.resolve(request),
+    );
+    try {
+      const client = await ProtocolClient.connect(socketPath);
+      try {
+        const content = `before${String.fromCodePoint(0x2028)}after`;
+        assert.deepEqual(await client.request({ type: "prompt", content }), {
+          type: "prompt",
+          content,
+          id: "clauctl-1",
+        });
+      } finally {
+        client.close();
+      }
+    } finally {
+      server.close();
+    }
+  },
+);
+
+test(
+  "a line that is not JSON rejects the pending request with the parse error",
+  { timeout: 5000 },
+  async () => {
+    const socketPath = join(dir, "not-json.sock");
+    const server = createServer((socket) => {
+      socket.write(
+        `${JSON.stringify({ type: "hello", protocol: PROTOCOL_NAME, version: PROTOCOL_VERSION })}\n`,
+      );
+      socket.once("data", () => socket.write('{"id": "clauctl-1", "ok"\n'));
+    });
+    await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+    try {
+      const client = await ProtocolClient.connect(socketPath);
+      try {
+        await assert.rejects(
+          client.request({ type: "subscribe" }),
+          /agent socket sent a line that is not JSON \(24 chars, starting "\{\\"id\\": \\"clauctl-1\\", \\"ok\\""\): SyntaxError/,
+        );
+      } finally {
+        client.close();
+      }
+    } finally {
+      server.close();
+    }
+  },
+);
+
+test(
+  "a line that is not JSON fails the subscription after the events already received",
+  { timeout: 5000 },
+  async () => {
+    const socketPath = join(dir, "not-json-subscribed.sock");
+    const event: AgentEvent = {
+      kind: "userMessageQueued",
+      nodeId: newEntryId(),
+      message: queryingMessage,
+    };
+    const server = startProtocolServer(socketPath, (request, connection) => {
+      connection.write(
+        [
+          JSON.stringify({
+            id: request.id,
+            ok: true,
+            data: { seed: initialAgentState() },
+          }),
+          JSON.stringify({ event }),
+          '{"event": ',
+          "",
+        ].join("\n"),
+      );
+      return Promise.resolve(RESPONSE_SENT);
+    });
+    try {
+      const client = await ProtocolClient.connect(socketPath);
+      try {
+        const { events } = await client.subscribe();
+        const drained: AgentEvent["kind"][] = [];
+        await assert.rejects(async () => {
+          for await (const pair of events) {
+            drained.push(pair.event.kind);
+          }
+        }, /agent socket sent a line that is not JSON/);
+        assert.deepEqual(drained, ["userMessageQueued"]);
+      } finally {
+        client.close();
+      }
+    } finally {
+      server.close();
+    }
+  },
+);
 
 test("socket close drains the events already received", async () => {
   const socketPath = join(dir, "drain.sock");

@@ -10,9 +10,12 @@
 /**
  * The event source every stream consumer pulls from; see driver.ts.
  *
- * The two end-states are distinct. `close()` is the producer saying "no more
- * values" — whatever is already queued is still delivered. `cancel()` is the
- * consumer saying "I'm done" — queued values are dropped.
+ * The three end-states are distinct. `close()` is the producer saying "no
+ * more values" — whatever is already queued is still delivered. `fail(error)`
+ * is the producer saying "the source broke" — queued values are still
+ * delivered, then iteration throws `error`, so a consumer cannot mistake a
+ * broken source for one that ended. `cancel()` is the consumer saying "I'm
+ * done" — queued values are dropped and iteration ends without an error.
  *
  * `pushedCount` is the read-only total of accepted pushes, including values
  * delivered directly to a waiting consumer. It starts at zero and never
@@ -37,9 +40,16 @@
  */
 export class AsyncQueue<T> implements AsyncIterable<T> {
   private readonly queue: T[] = [];
-  private waiter: ((result: IteratorResult<T>) => void) | undefined;
+  private waiter:
+    | {
+        resolve: (result: IteratorResult<T>) => void;
+        reject: (error: Error) => void;
+      }
+    | undefined;
   private readonly pushHandlers = new Set<() => void>();
   private closed = false;
+  // Set by fail(); thrown once the queue drains. Cleared by cancel().
+  private failure: Error | undefined;
   private acceptedPushes = 0;
 
   get pushedCount(): number {
@@ -57,7 +67,7 @@ export class AsyncQueue<T> implements AsyncIterable<T> {
       this.queue.push(value);
     } else {
       this.waiter = undefined;
-      waiter({ done: false, value });
+      waiter.resolve({ done: false, value });
     }
     for (const handler of this.pushHandlers) {
       handler();
@@ -84,8 +94,20 @@ export class AsyncQueue<T> implements AsyncIterable<T> {
     return true;
   }
 
+  /** Close with an error: accepted values remain available to drain, then
+   *  iteration throws `error`. Returns false, changing nothing, once closed,
+   *  failed or cancelled. */
+  fail(error: Error): boolean {
+    if (this.closed) {
+      return false;
+    }
+    this.failure = error;
+    return this.close();
+  }
+
   cancel(): void {
     this.closed = true;
+    this.failure = undefined;
     this.pushHandlers.clear();
     this.queue.length = 0;
     this.end();
@@ -94,8 +116,16 @@ export class AsyncQueue<T> implements AsyncIterable<T> {
   /** A waiter exists only while the queue is empty, so ending is unconditional:
    *  there is never a waiter left parked in front of undelivered values. */
   private end(): void {
-    this.waiter?.({ done: true, value: undefined });
+    const waiter = this.waiter;
     this.waiter = undefined;
+    if (waiter === undefined) {
+      return;
+    }
+    if (this.failure === undefined) {
+      waiter.resolve({ done: true, value: undefined });
+    } else {
+      waiter.reject(this.failure);
+    }
   }
 
   [Symbol.asyncIterator](): AsyncIterator<T> {
@@ -105,11 +135,14 @@ export class AsyncQueue<T> implements AsyncIterable<T> {
         if (queued !== undefined) {
           return Promise.resolve({ done: false, value: queued });
         }
+        if (this.failure !== undefined) {
+          return Promise.reject(this.failure);
+        }
         if (this.closed) {
           return Promise.resolve({ done: true, value: undefined });
         }
-        return new Promise((resolve) => {
-          this.waiter = resolve;
+        return new Promise((resolve, reject) => {
+          this.waiter = { resolve, reject };
         });
       },
       return: (): Promise<IteratorResult<T>> => {

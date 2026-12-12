@@ -144,3 +144,34 @@ test("push() after close() or cancel() is ignored", async () => {
   cancelled.push(1);
   assert.equal((await cancelled[Symbol.asyncIterator]().next()).done, true);
 });
+
+test("fail() delivers queued values, then iteration throws the error", async () => {
+  const queue = new AsyncQueue<number>();
+  queue.push(1);
+  assert.equal(queue.fail(new Error("source broke")), true);
+  queue.push(2);
+  const iterator = queue[Symbol.asyncIterator]();
+  assert.deepEqual(await iterator.next(), { done: false, value: 1 });
+  await assert.rejects(iterator.next(), /source broke/);
+  assert.equal(queue.pushedCount, 1);
+});
+
+test("fail() rejects a consumer parked on next()", async () => {
+  const queue = new AsyncQueue<number>();
+  const pending = queue[Symbol.asyncIterator]().next();
+  queue.fail(new Error("source broke"));
+  await assert.rejects(pending, /source broke/);
+});
+
+test("fail() after close() changes nothing, and cancel() after fail() ends cleanly", async () => {
+  const closed = new AsyncQueue<number>();
+  closed.close();
+  assert.equal(closed.fail(new Error("too late")), false);
+  assert.equal((await closed[Symbol.asyncIterator]().next()).done, true);
+
+  const failed = new AsyncQueue<number>();
+  failed.push(1);
+  failed.fail(new Error("source broke"));
+  failed.cancel();
+  assert.equal((await failed[Symbol.asyncIterator]().next()).done, true);
+});

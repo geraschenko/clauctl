@@ -1,5 +1,4 @@
 import { connect, type Socket } from "node:net";
-import { createInterface } from "node:readline";
 import { nextAgentState } from "../agent-state/index.ts";
 import { AsyncQueue } from "../generated/streaming/async-queue.ts";
 import type {
@@ -7,6 +6,7 @@ import type {
   StreamSubscription,
 } from "../generated/streaming/driver.ts";
 import {
+  onEachLine,
   PROTOCOL_NAME,
   PROTOCOL_VERSION,
   type AgentEvent,
@@ -98,31 +98,23 @@ export class ProtocolClient {
       rejectHello = reject;
     });
 
-    // readline scans only each new chunk, so a multi-MB line (a long
-    // session's get-entries snapshot) splits in linear time, and its
-    // decoder keeps a UTF-8 character split across chunks intact.
-    createInterface({ input: socket, crlfDelay: Infinity })
-      // readline repeats the socket's error on itself, where an unhandled
-      // one would end the process; the socket's own handler has dealt
-      // with it.
-      .on("error", () => {})
-      .on("line", (line) => {
-        if (line.trim() === "") {
-          return;
-        }
-        if (!helloSeen) {
-          helloSeen = true;
-          const helloError = validateHello(line);
-          if (helloError === undefined) {
-            resolveHello();
-          } else {
-            socket.destroy();
-            rejectHello(helloError);
-          }
+    onEachLine(socket, (line) => {
+      if (line.trim() === "") {
+        return;
+      }
+      if (!helloSeen) {
+        helloSeen = true;
+        const helloError = validateHello(line);
+        if (helloError === undefined) {
+          resolveHello();
         } else {
-          client.dispatchLine(line);
+          socket.destroy();
+          rejectHello(helloError);
         }
-      });
+      } else {
+        client.dispatchLine(line);
+      }
+    });
 
     socket.on("close", () => {
       if (!helloSeen) {
@@ -140,11 +132,20 @@ export class ProtocolClient {
   // fold seeds at the subscribe response's line, strictly before any event
   // line (the daemon writes the seed response before attaching the event
   // sink).
+  //
+  // A line that is not JSON breaks the framing contract: its response or
+  // event is lost, so whatever awaits it would wait forever. The connection
+  // fails instead, and every pending request rejects with the parse error.
   private dispatchLine(line: string): void {
     let record: { id?: string; event?: AgentEvent };
     try {
       record = JSON.parse(line) as { id?: string; event?: AgentEvent };
-    } catch {
+    } catch (error) {
+      this.fail(
+        new Error(
+          `agent socket sent a line that is not JSON (${line.length} chars, starting ${JSON.stringify(line.slice(0, 80))}): ${String(error)}`,
+        ),
+      );
       return;
     }
     if (record.event !== undefined) {
@@ -169,6 +170,18 @@ export class ProtocolClient {
         eventsBefore: this.events?.pushedCount ?? 0,
       });
     }
+  }
+
+  /** Rejects every pending request with `error` and fails the event queue
+   *  (its consumer drains what arrived, then gets `error`), then closes the
+   *  connection; the close handler finds nothing left to end. */
+  private fail(error: Error): void {
+    for (const pendingRequest of this.pendingRequests.values()) {
+      pendingRequest.reject(error);
+    }
+    this.pendingRequests.clear();
+    this.events?.fail(error);
+    this.socket.destroy();
   }
 
   /** Send a request; resolves with the response data, throws on daemon error. */

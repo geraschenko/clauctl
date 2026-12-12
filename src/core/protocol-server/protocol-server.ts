@@ -1,6 +1,6 @@
 import { createServer, type Server, type Socket } from "node:net";
-import { createInterface } from "node:readline";
 import {
+  onEachLine,
   PROTOCOL_NAME,
   PROTOCOL_VERSION,
   type ProtocolRequestRecord,
@@ -70,41 +70,34 @@ export function startProtocolServer(
       }
       connection.write(`${line}\n`);
     };
-    // readline: linear-time splitting and chunk-safe UTF-8 decoding (see
-    // ProtocolClient.connect).
-    createInterface({ input: socket, crlfDelay: Infinity })
-      // readline repeats the socket's error on itself, where an unhandled
-      // one would end the process; the socket's own handler has dealt
-      // with it.
-      .on("error", () => {})
-      .on("line", (line) => {
-        if (line.trim() === "") {
-          return;
-        }
-        let request: ProtocolRequestRecord;
-        try {
-          request = JSON.parse(line) as ProtocolRequestRecord;
-        } catch {
-          return;
-        }
-        void handleRequest(request, connection).then(
-          (data) => {
-            if (data !== RESPONSE_SENT) {
-              respond({
-                id: request.id,
-                ok: true,
-                ...(data !== undefined && { data }),
-              });
-            }
-          },
-          (error: unknown) =>
+    onEachLine(socket, (line) => {
+      if (line.trim() === "") {
+        return;
+      }
+      let request: ProtocolRequestRecord;
+      try {
+        request = JSON.parse(line) as ProtocolRequestRecord;
+      } catch {
+        return;
+      }
+      void handleRequest(request, connection).then(
+        (data) => {
+          if (data !== RESPONSE_SENT) {
             respond({
               id: request.id,
-              ok: false,
-              error: error instanceof Error ? error.message : String(error),
-            }),
-        );
-      });
+              ok: true,
+              ...(data !== undefined && { data }),
+            });
+          }
+        },
+        (error: unknown) =>
+          respond({
+            id: request.id,
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+      );
+    });
   });
   server.listen(socketPath);
   return server;

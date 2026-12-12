@@ -63,6 +63,7 @@ export {
   type SubscribeWithHistoryResponse,
   /** @public */ type TurnPriority,
 } from "./messages.ts";
+export { onEachLine } from "./lines.ts";
 export {
   MERGE_STREAMS,
   type MergeStream,

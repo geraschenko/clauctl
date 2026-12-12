@@ -477,6 +477,30 @@ test("source exhaustion flushes and reports the last drained state", async () =>
   assert.equal(fake.source.cancelled, false);
 });
 
+test("a failed source handles queued events, then rejects with its error without onEnd", async () => {
+  const fake = fakeClient();
+  const order: string[] = [];
+  const resultPromise = runStream(
+    fake.client,
+    {
+      onSeed: () => false,
+      onEvent: (event) => {
+        order.push(event.name);
+        return false;
+      },
+      onEnd: () => {
+        order.push("end");
+      },
+    },
+    undefined,
+  );
+  fake.seed();
+  fake.emit("a");
+  fake.source.fail(new Error("source broke"));
+  await assert.rejects(resultPromise, /source broke/);
+  assert.deepEqual(order, ["a"]);
+});
+
 test("hook failures reject without onEnd", async () => {
   const fake = fakeClient();
   const failure = new Error("handler failed");
