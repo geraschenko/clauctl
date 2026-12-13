@@ -1,4 +1,4 @@
-import { testEntryId } from "../id-fixtures.ts";
+import { entryIdN } from "../id-fixtures.ts";
 import type { EntryId } from "../ids.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -18,9 +18,7 @@ const MID_CONVERSATION_SYSTEM: ApiConversionInputs = {
 let counter = 0;
 function uuid(): EntryId {
   counter += 1;
-  return testEntryId(
-    `00000000-0000-4000-8000-${String(counter).padStart(12, "0")}`,
-  );
+  return entryIdN(counter);
 }
 
 function user(

@@ -1,4 +1,4 @@
-import { testEntryId } from "../id-fixtures.ts";
+import { entryIdN } from "../id-fixtures.ts";
 import type { EntryId } from "../ids.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -31,7 +31,7 @@ const toolUse = (id: string): ApiContentBlock => ({
   name: "Read",
   input: {},
 });
-const toolResult = (id: string): ApiContentBlock => ({
+const apiToolResultBlock = (id: string): ApiContentBlock => ({
   type: "tool_result",
   tool_use_id: id,
   content: "ok",
@@ -48,9 +48,7 @@ function conversion(
   const entryIdsByMessage = messages.map((): EntryId[] => []);
   for (const [messageIndex, list] of Object.entries(contributions)) {
     for (const contribution of list) {
-      const entryId = testEntryId(
-        `00000000-0000-4000-8000-${String(byEntryId.size).padStart(12, "0")}`,
-      );
+      const entryId = entryIdN(byEntryId.size);
       byEntryId.set(entryId, contribution);
       entryIdsByMessage[Number(messageIndex)]!.push(entryId);
     }
@@ -155,12 +153,12 @@ test("permuted tool_use and tool_result blocks fail: block order within a messag
     capture([
       user(text("a")),
       assistant(text("t"), toolUse("b"), toolUse("a")),
-      user(toolResult("b"), toolResult("a"), text("r")),
+      user(apiToolResultBlock("b"), apiToolResultBlock("a"), text("r")),
     ]),
     conversion([
       user(text("a")),
       assistant(text("t"), toolUse("a"), toolUse("b")),
-      user(toolResult("a"), toolResult("b"), text("r")),
+      user(apiToolResultBlock("a"), apiToolResultBlock("b"), text("r")),
     ]),
   );
   assert.deepEqual(comparison.tolerated, []);
@@ -292,9 +290,13 @@ test("external-state-text is attributed by provenance: the same text in another 
   assert.equal(twice.failing.length, 1);
   // A whitespace-only text folds to nothing: never located, never looped.
   const blank = compareApiMessages(
-    capture([user(text("a")), assistant(toolUse("t")), user(toolResult("t"))]),
+    capture([
+      user(text("a")),
+      assistant(toolUse("t")),
+      user(apiToolResultBlock("t")),
+    ]),
     conversion(
-      [user(text("a")), assistant(toolUse("t")), user(toolResult("t"))],
+      [user(text("a")), assistant(toolUse("t")), user(apiToolResultBlock("t"))],
       { 2: [externalState(" \n")] },
     ),
   );
@@ -315,10 +317,16 @@ test("external-state-text reaches text folded into a tool_result's string and ar
   const folded = compareApiMessages(
     capture([
       ...history,
-      user({ ...toolResult("t"), content: `ok\n\n${delta.replace("x", "y")}` }),
+      user({
+        ...apiToolResultBlock("t"),
+        content: `ok\n\n${delta.replace("x", "y")}`,
+      }),
     ]),
     conversion(
-      [...history, user({ ...toolResult("t"), content: `ok\n\n${delta}` })],
+      [
+        ...history,
+        user({ ...apiToolResultBlock("t"), content: `ok\n\n${delta}` }),
+      ],
       { 2: [externalState(`${delta}\n`)] },
     ),
   );
@@ -328,7 +336,7 @@ test("external-state-text reaches text folded into a tool_result's string and ar
     ["messages[2].content[0]"],
   );
   const arrayContent = (text: string) => ({
-    ...toolResult("t"),
+    ...apiToolResultBlock("t"),
     content: [
       { type: "text", text: "ok\n" },
       { type: "text", text },
@@ -386,7 +394,7 @@ test("tolerances compose: an empty system message before an external-state text"
       { role: "system", content: [] },
       assistant(toolUse("a")),
       user(
-        toolResult("a"),
+        apiToolResultBlock("a"),
         text(
           "<system-reminder>\nThe following tools are available: y\n</system-reminder>",
         ),
@@ -397,7 +405,7 @@ test("tolerances compose: an empty system message before an external-state text"
         user(text("a")),
         assistant(toolUse("a")),
         user(
-          toolResult("a"),
+          apiToolResultBlock("a"),
           text(`<system-reminder>\n${delta}\n</system-reminder>`),
         ),
       ],
@@ -461,12 +469,12 @@ test("negative: a dropped user message, a reordered text block and an altered sn
     capture([
       user(text("a")),
       assistant(text("b")),
-      user(toolResult("x"), snapshot, text("p")),
+      user(apiToolResultBlock("x"), snapshot, text("p")),
     ]),
     conversion([
       user(text("a")),
       assistant(text("b")),
-      user(toolResult("x"), text("p"), snapshot),
+      user(apiToolResultBlock("x"), text("p"), snapshot),
     ]),
   );
   assert.deepEqual(
@@ -477,14 +485,14 @@ test("negative: a dropped user message, a reordered text block and an altered sn
     capture([
       user(text("a")),
       assistant(text("b")),
-      user(toolResult("x"), snapshot),
+      user(apiToolResultBlock("x"), snapshot),
     ]),
     conversion(
       [
         user(text("a")),
         assistant(text("b")),
         user(
-          toolResult("x"),
+          apiToolResultBlock("x"),
           text("<system-reminder>\nsnip\n</system-reminder>"),
         ),
       ],

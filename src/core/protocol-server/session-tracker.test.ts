@@ -1,4 +1,4 @@
-import { newEntryId, type EntryId } from "../ids.ts";
+import { newEntryId } from "../ids.ts";
 import assert from "node:assert/strict";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,7 +11,12 @@ import { tempDir } from "../../test-support/temp-dir.ts";
 import { AnomalyRecorder } from "./anomaly-bundle.ts";
 import { EventHub } from "./event-hub.ts";
 import { SessionTracker, type SessionTrackerEvent } from "./session-tracker.ts";
-import { assistantEntry, userEntry } from "../session/entry-fixtures.ts";
+import {
+  assistantEntry,
+  boundaryEntry,
+  summaryEntry,
+  userEntry,
+} from "../session/entry-fixtures.ts";
 
 const line = (entry: SessionEntry): string => `${JSON.stringify(entry)}\n`;
 
@@ -28,14 +33,20 @@ function sessionEntries(
 test("tracer: follower → tracker → hub delivers complete entries with their class", (t) => {
   const dir = tempDir("tracer", t);
   const filePath = join(dir, "session.jsonl");
-  const prompt = newEntryId();
-  const reply = newEntryId();
+  const promptId = newEntryId();
+  const replyId = newEntryId();
   // The reply carries the model and usage the hub's events report below.
-  const replyEntry = assistantEntry(reply, "reply", prompt, {
+  const replyEntry = assistantEntry({
+    uuid: replyId,
+    text: "reply",
+    parentUuid: promptId,
     model: "m",
     usage: { input_tokens: 1, output_tokens: 2 },
   });
-  writeFileSync(filePath, line(userEntry(prompt, "hi")) + line(replyEntry));
+  writeFileSync(
+    filePath,
+    line(userEntry({ uuid: promptId })) + line(replyEntry),
+  );
 
   const hub = new EventHub({
     seed: initialAgentState(),
@@ -66,11 +77,11 @@ test("tracer: follower → tracker → hub delivers complete entries with their 
         event!.twinExpectation,
       ]),
       [
-        [prompt, "none"],
-        [reply, "expected"],
+        [promptId, "none"],
+        [replyId, "expected"],
       ],
     );
-    assert.deepEqual(promptEvent!.entry, userEntry(prompt, "hi"));
+    assert.deepEqual(promptEvent!.entry, userEntry({ uuid: promptId }));
     assert.deepEqual(replyEvent!.entry, replyEntry);
     assert.deepEqual(
       [promptEvent, replyEvent].map((event) => [
@@ -79,9 +90,9 @@ test("tracer: follower → tracker → hub delivers complete entries with their 
         event!.awaitingAnchors,
       ]),
       [
-        [{ entryId: prompt }, undefined, []],
+        [{ entryId: promptId }, undefined, []],
         [
-          { entryId: reply },
+          { entryId: replyId },
           {
             model: "m",
             usage: {
@@ -102,66 +113,32 @@ test("tracer: follower → tracker → hub delivers complete entries with their 
         twinExpectation,
       ]),
       [
-        [prompt, "none"],
-        [reply, "expected"],
+        [promptId, "none"],
+        [replyId, "expected"],
       ],
     );
 
     // Live append: a new entry and a duplicate of an old one; the duplicate
     // is first-wins dropped at the tracker.
-    const late = newEntryId();
+    const lateId = newEntryId();
     appendFileSync(
       filePath,
-      line(userEntry(late, "later")) + line(userEntry(prompt, "again")),
+      line(userEntry({ uuid: lateId, text: "later" })) +
+        line(userEntry({ uuid: promptId, text: "again" })),
     );
     follower.drain();
     assert.deepEqual(
       sessionEntries(received).map((event) => event.entry.uuid),
-      [prompt, reply, late],
+      [promptId, replyId, lateId],
     );
-    assert.deepEqual(tracker.payloads([late, reply]), [
-      userEntry(late, "later"),
+    assert.deepEqual(tracker.payloads([lateId, replyId]), [
+      userEntry({ uuid: lateId, text: "later" }),
       replyEntry,
     ]);
   } finally {
     follower.close();
   }
 });
-
-// --- tree-facing behaviour, pushed directly (no file needed) ----------------
-
-function boundaryEntry(
-  entryId: EntryId,
-  preserved: EntryId[],
-  anchorUuid: EntryId,
-  logicalParentUuid: EntryId | null,
-): SessionEntry {
-  return {
-    uuid: entryId,
-    parentUuid: null,
-    logicalParentUuid,
-    type: "system",
-    subtype: "compact_boundary",
-    compactMetadata: {
-      trigger: "manual",
-      preservedMessages: { anchorUuid, uuids: preserved, allUuids: preserved },
-    },
-  };
-}
-
-function summaryEntry(
-  entryId: EntryId,
-  boundaryEntryId: EntryId,
-): SessionEntry {
-  return {
-    uuid: entryId,
-    parentUuid: boundaryEntryId,
-    type: "user",
-    message: { role: "user", content: "summary" },
-    isCompactSummary: true,
-    isVisibleInTranscriptOnly: true,
-  };
-}
 
 const RANGE = { offset: 0, length: 0 };
 
@@ -177,16 +154,31 @@ function directTracker(): SessionTracker {
 // preserved relinked row), and nothing stays resident afterwards.
 test("up_to boundary: contextChanged arrives with the anchoring summary", () => {
   const tracker = directTracker();
-  const [prompt, reply, boundary, summary] = [
+  const [promptId, replyId, boundaryId, summaryId] = [
     newEntryId(),
     newEntryId(),
     newEntryId(),
     newEntryId(),
   ] as const;
-  tracker.push({ entry: userEntry(prompt, "hi"), range: RANGE });
-  tracker.push({ entry: assistantEntry(reply, "reply", prompt), range: RANGE });
+  tracker.push({
+    entry: userEntry({ uuid: promptId }),
+    range: RANGE,
+  });
+  tracker.push({
+    entry: assistantEntry({
+      uuid: replyId,
+      text: "reply",
+      parentUuid: promptId,
+    }),
+    range: RANGE,
+  });
   const boundaryEvents = tracker.push({
-    entry: boundaryEntry(boundary, [prompt, reply], summary, reply),
+    entry: boundaryEntry({
+      uuid: boundaryId,
+      preservedUuids: [promptId, replyId],
+      anchorUuid: summaryId,
+      logicalParentUuid: replyId,
+    }),
     range: RANGE,
   });
   assert.deepEqual(
@@ -194,13 +186,13 @@ test("up_to boundary: contextChanged arrives with the anchoring summary", () => 
     ["sessionEntry"],
   );
   assert.deepEqual(sessionEntries(boundaryEvents)[0]!.awaitingAnchors, [
-    boundary,
+    boundaryId,
   ]);
   const summaryEvents = tracker.push({
-    entry: summaryEntry(summary, boundary),
+    entry: summaryEntry({ uuid: summaryId, parentUuid: boundaryId }),
     range: RANGE,
   });
-  const leaf = { entryId: reply, viaBoundary: boundary };
+  const leaf = { entryId: replyId, viaBoundary: boundaryId };
   assert.deepEqual(
     summaryEvents.map((event) => [event.kind, event.leaf]),
     [
@@ -210,22 +202,22 @@ test("up_to boundary: contextChanged arrives with the anchoring summary", () => 
   );
   assert.deepEqual(summaryEvents[1], {
     kind: "contextChanged",
-    boundary,
+    boundary: boundaryId,
     leaf,
   });
   assert.deepEqual(sessionEntries(summaryEvents)[0]!.awaitingAnchors, []);
   assert.equal(tracker.residentEntries, 0);
   assert.deepEqual(tracker.contextAt(leaf), [
-    { entryId: summary },
-    { entryId: prompt, viaBoundary: boundary },
+    { entryId: summaryId },
+    { entryId: promptId, viaBoundary: boundaryId },
     leaf,
   ]);
-  assert.deepEqual(tracker.entryIdsAfter(reply), [boundary, summary]);
+  assert.deepEqual(tracker.entryIdsAfter(replyId), [boundaryId, summaryId]);
   assert.deepEqual(tracker.entryIdsAfter(undefined), [
-    prompt,
-    reply,
-    boundary,
-    summary,
+    promptId,
+    replyId,
+    boundaryId,
+    summaryId,
   ]);
   assert.throws(
     () => tracker.entryIdsAfter(newEntryId()),
@@ -236,11 +228,19 @@ test("up_to boundary: contextChanged arrives with the anchoring summary", () => 
 // A self-anchored boundary (bare wipe) completes on its own push.
 test("self-anchored boundary: contextChanged on the boundary's own push", () => {
   const tracker = directTracker();
-  const prompt = newEntryId();
-  const boundary = newEntryId();
-  tracker.push({ entry: userEntry(prompt, "hi"), range: RANGE });
+  const promptId = newEntryId();
+  const boundaryId = newEntryId();
+  tracker.push({
+    entry: userEntry({ uuid: promptId }),
+    range: RANGE,
+  });
   const events = tracker.push({
-    entry: boundaryEntry(boundary, [], boundary, null),
+    entry: boundaryEntry({
+      uuid: boundaryId,
+      preservedUuids: [],
+      anchorUuid: boundaryId,
+      logicalParentUuid: null,
+    }),
     range: RANGE,
   });
   assert.deepEqual(

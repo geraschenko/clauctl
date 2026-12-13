@@ -536,7 +536,7 @@ async function captureClauctlInTmux(
 }
 
 /** CSI sequences and OSC …BEL sequences (the components' OSC 133 markers). */
-function stripAnsi(text: string): string {
+function stripEscapeSequences(text: string): string {
   return text.replaceAll(
     // eslint-disable-next-line no-control-regex
     /\u001b\][^\u0007]*\u0007|\u001b\[[0-9;?]*[A-Za-z]/g,
@@ -555,7 +555,7 @@ function renderDirect(subject: CaptureSubject): {
     subject.sessionId,
   );
   const ansi = renderSessionFile(sessionPath, CAPTURE_COLS).join("\n") + "\n";
-  return { plain: stripAnsi(ansi), ansi };
+  return { plain: stripEscapeSequences(ansi), ansi };
 }
 
 /**

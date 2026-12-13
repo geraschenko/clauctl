@@ -263,7 +263,8 @@ encountered.
    `sessionTotals` have the same collision (`usage`, `totals` locals in
    the footer). What would catch it: the planned globally-unique
    function-name check could also reject a function named like a field
-   (`docs/follow-ups/duplicate-function-names.md`).
+   (since audited; `docs/follow-ups/test-fixture-duplicates.md` keeps
+   the question).
    Resolved: the three selectors that project a field of the query
    session take a `get` prefix.
 8. **Decision.** Frictions 1–4 and the five report items accepted as

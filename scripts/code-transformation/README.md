@@ -88,6 +88,17 @@ same barrel reaches through its signature. Such a type is not part of
 what a caller sees: remove it from the barrel. It runs in
 `npm run presubmit` and exits 1 when it lists anything.
 
+## exported-function-names.ts
+
+    node scripts/code-transformation/exported-function-names.ts
+
+Lists each top-level function, in product code, tests and scripts, that
+has the name of a function another file exports. Such a function is a
+copy of the exported one (import it) or a different thing (rename it; the
+output lines start with `<file>:<line>`, the form rename.ts takes).
+Functions no file exports may share a name. It runs in
+`npm run presubmit` and exits 1 when it lists anything.
+
 ## Writing another one
 
 - A scan that needs only syntax (names, shapes of declarations) parses

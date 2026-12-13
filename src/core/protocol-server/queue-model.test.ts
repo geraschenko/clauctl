@@ -11,7 +11,7 @@ import {
   type QueueModelState,
 } from "./queue-model.ts";
 import type { AgentEvent } from "../protocol/index.ts";
-import { entryIdN, stampN } from "../id-fixtures.ts";
+import { entryIdN, nodeIdN } from "../id-fixtures.ts";
 
 function userMessage(overrides: Partial<SDKUserMessage> = {}): SDKUserMessage {
   return {
@@ -71,7 +71,7 @@ function accept(
     scenario.state,
     { ...message, uuid: entryIdN(n) },
     isIdle,
-    stampN(n),
+    nodeIdN(n),
   );
   return {
     state: transition.state,
@@ -79,7 +79,7 @@ function accept(
   };
 }
 
-function observe(scenario: Scenario, message: SDKMessage): Scenario {
+function observeFrame(scenario: Scenario, message: SDKMessage): Scenario {
   const transition = observeSdkFrame(scenario.state, message);
   return {
     state: transition.state,
@@ -102,7 +102,7 @@ test("idle accept: queued+dequeued pair, delivery turn", () => {
   assert.equal(scenario.events.length, 2);
   assert.deepEqual(scenario.events[0], {
     kind: "userMessageQueued",
-    nodeId: stampN(1),
+    nodeId: nodeIdN(1),
     message: userMessage({ uuid: entryIdN(1) }),
   });
   assert.deepEqual(scenario.events[1], {
@@ -144,7 +144,7 @@ test("a queued event carries its own stamp; the prompt keeps its stamped uuid", 
   );
   assert.deepEqual(
     queuedEvents.map((event) => event.nodeId),
-    [stampN(1), stampN(2)],
+    [nodeIdN(1), nodeIdN(2)],
   );
   assert.deepEqual(
     queuedEvents.map((event) => event.message.uuid),
@@ -159,7 +159,7 @@ test("an unstamped message is rejected", () => {
         INITIAL_QUEUE_MODEL_STATE,
         userMessage(),
         true,
-        stampN(1),
+        nodeIdN(1),
       ),
     /no uuid/u,
   );
@@ -168,9 +168,9 @@ test("an unstamped message is rejected", () => {
 test("group demotion: marked demotables steer at assistant activity, one event each", () => {
   let scenario = accept(start(), 1, userMessage(), false); // default
   scenario = accept(scenario, 2, userMessage({ priority: "next" }), false);
-  scenario = observe(scenario, toolResult);
+  scenario = observeFrame(scenario, toolResult);
   assert.deepEqual(dequeues(scenario), []);
-  scenario = observe(scenario, assistant);
+  scenario = observeFrame(scenario, assistant);
   assert.deepEqual(dequeues(scenario), [
     { kind: "userMessageDequeued", delivery: "steer", entryIds: [entryIdN(1)] },
     { kind: "userMessageDequeued", delivery: "steer", entryIds: [entryIdN(2)] },
@@ -179,15 +179,15 @@ test("group demotion: marked demotables steer at assistant activity, one event e
 });
 
 test("later blocks of one response do not steer; the next response's first frame does", () => {
-  let scenario = observe(start(), assistantFrame("msg_1"));
+  let scenario = observeFrame(start(), assistantFrame("msg_1"));
   scenario = accept(scenario, 1, userMessage(), false);
-  scenario = observe(scenario, assistantFrame("msg_1")); // second tool_use block
-  scenario = observe(scenario, toolResult); // first of two results
-  scenario = observe(scenario, assistantFrame("msg_1")); // third block, filed interleaved
-  scenario = observe(scenario, streamEvent);
+  scenario = observeFrame(scenario, assistantFrame("msg_1")); // second tool_use block
+  scenario = observeFrame(scenario, toolResult); // first of two results
+  scenario = observeFrame(scenario, assistantFrame("msg_1")); // third block, filed interleaved
+  scenario = observeFrame(scenario, streamEvent);
   assert.deepEqual(dequeues(scenario), []);
-  scenario = observe(scenario, toolResult);
-  scenario = observe(scenario, assistantFrame("msg_2"));
+  scenario = observeFrame(scenario, toolResult);
+  scenario = observeFrame(scenario, assistantFrame("msg_2"));
   assert.deepEqual(dequeues(scenario), [
     { kind: "userMessageDequeued", delivery: "steer", entryIds: [entryIdN(1)] },
   ]);
@@ -195,23 +195,23 @@ test("later blocks of one response do not steer; the next response's first frame
 
 test("subagent frames neither mark nor steer", () => {
   let scenario = accept(start(), 1, userMessage(), false);
-  scenario = observe(scenario, toolResultMessage("toolu_task"));
-  scenario = observe(scenario, assistantFrame("msg_sub", "toolu_task"));
+  scenario = observeFrame(scenario, toolResultMessage("toolu_task"));
+  scenario = observeFrame(scenario, assistantFrame("msg_sub", "toolu_task"));
   assert.deepEqual(dequeues(scenario), []);
-  scenario = observe(scenario, assistant);
+  scenario = observeFrame(scenario, assistant);
   assert.deepEqual(dequeues(scenario), []);
-  scenario = observe(scenario, toolResult); // the Task's own result
-  scenario = observe(scenario, assistantFrame("msg_next"));
+  scenario = observeFrame(scenario, toolResult); // the Task's own result
+  scenario = observeFrame(scenario, assistantFrame("msg_next"));
   assert.deepEqual(dequeues(scenario), [
     { kind: "userMessageDequeued", delivery: "steer", entryIds: [entryIdN(1)] },
   ]);
 });
 
 test("a synthetic assistant (e.g. after /compact) is a response boundary", () => {
-  let scenario = observe(start(), assistantFrame("msg_1"));
+  let scenario = observeFrame(start(), assistantFrame("msg_1"));
   scenario = accept(scenario, 1, userMessage(), false);
-  scenario = observe(scenario, toolResult);
-  scenario = observe(
+  scenario = observeFrame(scenario, toolResult);
+  scenario = observeFrame(
     scenario,
     assistantFrame("019a7d0e-3c2b-7f6a-9d4e-2b1c0a9f8e7d"),
   );
@@ -222,15 +222,15 @@ test("a synthetic assistant (e.g. after /compact) is a response boundary", () =>
 
 test("straggler: accepted between tool_result and the next response waits its own boundary", () => {
   let scenario = accept(start(), 1, userMessage(), false);
-  scenario = observe(scenario, toolResult);
+  scenario = observeFrame(scenario, toolResult);
   scenario = accept(scenario, 2, userMessage(), false); // the straggler
-  scenario = observe(scenario, assistant);
+  scenario = observeFrame(scenario, assistant);
   assert.deepEqual(dequeues(scenario), [
     { kind: "userMessageDequeued", delivery: "steer", entryIds: [entryIdN(1)] },
   ]);
   // The straggler steers at the NEXT tool_result + response handoff.
-  scenario = observe(scenario, toolResult);
-  scenario = observe(scenario, assistantFrame("msg_b"));
+  scenario = observeFrame(scenario, toolResult);
+  scenario = observeFrame(scenario, assistantFrame("msg_b"));
   assert.deepEqual(dequeues(scenario).at(-1), {
     kind: "userMessageDequeued",
     delivery: "steer",
@@ -241,15 +241,15 @@ test("straggler: accepted between tool_result and the next response waits its ow
 test("later and now are not demotable", () => {
   let scenario = accept(start(), 1, userMessage({ priority: "later" }), false);
   scenario = accept(scenario, 2, userMessage({ priority: "now" }), false);
-  scenario = observe(scenario, toolResult);
-  scenario = observe(scenario, assistant);
+  scenario = observeFrame(scenario, toolResult);
+  scenario = observeFrame(scenario, assistant);
   assert.deepEqual(dequeues(scenario), []);
 });
 
 test("same-priority merge: one dequeue carrying both uuids", () => {
   let scenario = accept(start(), 1, userMessage({ priority: "later" }), false);
   scenario = accept(scenario, 2, userMessage({ priority: "later" }), false);
-  scenario = observe(scenario, result);
+  scenario = observeFrame(scenario, result);
   assert.deepEqual(dequeues(scenario), [
     {
       kind: "userMessageDequeued",
@@ -264,9 +264,9 @@ test("c_perm drain order: now cuts ahead, then next, then later", () => {
   let scenario = accept(start(), 1, userMessage({ priority: "next" }), false);
   scenario = accept(scenario, 2, userMessage({ priority: "later" }), false);
   scenario = accept(scenario, 3, userMessage({ priority: "now" }), false);
-  scenario = observe(scenario, result);
-  scenario = observe(scenario, result);
-  scenario = observe(scenario, result);
+  scenario = observeFrame(scenario, result);
+  scenario = observeFrame(scenario, result);
+  scenario = observeFrame(scenario, result);
   assert.deepEqual(dequeues(scenario), [
     { kind: "userMessageDequeued", delivery: "turn", entryIds: [entryIdN(3)] },
     { kind: "userMessageDequeued", delivery: "turn", entryIds: [entryIdN(1)] },
@@ -276,15 +276,15 @@ test("c_perm drain order: now cuts ahead, then next, then later", () => {
 
 test("no-query would-be-steer stays steer", () => {
   let scenario = accept(start(), 1, userMessage({ shouldQuery: false }), false);
-  scenario = observe(scenario, toolResult);
-  scenario = observe(scenario, assistant);
+  scenario = observeFrame(scenario, toolResult);
+  scenario = observeFrame(scenario, assistant);
   assert.deepEqual(dequeues(scenario), [
     { kind: "userMessageDequeued", delivery: "steer", entryIds: [entryIdN(1)] },
   ]);
 });
 
 test("no-query bucket dequeues as append at the result", () => {
-  const scenario = observe(
+  const scenario = observeFrame(
     accept(
       start(),
       1,
@@ -310,7 +310,7 @@ test("an append at the head of a bucket is its own run; the querying member foll
     false,
   );
   scenario = accept(scenario, 2, userMessage({ priority: "later" }), false);
-  scenario = observe(scenario, result);
+  scenario = observeFrame(scenario, result);
   assert.deepEqual(dequeues(scenario), [
     {
       kind: "userMessageDequeued",
@@ -319,7 +319,7 @@ test("an append at the head of a bucket is its own run; the querying member foll
     },
   ]);
   assert.equal(scenario.state.queued.length, 1);
-  scenario = observe(scenario, result);
+  scenario = observeFrame(scenario, result);
   assert.deepEqual(dequeues(scenario).at(-1), {
     kind: "userMessageDequeued",
     delivery: "turn",
@@ -338,9 +338,9 @@ test("[Q, Q, A, Q] in one bucket drains as turn, append, turn over three results
     false,
   );
   scenario = accept(scenario, 4, userMessage({ priority: "later" }), false);
-  scenario = observe(scenario, result);
-  scenario = observe(scenario, result);
-  scenario = observe(scenario, result);
+  scenario = observeFrame(scenario, result);
+  scenario = observeFrame(scenario, result);
+  scenario = observeFrame(scenario, result);
   assert.deepEqual(dequeues(scenario), [
     {
       kind: "userMessageDequeued",
@@ -366,11 +366,11 @@ test("a higher priority accepted mid-drain cuts ahead of the bucket's remaining 
     false,
   );
   scenario = accept(scenario, 3, userMessage({ priority: "later" }), false);
-  scenario = observe(scenario, result); // run 1 (uuid 1) runs
+  scenario = observeFrame(scenario, result); // run 1 (uuid 1) runs
   scenario = accept(scenario, 4, userMessage(), false); // default priority
-  scenario = observe(scenario, result);
-  scenario = observe(scenario, result);
-  scenario = observe(scenario, result);
+  scenario = observeFrame(scenario, result);
+  scenario = observeFrame(scenario, result);
+  scenario = observeFrame(scenario, result);
   assert.deepEqual(dequeues(scenario), [
     { kind: "userMessageDequeued", delivery: "turn", entryIds: [entryIdN(1)] },
     { kind: "userMessageDequeued", delivery: "turn", entryIds: [entryIdN(4)] },
@@ -389,8 +389,8 @@ test("only a turn dequeues several uuids: steers and appends are runs of one", (
   scenario = accept(scenario, 2, userMessage({ shouldQuery: false }), false);
   scenario = accept(scenario, 3, userMessage(), false);
   scenario = accept(scenario, 4, userMessage(), false);
-  scenario = observe(scenario, toolResult);
-  scenario = observe(scenario, assistant);
+  scenario = observeFrame(scenario, toolResult);
+  scenario = observeFrame(scenario, assistant);
   scenario = accept(
     scenario,
     5,
@@ -403,8 +403,8 @@ test("only a turn dequeues several uuids: steers and appends are runs of one", (
     userMessage({ priority: "later", shouldQuery: false }),
     false,
   );
-  scenario = observe(scenario, result);
-  scenario = observe(scenario, result);
+  scenario = observeFrame(scenario, result);
+  scenario = observeFrame(scenario, result);
   for (const event of dequeues(scenario)) {
     assert.equal(event.kind, "userMessageDequeued");
     if (event.kind === "userMessageDequeued" && event.delivery !== "turn") {
@@ -422,12 +422,12 @@ test("a slash command mid-turn is not steered: it runs as its own turn at the re
     userMessage({ message: { role: "user", content: "/cost" } }),
     false,
   );
-  scenario = observe(scenario, toolResult);
-  scenario = observe(scenario, assistant);
+  scenario = observeFrame(scenario, toolResult);
+  scenario = observeFrame(scenario, assistant);
   assert.deepEqual(dequeues(scenario), [
     { kind: "userMessageDequeued", delivery: "steer", entryIds: [entryIdN(1)] },
   ]);
-  scenario = observe(scenario, result);
+  scenario = observeFrame(scenario, result);
   assert.deepEqual(dequeues(scenario).at(-1), {
     kind: "userMessageDequeued",
     delivery: "turn",
@@ -453,8 +453,8 @@ test("leading whitespace still makes a command; a leading zero-width space does 
     }),
     false,
   ); // steered
-  scenario = observe(scenario, toolResult);
-  scenario = observe(scenario, assistant);
+  scenario = observeFrame(scenario, toolResult);
+  scenario = observeFrame(scenario, assistant);
   assert.deepEqual(dequeues(scenario), [
     { kind: "userMessageDequeued", delivery: "steer", entryIds: [entryIdN(2)] },
   ]);
@@ -478,10 +478,10 @@ test("a /command in a text block is a command too: not steered, its own turn at 
     }),
     false,
   );
-  scenario = observe(scenario, toolResult);
-  scenario = observe(scenario, assistant);
+  scenario = observeFrame(scenario, toolResult);
+  scenario = observeFrame(scenario, assistant);
   assert.deepEqual(dequeues(scenario), []);
-  scenario = observe(scenario, result);
+  scenario = observeFrame(scenario, result);
   assert.deepEqual(dequeues(scenario), [
     { kind: "userMessageDequeued", delivery: "turn", entryIds: [entryIdN(1)] },
   ]);
@@ -499,9 +499,9 @@ test("[text, /command, text] in one bucket drains as three turns", () => {
     false,
   );
   scenario = accept(scenario, 3, userMessage({ priority: "later" }), false);
-  scenario = observe(scenario, result);
-  scenario = observe(scenario, result);
-  scenario = observe(scenario, result);
+  scenario = observeFrame(scenario, result);
+  scenario = observeFrame(scenario, result);
+  scenario = observeFrame(scenario, result);
   assert.deepEqual(dequeues(scenario), [
     { kind: "userMessageDequeued", delivery: "turn", entryIds: [entryIdN(1)] },
     { kind: "userMessageDequeued", delivery: "turn", entryIds: [entryIdN(2)] },
@@ -511,6 +511,6 @@ test("[text, /command, text] in one bucket drains as three turns", () => {
 });
 
 test("result with an empty queue emits nothing", () => {
-  const scenario = observe(start(), result);
+  const scenario = observeFrame(start(), result);
   assert.deepEqual(scenario.events, []);
 });

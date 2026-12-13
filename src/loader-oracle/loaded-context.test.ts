@@ -15,9 +15,9 @@ import { test } from "node:test";
 import type { SessionEntry } from "../core/session/file.ts";
 import type { OnInvalid } from "../core/tree/build-tree.ts";
 import { loadedContext } from "./loaded-context.ts";
+import { failOnInvalid } from "../core/tree/build-tree-fixtures.ts";
 import {
   assistantEntry,
-  bareBoundaryEntry,
   boundaryEntry,
   callEntry,
   resultEntry,
@@ -26,28 +26,22 @@ import {
   systemEntry,
   thinkingEntry,
   userEntry,
-} from "../core/tree/chained-entry-fixtures.ts";
+} from "../core/session/entry-fixtures.ts";
 
 const loadedContextEntryIds = (
   entries: SessionEntry[],
   onInvalid: OnInvalid,
 ): EntryId[] => loadedContext(entries, onInvalid).map((ref) => ref.entryId);
 
-const entryId = (): EntryId => newEntryId();
-
 /** onInvalid sink for well-formed files: any diagnostic is a test failure. */
-const failOnInvalid = (message: string): never => {
-  throw new Error(`unexpected onInvalid: ${message}`);
-};
-
 // --- loadedContext: no transform -------------------------------------------
 
 test("no boundary: the raw walk from the last entry (later branch wins)", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const u2a = userEntry(a1.uuid, sessionId); // abandoned branch
-  const u2b = userEntry(a1.uuid, sessionId); // active branch (later in file)
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const u2a = userEntry({ parentUuid: a1.uuid, sessionId }); // abandoned branch
+  const u2b = userEntry({ parentUuid: a1.uuid, sessionId }); // active branch (later in file)
   assert.deepEqual(loadedContextEntryIds([u1, a1, u2a, u2b], failOnInvalid), [
     u1.uuid,
     a1.uuid,
@@ -57,37 +51,43 @@ test("no boundary: the raw walk from the last entry (later branch wins)", () => 
 
 test("a metadata-less boundary cuts like a wipe (named divergence)", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const bare = bareBoundaryEntry(sessionId);
-  assert.deepEqual(loadedContextEntryIds([u1, a1, bare], failOnInvalid), []);
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const wipeBoundaryEntry = boundaryEntry({
+    sessionId,
+    compactMetadata: { trigger: "auto" },
+  });
+  assert.deepEqual(
+    loadedContextEntryIds([u1, a1, wipeBoundaryEntry], failOnInvalid),
+    [],
+  );
   // The binary loads a file with NO metadata-bearing boundary untransformed;
   // our normalization cuts at the last boundary instead (hand-crafted/legacy
   // files only — see Edge cases in docs/specs/session-tree.md). The
   // post-boundary turn's parent is cut, so it stands alone.
-  const u2 = userEntry(a1.uuid, sessionId);
-  assert.deepEqual(loadedContextEntryIds([u1, a1, bare, u2], failOnInvalid), [
-    u2.uuid,
-  ]);
+  const u2 = userEntry({ parentUuid: a1.uuid, sessionId });
+  assert.deepEqual(
+    loadedContextEntryIds([u1, a1, wipeBoundaryEntry, u2], failOnInvalid),
+    [u2.uuid],
+  );
 });
 
 // --- loadedContext: the cut without rules -----------------------------------
 
 test("a trailing metadata-less boundary supersedes an earlier metadata boundary, preserving nothing", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const withMeta = boundaryEntry({
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const withMeta = boundaryEntry({ sessionId, preservedUuids: [a1.uuid] });
+  const wipeBoundaryEntry = boundaryEntry({
     sessionId,
-    uuids: [a1.uuid],
-    anchor: "own",
+    compactMetadata: { trigger: "auto" },
   });
-  const bare = bareBoundaryEntry(sessionId);
-  const entries = [u1, a1, withMeta, bare];
+  const entries = [u1, a1, withMeta, wipeBoundaryEntry];
   assert.deepEqual(loadedContextEntryIds(entries, failOnInvalid), []);
   // A post-boundary turn whose parent was cut reparents onto the wipe's
   // tail — the boundary itself — so it stands alone.
-  const u2 = userEntry(a1.uuid, sessionId);
+  const u2 = userEntry({ parentUuid: a1.uuid, sessionId });
   assert.deepEqual(loadedContextEntryIds([...entries, u2], failOnInvalid), [
     u2.uuid,
   ]);
@@ -95,13 +95,9 @@ test("a trailing metadata-less boundary supersedes an earlier metadata boundary,
 
 test("P10 (see file comment): a trailing valid empty-uuids boundary wipes the context", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const wipe = boundaryEntry({
-    sessionId,
-    uuids: [],
-    anchor: "own",
-  });
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const wipe = boundaryEntry({ sessionId, preservedUuids: [] });
   assert.deepEqual(loadedContextEntryIds([u1, a1, wipe], failOnInvalid), []);
 });
 
@@ -109,15 +105,19 @@ test("P10 (see file comment): a trailing valid empty-uuids boundary wipes the co
 
 test("a missing preserved uuid degrades the boundary to a wipe (named divergence)", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const summaryEntryId = entryId();
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const summaryEntryId = newEntryId();
   const boundary = boundaryEntry({
     sessionId,
-    uuids: [a1.uuid, entryId()],
-    anchor: summaryEntryId,
+    preservedUuids: [a1.uuid, newEntryId()],
+    anchorUuid: summaryEntryId,
   });
-  const summary = summaryEntry(boundary.uuid, sessionId, summaryEntryId);
+  const summary = summaryEntry({
+    parentUuid: boundary.uuid,
+    sessionId,
+    uuid: summaryEntryId,
+  });
   const invalidMessages: string[] = [];
   const collectInvalid = (message: string): void => {
     invalidMessages.push(message);
@@ -130,7 +130,7 @@ test("a missing preserved uuid degrades the boundary to a wipe (named divergence
   // The binary aborts the transform and loads raw parents, which would give
   // [u1, a1, u2] here; degrading to a wipe cuts pre-boundary history
   // instead, so the turn reparents onto the boundary and stands alone.
-  const u2 = userEntry(a1.uuid, sessionId);
+  const u2 = userEntry({ parentUuid: a1.uuid, sessionId });
   assert.deepEqual(
     loadedContextEntryIds([u1, a1, boundary, summary, u2], collectInvalid),
     [u2.uuid],
@@ -139,15 +139,19 @@ test("a missing preserved uuid degrades the boundary to a wipe (named divergence
 
 test("duplicated uuid in the preserved list degrades the same way (fail-closed divergence; binary rewrites unchecked, p14; see file comment)", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const summaryEntryId = entryId();
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const summaryEntryId = newEntryId();
   const boundary = boundaryEntry({
     sessionId,
-    uuids: [a1.uuid, a1.uuid],
-    anchor: summaryEntryId,
+    preservedUuids: [a1.uuid, a1.uuid],
+    anchorUuid: summaryEntryId,
   });
-  const summary = summaryEntry(boundary.uuid, sessionId, summaryEntryId);
+  const summary = summaryEntry({
+    parentUuid: boundary.uuid,
+    sessionId,
+    uuid: summaryEntryId,
+  });
   const invalidMessages: string[] = [];
   assert.deepEqual(
     loadedContext([u1, a1, boundary, summary], (message) =>
@@ -160,16 +164,16 @@ test("duplicated uuid in the preserved list degrades the same way (fail-closed d
 
 test("an anchor among the preserved uuids degrades the same way", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
   // Every preserved uuid names a file entry — the anchor-in-list rejection
   // is the only invalid reason in play.
   const boundary = boundaryEntry({
     sessionId,
-    uuids: [u1.uuid, a1.uuid],
-    anchor: a1.uuid,
+    preservedUuids: [u1.uuid, a1.uuid],
+    anchorUuid: a1.uuid,
   });
-  const u2 = userEntry(a1.uuid, sessionId);
+  const u2 = userEntry({ parentUuid: a1.uuid, sessionId });
   const invalidMessages: string[] = [];
   // The wipe cuts pre-boundary history; the post-boundary turn reparents
   // onto the boundary and stands alone.
@@ -186,17 +190,21 @@ test("an anchor among the preserved uuids degrades the same way", () => {
 
 test("up_to shape: chain rewrite hangs the preserved uuids under the summary; the tail is the leaf", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const u2 = userEntry(a1.uuid, sessionId);
-  const a2 = assistantEntry(u2.uuid, sessionId);
-  const summaryEntryId = entryId();
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const u2 = userEntry({ parentUuid: a1.uuid, sessionId });
+  const a2 = assistantEntry({ parentUuid: u2.uuid, sessionId });
+  const summaryEntryId = newEntryId();
   const boundary = boundaryEntry({
     sessionId,
-    uuids: [u2.uuid, a2.uuid],
-    anchor: summaryEntryId,
+    preservedUuids: [u2.uuid, a2.uuid],
+    anchorUuid: summaryEntryId,
   });
-  const summary = summaryEntry(boundary.uuid, sessionId, summaryEntryId);
+  const summary = summaryEntry({
+    parentUuid: boundary.uuid,
+    sessionId,
+    uuid: summaryEntryId,
+  });
   const base = [u1, a1, u2, a2, boundary, summary];
   // The file ends at the summary — the anchor — so the leaf is the
   // preserved tail: the preserved uuids are PRESENTED after the summary.
@@ -206,7 +214,7 @@ test("up_to shape: chain rewrite hangs the preserved uuids under the summary; th
     { entryId: a2.uuid, viaBoundary: boundary.uuid },
   ]);
   // A post-boundary turn parents onto the preserved tail and chains on.
-  const u3 = userEntry(a2.uuid, sessionId);
+  const u3 = userEntry({ parentUuid: a2.uuid, sessionId });
   assert.deepEqual(loadedContextEntryIds([...base, u3], failOnInvalid), [
     summaryEntryId,
     u2.uuid,
@@ -217,15 +225,14 @@ test("up_to shape: chain rewrite hangs the preserved uuids under the summary; th
 
 test("from shape: the anchor-child rule reparents the summary onto the preserved tail; the summary ref is bare", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const u2 = userEntry(a1.uuid, sessionId);
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const u2 = userEntry({ parentUuid: a1.uuid, sessionId });
   const boundary = boundaryEntry({
     sessionId,
-    uuids: [u1.uuid, a1.uuid],
-    anchor: "own",
+    preservedUuids: [u1.uuid, a1.uuid],
   });
-  const summary = summaryEntry(boundary.uuid, sessionId);
+  const summary = summaryEntry({ parentUuid: boundary.uuid, sessionId });
   // u2 is abandoned by the rewind and cut away.
   assert.deepEqual(
     loadedContext([u1, a1, u2, boundary, summary], failOnInvalid),
@@ -239,14 +246,10 @@ test("from shape: the anchor-child rule reparents the summary onto the preserved
 
 test("no-summary boundary: the context is exactly the preserved uuids", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const u2 = userEntry(a1.uuid, sessionId);
-  const boundary = boundaryEntry({
-    sessionId,
-    uuids: [u2.uuid],
-    anchor: "own",
-  });
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const u2 = userEntry({ parentUuid: a1.uuid, sessionId });
+  const boundary = boundaryEntry({ sessionId, preservedUuids: [u2.uuid] });
   assert.deepEqual(loadedContext([u1, a1, u2, boundary], failOnInvalid), [
     { entryId: u2.uuid, viaBoundary: boundary.uuid },
   ]);
@@ -254,17 +257,12 @@ test("no-summary boundary: the context is exactly the preserved uuids", () => {
 
 test("stacked boundaries: the last one wins entirely", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const first = boundaryEntry({
-    sessionId,
-    uuids: [a1.uuid],
-    anchor: "own",
-  });
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const first = boundaryEntry({ sessionId, preservedUuids: [a1.uuid] });
   const second = boundaryEntry({
     sessionId,
-    uuids: [u1.uuid, a1.uuid],
-    anchor: "own",
+    preservedUuids: [u1.uuid, a1.uuid],
   });
   assert.deepEqual(
     loadedContextEntryIds([u1, a1, first, second], failOnInvalid),
@@ -274,13 +272,9 @@ test("stacked boundaries: the last one wins entirely", () => {
 
 test("a truncated file ignores later boundaries", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const boundary = boundaryEntry({
-    sessionId,
-    uuids: [a1.uuid],
-    anchor: "own",
-  });
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const boundary = boundaryEntry({ sessionId, preservedUuids: [a1.uuid] });
   // "Context when a1 first appeared": the boundary does not exist yet.
   const entries = [u1, a1, boundary];
   assert.deepEqual(loadedContextEntryIds(entries.slice(0, 2), failOnInvalid), [
@@ -292,15 +286,11 @@ test("a truncated file ignores later boundaries", () => {
 
 test("orphan reparent lands a surviving turn on the preserved tail", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const boundary = boundaryEntry({
-    sessionId,
-    uuids: [a1.uuid],
-    anchor: "own",
-  });
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const boundary = boundaryEntry({ sessionId, preservedUuids: [a1.uuid] });
   // Hand-crafted: a post-boundary turn parenting onto the deleted u1.
-  const u2 = userEntry(u1.uuid, sessionId);
+  const u2 = userEntry({ parentUuid: u1.uuid, sessionId });
   assert.deepEqual(loadedContext([u1, a1, boundary, u2], failOnInvalid), [
     { entryId: a1.uuid, viaBoundary: boundary.uuid },
     { entryId: u2.uuid },
@@ -311,27 +301,25 @@ test("orphan reparent lands a surviving turn on the preserved tail", () => {
 
 test("the leaf climb starts at the last file entry; the system entry trailing the leaf loads after it", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const summaryEntryId = entryId();
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const summaryEntryId = newEntryId();
   const boundary = boundaryEntry({
     sessionId,
-    uuids: [u1.uuid, a1.uuid],
-    anchor: summaryEntryId,
+    preservedUuids: [u1.uuid, a1.uuid],
+    anchorUuid: summaryEntryId,
   });
-  const summary = summaryEntry(boundary.uuid, sessionId, summaryEntryId);
+  const summary = summaryEntry({
+    parentUuid: boundary.uuid,
+    sessionId,
+    uuid: summaryEntryId,
+  });
   // Two branches off the preserved tail: the later one wins.
-  const u2a = userEntry(a1.uuid, sessionId);
-  const u2b = userEntry(a1.uuid, sessionId);
+  const u2a = userEntry({ parentUuid: a1.uuid, sessionId });
+  const u2b = userEntry({ parentUuid: a1.uuid, sessionId });
   // A trailing system entry: the climb finds the nearest user/assistant,
   // the leaf, and the entry loads as a row trailing it.
-  const duration: SessionEntry = {
-    uuid: entryId(),
-    parentUuid: u2b.uuid,
-    type: "system",
-    subtype: "turn_duration",
-    sessionId,
-  };
+  const duration = systemEntry({ parentUuid: u2b.uuid, sessionId });
   assert.deepEqual(
     loadedContextEntryIds(
       [u1, a1, boundary, summary, u2a, u2b, duration],
@@ -343,10 +331,10 @@ test("the leaf climb starts at the last file entry; the system entry trailing th
 
 test("rows trailing the leaf load depth-first, siblings in timestamp order (p22)", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const trailing = (parent: EntryId, timestamp: string) => ({
-    ...systemEntry(parent, sessionId),
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const trailing = (parentId: EntryId, timestamp: string) => ({
+    ...systemEntry({ parentUuid: parentId, sessionId }),
     timestamp,
   });
   const later = trailing(a1.uuid, "T3");
@@ -354,7 +342,7 @@ test("rows trailing the leaf load depth-first, siblings in timestamp order (p22)
   const underEarlier = trailing(earlier.uuid, "T4");
   const underLater = trailing(later.uuid, "T2");
   // A user row under a trailing row is another branch, not a trailing row.
-  const otherBranch = userEntry(earlier.uuid, sessionId);
+  const otherBranch = userEntry({ parentUuid: earlier.uuid, sessionId });
   assert.deepEqual(
     loadedContextEntryIds(
       [u1, a1, otherBranch, later, earlier, underEarlier, underLater],
@@ -368,11 +356,11 @@ test("rows trailing the leaf load depth-first, siblings in timestamp order (p22)
 
 test("a uuid counts at its first occurrence: a copy re-persisted after the boundary is still cut, and a copy of the boundary does not move the cut", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const boundary = boundaryEntry({ sessionId, uuids: [], anchor: "own" });
-  const summary = summaryEntry(boundary.uuid, sessionId);
-  const u2 = userEntry(summary.uuid, sessionId);
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const boundary = boundaryEntry({ sessionId, preservedUuids: [] });
+  const summary = summaryEntry({ parentUuid: boundary.uuid, sessionId });
+  const u2 = userEntry({ parentUuid: summary.uuid, sessionId });
   assert.deepEqual(
     loadedContextEntryIds(
       [u1, a1, boundary, summary, u2, { ...a1 }],
@@ -380,7 +368,7 @@ test("a uuid counts at its first occurrence: a copy re-persisted after the bound
     ),
     [summary.uuid, u2.uuid],
   );
-  const a2 = assistantEntry(u2.uuid, sessionId);
+  const a2 = assistantEntry({ parentUuid: u2.uuid, sessionId });
   assert.deepEqual(
     loadedContextEntryIds(
       [u1, a1, boundary, summary, u2, { ...boundary }, { ...summary }, a2],
@@ -394,21 +382,25 @@ test("a uuid counts at its first occurrence: a copy re-persisted after the bound
 
 test("duplicated raw uuids (re-persisted copies) are tolerated silently, last-wins", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const u2 = userEntry(a1.uuid, sessionId);
-  const a2 = assistantEntry(u2.uuid, sessionId);
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const u2 = userEntry({ parentUuid: a1.uuid, sessionId });
+  const a2 = assistantEntry({ parentUuid: u2.uuid, sessionId });
   // The CLI re-persists dropped history (materialized parents) right before
   // a later /compact; the new boundary then cuts the copies away.
   const u1Copy = { ...u1 };
   const a1Copy = { ...a1 };
-  const summaryEntryId = entryId();
+  const summaryEntryId = newEntryId();
   const boundary = boundaryEntry({
     sessionId,
-    uuids: [u2.uuid, a2.uuid],
-    anchor: summaryEntryId,
+    preservedUuids: [u2.uuid, a2.uuid],
+    anchorUuid: summaryEntryId,
   });
-  const summary = summaryEntry(boundary.uuid, sessionId, summaryEntryId);
+  const summary = summaryEntry({
+    parentUuid: boundary.uuid,
+    sessionId,
+    uuid: summaryEntryId,
+  });
   assert.deepEqual(
     loadedContext(
       [u1, a1, u2, a2, u1Copy, a1Copy, boundary, summary],
@@ -438,13 +430,30 @@ function parallelTurnFixture(): {
 } {
   const sessionId = newSessionId();
   const messageId = "msg_parallel";
-  const u1 = userEntry(null, sessionId);
-  const thinking = thinkingEntry(u1.uuid, sessionId, messageId, "T1");
-  const callA = callEntry(thinking.uuid, sessionId, messageId, "toolu_A", "T2");
-  const callB = callEntry(callA.uuid, sessionId, messageId, "toolu_B", "T3");
-  const resultB = resultEntry(callB, sessionId, "T4");
-  const resultA = resultEntry(callA, sessionId, "T5");
-  const u2 = userEntry(resultA.uuid, sessionId);
+  const u1 = userEntry({ sessionId });
+  const thinking = thinkingEntry({
+    parentUuid: u1.uuid,
+    sessionId,
+    apiMessageId: messageId,
+    timestamp: "T1",
+  });
+  const callA = callEntry({
+    parentUuid: thinking.uuid,
+    sessionId,
+    apiMessageId: messageId,
+    callId: "toolu_A",
+    timestamp: "T2",
+  });
+  const callB = callEntry({
+    parentUuid: callA.uuid,
+    sessionId,
+    apiMessageId: messageId,
+    callId: "toolu_B",
+    timestamp: "T3",
+  });
+  const resultB = resultEntry(callB, { sessionId, timestamp: "T4" });
+  const resultA = resultEntry(callA, { sessionId, timestamp: "T5" });
+  const u2 = userEntry({ parentUuid: resultA.uuid, sessionId });
   return {
     entries: [u1, thinking, callA, callB, resultB, resultA, u2],
     uuids: {
@@ -477,20 +486,33 @@ test("stage 3: the off-path call and result splice after the group's last on-cha
 
 test("stage 3: a post-boundary parallel turn recovers as bare refs after the preserved chain", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const boundary = boundaryEntry({
-    sessionId,
-    uuids: [a1.uuid],
-    anchor: "own",
-  });
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const boundary = boundaryEntry({ sessionId, preservedUuids: [a1.uuid] });
   const messageId = "msg_postboundary";
-  const thinking = thinkingEntry(a1.uuid, sessionId, messageId, "T1");
-  const callA = callEntry(thinking.uuid, sessionId, messageId, "toolu_A", "T2");
-  const callB = callEntry(callA.uuid, sessionId, messageId, "toolu_B", "T3");
-  const resultB = resultEntry(callB, sessionId, "T4");
-  const resultA = resultEntry(callA, sessionId, "T5");
-  const u2 = userEntry(resultA.uuid, sessionId);
+  const thinking = thinkingEntry({
+    parentUuid: a1.uuid,
+    sessionId,
+    apiMessageId: messageId,
+    timestamp: "T1",
+  });
+  const callA = callEntry({
+    parentUuid: thinking.uuid,
+    sessionId,
+    apiMessageId: messageId,
+    callId: "toolu_A",
+    timestamp: "T2",
+  });
+  const callB = callEntry({
+    parentUuid: callA.uuid,
+    sessionId,
+    apiMessageId: messageId,
+    callId: "toolu_B",
+    timestamp: "T3",
+  });
+  const resultB = resultEntry(callB, { sessionId, timestamp: "T4" });
+  const resultA = resultEntry(callA, { sessionId, timestamp: "T5" });
+  const u2 = userEntry({ parentUuid: resultA.uuid, sessionId });
   assert.deepEqual(
     loadedContext(
       [u1, a1, boundary, thinking, callA, callB, resultB, resultA, u2],
@@ -516,8 +538,12 @@ test("stage 3: a pair cut away by a boundary is NOT recovered (p20-part1; see fi
   const sessionId = asSessionId(entries[0]!.sessionId as string);
   const boundary = boundaryEntry({
     sessionId,
-    uuids: [entryIds.u1, entryIds.thinking, entryIds.callA, entryIds.resultA],
-    anchor: "own",
+    preservedUuids: [
+      entryIds.u1,
+      entryIds.thinking,
+      entryIds.callA,
+      entryIds.resultA,
+    ],
   });
   const refs = loadedContext([...entries, boundary], failOnInvalid);
   assert.deepEqual(
@@ -534,17 +560,27 @@ test("stage 3: a pair cut away by a boundary is NOT recovered (p20-part1; see fi
 test("stage 3: a sibling cut away by a boundary is NOT recovered (p20-part1; see file comment)", () => {
   const sessionId = newSessionId();
   const messageId = "msg_excluded";
-  const u1 = userEntry(null, sessionId);
-  const thinking = thinkingEntry(u1.uuid, sessionId, messageId, "T1");
-  const call = callEntry(thinking.uuid, sessionId, messageId, "toolu_X", "T2");
-  const result = resultEntry(call, sessionId, "T3");
+  const u1 = userEntry({ sessionId });
+  const thinking = thinkingEntry({
+    parentUuid: u1.uuid,
+    sessionId,
+    apiMessageId: messageId,
+    timestamp: "T1",
+  });
+  const call = callEntry({
+    parentUuid: thinking.uuid,
+    sessionId,
+    apiMessageId: messageId,
+    callId: "toolu_X",
+    timestamp: "T2",
+  });
+  const result = resultEntry(call, { sessionId, timestamp: "T3" });
   // The list deliberately omits the thinking sibling: the loader
   // presents the exclusion as-is because the cut removes the sibling from
   // the recovery universe.
   const boundary = boundaryEntry({
     sessionId,
-    uuids: [call.uuid, result.uuid],
-    anchor: "own",
+    preservedUuids: [call.uuid, result.uuid],
   });
   assert.deepEqual(
     loadedContextEntryIds(
@@ -566,10 +602,10 @@ test("stage 3: a tail chain under a group result is recovered in file order (pin
 test("stage 3: a tail chain that continues into a non-tail entry is not recovered", () => {
   const { entries, next } = skillTailFixture();
   const attachment = entries.at(-2)!;
-  const branch = userEntry(
-    attachment.uuid,
-    asSessionId(attachment.sessionId as string),
-  );
+  const branch = userEntry({
+    parentUuid: attachment.uuid,
+    sessionId: asSessionId(attachment.sessionId as string),
+  });
   assert.deepEqual(
     loadedContextEntryIds([...entries, branch, next], failOnInvalid),
     [...entries.slice(0, 6), entries.at(-1)!, next].map((entry) => entry.uuid),
@@ -578,14 +614,19 @@ test("stage 3: a tail chain that continues into a non-tail entry is not recovere
 
 test("stage 3: a tail chain under an on-chain tail row of the span goes right after that row", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const call = callEntry(u1.uuid, sessionId, "msg_anchored", "toolu_A");
-  const result = resultEntry(call, sessionId);
-  const onChain = systemEntry(result.uuid, sessionId);
-  const onChainNext = systemEntry(onChain.uuid, sessionId);
-  const offChain = systemEntry(onChain.uuid, sessionId);
-  const offChainNext = systemEntry(offChain.uuid, sessionId);
-  const u2 = userEntry(onChainNext.uuid, sessionId);
+  const u1 = userEntry({ sessionId });
+  const call = callEntry({
+    parentUuid: u1.uuid,
+    sessionId,
+    apiMessageId: "msg_anchored",
+    callId: "toolu_A",
+  });
+  const result = resultEntry(call, { sessionId });
+  const onChain = systemEntry({ parentUuid: result.uuid, sessionId });
+  const onChainNext = systemEntry({ parentUuid: onChain.uuid, sessionId });
+  const offChain = systemEntry({ parentUuid: onChain.uuid, sessionId });
+  const offChainNext = systemEntry({ parentUuid: offChain.uuid, sessionId });
+  const u2 = userEntry({ parentUuid: onChainNext.uuid, sessionId });
   assert.deepEqual(
     loadedContextEntryIds(
       [u1, call, result, onChain, onChainNext, offChain, offChainNext, u2],
@@ -600,26 +641,41 @@ test("stage 3: a tail chain under an on-chain tail row of the span goes right af
 test("stage 3: a preserved tail row the leaf climb cut off is recovered relinked", () => {
   const sessionId = newSessionId();
   const messageId = "msg_preserved_tail";
-  const u1 = userEntry(null, sessionId);
-  const thinking = thinkingEntry(u1.uuid, sessionId, messageId, "T1");
-  const call = callEntry(thinking.uuid, sessionId, messageId, "toolu_X", "T2");
-  const result = resultEntry(call, sessionId, "T3");
+  const u1 = userEntry({ sessionId });
+  const thinking = thinkingEntry({
+    parentUuid: u1.uuid,
+    sessionId,
+    apiMessageId: messageId,
+    timestamp: "T1",
+  });
+  const call = callEntry({
+    parentUuid: thinking.uuid,
+    sessionId,
+    apiMessageId: messageId,
+    callId: "toolu_X",
+    timestamp: "T2",
+  });
+  const result = resultEntry(call, { sessionId, timestamp: "T3" });
   const attachment: SessionEntry & { uuid: EntryId } = {
-    uuid: entryId(),
+    uuid: newEntryId(),
     parentUuid: result.uuid,
     type: "attachment",
     sessionId,
     attachment: { type: "total_tokens_reminder" },
   };
   const preserved = [thinking, call, result, attachment];
-  const summaryEntryId = entryId();
+  const summaryEntryId = newEntryId();
   const boundary = boundaryEntry({
     sessionId,
-    uuids: preserved.map((entry) => entry.uuid),
-    anchor: summaryEntryId,
+    preservedUuids: preserved.map((entry) => entry.uuid),
+    anchorUuid: summaryEntryId,
     logicalParentUuid: attachment.uuid,
   });
-  const summary = summaryEntry(boundary.uuid, sessionId, summaryEntryId);
+  const summary = summaryEntry({
+    parentUuid: boundary.uuid,
+    sessionId,
+    uuid: summaryEntryId,
+  });
   assert.deepEqual(
     loadedContext([u1, ...preserved, boundary, summary], failOnInvalid),
     [
@@ -635,10 +691,16 @@ test("stage 3: a preserved tail row the leaf climb cut off is recovered relinked
 test("stage 3: single-call and interleaved same-id turns pass through untouched", () => {
   const sessionId = newSessionId();
   // Single call.
-  const u1 = userEntry(null, sessionId);
-  const call = callEntry(u1.uuid, sessionId, "msg_single", "toolu_S", "T1");
-  const result = resultEntry(call, sessionId, "T2");
-  const u2 = userEntry(result.uuid, sessionId);
+  const u1 = userEntry({ sessionId });
+  const call = callEntry({
+    parentUuid: u1.uuid,
+    sessionId,
+    apiMessageId: "msg_single",
+    callId: "toolu_S",
+    timestamp: "T1",
+  });
+  const result = resultEntry(call, { sessionId, timestamp: "T2" });
+  const u2 = userEntry({ parentUuid: result.uuid, sessionId });
   assert.deepEqual(
     loadedContextEntryIds([u1, call, result, u2], failOnInvalid),
     [u1.uuid, call.uuid, result.uuid, u2.uuid],
@@ -646,17 +708,23 @@ test("stage 3: single-call and interleaved same-id turns pass through untouched"
   // Interleaved: call → result → call → result, one message.id, fully
   // on-chain (a later call parents onto the already-arrived result —
   // observed in real sessions, e.g. group gzs8Qh in session 4d92f439).
-  const callA = callEntry(u1.uuid, sessionId, "msg_inter", "toolu_IA", "T1");
-  const resultA = resultEntry(callA, sessionId, "T2");
-  const callB = callEntry(
-    resultA.uuid,
+  const callA = callEntry({
+    parentUuid: u1.uuid,
     sessionId,
-    "msg_inter",
-    "toolu_IB",
-    "T3",
-  );
-  const resultB = resultEntry(callB, sessionId, "T4");
-  const u3 = userEntry(resultB.uuid, sessionId);
+    apiMessageId: "msg_inter",
+    callId: "toolu_IA",
+    timestamp: "T1",
+  });
+  const resultA = resultEntry(callA, { sessionId, timestamp: "T2" });
+  const callB = callEntry({
+    parentUuid: resultA.uuid,
+    sessionId,
+    apiMessageId: "msg_inter",
+    callId: "toolu_IB",
+    timestamp: "T3",
+  });
+  const resultB = resultEntry(callB, { sessionId, timestamp: "T4" });
+  const u3 = userEntry({ parentUuid: resultB.uuid, sessionId });
   assert.deepEqual(
     loadedContextEntryIds(
       [u1, callA, resultA, callB, resultB, u3],
@@ -670,10 +738,16 @@ test("stage 3: single-call and interleaved same-id turns pass through untouched"
 
 test("stage 4: a result-less tool_use entry before a later turn is dropped (p20-kill1-later's cut; see file comment)", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const call = callEntry(a1.uuid, sessionId, "msg_killed", "toolu_K", "T1");
-  const u2 = userEntry(call.uuid, sessionId);
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const call = callEntry({
+    parentUuid: a1.uuid,
+    sessionId,
+    apiMessageId: "msg_killed",
+    callId: "toolu_K",
+    timestamp: "T1",
+  });
+  const u2 = userEntry({ parentUuid: call.uuid, sessionId });
   assert.deepEqual(loadedContextEntryIds([u1, a1, call, u2], failOnInvalid), [
     u1.uuid,
     a1.uuid,
@@ -681,22 +755,28 @@ test("stage 4: a result-less tool_use entry before a later turn is dropped (p20-
   ]);
   // Two calls, zero results: both dropped, the text sibling kept.
   const text = {
-    ...assistantEntry(u1.uuid, sessionId),
+    ...assistantEntry({ parentUuid: u1.uuid, sessionId }),
     message: {
       role: "assistant",
       id: "msg_killed2",
       content: [{ type: "text", text: "ok" }],
     },
   };
-  const callA = callEntry(text.uuid, sessionId, "msg_killed2", "toolu_A", "T1");
-  const callB = callEntry(
-    callA.uuid,
+  const callA = callEntry({
+    parentUuid: text.uuid,
     sessionId,
-    "msg_killed2",
-    "toolu_B",
-    "T2",
-  );
-  const u3 = userEntry(callB.uuid, sessionId);
+    apiMessageId: "msg_killed2",
+    callId: "toolu_A",
+    timestamp: "T1",
+  });
+  const callB = callEntry({
+    parentUuid: callA.uuid,
+    sessionId,
+    apiMessageId: "msg_killed2",
+    callId: "toolu_B",
+    timestamp: "T2",
+  });
+  const u3 = userEntry({ parentUuid: callB.uuid, sessionId });
   assert.deepEqual(
     loadedContextEntryIds([u1, text, callA, callB, u3], failOnInvalid),
     [u1.uuid, text.uuid, u3.uuid],
@@ -705,17 +785,29 @@ test("stage 4: a result-less tool_use entry before a later turn is dropped (p20-
 
 test("stage 4: a trailing turn cut off before any result keeps its calls (p20-kill0, healed; see file comment)", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
+  const u1 = userEntry({ sessionId });
   const text = {
-    ...assistantEntry(u1.uuid, sessionId),
+    ...assistantEntry({ parentUuid: u1.uuid, sessionId }),
     message: {
       role: "assistant",
       id: "msg_killed",
       content: [{ type: "text", text: "ok" }],
     },
   };
-  const callA = callEntry(text.uuid, sessionId, "msg_killed", "toolu_A", "T1");
-  const callB = callEntry(callA.uuid, sessionId, "msg_killed", "toolu_B", "T2");
+  const callA = callEntry({
+    parentUuid: text.uuid,
+    sessionId,
+    apiMessageId: "msg_killed",
+    callId: "toolu_A",
+    timestamp: "T1",
+  });
+  const callB = callEntry({
+    parentUuid: callA.uuid,
+    sessionId,
+    apiMessageId: "msg_killed",
+    callId: "toolu_B",
+    timestamp: "T2",
+  });
   assert.deepEqual(
     loadedContextEntryIds([u1, text, callA, callB], failOnInvalid),
     [u1.uuid, text.uuid, callA.uuid, callB.uuid],
@@ -724,26 +816,32 @@ test("stage 4: a trailing turn cut off before any result keeps its calls (p20-ki
 
 test("stage 4: an interrupted trailing turn keeps its unanswered calls (p20-kill1, healed; see file comment), tail rows after its result aside; a later turn makes them dead (p20-kill1-later)", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const callA = callEntry(u1.uuid, sessionId, "msg_partial", "toolu_A", "T1");
-  const callB = callEntry(
-    callA.uuid,
+  const u1 = userEntry({ sessionId });
+  const callA = callEntry({
+    parentUuid: u1.uuid,
     sessionId,
-    "msg_partial",
-    "toolu_B",
-    "T2",
-  );
-  const resultA = resultEntry(callA, sessionId, "T3");
+    apiMessageId: "msg_partial",
+    callId: "toolu_A",
+    timestamp: "T1",
+  });
+  const callB = callEntry({
+    parentUuid: callA.uuid,
+    sessionId,
+    apiMessageId: "msg_partial",
+    callId: "toolu_B",
+    timestamp: "T2",
+  });
+  const resultA = resultEntry(callA, { sessionId, timestamp: "T3" });
   assert.deepEqual(
     loadedContextEntryIds([u1, callA, callB, resultA], failOnInvalid),
     [u1.uuid, callA.uuid, callB.uuid, resultA.uuid],
   );
-  const tail = systemEntry(resultA.uuid, sessionId);
+  const tail = systemEntry({ parentUuid: resultA.uuid, sessionId });
   assert.deepEqual(
     loadedContextEntryIds([u1, callA, callB, resultA, tail], failOnInvalid),
     [u1.uuid, callA.uuid, callB.uuid, resultA.uuid, tail.uuid],
   );
-  const u2 = userEntry(resultA.uuid, sessionId);
+  const u2 = userEntry({ parentUuid: resultA.uuid, sessionId });
   assert.deepEqual(
     loadedContextEntryIds([u1, callA, callB, resultA, u2], failOnInvalid),
     [u1.uuid, callA.uuid, resultA.uuid, u2.uuid],
@@ -752,19 +850,25 @@ test("stage 4: an interrupted trailing turn keeps its unanswered calls (p20-kill
 
 test("stage 4: the heal covers the last response whatever system and in-turn user rows trail it (p20-kill1-trailing-system; see file comment)", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const callA = callEntry(u1.uuid, sessionId, "msg_partial", "toolu_A", "T1");
-  const callB = callEntry(
-    callA.uuid,
+  const u1 = userEntry({ sessionId });
+  const callA = callEntry({
+    parentUuid: u1.uuid,
     sessionId,
-    "msg_partial",
-    "toolu_B",
-    "T2",
-  );
-  const resultA = resultEntry(callA, sessionId, "T3");
+    apiMessageId: "msg_partial",
+    callId: "toolu_A",
+    timestamp: "T1",
+  });
+  const callB = callEntry({
+    parentUuid: callA.uuid,
+    sessionId,
+    apiMessageId: "msg_partial",
+    callId: "toolu_B",
+    timestamp: "T2",
+  });
+  const resultA = resultEntry(callA, { sessionId, timestamp: "T3" });
   const healed = [u1.uuid, callA.uuid, callB.uuid, resultA.uuid];
   const localCommand: SessionEntry = {
-    uuid: entryId(),
+    uuid: newEntryId(),
     parentUuid: resultA.uuid,
     type: "system",
     subtype: "local_command",
@@ -779,7 +883,7 @@ test("stage 4: the heal covers the last response whatever system and in-turn use
     [...healed, localCommand.uuid],
   );
   const companion = {
-    ...userEntry(resultA.uuid, sessionId),
+    ...userEntry({ parentUuid: resultA.uuid, sessionId }),
     sourceToolUseID: "toolu_A",
   };
   assert.deepEqual(
@@ -790,7 +894,7 @@ test("stage 4: the heal covers the last response whatever system and in-turn use
     [...healed, companion.uuid],
   );
   // A later response supersedes the group: its unanswered call is dead.
-  const a2 = assistantEntry(resultA.uuid, sessionId);
+  const a2 = assistantEntry({ parentUuid: resultA.uuid, sessionId });
   assert.deepEqual(
     loadedContextEntryIds([u1, callA, callB, resultA, a2], failOnInvalid),
     [u1.uuid, callA.uuid, resultA.uuid, a2.uuid],
@@ -805,35 +909,43 @@ test("a rewind past a compaction loads the last boundary's chain, the rewound tu
   // this chain, though the live process that rewound had shown summary 1's
   // (FINDINGS "Rewind past a compaction").
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const summary1EntryId = entryId();
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const summary1EntryId = newEntryId();
   const boundary1 = boundaryEntry({
     sessionId,
-    uuids: [u1.uuid, a1.uuid],
-    anchor: summary1EntryId,
+    preservedUuids: [u1.uuid, a1.uuid],
+    anchorUuid: summary1EntryId,
   });
-  const summary1 = summaryEntry(boundary1.uuid, sessionId, summary1EntryId);
-  const u2 = userEntry(a1.uuid, sessionId);
-  const a2 = assistantEntry(u2.uuid, sessionId);
+  const summary1 = summaryEntry({
+    parentUuid: boundary1.uuid,
+    sessionId,
+    uuid: summary1EntryId,
+  });
+  const u2 = userEntry({ parentUuid: a1.uuid, sessionId });
+  const a2 = assistantEntry({ parentUuid: u2.uuid, sessionId });
   const duration: SessionEntry & { uuid: EntryId } = {
-    uuid: entryId(),
+    uuid: newEntryId(),
     parentUuid: a2.uuid,
     type: "system",
     subtype: "turn_duration",
     sessionId,
   };
-  const u3 = userEntry(duration.uuid, sessionId);
-  const a3 = assistantEntry(u3.uuid, sessionId);
-  const summary2EntryId = entryId();
+  const u3 = userEntry({ parentUuid: duration.uuid, sessionId });
+  const a3 = assistantEntry({ parentUuid: u3.uuid, sessionId });
+  const summary2EntryId = newEntryId();
   const boundary2 = boundaryEntry({
     sessionId,
-    uuids: [u3.uuid, a3.uuid],
-    anchor: summary2EntryId,
+    preservedUuids: [u3.uuid, a3.uuid],
+    anchorUuid: summary2EntryId,
   });
-  const summary2 = summaryEntry(boundary2.uuid, sessionId, summary2EntryId);
-  const rewound = userEntry(duration.uuid, sessionId);
-  const rewoundReply = assistantEntry(rewound.uuid, sessionId);
+  const summary2 = summaryEntry({
+    parentUuid: boundary2.uuid,
+    sessionId,
+    uuid: summary2EntryId,
+  });
+  const rewound = userEntry({ parentUuid: duration.uuid, sessionId });
+  const rewoundReply = assistantEntry({ parentUuid: rewound.uuid, sessionId });
   // The rewind writes a checkpoint naming no leaf (a nil uuid, explicit).
   const rewindCheckpoint: SessionEntry = {
     type: "last-prompt",
@@ -842,7 +954,7 @@ test("a rewind past a compaction loads the last boundary's chain, the rewound tu
     sessionId,
   };
   const modelCommand: SessionEntry & { uuid: EntryId } = {
-    uuid: entryId(),
+    uuid: newEntryId(),
     parentUuid: rewoundReply.uuid,
     type: "system",
     subtype: "local_command",
@@ -875,36 +987,51 @@ test("a rewind past a compaction loads the last boundary's chain, the rewound tu
 
 test("stage 4: a thinking-only turn is dropped whole (p19; see file comment), including one reduced by the call drop", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
+  const u1 = userEntry({ sessionId });
   // Pure thinking-only turn.
-  const lone = thinkingEntry(u1.uuid, sessionId, "msg_lone", "T1");
+  const lone = thinkingEntry({
+    parentUuid: u1.uuid,
+    sessionId,
+    apiMessageId: "msg_lone",
+    timestamp: "T1",
+  });
   assert.deepEqual(loadedContextEntryIds([u1, lone], failOnInvalid), [u1.uuid]);
   // thinking + result-less call before a later turn: the call drop
   // reduces the group to thinking-only, which then drops too.
-  const thinking = thinkingEntry(u1.uuid, sessionId, "msg_reduced", "T1");
-  const call = callEntry(
-    thinking.uuid,
+  const thinking = thinkingEntry({
+    parentUuid: u1.uuid,
     sessionId,
-    "msg_reduced",
-    "toolu_R",
-    "T2",
-  );
-  const u2 = userEntry(call.uuid, sessionId);
+    apiMessageId: "msg_reduced",
+    timestamp: "T1",
+  });
+  const call = callEntry({
+    parentUuid: thinking.uuid,
+    sessionId,
+    apiMessageId: "msg_reduced",
+    callId: "toolu_R",
+    timestamp: "T2",
+  });
+  const u2 = userEntry({ parentUuid: call.uuid, sessionId });
   assert.deepEqual(
     loadedContextEntryIds([u1, thinking, call, u2], failOnInvalid),
     [u1.uuid, u2.uuid],
   );
   // A thinking sibling of a COMPLETED call stays (the group is not
   // thinking-only).
-  const thinking2 = thinkingEntry(u1.uuid, sessionId, "msg_kept", "T1");
-  const call2 = callEntry(
-    thinking2.uuid,
+  const thinking2 = thinkingEntry({
+    parentUuid: u1.uuid,
     sessionId,
-    "msg_kept",
-    "toolu_C",
-    "T2",
-  );
-  const result2 = resultEntry(call2, sessionId, "T3");
+    apiMessageId: "msg_kept",
+    timestamp: "T1",
+  });
+  const call2 = callEntry({
+    parentUuid: thinking2.uuid,
+    sessionId,
+    apiMessageId: "msg_kept",
+    callId: "toolu_C",
+    timestamp: "T2",
+  });
+  const result2 = resultEntry(call2, { sessionId, timestamp: "T3" });
   assert.deepEqual(
     loadedContextEntryIds([u1, thinking2, call2, result2], failOnInvalid),
     [u1.uuid, thinking2.uuid, call2.uuid, result2.uuid],
@@ -915,10 +1042,10 @@ test("stage 4: a thinking-only turn is dropped whole (p19; see file comment), in
 
 test("a boundary with a raw parentUuid is reported as producer drift", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
   const boundary = {
-    ...boundaryEntry({ sessionId, uuids: [a1.uuid], anchor: "own" }),
+    ...boundaryEntry({ sessionId, preservedUuids: [a1.uuid] }),
     parentUuid: a1.uuid,
   };
   const invalidMessages: string[] = [];
@@ -935,8 +1062,8 @@ test("a boundary with a raw parentUuid is reported as producer drift", () => {
 
 test("a parentUuid cycle is reported and the walk stops", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
   const cyclic = { ...u1, parentUuid: a1.uuid };
   const invalidMessages: string[] = [];
   assert.deepEqual(

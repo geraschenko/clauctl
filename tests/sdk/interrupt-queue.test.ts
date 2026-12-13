@@ -68,7 +68,7 @@ function hasToolUse(frame: SdkFrame): boolean {
   );
 }
 
-interface Stamped {
+interface PromptIds {
   /** (a): a sleep turn, a `later` prompt pushed at its tool call, then
    *  `interrupt()`; a default prompt pushed at the aborted result. */
   sleepA: EntryId;
@@ -86,7 +86,7 @@ interface Stamped {
 
 interface Capture {
   entries: SessionEntry[];
-  stamped: Stamped;
+  promptIds: PromptIds;
   /** Lifecycle states per uuid, in stream order. */
   lifecycles: Map<EntryId, CommandLifecycleFrame["state"][]>;
   receipts: (SDKControlInterruptResponse | undefined)[];
@@ -98,7 +98,7 @@ async function runSession(): Promise<Capture> {
   assertVersions();
   const configDir = makeConfigDir("interrupt-queue");
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
-  const stamped: Stamped = {
+  const promptIds: PromptIds = {
     sleepA: newEntryId(),
     later: newEntryId(),
     afterA: newEntryId(),
@@ -137,53 +137,54 @@ async function runSession(): Promise<Capture> {
       trigger: hasToolUse,
       run: () =>
         channel.push(
-          userMessage("Reply LAMBDA.", stamped.later, { priority: "later" }),
+          userMessage("Reply LAMBDA.", promptIds.later, { priority: "later" }),
         ),
     },
     {
       // Interrupting in the push's own tick races the CLI's enqueue.
-      trigger: () => lifecycles.get(stamped.later)?.includes("queued") ?? false,
+      trigger: () =>
+        lifecycles.get(promptIds.later)?.includes("queued") ?? false,
       run: () => {
         void liveQuery.interrupt().then((receipt) => receipts.push(receipt));
       },
     },
     {
       trigger: (frame) => frame.type === "result",
-      run: () => channel.push(userMessage("Reply MU.", stamped.afterA)),
+      run: () => channel.push(userMessage("Reply MU.", promptIds.afterA)),
     },
     {
-      trigger: () => allClosed([stamped.later, stamped.afterA]),
-      run: () => channel.push(userMessage(SLEEP_TURN, stamped.sleepB)),
+      trigger: () => allClosed([promptIds.later, promptIds.afterA]),
+      run: () => channel.push(userMessage(SLEEP_TURN, promptIds.sleepB)),
     },
     {
       trigger: hasToolUse,
       run: () => {
-        channel.push(userMessage("Reply NU.", stamped.before));
+        channel.push(userMessage("Reply NU.", promptIds.before));
         channel.push(
-          userMessage("Reply OMICRON.", stamped.now, { priority: "now" }),
+          userMessage("Reply OMICRON.", promptIds.now, { priority: "now" }),
         );
       },
     },
     {
-      trigger: () => allClosed([stamped.before, stamped.now]),
-      run: () => channel.push(userMessage(SLEEP_TURN, stamped.sleepC)),
+      trigger: () => allClosed([promptIds.before, promptIds.now]),
+      run: () => channel.push(userMessage(SLEEP_TURN, promptIds.sleepC)),
     },
     {
       trigger: hasToolUse,
       run: () =>
         channel.push(
-          userMessage("/cost", stamped.commandNow, { priority: "now" }),
+          userMessage("/cost", promptIds.commandNow, { priority: "now" }),
         ),
     },
     {
-      trigger: () => allClosed([stamped.commandNow]),
+      trigger: () => allClosed([promptIds.commandNow]),
       run: () => channel.end(),
     },
   ];
   const frames: SdkFrame[] = [];
   let sessionId: SessionId | undefined;
   let inactivity = setTimeout(() => channel.end(), INACTIVITY_MS);
-  channel.push(userMessage(SLEEP_TURN, stamped.sleepA));
+  channel.push(userMessage(SLEEP_TURN, promptIds.sleepA));
   try {
     for await (const frame of liveQuery) {
       clearTimeout(inactivity);
@@ -217,10 +218,10 @@ async function runSession(): Promise<Capture> {
   );
   writeFileSync(
     join(configDir, "receipts.json"),
-    JSON.stringify({ stamped, receipts, results }, null, 2),
+    JSON.stringify({ promptIds, receipts, results }, null, 2),
   );
   copyFileSync(filePath, join(configDir, "session.jsonl"));
-  return { entries, stamped, lifecycles, receipts, results };
+  return { entries, promptIds, lifecycles, receipts, results };
 }
 
 const capture = runSession();
@@ -244,48 +245,48 @@ function userEntryIndex(entries: SessionEntry[], entryId: EntryId): number {
 }
 
 test("a plain interrupt leaves queued prompts to run after the aborted result", async () => {
-  const { entries, stamped, lifecycles, receipts } = await capture;
+  const { entries, promptIds, lifecycles, receipts } = await capture;
   console.log(
     `receipts: ${JSON.stringify(receipts)}; lifecycles: ${JSON.stringify([...lifecycles])}`,
   );
-  assert.deepEqual(receipts[0]?.still_queued, [stamped.later]);
-  assert.deepEqual(lifecycles.get(stamped.later)?.at(-1), "completed");
-  assert.equal(userEntryText(entries, stamped.later), "Reply LAMBDA.");
+  assert.deepEqual(receipts[0]?.still_queued, [promptIds.later]);
+  assert.deepEqual(lifecycles.get(promptIds.later)?.at(-1), "completed");
+  assert.equal(userEntryText(entries, promptIds.later), "Reply LAMBDA.");
   assert.ok(
-    userEntryIndex(entries, stamped.sleepA) <
-      userEntryIndex(entries, stamped.later) &&
-      userEntryIndex(entries, stamped.later) <
-        userEntryIndex(entries, stamped.afterA),
+    userEntryIndex(entries, promptIds.sleepA) <
+      userEntryIndex(entries, promptIds.later) &&
+      userEntryIndex(entries, promptIds.later) <
+        userEntryIndex(entries, promptIds.afterA),
     "file order: sleep, surviving later prompt, prompt pushed at the result",
   );
 });
 
 test("a `now` prompt interrupts; a default prompt queued before it survives and runs after", async () => {
-  const { entries, stamped, lifecycles } = await capture;
-  assert.deepEqual(lifecycles.get(stamped.before)?.at(-1), "completed");
-  assert.equal(userEntryText(entries, stamped.now), "Reply OMICRON.");
-  assert.equal(userEntryText(entries, stamped.before), "Reply NU.");
+  const { entries, promptIds, lifecycles } = await capture;
+  assert.deepEqual(lifecycles.get(promptIds.before)?.at(-1), "completed");
+  assert.equal(userEntryText(entries, promptIds.now), "Reply OMICRON.");
+  assert.equal(userEntryText(entries, promptIds.before), "Reply NU.");
   assert.equal(
     entries.some(
-      (entry) => queuedCommandSourceEntryId(entry) === stamped.before,
+      (entry) => queuedCommandSourceEntryId(entry) === promptIds.before,
     ),
     false,
     "the surviving prompt was steered",
   );
   assert.ok(
-    userEntryIndex(entries, stamped.sleepB) <
-      userEntryIndex(entries, stamped.now) &&
-      userEntryIndex(entries, stamped.now) <
-        userEntryIndex(entries, stamped.before),
+    userEntryIndex(entries, promptIds.sleepB) <
+      userEntryIndex(entries, promptIds.now) &&
+      userEntryIndex(entries, promptIds.now) <
+        userEntryIndex(entries, promptIds.before),
     "file order: sleep, now, surviving default",
   );
 });
 
 test("a /command with `now` interrupts and runs expanded", async () => {
-  const { entries, stamped, results } = await capture;
+  const { entries, promptIds, results } = await capture;
   console.log(`results: ${results.join(" ")}`);
   assert.match(
-    userEntryText(entries, stamped.commandNow) ?? "",
+    userEntryText(entries, promptIds.commandNow) ?? "",
     /<command-name>\/usage<\/command-name>/u,
   );
 });

@@ -27,7 +27,7 @@ const assistantToolUse = (id: string, parent: string | null): AgentEvent =>
     message: { content: [{ type: "tool_use", id, name: "Bash", input: {} }] },
   });
 
-const toolResult = (id: string, parent: string | null): AgentEvent =>
+const toolResultEvent = (id: string, parent: string | null): AgentEvent =>
   sdk({
     type: "user",
     parent_tool_use_id: parent,
@@ -75,7 +75,7 @@ test("a tool_use is unresolved until its tool_result, on the agent that produced
   ]);
   assert.deepEqual(open.unresolvedToolUses, ["main1"]);
   assert.deepEqual(open.tasks[0]!.unresolvedToolUses, ["sub1"]);
-  const resolved = fold([toolResult("sub1", "agent1")], open);
+  const resolved = fold([toolResultEvent("sub1", "agent1")], open);
   assert.deepEqual(resolved.unresolvedToolUses, ["main1"]);
   assert.deepEqual(resolved.tasks[0]!.unresolvedToolUses, []);
 });
@@ -140,18 +140,18 @@ test("a re-emitted task_started resumes the task, keeping its spawning call, ask
 });
 
 test("a query session change clears tasks; re-announcing the same session keeps them", () => {
-  const first = newSessionId();
-  const withTask = fold([
-    { kind: "querySessionChanged", sessionId: first },
+  const firstSessionId = newSessionId();
+  const stateWithTask = fold([
+    { kind: "querySessionChanged", sessionId: firstSessionId },
     taskStarted("t1", "agent1"),
-    { kind: "querySessionChanged", sessionId: first },
+    { kind: "querySessionChanged", sessionId: firstSessionId },
   ]);
-  assert.equal(withTask.tasks.length, 1);
-  const changed = fold(
+  assert.equal(stateWithTask.tasks.length, 1);
+  const stateInNewSession = fold(
     [{ kind: "querySessionChanged", sessionId: newSessionId() }],
-    withTask,
+    stateWithTask,
   );
-  assert.deepEqual(changed.tasks, []);
+  assert.deepEqual(stateInNewSession.tasks, []);
 });
 
 const task = (

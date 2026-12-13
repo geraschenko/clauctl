@@ -1,16 +1,25 @@
-/** A message's thinking amounts show once, on its first shown thinking
- *  block: every sink folds `markContinuedThinking` over its shown elements
- *  in order (format per stream, the tree down the parent chain, the TUI
- *  at each rebuild). */
+/**
+ * Shows an API response's thinking amounts once.
+ *
+ * The amounts (time, tokens) are reported per API response, and one
+ * response can have several thinking blocks. Shown on every block, they
+ * would read as several amounts to add up. So only the response's first
+ * shown thinking block carries them, and each later one is marked
+ * `thought-continued`, which shows none.
+ *
+ * Every sink folds `markContinuedThinking` over its shown elements in
+ * order: format per stream, the tree down the parent chain, the TUI at
+ * each rebuild.
+ */
 
 import type { Element } from "../element/index.ts";
 import { showAtLevel } from "./show-at-level.ts";
 import type { ShownElement } from "./shown-element.ts";
 
-/** `element` as shown after the shown elements before it, the last shown
- *  thought block among them being `lastThoughtMessageId`'s: a thought
- *  block of that message becomes thought-continued. Returns the element
- *  and the last thought block's message id the next shown element sees. */
+/** `element`, marked `thought-continued` when it is a thinking block of
+ *  the API response `lastThoughtMessageId`, whose amounts an earlier
+ *  block already shows. Returns it with the id of the response whose
+ *  thinking block was shown last, for the next element. */
 export function markContinuedThinking<E extends Element>(
   element: E,
   lastThoughtMessageId: string | undefined,

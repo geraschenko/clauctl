@@ -1,8 +1,9 @@
-import { entryIdN, sessionIdN, testEntryId } from "../core/id-fixtures.ts";
+import { entryIdN, sessionIdN } from "../core/id-fixtures.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { CanonicalEntryFilter } from "../core/session/entry-stream.ts";
+import type { EntryId } from "../core/ids.ts";
 import type { SessionEntry } from "../core/session/file.ts";
 import {
   MessageProjector,
@@ -36,16 +37,16 @@ function toolsAt(level: string): PresentationPolicy {
 }
 
 let uuidCounter = 0;
-function uuid(): string {
+function uuid(): EntryId {
   uuidCounter += 1;
-  return `00000000-0000-4000-8000-${String(uuidCounter).padStart(12, "0")}`;
+  return entryIdN(uuidCounter);
 }
 
 // The renderers only inspect the fields they read, so minimal stubs suffice
 // (same convention as agent-state.test.ts).
 function entry(fields: Record<string, unknown>): SessionEntry {
   return {
-    uuid: testEntryId(uuid()),
+    uuid: uuid(),
     sessionId: sessionIdN(1),
     ...fields,
   } as SessionEntry;
@@ -91,7 +92,7 @@ function toolUse(id: string, name: string, input: unknown): unknown {
   return { type: "tool_use", id, name, input };
 }
 
-function toolResult(
+function toolResultEntry(
   toolUseId: string,
   content: unknown,
   isError = false,
@@ -210,7 +211,7 @@ test("tool results are named by the preceding tool_use id", () => {
   const output = format(
     [
       assistant([toolUse("t1", "Edit", { file_path: "a.ts" })]),
-      toolResult("t1", "line1\nline2"),
+      toolResultEntry("t1", "line1\nline2"),
     ],
     { presentationPolicy: toolsAt("collapsed") },
   );
@@ -218,14 +219,14 @@ test("tool results are named by the preceding tool_use id", () => {
 });
 
 test("tool result with no known call falls back to 'tool'", () => {
-  assert.match(format([toolResult("mystery", "x")]), /^tool\n⤷ {2}x$/mu);
+  assert.match(format([toolResultEntry("mystery", "x")]), /^tool\n⤷ {2}x$/mu);
 });
 
 test("a one-line call prints its own view line, its result a row of its own", () => {
   const output = formatBody(
     [
       assistant([toolUse("t1", "Edit", { file_path: "a.ts" })]),
-      toolResult("t1", "line1\nline2"),
+      toolResultEntry("t1", "line1\nline2"),
     ],
     { presentationPolicy: toolsAt("one-line") },
   );
@@ -242,7 +243,7 @@ test("a one-line tool outside a run shows the call and a result row, no bodies",
         { type: "text", text: "Editing" },
         toolUse("t1", "Edit", { file_path: "a.ts" }),
       ]),
-      toolResult("t1", "line1\nline2"),
+      toolResultEntry("t1", "line1\nline2"),
     ],
     { presentationPolicy: toolsAt("one-line") },
   );
@@ -254,7 +255,7 @@ test("a one-line tool outside a run shows the call and a result row, no bodies",
 
 test("tool:*=expanded shows the whole result text", () => {
   const output = format(
-    [assistant([toolUse("t1", "Read", {})]), toolResult("t1", "a\nb\nc")],
+    [assistant([toolUse("t1", "Read", {})]), toolResultEntry("t1", "a\nb\nc")],
     { presentationPolicy: toolsAt("expanded") },
   );
   assert.match(output, /^Read\n⤷ {2}a\n {3}b\n {3}c$/mu);
@@ -283,7 +284,7 @@ test("collapsed, AskUserQuestion's answers and notes are never cut", () => {
         }),
       ]),
       {
-        ...toolResult("t1", "answered"),
+        ...toolResultEntry("t1", "answered"),
         toolUseResult: {
           answers: { "Cats or dogs?": "Dogs" },
           annotations: { "Cats or dogs?": { notes } },
@@ -301,7 +302,7 @@ test("a collapsed error result shows its first line", () => {
   const output = format(
     [
       assistant([toolUse("t1", "Grep", { pattern: "x" })]),
-      toolResult("t1", "e1\ne2\ne3", true),
+      toolResultEntry("t1", "e1\ne2\ne3", true),
     ],
     { presentationPolicy: toolsAt("collapsed") },
   );
@@ -518,7 +519,7 @@ test("a run line merges the views' clauses across messages, thinking tokens summ
         undefined,
         { thinkingTokens: 100 },
       ),
-      toolResult("r1", "ok"),
+      toolResultEntry("r1", "ok"),
       assistant(
         [
           { type: "thinking", thinking: "..." },
@@ -528,8 +529,8 @@ test("a run line merges the views' clauses across messages, thinking tokens summ
         undefined,
         { thinkingTokens: 300 },
       ),
-      toolResult("r2", "ok"),
-      toolResult("g1", "match"),
+      toolResultEntry("r2", "ok"),
+      toolResultEntry("g1", "match"),
       user("done"),
     ],
     { presentationPolicy: THINKING_COALESCED },
@@ -553,7 +554,7 @@ test("coalescing renders bare thought without a thinking token count", () => {
 test("a coalesced call with an error result prints once, with its result", () => {
   const output = formatBody([
     assistant([toolUse("r1", "Read", { file_path: "a.ts" })]),
-    toolResult("r1", "boom", true),
+    toolResultEntry("r1", "boom", true),
   ]);
   assert.equal(output, "== assistant ==\nRead(a.ts)\n✗  boom\n");
 });
@@ -610,7 +611,7 @@ test("pending and settled clauses of one kind stay apart in a flushed run", () =
       toolUse("r1", "Read", { file_path: "a.ts" }),
       toolUse("r2", "Read", { file_path: "b.ts" }),
     ]),
-    toolResult("r1", "ok"),
+    toolResultEntry("r1", "ok"),
     user("stop"),
   ]);
   assert.equal(
@@ -627,7 +628,7 @@ test("a control is held while a coalesced call is pending", () => {
       operation: "enqueue",
       content: "Also update the tests",
     }),
-    toolResult("r1", "ok"),
+    toolResultEntry("r1", "ok"),
   ]);
   assert.equal(
     output,
@@ -639,7 +640,7 @@ test("a coalesced call still pending when the run is flushed gives its pending c
   const output = formatBody([
     assistant([toolUse("r1", "Read", { file_path: "a.ts" })]),
     user("stop"),
-    toolResult("r1", "ok"),
+    toolResultEntry("r1", "ok"),
   ]);
   assert.equal(
     output,
@@ -814,10 +815,10 @@ test("lines after a pending coalesced call are held; a held call's result follow
         ]),
         2000,
       ),
-      toolResult("r1", "ok"),
-      toolResult("b1", "one\ntwo"),
-      toolResult("r2", "ok"),
-      toolResult("b2", "3 a.ts"),
+      toolResultEntry("r1", "ok"),
+      toolResultEntry("b1", "one\ntwo"),
+      toolResultEntry("r2", "ok"),
+      toolResultEntry("b2", "3 a.ts"),
       user("done"),
     ],
     { presentationPolicy: ONE_LINE_BASH },
@@ -844,9 +845,9 @@ test("a call line whose result never arrives renders without a summary", () => {
 test("by default Bash is collapsed, outside runs", () => {
   const output = formatBody([
     assistant([toolUse("r1", "Read", { file_path: "a.ts" })]),
-    toolResult("r1", "ok"),
+    toolResultEntry("r1", "ok"),
     assistant([toolUse("b1", "Bash", { command: "ls" })]),
-    toolResult("b1", "one\ntwo"),
+    toolResultEntry("b1", "one\ntwo"),
   ]);
   assert.equal(
     output,
@@ -862,8 +863,8 @@ test("hidden elements print nothing and stay out of runs", () => {
         toolUse("r1", "Read", { file_path: "a.ts" }),
         toolUse("b1", "Bash", { command: "ls" }),
       ]),
-      toolResult("r1", "ok"),
-      toolResult("b1", "one"),
+      toolResultEntry("r1", "ok"),
+      toolResultEntry("b1", "one"),
       assistant([{ type: "text", text: "secret" }]),
     ],
     {
@@ -881,7 +882,7 @@ test("tool:*=expanded disables coalescing", () => {
   const output = formatBody(
     [
       assistant([toolUse("r1", "Read", { file_path: "a.ts" })]),
-      toolResult("r1", "ok"),
+      toolResultEntry("r1", "ok"),
     ],
     { presentationPolicy: toolsAt("expanded") },
   );
@@ -891,7 +892,7 @@ test("tool:*=expanded disables coalescing", () => {
 test("a header prints only when the speaker changes", () => {
   const output = formatBody([
     assistant([toolUse("e1", "Edit", { file_path: "a.ts" })]),
-    toolResult("e1", "done"),
+    toolResultEntry("e1", "done"),
     assistant([{ type: "text", text: "All set" }]),
     assistant([{ type: "text", text: "More" }]),
   ]);
@@ -905,7 +906,7 @@ test("a header prints only when the speaker changes", () => {
 });
 
 test("a tool result directly after a user message gets an assistant header", () => {
-  const output = formatBody([user("go"), toolResult("t9", "hi")]);
+  const output = formatBody([user("go"), toolResultEntry("t9", "hi")]);
   assert.equal(output, "== user ==\ngo\n\n== assistant ==\ntool\n⤷  hi\n");
 });
 
@@ -916,7 +917,7 @@ test("a run is held back and flushed with the breaker's chunk", () => {
   const entries = [
     user("hi"),
     assistant([toolUse("r1", "Read", { file_path: "a.ts" })]),
-    toolResult("r1", "ok"),
+    toolResultEntry("r1", "ok"),
     assistant([{ type: "text", text: "Done." }]),
   ];
   const chunks = entries.map((item) =>
@@ -941,7 +942,7 @@ test("formatted entries ≡ their projected records piped back as message JSONL"
       [toolUse("t1", "Read", { file_path: "src/core/session/file.ts" })],
       "claude-opus-5",
     ),
-    toolResult("t1", "27 lines"),
+    toolResultEntry("t1", "27 lines"),
     assistant([{ type: "text", text: "Done." }], "claude-fable-5"),
   ];
   const direct = format(entries);

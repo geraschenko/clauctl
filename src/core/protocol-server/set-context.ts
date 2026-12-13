@@ -150,9 +150,9 @@ export function normalizePreservedUuids(
       completionEntryIds.add(entryId);
     }
     if (isToolCallEntry(entry)) {
-      for (const result of resultsByCallEntryId.get(entryId) ?? []) {
-        if (!requestedSet.has(result)) {
-          place(result);
+      for (const resultId of resultsByCallEntryId.get(entryId) ?? []) {
+        if (!requestedSet.has(resultId)) {
+          place(resultId);
         }
       }
     }
@@ -165,10 +165,14 @@ export function normalizePreservedUuids(
   // turns whole (p19; see file comment), so their presented context would
   // silently diverge from the preserved list.
   for (const [apiMessageId, members] of entriesByApiMessageId) {
-    const included = members.filter((member) => normalizedEntryIds.has(member));
+    const included = members.filter((memberId) =>
+      normalizedEntryIds.has(memberId),
+    );
     if (
       included.length > 0 &&
-      included.every((member) => isThinkingOnlyEntry(byEntryId.get(member)!))
+      included.every((memberId) =>
+        isThinkingOnlyEntry(byEntryId.get(memberId)!),
+      )
     ) {
       return {
         ok: false,

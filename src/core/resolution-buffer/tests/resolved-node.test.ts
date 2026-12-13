@@ -9,10 +9,10 @@ import {
   contextChanged,
   entryEvent,
 } from "../../agent-state/agent-event-fixtures.ts";
-import { assistantEntry } from "../../session/entry-fixtures.ts";
 import { resolvedNodeEntry, resolvedNodeEvents } from "../resolved-node.ts";
+import { assistantEntry } from "../../session/entry-fixtures.ts";
 
-const entry = assistantEntry(entryIdN(1), "t1");
+const entry = assistantEntry({ uuid: entryIdN(1), text: "t1" });
 const query = assistantQuery(1);
 const state = announcedA;
 

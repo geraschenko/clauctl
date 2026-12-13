@@ -3,7 +3,7 @@
  * and --no-query fire-and-forget, the usage errors, the dequeue gate on both
  * the events and messages legs, the ungated /compact path, and the exit-code
  * classification (timeout → 3, close before condition → 1). The harness is
- * tail.test.ts's live-server pattern (the fake daemon's session is SESSION_S1)
+ * tail.test.ts's live-server pattern (the fake daemon's session is SESSION_ID_1)
  * plus a prompt responder returning the acceptance receipt; the daemon side
  * of the receipt is covered in request-handlers.test.ts.
  */
@@ -37,29 +37,29 @@ import {
 } from "./core/generated/test-util.ts";
 import { agentSocketPath, writeAgentRecord } from "./core/registry.ts";
 import type { SessionEntry } from "./core/session/file.ts";
-import { entryIdN, sessionIdN, testEntryId } from "./core/id-fixtures.ts";
+import { entryIdN, sessionIdN } from "./core/id-fixtures.ts";
 import { entryEvent } from "./core/agent-state/agent-event-fixtures.ts";
 import { assistantEntry, userEntry } from "./core/session/entry-fixtures.ts";
 
-const ENTRY_ID_A = testEntryId("00000000-0000-4000-8000-00000000000a");
-const ENTRY_ID_B = testEntryId("00000000-0000-4000-8000-00000000000b");
-const ENTRY_ID_H = testEntryId("00000000-0000-4000-8000-00000000000e");
+const ENTRY_ID_A = entryIdN(2);
+const ENTRY_ID_B = entryIdN(3);
+const ENTRY_ID_H = entryIdN(4);
 
-const SESSION_S1 = sessionIdN(1);
+const SESSION_ID_1 = sessionIdN(1);
 
-/** Working, with SESSION_S1 as the query and tracked file. */
+/** Working, with SESSION_ID_1 as the query and tracked file. */
 const BUSY_STATE: AgentState = {
   ...initialAgentState(),
   activity: "working",
-  querySessionId: SESSION_S1,
-  fileSessionId: SESSION_S1,
+  querySessionId: SESSION_ID_1,
+  fileSessionId: SESSION_ID_1,
 };
 
 const RESULT_EVENT: AgentEvent = {
   kind: "sdkFrame",
   frame: {
     type: "result",
-    session_id: SESSION_S1,
+    session_id: SESSION_ID_1,
   } as unknown as SDKMessage,
 };
 
@@ -93,7 +93,7 @@ function assistantEvent(entryId: EntryId): AgentEvent {
     frame: {
       type: "assistant",
       uuid: entryId,
-      session_id: SESSION_S1,
+      session_id: SESSION_ID_1,
       message: { role: "assistant", content: [], usage: {} },
     } as unknown as SDKMessage,
   };
@@ -129,7 +129,7 @@ async function withPromptAgent(
   const projectDir = join(dir, "project");
   await mkdir(agentDir);
   await mkdir(projectDir);
-  const sessionFile = join(projectDir, `${SESSION_S1}.jsonl`);
+  const sessionFile = join(projectDir, `${SESSION_ID_1}.jsonl`);
   await writeFile(
     sessionFile,
     (options.sessionEntries ?? [])
@@ -141,7 +141,7 @@ async function withPromptAgent(
     createdAt: "2026-01-01T00:00:00.000Z",
     cwd: "/tmp",
     persistedOptions: {},
-    sessions: [{ sessionId: SESSION_S1, sessionFile }],
+    sessions: [{ sessionId: SESSION_ID_1, sessionFile }],
     daemonPid: process.pid,
     attachments: [],
     agentDir,
@@ -335,12 +335,15 @@ test("messages leg renders only our turn's entries, not history", async () => {
       events: [
         queuedEvent(1, "hi"),
         dequeuedEvent([1]),
-        entryEvent(userEntry(ENTRY_ID_A, "our user"), "none"),
+        entryEvent(userEntry({ uuid: ENTRY_ID_A, text: "our user" }), "none"),
         assistantEvent(ENTRY_ID_B),
-        entryEvent(assistantEntry(ENTRY_ID_B, "reply"), "expected"),
+        entryEvent(
+          assistantEntry({ uuid: ENTRY_ID_B, text: "reply" }),
+          "expected",
+        ),
         RESULT_EVENT,
       ],
-      sessionEntries: [userEntry(ENTRY_ID_H, "history")],
+      sessionEntries: [userEntry({ uuid: ENTRY_ID_H, text: "history" })],
       onPrompt: () => Promise.resolve({ id: entryIdN(1) }),
     },
     async (agentId) => {
@@ -489,7 +492,7 @@ test("an ask after the gate opens stops the events leg with exit 4", async () =>
           frame: {
             type: "assistant",
             uuid: ENTRY_ID_A,
-            session_id: SESSION_S1,
+            session_id: SESSION_ID_1,
             parent_tool_use_id: null,
             message: {
               role: "assistant",
@@ -535,7 +538,7 @@ test("an ask before our prompt is dequeued exits 5: the prompt stays queued", as
           frame: {
             type: "assistant",
             uuid: ENTRY_ID_A,
-            session_id: SESSION_S1,
+            session_id: SESSION_ID_1,
             parent_tool_use_id: null,
             message: {
               role: "assistant",

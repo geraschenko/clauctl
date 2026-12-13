@@ -1,4 +1,4 @@
-import type { EntryId, NodeId, SessionId } from "../ids.ts";
+import { newNodeId, type EntryId, type NodeId } from "../ids.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type {
@@ -25,32 +25,22 @@ import {
 import { freshSessionState } from "./session-state.ts";
 import type { SessionEntry } from "../session/file.ts";
 import { hasPending, pendingIds } from "../stream-merge.ts";
+import { entryIdN, testEntryId, testSessionId } from "../id-fixtures.ts";
+
 import {
-  entryIdN,
-  stampN,
-  testEntryId,
-  testSessionId,
-} from "../id-fixtures.ts";
-
-import { sdkMessage, SESSION_A, SESSION_B } from "./agent-event-fixtures.ts";
-
-/** The hub's stamp on an event whose payload carries no uuid: distinct
- *  per call. */
-let stampCounter = 0;
-const stamp = (): NodeId => stampN(++stampCounter);
-
-/** A frame event as the hub emits it: stamped iff the frame
- *  carries no uuid. */
-function sdkFrameEvent(
-  type: Parameters<typeof sdkMessage>[0],
-  fields: Record<string, unknown> = {},
-  eventStamp: NodeId = stamp(),
-): AgentEvent {
-  const frame = sdkMessage(type, fields);
-  return frame.uuid === undefined
-    ? { kind: "sdkFrame", frame, nodeId: eventStamp }
-    : { kind: "sdkFrame", frame };
-}
+  dequeueEvent,
+  fileChanged,
+  queryChanged,
+  rescan,
+  sdkMessage,
+  SESSION_ID_A,
+  SESSION_ID_B,
+  steerEntryEvent,
+  queueEvent,
+  sdkFrameEvent,
+  SCAN_COMPLETE_NODE_ID,
+  scanComplete,
+} from "./agent-event-fixtures.ts";
 
 /** A tracker event as `TrackedSessionLog` would publish it: the
  *  classification applied, the entry itself the leaf. */
@@ -68,23 +58,6 @@ function sessionEntry(
   };
 }
 
-const queryChanged = (sessionId: SessionId): AgentEvent => ({
-  kind: "querySessionChanged",
-  sessionId,
-});
-const fileChanged = (sessionId: SessionId): AgentEvent => ({
-  kind: "sessionFileChanged",
-  sessionId,
-});
-const rescan = (n: number): AgentEvent => ({
-  kind: "sessionFileChanged",
-  sessionId: SESSION_A,
-  nodeId: entryIdN(n),
-});
-const scanComplete: AgentEvent = {
-  kind: "scanComplete",
-  nodeId: entryIdN(900),
-};
 const trackerAnomaly = (
   n: number,
   stream: "query" | "session",
@@ -106,36 +79,11 @@ function userMessage(overrides: Partial<SDKUserMessage> = {}): SDKUserMessage {
   };
 }
 
-/** The prompt is stamped `entryIdN(id)`; the event carries its own stamp,
- *  a query node in its own right. */
-function queued(
-  id: number,
-  overrides: Partial<SDKUserMessage> = {},
-  eventStamp: NodeId = stamp(),
-): AgentEvent {
-  return {
-    kind: "userMessageQueued",
-    nodeId: eventStamp,
-    message: userMessage({ uuid: entryIdN(id), ...overrides }),
-  };
-}
-
-function dequeued(
-  delivery: "turn" | "steer" | "append",
-  [first, ...rest]: [number, ...number[]],
-): AgentEvent {
-  return {
-    kind: "userMessageDequeued",
-    delivery,
-    entryIds: [entryIdN(first), ...rest.map(entryIdN)],
-  };
-}
-
-/** The hub's construction: SESSION_A announced as the query session before
+/** The hub's construction: SESSION_ID_A announced as the query session before
  *  anything is observed on it. */
 const announcedA: AgentState = nextAgentState(
   initialAgentState(),
-  queryChanged(SESSION_A),
+  queryChanged(SESSION_ID_A),
 );
 
 function run(events: AgentEvent[], from = announcedA): AgentState {
@@ -154,29 +102,29 @@ test("initial state is idle with empty arrays", () => {
 });
 
 test("querying message queued while idle → pending", () => {
-  const state = run([queued(1)]);
+  const state = run([queueEvent(1)]);
   assert.equal(state.activity, "pending");
   assert.deepEqual(queuedIds(state), [entryIdN(1)]);
   assert.equal(isIdle(state), false);
 });
 
 test("non-querying message queued while idle stays idle", () => {
-  const state = run([queued(1, { shouldQuery: false })]);
+  const state = run([queueEvent(1, { shouldQuery: false })]);
   assert.equal(state.activity, "idle");
   assert.deepEqual(queuedIds(state), [entryIdN(1)]);
   assert.equal(isIdle(state), true);
 });
 
 test("turn dequeue removes the entry without changing activity", () => {
-  const state = run([queued(1), dequeued("turn", [1])]);
+  const state = run([queueEvent(1), dequeueEvent("turn", [1])]);
   assert.equal(state.activity, "pending");
   assert.deepEqual(state.queuedMessages, []);
 });
 
 test("assistant message confirms the turn started", () => {
   const state = run([
-    queued(1),
-    dequeued("turn", [1]),
+    queueEvent(1),
+    dequeueEvent("turn", [1]),
     sdkFrameEvent("assistant"),
   ]);
   assert.equal(state.activity, "working");
@@ -184,8 +132,8 @@ test("assistant message confirms the turn started", () => {
 
 test("result with nothing queued → idle", () => {
   const state = run([
-    queued(1),
-    dequeued("turn", [1]),
+    queueEvent(1),
+    dequeueEvent("turn", [1]),
     sdkFrameEvent("assistant"),
     sdkFrameEvent("result"),
   ]);
@@ -196,17 +144,17 @@ test("result with a querying message still queued → pending, never idle", () =
   // The about-to-run bucket's dequeue event follows the result on the stream,
   // so at the result the entry is still in the fold's queue.
   const state = run([
-    queued(1),
-    dequeued("turn", [1]),
+    queueEvent(1),
+    dequeueEvent("turn", [1]),
     sdkFrameEvent("assistant"),
-    queued(2, { priority: "later" }),
+    queueEvent(2, { priority: "later" }),
     sdkFrameEvent("result"),
   ]);
   assert.equal(state.activity, "pending");
   assert.deepEqual(queuedIds(state), [entryIdN(2)]);
   const done = run(
     [
-      dequeued("turn", [2]),
+      dequeueEvent("turn", [2]),
       sdkFrameEvent("assistant"),
       sdkFrameEvent("result"),
     ],
@@ -220,13 +168,13 @@ test("merge accounting: one dequeue for two laters, idle after one result", () =
   // Regression for the Phase-1 leak: two laters run merged as ONE turn with
   // ONE result; a per-message depth would strand at 1 and never reach idle.
   const state = run([
-    queued(1),
-    dequeued("turn", [1]),
+    queueEvent(1),
+    dequeueEvent("turn", [1]),
     sdkFrameEvent("assistant"),
-    queued(2, { priority: "later" }),
-    queued(3, { priority: "later" }),
+    queueEvent(2, { priority: "later" }),
+    queueEvent(3, { priority: "later" }),
     sdkFrameEvent("result"), // pending: ids 2 and 3 still queued
-    dequeued("turn", [2, 3]), // the merged bucket
+    dequeueEvent("turn", [2, 3]), // the merged bucket
     sdkFrameEvent("assistant"),
     sdkFrameEvent("result"),
   ]);
@@ -236,11 +184,11 @@ test("merge accounting: one dequeue for two laters, idle after one result", () =
 
 test("steer dequeue removes entries mid-turn without changing activity", () => {
   const state = run([
-    queued(1),
-    dequeued("turn", [1]),
+    queueEvent(1),
+    dequeueEvent("turn", [1]),
     sdkFrameEvent("assistant"),
-    queued(2),
-    dequeued("steer", [2]),
+    queueEvent(2),
+    dequeueEvent("steer", [2]),
   ]);
   assert.equal(state.activity, "working");
   assert.deepEqual(state.queuedMessages, []);
@@ -250,15 +198,15 @@ test("steer dequeue removes entries mid-turn without changing activity", () => {
 
 test("non-querying entry may sit across idle; append dequeue clears it", () => {
   const state = run([
-    queued(1),
-    dequeued("turn", [1]),
+    queueEvent(1),
+    dequeueEvent("turn", [1]),
     sdkFrameEvent("assistant"),
-    queued(2, { priority: "later", shouldQuery: false }),
+    queueEvent(2, { priority: "later", shouldQuery: false }),
     sdkFrameEvent("result"), // Q === 0 → idle, entry 2 still queued
   ]);
   assert.equal(state.activity, "idle");
   assert.deepEqual(queuedIds(state), [entryIdN(2)]);
-  const done = run([dequeued("append", [2])], state);
+  const done = run([dequeueEvent("append", [2])], state);
   assert.equal(done.activity, "idle");
   assert.deepEqual(done.queuedMessages, []);
 });
@@ -266,7 +214,7 @@ test("non-querying entry may sit across idle; append dequeue clears it", () => {
 test("compact: compacting is exited by result, not assistant output", () => {
   const compactSent: AgentEvent = {
     kind: "compactSent",
-    nodeId: stamp(),
+    nodeId: newNodeId(),
     message: userMessage(),
   };
   const compacting = run([compactSent]);
@@ -280,8 +228,8 @@ test("compact: compacting is exited by result, not assistant output", () => {
 
 test("compact with a later turn queued behind it", () => {
   const state = run([
-    { kind: "compactSent", nodeId: stamp(), message: userMessage() },
-    queued(1, { priority: "later" }),
+    { kind: "compactSent", nodeId: newNodeId(), message: userMessage() },
+    queueEvent(1, { priority: "later" }),
     sdkFrameEvent("result"), // compaction finished
   ]);
   assert.equal(state.activity, "pending");
@@ -290,8 +238,8 @@ test("compact with a later turn queued behind it", () => {
 
 test("interruptSent and non-tracking controlApplied only observe their node on query", () => {
   const working = run([
-    queued(1),
-    dequeued("turn", [1]),
+    queueEvent(1),
+    dequeueEvent("turn", [1]),
     sdkFrameEvent("assistant", {}, entryIdN(2)),
   ]);
   const before = pendingIds(fileA(working).merge, "query");
@@ -332,11 +280,11 @@ test("a frame on a session never announced is a merge-error anomaly", () => {
 });
 
 test("a frame on a retained session that is not the announced one changes nothing but the anomaly", () => {
-  const baseState = run([...withQuerySession, queryChanged(SESSION_B)]);
-  const state = nextAgentState(baseState, assistantQuery(3));
+  const baseState = run([...withQuerySession, queryChanged(SESSION_ID_B)]);
+  const state = nextAgentState(baseState, assistantQueryWithUsage(3));
   assert.equal(state.anomaly?.kind, "merge-error");
   assert.match(state.anomaly!.detail, /not announced/);
-  for (const sessionId of [SESSION_A, SESSION_B]) {
+  for (const sessionId of [SESSION_ID_A, SESSION_ID_B]) {
     assert.deepEqual(
       state.sessions[sessionId]!.merge,
       baseState.sessions[sessionId]!.merge,
@@ -347,8 +295,8 @@ test("a frame on a retained session that is not the announced one changes nothin
 
 test("subagent user/assistant messages are observed on query only, with no other effect", () => {
   const working = run([
-    queued(1),
-    dequeued("turn", [1]),
+    queueEvent(1),
+    dequeueEvent("turn", [1]),
     sdkFrameEvent("assistant"),
   ]);
   // A subagent assistant must not overwrite lastUsage, advance the leaf, or
@@ -375,7 +323,7 @@ test("subagent user/assistant messages are observed on query only, with no other
         frame: userMessage({
           parent_tool_use_id: "tool-1",
           uuid: entryIdN(0xab),
-          session_id: SESSION_A,
+          session_id: SESSION_ID_A,
         }) as SDKMessage,
       },
     ],
@@ -430,7 +378,7 @@ test("compact_boundary with post_tokens becomes lastUsage; without, drops it", (
 });
 
 test("other message types do not change activity or the queue", () => {
-  const pendingTurn = run([queued(1)]);
+  const pendingTurn = run([queueEvent(1)]);
   for (const event of [
     sdkFrameEvent("system"),
     sdkFrameEvent("stream_event"),
@@ -443,14 +391,14 @@ test("other message types do not change activity or the queue", () => {
 
 test("invariant: idle implies no querying entries across a busy scenario", () => {
   const events: AgentEvent[] = [
-    queued(1),
-    dequeued("turn", [1]),
+    queueEvent(1),
+    dequeueEvent("turn", [1]),
     sdkFrameEvent("assistant"),
-    queued(2, { priority: "later" }),
-    queued(3), // demotable, steered mid-turn
-    dequeued("steer", [3]),
+    queueEvent(2, { priority: "later" }),
+    queueEvent(3), // demotable, steered mid-turn
+    dequeueEvent("steer", [3]),
     sdkFrameEvent("result"),
-    dequeued("turn", [2]),
+    dequeueEvent("turn", [2]),
     sdkFrameEvent("assistant"),
     sdkFrameEvent("result"),
   ];
@@ -479,7 +427,7 @@ function permissionRequested(
 ): AgentEvent {
   return {
     kind: "permissionRequested",
-    nodeId: stamp(),
+    nodeId: newNodeId(),
     request: {
       toolUseId,
       toolName: "Bash",
@@ -493,7 +441,7 @@ function permissionRequested(
 
 const permissionResolved = (toolUseId: string): AgentEvent => ({
   kind: "permissionResolved",
-  nodeId: stamp(),
+  nodeId: newNodeId(),
   toolUseId,
   toolName: "Bash",
   resolution: { behavior: "cancelled" },
@@ -665,7 +613,7 @@ test("conversation_reset preserves queued work and activity", () => {
 
 test("querySessionChanged sets the query session; system/init sets model, cwd, and observes the mode", () => {
   assert.equal(initialAgentState().querySessionId, undefined);
-  assert.equal(announcedA.querySessionId, SESSION_A);
+  assert.equal(announcedA.querySessionId, SESSION_ID_A);
   const state = run([init()]);
   assert.equal(state.model, "opus");
   assert.equal(state.cwd, "/work");
@@ -677,12 +625,12 @@ test("querySessionChanged sets the query session; system/init sets model, cwd, a
 // file never contains the resumed file's leaf. The leaf is per file, so
 // the announcement moves the query file and the leaf follows.
 test("querySessionChanged to a different session id moves the query file; the leaf follows", () => {
-  const forked = testSessionId("aaaaaaaa-0000-0000-0000-00000000000f");
+  const forkSessionId = testSessionId("aaaaaaaa-0000-0000-0000-00000000000f");
   const seeded: AgentState = {
     ...initialAgentState(),
-    querySessionId: SESSION_A,
+    querySessionId: SESSION_ID_A,
     sessions: {
-      [SESSION_A]: {
+      [SESSION_ID_A]: {
         ...freshSessionState(),
         treeLeaf: {
           entryId: testEntryId("00000000-0000-0000-0000-00000000000a"),
@@ -693,8 +641,8 @@ test("querySessionChanged to a different session id moves the query file; the le
   assert.deepEqual(leaf(seeded), {
     entryId: "00000000-0000-0000-0000-00000000000a",
   });
-  const state = nextAgentState(seeded, queryChanged(forked));
-  assert.equal(state.querySessionId, forked);
+  const state = nextAgentState(seeded, queryChanged(forkSessionId));
+  assert.equal(state.querySessionId, forkSessionId);
   assert.equal(leaf(state), null);
   assert.deepEqual(leaf(nextAgentState(seeded, init())), {
     entryId: "00000000-0000-0000-0000-00000000000a",
@@ -704,7 +652,10 @@ test("querySessionChanged to a different session id moves the query file; the le
 test("system/status with a permissionMode observes it; without one, no change", () => {
   const state = run([
     init(),
-    sdkFrameEvent("system", { subtype: "status", permissionMode: "plan" }),
+    sdkFrameEvent("system", {
+      subtype: "status",
+      permissionMode: "plan",
+    }),
   ]);
   assert.equal(state.permissionMode, "plan");
   assert.deepEqual(state.observedPermissionModes, ["default", "plan"]);
@@ -719,8 +670,14 @@ test("system/status with a permissionMode observes it; without one, no change", 
 test("observedPermissionModes is duplicate-free, first-observed order", () => {
   const state = run([
     init(),
-    sdkFrameEvent("system", { subtype: "status", permissionMode: "plan" }),
-    sdkFrameEvent("system", { subtype: "status", permissionMode: "default" }),
+    sdkFrameEvent("system", {
+      subtype: "status",
+      permissionMode: "plan",
+    }),
+    sdkFrameEvent("system", {
+      subtype: "status",
+      permissionMode: "default",
+    }),
   ]);
   assert.equal(state.permissionMode, "default");
   assert.deepEqual(state.observedPermissionModes, ["default", "plan"]);
@@ -731,14 +688,14 @@ test("controlApplied set-model updates model; undefined means SDK default", () =
     init(),
     {
       kind: "controlApplied",
-      nodeId: stamp(),
+      nodeId: newNodeId(),
       request: { type: "set-model", model: "sonnet" },
     },
   ]);
   assert.equal(state.model, "sonnet");
   const reset = nextAgentState(state, {
     kind: "controlApplied",
-    nodeId: stamp(),
+    nodeId: newNodeId(),
     request: { type: "set-model" },
   });
   assert.equal(reset.model, undefined);
@@ -749,7 +706,7 @@ test("controlApplied apply-flag-settings folds effortLevel; null unsets", () => 
     effortLevel?: "low" | "medium" | "high" | "xhigh" | null;
   }): AgentEvent => ({
     kind: "controlApplied",
-    nodeId: stamp(),
+    nodeId: newNodeId(),
     request: { type: "apply-flag-settings", settings },
   });
   const state = run([applied({ effortLevel: "xhigh" })]);
@@ -765,7 +722,7 @@ test("controlApplied set-permission-mode observes the mode", () => {
   const state = run([
     {
       kind: "controlApplied",
-      nodeId: stamp(),
+      nodeId: newNodeId(),
       request: { type: "set-permission-mode", mode: "acceptEdits" },
     },
   ]);
@@ -777,34 +734,24 @@ test("controlApplied set-permission-mode observes the mode", () => {
 // A prompt's dequeue is its `query` observation under the stamped uuid
 // (entryIdN(n) here); its file entry — a merged run's under the last id, a
 // steer's `queued_command` attachment naming it as source_uuid — is the
-// `session` one. `withQuerySession` makes SESSION_A (announced by
+// `session` one. `withQuerySession` makes SESSION_ID_A (announced by
 // `announcedA`) the tracked file too, scanned: its start node resolves and
 // nothing pends.
 
 const withQuerySession: AgentEvent[] = [
   init(),
-  fileChanged(SESSION_A),
+  fileChanged(SESSION_ID_A),
   scanComplete,
 ];
-const steerEntry = (n: number, source: number): AgentEvent =>
-  sessionEntry({
-    type: "attachment",
-    uuid: entryIdN(n),
-    attachment: {
-      type: "queued_command",
-      prompt: "steer text",
-      source_uuid: entryIdN(source),
-    },
-  });
 const resolvedIds = (state: AgentState): NodeId[] =>
   fileA(state).resolvedNodes.map((node) => node.id);
 
 test("turn dequeue observes the run key on query and holds it as the pending leaf until its entry", () => {
   const dequeuedState = run([
     ...withQuerySession,
-    queued(1),
-    queued(2),
-    dequeued("turn", [1, 2]),
+    queueEvent(1),
+    queueEvent(2),
+    dequeueEvent("turn", [1, 2]),
   ]);
   assert.deepEqual(dequeuedState.queuedMessages, []);
   const file = fileA(dequeuedState);
@@ -823,12 +770,12 @@ test("turn dequeue observes the run key on query and holds it as the pending lea
 test("append dequeue observes like a turn; a dequeue without a query session only leaves the queue", () => {
   const appended = run([
     ...withQuerySession,
-    queued(1, { shouldQuery: false }),
-    dequeued("append", [1]),
+    queueEvent(1, { shouldQuery: false }),
+    dequeueEvent("append", [1]),
   ]);
   assert.deepEqual(pendingIds(fileA(appended).merge, "query"), [entryIdN(1)]);
   const sessionless = run(
-    [queued(1), dequeued("turn", [1])],
+    [queueEvent(1), dequeueEvent("turn", [1])],
     initialAgentState(),
   );
   assert.deepEqual(sessionless.queuedMessages, []);
@@ -837,10 +784,10 @@ test("append dequeue observes like a turn; a dequeue without a query session onl
 });
 
 test("a prompt entry ahead of its dequeue pends on session, not excluded from query; the dequeue resolves it", () => {
-  const ahead = run([...withQuerySession, queued(1), promptEntry(1)]);
+  const ahead = run([...withQuerySession, queueEvent(1), promptEntry(1)]);
   assert.deepEqual(pendingIds(fileA(ahead).merge, "session"), [entryIdN(1)]);
   assert.equal(ahead.anomaly, undefined);
-  const caughtUp = nextAgentState(ahead, dequeued("turn", [1]));
+  const caughtUp = nextAgentState(ahead, dequeueEvent("turn", [1]));
   assert.deepEqual(fileA(caughtUp).merge.nodes, {});
   assert.equal(fileA(caughtUp).pendingLeaf, null);
   assert.deepEqual(resolvedIds(caughtUp), [entryIdN(1)]);
@@ -849,8 +796,8 @@ test("a prompt entry ahead of its dequeue pends on session, not excluded from qu
 
 test("an event's owner node is its identity, except a steer attachment's, which is the steered prompt's", () => {
   assert.equal(eventOwnerNode(promptEntry(2)), entryIdN(2));
-  assert.equal(eventOwnerNode(steerEntry(5, 1)), entryIdN(1));
-  assert.equal(eventNodeId(steerEntry(5, 1)), entryIdN(5));
+  assert.equal(eventOwnerNode(steerEntryEvent(5, 1)), entryIdN(1));
+  assert.equal(eventNodeId(steerEntryEvent(5, 1)), entryIdN(5));
 });
 
 // A refused slash command (tests/sdk/refused-slash-command.test.ts): its
@@ -868,9 +815,9 @@ test("a refused command's line resolves its prompt's dequeue; its own node expec
   assert.equal(eventNodeId(commandLine), entryIdN(5));
   const refused = run([
     ...withQuerySession,
-    queued(1),
-    dequeued("turn", [1]),
-    assistantQuery(6),
+    queueEvent(1),
+    dequeueEvent("turn", [1]),
+    assistantQueryWithUsage(6),
     commandLine,
     sessionEntry({
       type: "system",
@@ -888,30 +835,34 @@ test("a refused command's line resolves its prompt's dequeue; its own node expec
 test("each steer dequeue observes its uuid without predicting a leaf; each attachment's source_uuid resolves its own", () => {
   const steered = run([
     ...withQuerySession,
-    queued(1),
-    queued(2),
-    dequeued("steer", [1]),
-    dequeued("steer", [2]),
+    queueEvent(1),
+    queueEvent(2),
+    dequeueEvent("steer", [1]),
+    dequeueEvent("steer", [2]),
   ]);
   const file = fileA(steered);
   assert.deepEqual(pendingIds(file.merge, "query"), [entryIdN(1), entryIdN(2)]);
   assert.equal(file.pendingLeaf, null);
-  const one = nextAgentState(steered, steerEntry(5, 1));
+  const one = nextAgentState(steered, steerEntryEvent(5, 1));
   assert.deepEqual(pendingIds(fileA(one).merge, "query"), [entryIdN(2)]);
   assert.deepEqual(resolvedIds(one), [entryIdN(1), entryIdN(5)]);
-  const both = nextAgentState(one, steerEntry(6, 2));
+  const both = nextAgentState(one, steerEntryEvent(6, 2));
   assert.deepEqual(fileA(both).merge.nodes, {});
   assert.equal(both.anomaly, undefined);
 });
 
 test("an attachment ahead of its steer dequeue pends its source on session and its own uuid behind it; the dequeue resolves both", () => {
-  const ahead = run([...withQuerySession, queued(1), steerEntry(5, 1)]);
+  const ahead = run([
+    ...withQuerySession,
+    queueEvent(1),
+    steerEntryEvent(5, 1),
+  ]);
   assert.deepEqual(pendingIds(fileA(ahead).merge, "session"), [
     entryIdN(1),
     entryIdN(5),
   ]);
   assert.deepEqual(resolvedIds(ahead), []);
-  const caughtUp = nextAgentState(ahead, dequeued("steer", [1]));
+  const caughtUp = nextAgentState(ahead, dequeueEvent("steer", [1]));
   assert.deepEqual(fileA(caughtUp).merge.nodes, {});
   assert.deepEqual(resolvedIds(caughtUp), [entryIdN(1), entryIdN(5)]);
   assert.equal(caughtUp.anomaly, undefined);
@@ -921,7 +872,10 @@ const observedNodes = (state: AgentState): readonly NodeId[] =>
   fileA(state).observedNodes;
 
 test("a fold step publishes the nodes of its event that the merge took, and the next step starts without them", () => {
-  const stateAfterFrame = run([...withQuerySession, assistantQuery(3)]);
+  const stateAfterFrame = run([
+    ...withQuerySession,
+    assistantQueryWithUsage(3),
+  ]);
   assert.deepEqual(observedNodes(stateAfterFrame), [entryIdN(3)]);
   const stateAfterEntry = nextAgentState(
     stateAfterFrame,
@@ -931,34 +885,48 @@ test("a fold step publishes the nodes of its event that the merge took, and the 
   assert.deepEqual(resolvedIds(stateAfterEntry), [entryIdN(3)]);
   const stateAfterNextFrame = nextAgentState(
     stateAfterEntry,
-    assistantQuery(4),
+    assistantQueryWithUsage(4),
   );
   assert.deepEqual(observedNodes(stateAfterNextFrame), [entryIdN(4)]);
 });
 
 test("a steer attachment publishes both its nodes; the dequeue that resolves them publishes only its own", () => {
-  const ahead = run([...withQuerySession, queued(1), steerEntry(5, 1)]);
+  const ahead = run([
+    ...withQuerySession,
+    queueEvent(1),
+    steerEntryEvent(5, 1),
+  ]);
   assert.deepEqual(observedNodes(ahead), [entryIdN(1), entryIdN(5)]);
-  const caughtUp = nextAgentState(ahead, dequeued("steer", [1]));
+  const caughtUp = nextAgentState(ahead, dequeueEvent("steer", [1]));
   assert.deepEqual(observedNodes(caughtUp), [entryIdN(1)]);
   assert.deepEqual(resolvedIds(caughtUp), [entryIdN(1), entryIdN(5)]);
 });
 
 test("an observation the merge refuses is an anomaly and is not published", () => {
-  const stateAfterFrame = run([...withQuerySession, assistantQuery(3)]);
-  const stateAfterRepeat = nextAgentState(stateAfterFrame, assistantQuery(3));
+  const stateAfterFrame = run([
+    ...withQuerySession,
+    assistantQueryWithUsage(3),
+  ]);
+  const stateAfterRepeat = nextAgentState(
+    stateAfterFrame,
+    assistantQueryWithUsage(3),
+  );
   assert.equal(stateAfterRepeat.anomaly?.kind, "merge-error");
   assert.deepEqual(observedNodes(stateAfterRepeat), []);
   const stateAfterUnannouncedFrame = nextAgentState(
-    run([...withQuerySession, queryChanged(SESSION_B)]),
-    assistantQuery(3),
+    run([...withQuerySession, queryChanged(SESSION_ID_B)]),
+    assistantQueryWithUsage(3),
   );
   assert.equal(stateAfterUnannouncedFrame.anomaly?.kind, "merge-error");
   assert.deepEqual(observedNodes(stateAfterUnannouncedFrame), []);
 });
 
 test("historical prompt and attachment entries (no queued id) are session-only and resolve at once", () => {
-  const state = run([...withQuerySession, promptEntry(3), steerEntry(5, 7)]);
+  const state = run([
+    ...withQuerySession,
+    promptEntry(3),
+    steerEntryEvent(5, 7),
+  ]);
   assert.deepEqual(fileA(state).merge.nodes, {});
   assert.equal(state.anomaly, undefined);
 });
@@ -966,15 +934,15 @@ test("historical prompt and attachment entries (no queued id) are session-only a
 test("dequeue ids not present in queuedMessages still observe: the entry may already have passed", () => {
   const state = run([
     ...withQuerySession,
-    queued(1),
-    dequeued("turn", [1, 99]),
+    queueEvent(1),
+    dequeueEvent("turn", [1, 99]),
   ]);
   assert.deepEqual(state.queuedMessages, []);
   assert.deepEqual(pendingIds(fileA(state).merge, "query"), [entryIdN(99)]);
 });
 
 /** A `/clear` reset naming its prompt `entryIdN(prompt)`; the reset's own
- *  stamp is `entryIdN(4)`. */
+ *  node id is `entryIdN(4)`. */
 const clearReset = (prompt: number): AgentEvent =>
   sdkFrameEvent(
     "conversation_reset",
@@ -986,11 +954,11 @@ const clearReset = (prompt: number): AgentEvent =>
     entryIdN(4),
   );
 
-test("conversation_reset excludes the prompt it names from the old file; its own stamp follows", () => {
+test("conversation_reset excludes the prompt it names from the old file; its own node follows", () => {
   const state = run([
     ...withQuerySession,
-    queued(1),
-    dequeued("turn", [1]),
+    queueEvent(1),
+    dequeueEvent("turn", [1]),
     clearReset(1),
   ]);
   assert.deepEqual(fileA(state).merge.nodes, {});
@@ -1002,9 +970,9 @@ test("conversation_reset excludes the prompt it names from the old file; its own
 test("conversation_reset's exclusion resolves in stream order, behind earlier pending ids", () => {
   const reset = run([
     ...withQuerySession,
-    assistantQuery(3),
-    queued(1, {}, entryIdN(5)),
-    dequeued("turn", [1]),
+    assistantQueryWithUsage(3),
+    queueEvent(1, { nodeId: entryIdN(5) }),
+    dequeueEvent("turn", [1]),
     clearReset(1),
   ]);
   assert.deepEqual(pendingIds(fileA(reset).merge, "query"), [
@@ -1030,9 +998,9 @@ test("conversation_reset's exclusion resolves in stream order, behind earlier pe
 test("conversation_reset excludes only the prompt it names: a later pending id still awaits the file", () => {
   const reset = run([
     ...withQuerySession,
-    queued(1, {}, entryIdN(5)),
-    dequeued("turn", [1]),
-    assistantQuery(3),
+    queueEvent(1, { nodeId: entryIdN(5) }),
+    dequeueEvent("turn", [1]),
+    assistantQueryWithUsage(3),
     clearReset(1),
   ]);
   assert.deepEqual(resolvedIds(reset), [entryIdN(1)]);
@@ -1044,7 +1012,7 @@ test("conversation_reset excludes only the prompt it names: a later pending id s
   assert.equal(reset.anomaly, undefined);
 });
 
-test("conversation_reset naming no pending prompt resolves only its own stamp", () => {
+test("conversation_reset naming no pending prompt resolves only its own node", () => {
   for (const reset of [
     clearReset(1),
     sdkFrameEvent(
@@ -1073,7 +1041,7 @@ test("contextChanged is a session node that resolves behind the entry it followe
     entryIdN(9),
   ]);
   assert.equal(leaf(changed), leaf(ahead));
-  const caughtUp = nextAgentState(changed, assistantQuery(2));
+  const caughtUp = nextAgentState(changed, assistantQueryWithUsage(2));
   assert.deepEqual(resolvedIds(caughtUp), [entryIdN(2), entryIdN(9)]);
   assert.equal(caughtUp.anomaly, undefined);
 });
@@ -1085,7 +1053,11 @@ const shutdown: AgentEvent = {
 };
 
 test("shutdown is a query node of every session that resolves behind the query tail", () => {
-  const state = run([...withQuerySession, assistantQuery(2), shutdown]);
+  const state = run([
+    ...withQuerySession,
+    assistantQueryWithUsage(2),
+    shutdown,
+  ]);
   assert.deepEqual(pendingIds(fileA(state).merge, "query"), [
     entryIdN(2),
     entryIdN(9),
@@ -1107,7 +1079,7 @@ test("shutdown leaves a session-pending id alone: it resolves in its own step, t
 // Ids: entryIdN(n); assistant messages/entries are shared, system/init is
 // query-only, a user prompt entry is session-only.
 
-const assistantQuery = (n: number, usage = 5): AgentEvent =>
+const assistantQueryWithUsage = (n: number, usage = 5): AgentEvent =>
   sdkFrameEvent("assistant", {
     uuid: entryIdN(n),
     message: {
@@ -1129,51 +1101,60 @@ const promptEntry = (n: number): AgentEvent =>
   });
 
 function fileA(state: AgentState) {
-  const file = state.sessions[SESSION_A];
+  const file = state.sessions[SESSION_ID_A];
   assert.notEqual(file, undefined);
   return file!;
 }
 
 test("querySessionChanged creates the file headed by its start node; query-only ids pend behind it until sessionFileChanged resolves the start", () => {
-  assert.deepEqual(pendingIds(fileA(announcedA).merge, "query"), [SESSION_A]);
+  assert.deepEqual(pendingIds(fileA(announcedA).merge, "query"), [
+    SESSION_ID_A,
+  ]);
   assert.equal(settled(announcedA), true);
   const state = run([init({ uuid: entryIdN(1) })]);
   assert.deepEqual(pendingIds(fileA(state).merge, "query"), [
-    SESSION_A,
+    SESSION_ID_A,
     entryIdN(1),
   ]);
   assert.equal(settled(state), true);
   assert.equal(state.anomaly, undefined);
-  const started = nextAgentState(state, fileChanged(SESSION_A));
+  const started = nextAgentState(state, fileChanged(SESSION_ID_A));
   assert.deepEqual(fileA(started).merge.nodes, {});
-  assert.deepEqual(resolvedIds(started), [SESSION_A, entryIdN(1)]);
+  assert.deepEqual(resolvedIds(started), [SESSION_ID_A, entryIdN(1)]);
   assert.equal(started.anomaly, undefined);
 });
 
 test("a second session's start pends its frames until the follower moves to it", () => {
   const state = run([
     ...withQuerySession,
-    queryChanged(SESSION_B),
-    sdkFrameEvent("assistant", { uuid: entryIdN(3), session_id: SESSION_B }),
+    queryChanged(SESSION_ID_B),
+    sdkFrameEvent("assistant", {
+      uuid: entryIdN(3),
+      session_id: SESSION_ID_B,
+    }),
   ]);
-  assert.equal(state.querySessionId, SESSION_B);
-  assert.equal(state.fileSessionId, SESSION_A);
-  const fileB = state.sessions[SESSION_B]!;
-  assert.deepEqual(pendingIds(fileB.merge, "query"), [SESSION_B, entryIdN(3)]);
-  assert.equal(settled(state), false);
-  const switched = nextAgentState(state, fileChanged(SESSION_B));
-  assert.deepEqual(
-    switched.sessions[SESSION_B]!.resolvedNodes.map((node) => node.id),
-    [SESSION_B],
-  );
-  assert.deepEqual(pendingIds(switched.sessions[SESSION_B]!.merge, "query"), [
+  assert.equal(state.querySessionId, SESSION_ID_B);
+  assert.equal(state.fileSessionId, SESSION_ID_A);
+  const fileB = state.sessions[SESSION_ID_B]!;
+  assert.deepEqual(pendingIds(fileB.merge, "query"), [
+    SESSION_ID_B,
     entryIdN(3),
   ]);
+  assert.equal(settled(state), false);
+  const switched = nextAgentState(state, fileChanged(SESSION_ID_B));
+  assert.deepEqual(
+    switched.sessions[SESSION_ID_B]!.resolvedNodes.map((node) => node.id),
+    [SESSION_ID_B],
+  );
+  assert.deepEqual(
+    pendingIds(switched.sessions[SESSION_ID_B]!.merge, "query"),
+    [entryIdN(3)],
+  );
   assert.equal(switched.anomaly, undefined);
 });
 
 test("a shared query id pends on session and is the leaf until its entry resolves it", () => {
-  const unsettled = run([assistantQuery(2)]);
+  const unsettled = run([assistantQueryWithUsage(2)]);
   const file = fileA(unsettled);
   assert.equal(hasPending(file.merge, "query"), true);
   assert.equal(file.pendingLeaf, entryIdN(2));
@@ -1185,7 +1166,7 @@ test("a shared query id pends on session and is the leaf until its entry resolve
   const logLeaf = { entryId: entryIdN(2), viaBoundary: entryIdN(9) };
   const resolved = run(
     [
-      fileChanged(SESSION_A),
+      fileChanged(SESSION_ID_A),
       scanComplete,
       assistantEntryEvent(2, {
         leaf: logLeaf,
@@ -1210,22 +1191,22 @@ test("a shared query id pends on session and is the leaf until its entry resolve
 test("log entries ahead of the query stream keep the file settled; the frame resolves them", () => {
   const ahead = run([
     init({ uuid: entryIdN(1) }),
-    fileChanged(SESSION_A),
+    fileChanged(SESSION_ID_A),
     scanComplete,
     promptEntry(3),
     assistantEntryEvent(2),
   ]);
   assert.deepEqual(pendingIds(fileA(ahead).merge, "session"), [entryIdN(2)]);
   assert.equal(settled(ahead), true);
-  const caughtUp = nextAgentState(ahead, assistantQuery(2));
+  const caughtUp = nextAgentState(ahead, assistantQueryWithUsage(2));
   assert.deepEqual(fileA(caughtUp).merge.nodes, {});
   assert.equal(caughtUp.anomaly, undefined);
 });
 
 test("scan: entries before the first query-reported id are excluded from query; meeting one ends the exclusion", () => {
   const state = run([
-    assistantQuery(3),
-    fileChanged(SESSION_A),
+    assistantQueryWithUsage(3),
+    fileChanged(SESSION_ID_A),
     assistantEntryEvent(1),
     assistantEntryEvent(3),
     assistantEntryEvent(4),
@@ -1235,7 +1216,7 @@ test("scan: entries before the first query-reported id are excluded from query; 
   assert.deepEqual(pendingIds(file.merge, "session"), [entryIdN(4)]);
   assert.equal(file.pendingLeaf, null);
   assert.equal(settled(state), true);
-  const done = run([scanComplete, assistantQuery(4)], state);
+  const done = run([scanComplete, assistantQueryWithUsage(4)], state);
   assert.deepEqual(fileA(done).merge.nodes, {});
   assert.equal(done.anomaly, undefined);
 });
@@ -1248,9 +1229,9 @@ test("log-side usage, model and version apply only once the file is settled", ()
     },
   };
   const unsettled = run([
-    assistantQuery(2),
-    assistantQuery(5),
-    fileChanged(SESSION_A),
+    assistantQueryWithUsage(2),
+    assistantQueryWithUsage(5),
+    fileChanged(SESSION_ID_A),
     scanComplete,
     sessionEntry(
       { type: "assistant", uuid: entryIdN(2), version: "9.9.9" },
@@ -1282,7 +1263,7 @@ test("log-side usage, model and version apply only once the file is settled", ()
 test("awaiting anchors keep the file unsettled", () => {
   const waiting = run([
     init({ uuid: entryIdN(1) }),
-    fileChanged(SESSION_A),
+    fileChanged(SESSION_ID_A),
     scanComplete,
     promptEntry(3),
     sessionEntry(
@@ -1298,18 +1279,24 @@ test("awaiting anchors keep the file unsettled", () => {
 });
 
 test("a duplicate query observation is a merge-error anomaly; the message still folds and the next fold clears it", () => {
-  const state = run([assistantQuery(2), assistantQuery(2, 6)]);
+  const state = run([
+    assistantQueryWithUsage(2),
+    assistantQueryWithUsage(2, 6),
+  ]);
   assert.equal(state.anomaly?.kind, "merge-error");
   assert.ok(state.anomaly?.detail.includes(entryIdN(2)));
   assert.equal(fileA(state).lastUsage?.input_tokens, 6);
-  assert.equal(nextAgentState(state, assistantQuery(3)).anomaly, undefined);
+  assert.equal(
+    nextAgentState(state, assistantQueryWithUsage(3)).anomaly,
+    undefined,
+  );
 });
 
 test("a log entry for an id the classification excluded from session is a classification anomaly", () => {
   const state = run([
-    assistantQuery(2),
+    assistantQueryWithUsage(2),
     init({ uuid: entryIdN(1) }),
-    fileChanged(SESSION_A),
+    fileChanged(SESSION_ID_A),
     scanComplete,
     sessionEntry({ type: "system", subtype: "init", uuid: entryIdN(1) }),
   ]);
@@ -1319,9 +1306,9 @@ test("a log entry for an id the classification excluded from session is a classi
 
 test("a stream skipping an id is a head-mismatch anomaly naming it", () => {
   const state = run([
-    assistantQuery(2),
-    assistantQuery(3),
-    fileChanged(SESSION_A),
+    assistantQueryWithUsage(2),
+    assistantQueryWithUsage(3),
+    fileChanged(SESSION_ID_A),
     scanComplete,
     assistantEntryEvent(3),
   ]);
@@ -1343,9 +1330,9 @@ test("the query stream skipping a result whose twin is only possible is no anoma
     });
   const skippingQuery = (result: AgentEvent): AgentState =>
     run([
-      assistantQuery(2),
-      assistantQuery(4),
-      fileChanged(SESSION_A),
+      assistantQueryWithUsage(2),
+      assistantQueryWithUsage(4),
+      fileChanged(SESSION_ID_A),
       scanComplete,
       assistantEntryEvent(2),
       result,
@@ -1371,7 +1358,7 @@ test("system/informational, model_fallback and refusals: frame and entry with on
     "model_refusal_fallback",
     "model_refusal_no_fallback",
   ].flatMap((subtype) => [twins(subtype), twins(subtype).reverse()])) {
-    const first = run([fileChanged(SESSION_A), scanComplete, pair[0]!]);
+    const first = run([fileChanged(SESSION_ID_A), scanComplete, pair[0]!]);
     assert.deepEqual(fileA(first).resolvedNodes, []);
     const both = nextAgentState(first, pair[1]!);
     assert.equal(both.anomaly, undefined);
@@ -1385,7 +1372,7 @@ test("system/informational, model_fallback and refusals: frame and entry with on
 
 test("a refusal frame holds settling until its entry: its twin is expected", () => {
   const frameOnly = run([
-    fileChanged(SESSION_A),
+    fileChanged(SESSION_ID_A),
     scanComplete,
     sdkFrameEvent("system", {
       subtype: "model_refusal_no_fallback",
@@ -1397,9 +1384,12 @@ test("a refusal frame holds settling until its entry: its twin is expected", () 
 
 test("system/informational frame with no entry: settled while it pends; the next entry resolves it without anomaly", () => {
   const frameOnly = run([
-    fileChanged(SESSION_A),
+    fileChanged(SESSION_ID_A),
     scanComplete,
-    sdkFrameEvent("system", { subtype: "informational", uuid: entryIdN(3) }),
+    sdkFrameEvent("system", {
+      subtype: "informational",
+      uuid: entryIdN(3),
+    }),
     sdkFrameEvent("result", {}, entryIdN(5)),
   ]);
   assert.deepEqual(pendingIds(fileA(frameOnly).merge, "query"), [
@@ -1407,7 +1397,10 @@ test("system/informational frame with no entry: settled while it pends; the next
     entryIdN(5),
   ]);
   assert.equal(settled(frameOnly), true);
-  const nextTurn = run([assistantQuery(4), assistantEntryEvent(4)], frameOnly);
+  const nextTurn = run(
+    [assistantQueryWithUsage(4), assistantEntryEvent(4)],
+    frameOnly,
+  );
   assert.equal(nextTurn.anomaly, undefined);
   assert.deepEqual(fileA(nextTurn).merge.nodes, {});
   assert.deepEqual(fileA(nextTurn).skipTolerated, []);
@@ -1415,12 +1408,12 @@ test("system/informational frame with no entry: settled while it pends; the next
 
 test("resolved lists what the step resolved and is empty on the next state", () => {
   const pendingOnSession = run([
-    assistantQuery(2),
-    fileChanged(SESSION_A),
+    assistantQueryWithUsage(2),
+    fileChanged(SESSION_ID_A),
     scanComplete,
   ]);
   assert.deepEqual(fileA(pendingOnSession).resolvedNodes, [
-    { id: entryIdN(900), seenOn: ["session"], excludedFrom: ["query"] },
+    { id: SCAN_COMPLETE_NODE_ID, seenOn: ["session"], excludedFrom: ["query"] },
   ]);
   const entryResolves = nextAgentState(
     pendingOnSession,
@@ -1433,11 +1426,11 @@ test("resolved lists what the step resolved and is empty on the next state", () 
   assert.deepEqual(fileA(sessionOnly).resolvedNodes, [
     { id: entryIdN(3), seenOn: ["session"], excludedFrom: ["query"] },
   ]);
-  const stamped = nextAgentState(
+  const stateAfterResult = nextAgentState(
     sessionOnly,
     sdkFrameEvent("result", {}, entryIdN(4)),
   );
-  assert.deepEqual(fileA(stamped).resolvedNodes, [
+  assert.deepEqual(fileA(stateAfterResult).resolvedNodes, [
     { id: entryIdN(4), seenOn: ["query"], excludedFrom: ["session"] },
   ]);
 });
@@ -1445,9 +1438,9 @@ test("resolved lists what the step resolved and is empty on the next state", () 
 test("resolved accumulates every resolution of one step, in resolution order", () => {
   // The session stream skipping 2 resolves 2 and 3 together (head-mismatch).
   const state = run([
-    assistantQuery(2),
-    assistantQuery(3),
-    fileChanged(SESSION_A),
+    assistantQueryWithUsage(2),
+    assistantQueryWithUsage(3),
+    fileChanged(SESSION_ID_A),
     scanComplete,
     assistantEntryEvent(3),
   ]);
@@ -1461,7 +1454,7 @@ test("trackerAnomaly is the daemon's report, not an anomaly of this fold: it onl
   const anomaly = { kind: "malformed-line", detail: "bytes 10-20" } as const;
   const state = run([
     ...withQuerySession,
-    assistantQuery(2),
+    assistantQueryWithUsage(2),
     trackerAnomaly(8, "query", anomaly),
   ]);
   assert.equal(state.anomaly, undefined);
@@ -1488,11 +1481,11 @@ test("trackerAnomaly on a stream with no session sets no anomaly: the hub must n
 test("sessionAppended ids are query action items resolved by their entries", () => {
   const appended = run([
     init({ uuid: entryIdN(1) }),
-    fileChanged(SESSION_A),
+    fileChanged(SESSION_ID_A),
     scanComplete,
     {
       kind: "sessionAppended",
-      message: userMessage({ uuid: entryIdN(6), session_id: SESSION_A }),
+      message: userMessage({ uuid: entryIdN(6), session_id: SESSION_ID_A }),
     },
     {
       kind: "sessionAppended",
@@ -1518,30 +1511,33 @@ test("sessionAppended ids are query action items resolved by their entries", () 
 
 test("sessionFileChanged to another id drops the old file and adopts the announced one", () => {
   const state = run([
-    fileChanged(SESSION_A),
+    fileChanged(SESSION_ID_A),
     scanComplete,
-    assistantQuery(2),
-    queryChanged(SESSION_B),
-    sdkFrameEvent("assistant", { uuid: entryIdN(3), session_id: SESSION_B }),
-    fileChanged(SESSION_B),
+    assistantQueryWithUsage(2),
+    queryChanged(SESSION_ID_B),
+    sdkFrameEvent("assistant", {
+      uuid: entryIdN(3),
+      session_id: SESSION_ID_B,
+    }),
+    fileChanged(SESSION_ID_B),
   ]);
-  assert.equal(state.fileSessionId, SESSION_B);
-  assert.deepEqual(Object.keys(state.sessions), [SESSION_B]);
-  assert.deepEqual(pendingIds(state.sessions[SESSION_B]!.merge, "query"), [
+  assert.equal(state.fileSessionId, SESSION_ID_B);
+  assert.deepEqual(Object.keys(state.sessions), [SESSION_ID_B]);
+  assert.deepEqual(pendingIds(state.sessions[SESSION_ID_B]!.merge, "query"), [
     entryIdN(3),
   ]);
 });
 
 test("a rescan (sessionFileChanged to the same id) rebuilds from the query side's pending observations; its own node resolves alone", () => {
   const before = run([
-    assistantQuery(2),
+    assistantQueryWithUsage(2),
     init({ uuid: entryIdN(1) }),
-    fileChanged(SESSION_A),
+    fileChanged(SESSION_ID_A),
     scanComplete,
     promptEntry(3),
   ]);
   assert.notEqual(fileA(before).treeLeaf, null);
-  const rescanned = nextAgentState(before, rescan(9));
+  const rescanned = nextAgentState(before, rescan(SESSION_ID_A, 9));
   assert.deepEqual(resolvedIds(rescanned), [entryIdN(9)]);
   assert.equal(rescanned.anomaly, undefined);
   const rebuilt = fileA(rescanned);
@@ -1559,7 +1555,7 @@ test("a rescan (sessionFileChanged to the same id) rebuilds from the query side'
 
 test("scanComplete ends the scan exclusion without a query-reported id", () => {
   const state = run([
-    fileChanged(SESSION_A),
+    fileChanged(SESSION_ID_A),
     scanComplete,
     assistantEntryEvent(2),
   ]);
@@ -1569,45 +1565,45 @@ test("scanComplete ends the scan exclusion without a query-reported id", () => {
 
 // --- every kind through observeEvent -----------------------------------------
 // One well-formed event per kind (a new kind fails to compile until it is
-// added), folded from a state where SESSION_A is announced, followed and
+// added), folded from a state where SESSION_ID_A is announced, followed and
 // scanned with prompt 1 queued; each must be observed under its `eventNodeId`
 // on its `eventStream` in every `observedSessions` session, without a
 // fold-detected anomaly.
 
 test("every event kind is observed under eventNodeId on eventStream in every observedSessions session", () => {
-  const baseState = run([...withQuerySession, queued(1)]);
+  const baseState = run([...withQuerySession, queueEvent(1)]);
   const fixtures: Record<AgentEvent["kind"], AgentEvent> = {
-    userMessageQueued: queued(2),
-    userMessageDequeued: dequeued("turn", [1]),
+    userMessageQueued: queueEvent(2),
+    userMessageDequeued: dequeueEvent("turn", [1]),
     compactSent: {
       kind: "compactSent",
-      nodeId: stamp(),
+      nodeId: newNodeId(),
       message: userMessage(),
     },
-    interruptSent: { kind: "interruptSent", nodeId: stamp() },
+    interruptSent: { kind: "interruptSent", nodeId: newNodeId() },
     controlApplied: {
       kind: "controlApplied",
-      nodeId: stamp(),
+      nodeId: newNodeId(),
       request: { type: "reload-plugins" },
     },
     contextChanged: {
       kind: "contextChanged",
-      nodeId: stamp(),
+      nodeId: newNodeId(),
       boundary: entryIdN(5),
       leaf: null,
     },
-    sdkFrame: assistantQuery(3),
+    sdkFrame: assistantQueryWithUsage(3),
     sessionEntry: assistantEntryEvent(4),
-    querySessionChanged: queryChanged(SESSION_B),
-    sessionFileChanged: rescan(9),
-    scanComplete: { kind: "scanComplete", nodeId: stamp() },
+    querySessionChanged: queryChanged(SESSION_ID_B),
+    sessionFileChanged: rescan(SESSION_ID_A, 9),
+    scanComplete: { kind: "scanComplete", nodeId: newNodeId() },
     sessionAppended: {
       kind: "sessionAppended",
-      message: userMessage({ uuid: entryIdN(6), session_id: SESSION_A }),
+      message: userMessage({ uuid: entryIdN(6), session_id: SESSION_ID_A }),
     },
     unknownSdkFrame: {
       kind: "unknownSdkFrame",
-      nodeId: stamp(),
+      nodeId: newNodeId(),
       frame: { type: "frame_of_the_future" },
     },
     trackerAnomaly: trackerAnomaly(7, "session", {
@@ -1616,7 +1612,7 @@ test("every event kind is observed under eventNodeId on eventStream in every obs
     }),
     permissionRequested: {
       kind: "permissionRequested",
-      nodeId: stamp(),
+      nodeId: newNodeId(),
       request: {
         toolUseId: "toolu_1",
         toolName: "Bash",
@@ -1627,12 +1623,12 @@ test("every event kind is observed under eventNodeId on eventStream in every obs
     },
     permissionResolved: {
       kind: "permissionResolved",
-      nodeId: stamp(),
+      nodeId: newNodeId(),
       toolUseId: "toolu_1",
       toolName: "Bash",
       resolution: { behavior: "cancelled" },
     },
-    shutdown: { kind: "shutdown", nodeId: stamp(), reason: "test" },
+    shutdown: { kind: "shutdown", nodeId: newNodeId(), reason: "test" },
   };
   for (const [kind, event] of Object.entries(fixtures)) {
     assert.equal(event.kind, kind);

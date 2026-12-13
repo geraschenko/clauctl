@@ -309,7 +309,8 @@ encountered.
       result's totals. It does not; the argument is under "Edge cases"
       and at the line. No code change. `parsePositiveNumber` takes
       `text` and names the number `value`.
-      `docs/follow-ups/duplicate-function-names.md` added.
+      `docs/follow-ups/duplicate-function-names.md` added (since audited;
+      what remains is in `test-fixture-duplicates.md`).
 
 - [x] Anton's fourth review of 2026-12-12. The agent had written "a
       result is never unresolved". That was wrong: a result pends until

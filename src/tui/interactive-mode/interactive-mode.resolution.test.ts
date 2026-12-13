@@ -21,27 +21,27 @@ import type {
 import {
   announcedA,
   contextChanged,
-  dequeued,
+  dequeueEvent,
   entryEvent,
   fileChanged,
   fileOpenA,
   init,
   promptEntryEvent,
   queryChanged,
-  queued,
+  queueEvent,
   rescan,
   scanComplete,
   sdkFrameEvent,
-  SESSION_A,
-  SESSION_B,
+  SESSION_ID_A,
+  SESSION_ID_B,
 } from "../../core/agent-state/agent-event-fixtures.ts";
-import { assistantEntry } from "../../core/session/entry-fixtures.ts";
 import type { SessionEntry } from "../../core/session/file.ts";
 import { entryIdN } from "../../core/id-fixtures.ts";
 import {
   attachModeUnderTest,
   transcriptLines,
 } from "./tests/mode-under-test.ts";
+import { assistantEntry } from "../../core/session/entry-fixtures.ts";
 
 const USAGE = { input_tokens: 5, output_tokens: 7 };
 
@@ -83,7 +83,7 @@ test("a query frame is drawn pending when it arrives and moves to the resolved p
   const { deliver, parts } = attachModeUnderTest(t, announcedA, []);
   deliver(...fileOpenA, init, assistantFrame(2, "streamed two"));
   assert.deepEqual(parts(), { resolved: [], pending: ["● streamed two"] });
-  deliver(entryEvent(assistantEntry(entryIdN(2), "filed two")));
+  deliver(entryEvent(assistantEntry({ uuid: entryIdN(2), text: "filed two" })));
   assert.deepEqual(parts(), { resolved: ["● filed two"], pending: [] });
 });
 
@@ -92,7 +92,7 @@ test("an entry ahead of its frame draws nothing until the frame resolves it, the
   deliver(
     ...fileOpenA,
     init,
-    entryEvent(assistantEntry(entryIdN(2), "filed two")),
+    entryEvent(assistantEntry({ uuid: entryIdN(2), text: "filed two" })),
   );
   assert.deepEqual(parts(), { resolved: [], pending: [] });
   deliver(assistantFrame(2, "streamed two"));
@@ -101,9 +101,9 @@ test("an entry ahead of its frame draws nothing until the frame resolves it, the
 
 test("a prompt seen queued is drawn at its dequeue and replaced in place by its entry", (t) => {
   const { deliver, parts } = attachModeUnderTest(t, announcedA, []);
-  deliver(...fileOpenA, init, queued(1, "one"));
+  deliver(...fileOpenA, init, queueEvent(1, { text: "one" }));
   assert.deepEqual(parts(), { resolved: [], pending: [] });
-  deliver(dequeued("turn", [1]));
+  deliver(dequeueEvent("turn", [1]));
   assert.deepEqual(parts(), { resolved: [], pending: ["❯ one"] });
   // The entry's text is "hello" (`promptEntryEvent`).
   deliver(promptEntryEvent(1));
@@ -112,9 +112,14 @@ test("a prompt seen queued is drawn at its dequeue and replaced in place by its 
 
 test("a prompt whose entry arrived first is drawn once, resolved, in its dequeue's own step", (t) => {
   const { deliver, parts } = attachModeUnderTest(t, announcedA, []);
-  deliver(...fileOpenA, init, queued(1, "one"), promptEntryEvent(1));
+  deliver(
+    ...fileOpenA,
+    init,
+    queueEvent(1, { text: "one" }),
+    promptEntryEvent(1),
+  );
   assert.deepEqual(parts(), { resolved: [], pending: [] });
-  deliver(dequeued("turn", [1]));
+  deliver(dequeueEvent("turn", [1]));
   assert.deepEqual(parts(), { resolved: ["❯ hello"], pending: [] });
 });
 
@@ -126,7 +131,11 @@ test("a failed result resolving in its own step draws its notice once, in the re
   assert.deepEqual(transcriptLines(parts()), [TURN_FAILED]);
   // A file-only entry joins the resolved part's end, so the notice above
   // it is resolved.
-  deliver(fileOnlyEntryEvent(assistantEntry(entryIdN(4), "file four")));
+  deliver(
+    fileOnlyEntryEvent(
+      assistantEntry({ uuid: entryIdN(4), text: "file four" }),
+    ),
+  );
   assert.deepEqual(parts(), {
     resolved: [TURN_FAILED, "● file four"],
     pending: [],
@@ -145,7 +154,7 @@ test("a failed result behind a pending frame stays pending below it", (t) => {
     resolved: [],
     pending: ["● streamed two", TURN_FAILED],
   });
-  deliver(entryEvent(assistantEntry(entryIdN(2), "filed two")));
+  deliver(entryEvent(assistantEntry({ uuid: entryIdN(2), text: "filed two" })));
   assert.deepEqual(transcriptLines(parts()), ["● filed two", TURN_FAILED]);
 });
 
@@ -202,7 +211,11 @@ test("a notice both its frame and its entry carry is drawn once, in place, which
 test("a rebuild recovers the notices entries record and loses those only frames carried", (t) => {
   const { deliver, parts } = attachModeUnderTest(t, announcedA, []);
   const blockedPrompt = blockedPromptEntry(2);
-  const reply = assistantEntry(entryIdN(4), "file four", entryIdN(2));
+  const reply = assistantEntry({
+    uuid: entryIdN(4),
+    text: "file four",
+    parentUuid: entryIdN(2),
+  });
   deliver(
     ...fileOpenA,
     init,
@@ -256,9 +269,15 @@ test("a permission ask and its resolution draw one notice each, in order", (t) =
 
 test("a same-file rescan with a frame pending: blank during the scan, then each entry once and the pending frame once", (t) => {
   const { deliver, parts } = attachModeUnderTest(t, announcedA, []);
-  const entry1 = fileOnlyEntryEvent(assistantEntry(entryIdN(1), "file one"));
+  const entry1 = fileOnlyEntryEvent(
+    assistantEntry({ uuid: entryIdN(1), text: "file one" }),
+  );
   const entry2 = fileOnlyEntryEvent(
-    assistantEntry(entryIdN(2), "file two", entryIdN(1)),
+    assistantEntry({
+      uuid: entryIdN(2),
+      text: "file two",
+      parentUuid: entryIdN(1),
+    }),
   );
   deliver(...fileOpenA, entry1, entry2, assistantFrame(3, "streamed three"));
   const beforeRescan = {
@@ -266,7 +285,7 @@ test("a same-file rescan with a frame pending: blank during the scan, then each 
     pending: ["● streamed three"],
   };
   assert.deepEqual(parts(), beforeRescan);
-  deliver(rescan(SESSION_A, 9), entry1, entry2);
+  deliver(rescan(SESSION_ID_A, 9), entry1, entry2);
   assert.deepEqual(parts(), { resolved: [], pending: [] });
   deliver(scanComplete);
   assert.deepEqual(parts(), beforeRescan);
@@ -276,12 +295,30 @@ test("a resolved contextChanged rebuilds: the new display path's entries once, t
   const { deliver, parts } = attachModeUnderTest(t, announcedA, []);
   deliver(
     ...fileOpenA,
-    fileOnlyEntryEvent(assistantEntry(entryIdN(1), "file one")),
-    fileOnlyEntryEvent(assistantEntry(entryIdN(2), "file two", entryIdN(1))),
-    fileOnlyEntryEvent(assistantEntry(entryIdN(3), "file three", entryIdN(2))),
+    fileOnlyEntryEvent(assistantEntry({ uuid: entryIdN(1), text: "file one" })),
+    fileOnlyEntryEvent(
+      assistantEntry({
+        uuid: entryIdN(2),
+        text: "file two",
+        parentUuid: entryIdN(1),
+      }),
+    ),
+    fileOnlyEntryEvent(
+      assistantEntry({
+        uuid: entryIdN(3),
+        text: "file three",
+        parentUuid: entryIdN(2),
+      }),
+    ),
     assistantFrame(5, "streamed five"),
     // A branch off entry 1: the new leaf.
-    fileOnlyEntryEvent(assistantEntry(entryIdN(4), "branch four", entryIdN(1))),
+    fileOnlyEntryEvent(
+      assistantEntry({
+        uuid: entryIdN(4),
+        text: "branch four",
+        parentUuid: entryIdN(1),
+      }),
+    ),
   );
   // Until the context change resolves, the branch entry is appended.
   assert.deepEqual(parts(), {
@@ -301,11 +338,23 @@ const seedAfter = (seed: AgentState, ...events: AgentEvent[]): AgentState =>
 
 test("a contextChanged pending at the seed, never delivered: the history path at attach, the post-boundary path once its node resolves", (t) => {
   const historyEntries = [
-    assistantEntry(entryIdN(1), "file one"),
-    assistantEntry(entryIdN(2), "file two", entryIdN(1)),
-    assistantEntry(entryIdN(3), "file three", entryIdN(2)),
+    assistantEntry({ uuid: entryIdN(1), text: "file one" }),
+    assistantEntry({
+      uuid: entryIdN(2),
+      text: "file two",
+      parentUuid: entryIdN(1),
+    }),
+    assistantEntry({
+      uuid: entryIdN(3),
+      text: "file three",
+      parentUuid: entryIdN(2),
+    }),
     // A branch off entry 1, awaiting its query echo at the seed.
-    assistantEntry(entryIdN(4), "branch four", entryIdN(1)),
+    assistantEntry({
+      uuid: entryIdN(4),
+      text: "branch four",
+      parentUuid: entryIdN(1),
+    }),
   ];
   const seed = seedAfter(
     announcedA,
@@ -328,18 +377,18 @@ test("a contextChanged pending at the seed, never delivered: the history path at
 });
 
 test("attach while the query session awaits its file: the file session's history is not drawn, the switch's events fill the transcript", (t) => {
-  const historyEntries = [assistantEntry(entryIdN(1), "a one")];
+  const historyEntries = [assistantEntry({ uuid: entryIdN(1), text: "a one" })];
   const seed = seedAfter(
     announcedA,
     ...fileOpenA,
     ...historyEntries.map(fileOnlyEntryEvent),
-    queryChanged(SESSION_B),
+    queryChanged(SESSION_ID_B),
   );
   const { deliver, parts } = attachModeUnderTest(t, seed, historyEntries);
   assert.deepEqual(parts(), { resolved: [], pending: [] });
   deliver(
-    fileChanged(SESSION_B),
-    fileOnlyEntryEvent(assistantEntry(entryIdN(2), "b two")),
+    fileChanged(SESSION_ID_B),
+    fileOnlyEntryEvent(assistantEntry({ uuid: entryIdN(2), text: "b two" })),
     scanComplete,
   );
   assert.deepEqual(parts(), { resolved: ["● b two"], pending: [] });
@@ -352,11 +401,14 @@ test("a model change between file-only entries shows its notice once, before the
   deliver(
     ...fileOpenA,
     fileOnlyEntryEvent(
-      assistantEntry(entryIdN(1), "file one", null, { model: "model-a" }),
+      assistantEntry({ uuid: entryIdN(1), text: "file one", model: "model-a" }),
     ),
     assistantFrame(3, "streamed three", "model-b"),
     fileOnlyEntryEvent(
-      assistantEntry(entryIdN(2), "file two", entryIdN(1), {
+      assistantEntry({
+        uuid: entryIdN(2),
+        text: "file two",
+        parentUuid: entryIdN(1),
         model: "model-b",
       }),
     ),
@@ -372,7 +424,7 @@ test("a model change on an entry whose frame was drawn shows its notice once, be
   deliver(
     ...fileOpenA,
     fileOnlyEntryEvent(
-      assistantEntry(entryIdN(1), "file one", null, { model: "model-a" }),
+      assistantEntry({ uuid: entryIdN(1), text: "file one", model: "model-a" }),
     ),
     assistantFrame(2, "streamed two", "model-b"),
     assistantFrame(3, "streamed three", "model-b"),
@@ -383,7 +435,10 @@ test("a model change on an entry whose frame was drawn shows its notice once, be
   });
   deliver(
     entryEvent(
-      assistantEntry(entryIdN(2), "filed two", entryIdN(1), {
+      assistantEntry({
+        uuid: entryIdN(2),
+        text: "filed two",
+        parentUuid: entryIdN(1),
         model: "model-b",
       }),
     ),
@@ -394,7 +449,10 @@ test("a model change on an entry whose frame was drawn shows its notice once, be
   });
   deliver(
     entryEvent(
-      assistantEntry(entryIdN(3), "filed three", entryIdN(2), {
+      assistantEntry({
+        uuid: entryIdN(3),
+        text: "filed three",
+        parentUuid: entryIdN(2),
         model: "model-b",
       }),
     ),
@@ -419,7 +477,7 @@ const commandLifecycleFrame = (
     command_uuid: entryIdN(n),
     state,
     uuid: entryIdN(frameN),
-    session_id: SESSION_A,
+    session_id: SESSION_ID_A,
   },
 });
 
@@ -427,7 +485,7 @@ test("the command_lifecycle frames of a prompt sent mid-turn draw nothing, live 
   const midTurnPrompt: AgentEvent[] = [
     ...fileOpenA,
     init,
-    queued(3, "three"),
+    queueEvent(3, { text: "three" }),
     commandLifecycleFrame(3, "queued", 4),
     commandLifecycleFrame(3, "started", 5),
   ];

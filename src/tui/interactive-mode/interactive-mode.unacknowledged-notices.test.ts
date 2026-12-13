@@ -9,15 +9,15 @@ import { test, type TestContext } from "node:test";
 import {
   announcedA,
   contextChanged,
-  dequeued,
+  dequeueEvent,
   entryEvent,
   fileOpenA,
   init,
-  queued,
+  queueEvent,
   rescan,
   scanComplete,
   sdkFrameEvent,
-  SESSION_A,
+  SESSION_ID_A,
 } from "../../core/agent-state/agent-event-fixtures.ts";
 import { entryIdN } from "../../core/id-fixtures.ts";
 import { permissionRequestOf } from "../../core/protocol-server/index.ts";
@@ -25,16 +25,16 @@ import type {
   AgentEvent,
   TrackerAnomalyEvent,
 } from "../../core/protocol/index.ts";
-import { assistantEntry } from "../../core/session/entry-fixtures.ts";
 import { KEY } from "../../test-support/keys.ts";
 import {
   attachModeUnderTest,
   transcriptLines,
   type ModeUnderTest,
 } from "./tests/mode-under-test.ts";
+import { assistantEntry } from "../../core/session/entry-fixtures.ts";
 
 /** Anomaly report `n`, its node `entryIdN(n)` on `stream`. */
-const anomalyReport = (
+const trackerAnomalyEvent = (
   n: number,
   stream: TrackerAnomalyEvent["stream"] = "session",
 ): TrackerAnomalyEvent => ({
@@ -56,11 +56,11 @@ const linesWithAnomalies = ({ parts }: ModeUnderTest): string[] =>
 
 const fileEntry = (n: number, text: string, parent?: number): AgentEvent =>
   entryEvent(
-    assistantEntry(
-      entryIdN(n),
+    assistantEntry({
+      uuid: entryIdN(n),
       text,
-      parent === undefined ? undefined : entryIdN(parent),
-    ),
+      parentUuid: parent === undefined ? undefined : entryIdN(parent),
+    }),
     "none",
   );
 
@@ -84,7 +84,7 @@ function modeWithAnomaly(t: TestContext): ModeUnderTest {
     ...fileOpenA,
     init,
     fileEntry(1, "file one"),
-    anomalyReport(60),
+    trackerAnomalyEvent(60),
     fileEntry(2, "file two", 1),
   );
   assert.deepEqual(linesWithAnomalies(modeUnderTest), [
@@ -103,8 +103,8 @@ function submitPrompt({ sendKeys }: ModeUnderTest, text: string): void {
 test("every rebuild draws an unacknowledged anomaly notice at the bottom, below a pending frame", (t) => {
   const modeUnderTest = modeWithAnomaly(t);
   modeUnderTest.deliver(streamedFrame(5, "streamed five"));
-  for (const stamp of [91, 92]) {
-    modeUnderTest.deliver(contextChanged(2, stamp));
+  for (const nodeNumber of [91, 92]) {
+    modeUnderTest.deliver(contextChanged(2, nodeNumber));
     assert.deepEqual(modeUnderTest.parts().resolved, [
       "● file one",
       "● file two",
@@ -130,7 +130,7 @@ test("submitting a prompt leaves the notice where it is, and the next rebuild do
     "anomaly 60",
     "● file two",
   ]);
-  modeUnderTest.deliver(anomalyReport(61), contextChanged(2, 91));
+  modeUnderTest.deliver(trackerAnomalyEvent(61), contextChanged(2, 91));
   assert.deepEqual(linesWithAnomalies(modeUnderTest), [
     "● file one",
     "● file two",
@@ -204,7 +204,11 @@ test("an anomaly reported inside a scan window is drawn by the rebuild that clos
   const modeUnderTest = attachModeUnderTest(t, announcedA, []);
   const entry1 = fileEntry(1, "file one");
   modeUnderTest.deliver(...fileOpenA, entry1);
-  modeUnderTest.deliver(rescan(SESSION_A, 9), entry1, anomalyReport(60));
+  modeUnderTest.deliver(
+    rescan(SESSION_ID_A, 9),
+    entry1,
+    trackerAnomalyEvent(60),
+  );
   assert.deepEqual(linesWithAnomalies(modeUnderTest), []);
   modeUnderTest.deliver(scanComplete);
   assert.deepEqual(linesWithAnomalies(modeUnderTest), [
@@ -244,7 +248,13 @@ test("a redrawn notice joins the resolved part when the pending items above it d
   );
   assert.equal(modeUnderTest.parts().pending.length > 1, true);
   modeUnderTest.deliver(
-    entryEvent(assistantEntry(entryIdN(5), "streamed five", entryIdN(2))),
+    entryEvent(
+      assistantEntry({
+        uuid: entryIdN(5),
+        text: "streamed five",
+        parentUuid: entryIdN(2),
+      }),
+    ),
   );
   assert.deepEqual(modeUnderTest.parts().pending, []);
   assert.deepEqual(linesWithAnomalies(modeUnderTest), [
@@ -262,7 +272,7 @@ test("an anomaly report still pending at a rebuild is drawn once, and not at all
     init,
     fileEntry(1, "file one"),
     streamedFrame(5, "streamed five"),
-    anomalyReport(60, "query"),
+    trackerAnomalyEvent(60, "query"),
     contextChanged(1, 91),
   );
   const withNotice = ["● file one", "● streamed five", "anomaly 60"];
@@ -280,7 +290,11 @@ test("a prompt submitted inside a scan window does not acknowledge the anomaly t
   const modeUnderTest = attachModeUnderTest(t, announcedA, []);
   const entry1 = fileEntry(1, "file one");
   modeUnderTest.deliver(...fileOpenA, entry1);
-  modeUnderTest.deliver(rescan(SESSION_A, 9), entry1, anomalyReport(60));
+  modeUnderTest.deliver(
+    rescan(SESSION_ID_A, 9),
+    entry1,
+    trackerAnomalyEvent(60),
+  );
   submitPrompt(modeUnderTest, "hello");
   assert.equal(modeUnderTest.sent.at(-1)?.type, "prompt");
   modeUnderTest.deliver(scanComplete);
@@ -296,9 +310,9 @@ test("a conversation reset empties the transcript and draws the unacknowledged n
     ...fileOpenA,
     init,
     fileEntry(1, "file one"),
-    anomalyReport(60),
-    anomalyReport(61),
-    sdkFrameEvent("conversation_reset", {}, 70),
+    trackerAnomalyEvent(60),
+    trackerAnomalyEvent(61),
+    sdkFrameEvent("conversation_reset", {}, entryIdN(70)),
   );
   // The reset took the welcome line, which `parts` reads from: read the
   // screen.
@@ -312,7 +326,10 @@ test("a conversation reset empties the transcript and draws the unacknowledged n
 
 test("a /tree pick refused because the assistant is busy acknowledges nothing", (t) => {
   const modeUnderTest = modeWithAnomaly(t);
-  modeUnderTest.deliver(queued(7, "go"), dequeued("turn", [7]));
+  modeUnderTest.deliver(
+    queueEvent(7, { text: "go" }),
+    dequeueEvent("turn", [7]),
+  );
   submitPrompt(modeUnderTest, "/tree");
   modeUnderTest.screen();
   modeUnderTest.sendKeys(KEY.up);

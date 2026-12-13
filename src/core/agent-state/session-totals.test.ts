@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentEvent, AgentState } from "../protocol/index.ts";
 import type { SessionId } from "../ids.ts";
+import { entryIdN } from "../id-fixtures.ts";
 import type { SessionEntry } from "../session/file.ts";
 import {
   announcedA,
@@ -14,8 +15,8 @@ import {
   queryChanged,
   rescan,
   scanComplete,
-  SESSION_A,
-  SESSION_B,
+  SESSION_ID_A,
+  SESSION_ID_B,
   sdkFrameEvent,
   stateAfter,
   uuidlessEntryEvent,
@@ -35,8 +36,8 @@ const OPUS_USAGE = {
  *  one model. */
 const resultEvent = (
   totalCostUsd: number,
-  eventStamp: number,
-  sessionId: SessionId = SESSION_A,
+  nodeNumber: number,
+  sessionId: SessionId = SESSION_ID_A,
 ): AgentEvent =>
   sdkFrameEvent(
     "result",
@@ -55,12 +56,12 @@ const resultEvent = (
               },
             },
     },
-    eventStamp,
+    entryIdN(nodeNumber),
   );
 
 /** A `cost-state` entry saving `totalCostUsd`. */
-const costStateEvent = (totalCostUsd: number, eventStamp: number): AgentEvent =>
-  uuidlessEntryEvent(eventStamp, {
+const costStateEvent = (totalCostUsd: number, nodeNumber: number): AgentEvent =>
+  uuidlessEntryEvent(nodeNumber, {
     type: "cost-state",
     totalCostUSD: totalCostUsd,
     totalAPIDuration: 1,
@@ -93,8 +94,8 @@ test("a result frame's totals become the query session's, with the model's facts
     },
   });
   assert.equal(
-    stateAfter(state, [resultEvent(2.5, 2)]).sessions[SESSION_A]?.sessionTotals
-      ?.totalCostUsd,
+    stateAfter(state, [resultEvent(2.5, 2)]).sessions[SESSION_ID_A]
+      ?.sessionTotals?.totalCostUsd,
     2.5,
   );
 });
@@ -156,8 +157,8 @@ test("while the query stream is ahead of the file, a cost-state entry counts onl
 test("/clear: the new session starts at the result's 0 and the model facts stay", () => {
   const spent = stateAfter(openA, [resultEvent(1.5, 1)]);
   const cleared = stateAfter(spent, [
-    queryChanged(SESSION_B),
-    resultEvent(0, 2, SESSION_B),
+    queryChanged(SESSION_ID_B),
+    resultEvent(0, 2, SESSION_ID_B),
   ]);
   assert.deepEqual(getSessionTotals(cleared), {
     source: "result",
@@ -166,7 +167,10 @@ test("/clear: the new session starts at the result's 0 and the model facts stay"
   });
   assert.equal(cleared.modelFacts["claude-opus-4-8[1m]"]?.contextWindow, 1e6);
   // The follower's move to the new file leaves the new session's totals.
-  const followed = stateAfter(cleared, [fileChanged(SESSION_B), scanComplete]);
+  const followed = stateAfter(cleared, [
+    fileChanged(SESSION_ID_B),
+    scanComplete,
+  ]);
   assert.equal(getSessionTotals(followed)?.totalCostUsd, 0);
 });
 
@@ -185,7 +189,7 @@ test("a result naming another model adds its facts beside the known ones", () =>
           },
         },
       },
-      2,
+      entryIdN(2),
     ),
   ]);
   assert.deepEqual(Object.keys(state.modelFacts).sort(), [
@@ -198,6 +202,9 @@ test("a result naming another model adds its facts beside the known ones", () =>
 });
 
 test("a same-file rescan keeps the totals", () => {
-  const state = stateAfter(openA, [resultEvent(1.5, 1), rescan(SESSION_A, 2)]);
+  const state = stateAfter(openA, [
+    resultEvent(1.5, 1),
+    rescan(SESSION_ID_A, 2),
+  ]);
   assert.equal(getSessionTotals(state)?.totalCostUsd, 1.5);
 });

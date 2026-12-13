@@ -1,4 +1,4 @@
-import { testEntryId } from "../id-fixtures.ts";
+import { entryIdN } from "../id-fixtures.ts";
 import type { EntryId } from "../ids.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -10,8 +10,8 @@ import {
   trackTimestamps,
 } from "./record-time.ts";
 
-const PARENT = testEntryId("00000000-0000-0000-0000-000000000001");
-const CHILD = testEntryId("00000000-0000-0000-0000-000000000002");
+const PARENT_ID = entryIdN(1);
+const CHILD_ID = entryIdN(2);
 
 test("timestampMs parses an ISO timestamp, else undefined", () => {
   assert.equal(
@@ -33,14 +33,14 @@ test("secondsSince is undefined when either end is unknown or the clock ran back
 
 test("entryThinkingSeconds measures from the parent's timestamp", () => {
   const timestampMsOf = (uuid: string): number | undefined =>
-    uuid === PARENT ? Date.UTC(2026, 0, 1) : undefined;
+    uuid === PARENT_ID ? Date.UTC(2026, 0, 1) : undefined;
   const child = (parentUuid: EntryId | null | undefined): SessionEntry => ({
-    uuid: CHILD,
+    uuid: CHILD_ID,
     parentUuid,
     timestamp: "2026-01-01T00:00:04Z",
   });
-  assert.equal(entryThinkingSeconds(child(PARENT), timestampMsOf), 4);
-  assert.equal(entryThinkingSeconds(child(CHILD), timestampMsOf), undefined);
+  assert.equal(entryThinkingSeconds(child(PARENT_ID), timestampMsOf), 4);
+  assert.equal(entryThinkingSeconds(child(CHILD_ID), timestampMsOf), undefined);
   assert.equal(entryThinkingSeconds(child(null), timestampMsOf), undefined);
   assert.equal(
     entryThinkingSeconds(child(undefined), timestampMsOf),
@@ -51,17 +51,17 @@ test("entryThinkingSeconds measures from the parent's timestamp", () => {
 test("trackTimestamps keeps the first timestamp per uuid", () => {
   const timestampMsByUuid = new Map<string, number>();
   trackTimestamps(
-    { uuid: PARENT, timestamp: "2026-01-01T00:00:01Z" },
+    { uuid: PARENT_ID, timestamp: "2026-01-01T00:00:01Z" },
     timestampMsByUuid,
   );
   trackTimestamps(
-    { uuid: PARENT, timestamp: "2026-01-01T00:00:09Z" },
+    { uuid: PARENT_ID, timestamp: "2026-01-01T00:00:09Z" },
     timestampMsByUuid,
   );
-  trackTimestamps({ uuid: CHILD }, timestampMsByUuid);
+  trackTimestamps({ uuid: CHILD_ID }, timestampMsByUuid);
   trackTimestamps({ timestamp: "2026-01-01T00:00:02Z" }, timestampMsByUuid);
   assert.deepEqual(
     [...timestampMsByUuid],
-    [[PARENT, Date.UTC(2026, 0, 1, 0, 0, 1)]],
+    [[PARENT_ID, Date.UTC(2026, 0, 1, 0, 0, 1)]],
   );
 });

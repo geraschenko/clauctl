@@ -8,7 +8,9 @@
  * parameter, destructured name, function, type alias, interface or
  * property. A property rename also reaches properties of the
  * same name in types TypeScript relates to it through a union, so check
- * the files it writes. Lines starting with `#` are comments.
+ * the files it writes. For each `*` line the script prints how many
+ * declarations it renamed and their line numbers: same-named locals in
+ * unrelated scopes are among them. Lines starting with `#` are comments.
  *
  * A rename is skipped, with a message, when the new name is already in
  * scope where the symbol is used: it could capture or shadow another
@@ -126,13 +128,20 @@ for (const renameLine of renameLines) {
   ];
   const fileName = join(root, relativePath);
   // Positions shift after each rename, so find one declaration at a time.
-  let renamedCount = 0;
+  // A rename adds no line break, so a declaration's line stays valid.
+  const declarationLines: number[] = [];
   let isSkipped = false;
   for (;;) {
     const [position] = declarationPositions(fileName, lineSpec, oldName);
     if (position === undefined) {
       break;
     }
+    declarationLines.push(
+      service
+        .getProgram()!
+        .getSourceFile(fileName)!
+        .getLineAndCharacterOfPosition(position).line + 1,
+    );
     const locations = service.findRenameLocations(
       fileName,
       position,
@@ -171,14 +180,22 @@ for (const renameLine of renameLines) {
       versions.set(locationFile, (versions.get(locationFile) ?? 0) + 1);
       changedFiles.add(locationFile);
     }
-    renamedCount++;
     if (lineSpec !== "*") {
       break;
     }
   }
-  if (renamedCount === 0 && !isSkipped) {
+  if (isSkipped) {
+    // The declaration that collided was not renamed.
+    declarationLines.pop();
+  } else if (declarationLines.length === 0) {
     console.log(`NOT FOUND: ${renameLine}`);
     unmatchedCount++;
+  }
+  // `*` may reach same-named declarations in unrelated scopes; say which.
+  if (lineSpec === "*" && declarationLines.length > 0) {
+    console.log(
+      `${declarationLines.length} declarations renamed (lines ${declarationLines.join(", ")}): ${renameLine}`,
+    );
   }
 }
 for (const fileName of changedFiles) {

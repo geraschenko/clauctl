@@ -1,4 +1,4 @@
-import { testEntryId } from "../../core/id-fixtures.ts";
+import { entryIdN } from "../../core/id-fixtures.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -13,7 +13,7 @@ import {
   sdkFrameNotices,
 } from "./notice-builders.ts";
 
-const ENTRY_ID_1 = testEntryId("00000000-0000-4000-8000-000000000001");
+const ENTRY_ID_1 = entryIdN(1);
 
 /** A frame the test builds only as far as `sdkFrameNotices` reads. */
 const frame = (fields: Record<string, unknown>): SDKMessage =>

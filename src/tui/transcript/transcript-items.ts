@@ -6,10 +6,10 @@ import { isOpenStream, type TranscriptItem } from "./transcript-item.ts";
 
 export type ItemPart = "resolved" | "pending";
 
-/** Each message's thinking blocks after its first shown one in `items`,
- *  one transcript's list in order, marked continued
- *  (`markContinuedThinking`). */
-function markContinuedThinking(items: readonly TranscriptItem[]): void {
+/** Marks as continued every thinking block in `items` (one transcript's
+ *  list, in order) that follows a shown thinking block of the same API
+ *  response. Why: src/view/element-view/continued-thinking.ts. */
+function markContinuedThinkingItems(items: readonly TranscriptItem[]): void {
   let lastThoughtMessageId: string | undefined;
   for (const item of items) {
     if (item.kind === "assistant") {
@@ -158,9 +158,9 @@ export class TranscriptItems {
    *  transcript anew: grouping runs walks every item, so the caller asks
    *  once per change, never per render (coalescedRunsComponent). */
   component(): Component {
-    markContinuedThinking([...this.resolvedItems, ...this.pendingItems]);
+    markContinuedThinkingItems([...this.resolvedItems, ...this.pendingItems]);
     for (const [toolUseId, nestedItems] of this.nestedItemsByToolUseId) {
-      markContinuedThinking(nestedItems);
+      markContinuedThinkingItems(nestedItems);
       this.toolsById
         .get(toolUseId)
         ?.setSubagentTranscript(

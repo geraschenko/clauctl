@@ -139,7 +139,7 @@ export function isSubagentTraffic(frame: SdkFrame): boolean {
  *  dequeue still to come. */
 export function twinOnOther(
   event: AgentEvent,
-  node: NodeId,
+  nodeId: NodeId,
   state: AgentState,
   session: SessionState,
 ): TwinExpectation {
@@ -168,10 +168,13 @@ export function twinOnOther(
       return expectsSessionTwin(event.frame);
     case "sessionEntry": {
       const awaitsDequeue = state.queuedMessages.some(
-        (queued) => queued.entryId === node,
+        (queued) => queued.entryId === nodeId,
       );
       // The prompt's node, named by an entry stored under another uuid.
-      if (node !== event.entry.uuid && node === entryOwnerNode(event.entry)) {
+      if (
+        nodeId !== event.entry.uuid &&
+        nodeId === entryOwnerNode(event.entry)
+      ) {
         return awaitsDequeue ? "expected" : "none";
       }
       if (event.entry.uuid === undefined) return "none";

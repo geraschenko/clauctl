@@ -81,7 +81,7 @@ function hasToolUse(frame: SdkFrame): boolean {
   );
 }
 
-interface Stamped {
+interface PromptIds {
   sleepTurn: EntryId;
   /** Pushed in the sleep turn's steer window. */
   steer: EntryId;
@@ -104,7 +104,7 @@ interface Stamped {
 
 interface Capture {
   entries: SessionEntry[];
-  stamped: Stamped;
+  promptIds: PromptIds;
   /** The query stream in order. */
   frames: SdkFrame[];
   /** Lifecycle states per uuid, in stream order. */
@@ -125,7 +125,7 @@ async function runSession(): Promise<Capture> {
     "Reply with the single word HELLO_EXPANDED.\n",
   );
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
-  const stamped: Stamped = {
+  const promptIds: PromptIds = {
     sleepTurn: newEntryId(),
     steer: newEntryId(),
     customSteer: newEntryId(),
@@ -166,14 +166,14 @@ async function runSession(): Promise<Capture> {
     {
       trigger: hasToolUse,
       run: () => {
-        channel.push(userMessage(COMMAND, stamped.steer));
-        channel.push(userMessage("/hello", stamped.customSteer));
+        channel.push(userMessage(COMMAND, promptIds.steer));
+        channel.push(userMessage("/hello", promptIds.customSteer));
         channel.push(
-          userMessage("Also run /cost please.", stamped.embeddedSteer),
+          userMessage("Also run /cost please.", promptIds.embeddedSteer),
         );
-        channel.push(userMessage("/nonexistent", stamped.unknownSteer));
+        channel.push(userMessage("/nonexistent", promptIds.unknownSteer));
         channel.push(
-          userMessage([{ type: "text", text: COMMAND }], stamped.blockSteer),
+          userMessage([{ type: "text", text: COMMAND }], promptIds.blockSteer),
         );
         channel.push(
           userMessage(
@@ -188,7 +188,7 @@ async function runSession(): Promise<Capture> {
               },
               { type: "text", text: COMMAND },
             ],
-            stamped.imageBlockSteer,
+            promptIds.imageBlockSteer,
           ),
         );
         channel.push(
@@ -197,53 +197,53 @@ async function runSession(): Promise<Capture> {
               { type: "text", text: "hello" },
               { type: "text", text: COMMAND },
             ],
-            stamped.textTextBlockSteer,
+            promptIds.textTextBlockSteer,
           ),
         );
         channel.push(
-          userMessage(COMMAND, stamped.laterSteer, { priority: "later" }),
+          userMessage(COMMAND, promptIds.laterSteer, { priority: "later" }),
         );
       },
     },
     {
       trigger: (frame) => frame.type === "result",
       run: () => {
-        channel.push(userMessage(COMMAND, stamped.turn));
-        channel.push(userMessage("/hello", stamped.customTurn));
+        channel.push(userMessage(COMMAND, promptIds.turn));
+        channel.push(userMessage("/hello", promptIds.customTurn));
       },
     },
     {
       trigger: () =>
         allClosed([
-          stamped.steer,
-          stamped.customSteer,
-          stamped.unknownSteer,
-          stamped.blockSteer,
-          stamped.imageBlockSteer,
-          stamped.textTextBlockSteer,
-          stamped.laterSteer,
-          stamped.turn,
-          stamped.customTurn,
+          promptIds.steer,
+          promptIds.customSteer,
+          promptIds.unknownSteer,
+          promptIds.blockSteer,
+          promptIds.imageBlockSteer,
+          promptIds.textTextBlockSteer,
+          promptIds.laterSteer,
+          promptIds.turn,
+          promptIds.customTurn,
         ]),
-      run: () => channel.push(userMessage(TEXT_TURN, stamped.textTurn)),
+      run: () => channel.push(userMessage(TEXT_TURN, promptIds.textTurn)),
     },
     {
       trigger: (frame) => frame.type === "stream_event",
       run: () => {
-        channel.push(userMessage("Reply ALPHA.", stamped.split[0]));
-        channel.push(userMessage(COMMAND, stamped.split[1]));
-        channel.push(userMessage("Reply BETA.", stamped.split[2]));
+        channel.push(userMessage("Reply ALPHA.", promptIds.split[0]));
+        channel.push(userMessage(COMMAND, promptIds.split[1]));
+        channel.push(userMessage("Reply BETA.", promptIds.split[2]));
       },
     },
     {
-      trigger: () => allClosed([stamped.split[1], stamped.split[2]]),
+      trigger: () => allClosed([promptIds.split[1], promptIds.split[2]]),
       run: () => channel.end(),
     },
   ];
   const frames: SdkFrame[] = [];
   let sessionId: SessionId | undefined;
   let inactivity = setTimeout(() => channel.end(), INACTIVITY_MS);
-  channel.push(userMessage(SLEEP_TURN, stamped.sleepTurn));
+  channel.push(userMessage(SLEEP_TURN, promptIds.sleepTurn));
   try {
     for await (const frame of liveQuery) {
       clearTimeout(inactivity);
@@ -273,7 +273,7 @@ async function runSession(): Promise<Capture> {
     frames.map((frame) => JSON.stringify(frame)).join("\n") + "\n",
   );
   copyFileSync(filePath, join(configDir, "session.jsonl"));
-  return { entries, stamped, frames, lifecycles };
+  return { entries, promptIds, frames, lifecycles };
 }
 
 const capture = runSession();
@@ -349,26 +349,26 @@ function localCommandOutputs(entries: SessionEntry[]): string[] {
 }
 
 test("a text mentioning a /command is steered verbatim: one attachment, unexpanded, no user entry", async () => {
-  const { entries, stamped, lifecycles } = await capture;
+  const { entries, promptIds, lifecycles } = await capture;
   console.log(`lifecycles: ${JSON.stringify([...lifecycles])}`);
   assert.deepEqual(
     [...queuedCommandPrompts(entries).keys()],
-    [stamped.embeddedSteer],
+    [promptIds.embeddedSteer],
   );
   const attachment = entries.find(
-    (entry) => queuedCommandSourceEntryId(entry) === stamped.embeddedSteer,
+    (entry) => queuedCommandSourceEntryId(entry) === promptIds.embeddedSteer,
   );
   assert.equal(queuedCommandPrompt(attachment!), "Also run /cost please.");
-  assert.equal(userEntryText(entries, stamped.embeddedSteer), undefined);
+  assert.equal(userEntryText(entries, promptIds.embeddedSteer), undefined);
 });
 
 test("a /command in a text block is a command whatever precedes it: its own turn, expanded in place, other blocks kept", async () => {
-  const { entries, stamped } = await capture;
+  const { entries, promptIds } = await capture;
   const expanded = /^<command-name>\/usage<\/command-name>/u;
   for (const entryId of [
-    stamped.blockSteer,
-    stamped.imageBlockSteer,
-    stamped.textTextBlockSteer,
+    promptIds.blockSteer,
+    promptIds.imageBlockSteer,
+    promptIds.textTextBlockSteer,
   ]) {
     assert.equal(queuedCommandPrompts(entries).has(entryId), false, entryId);
   }
@@ -378,23 +378,23 @@ test("a /command in a text block is a command whatever precedes it: its own turn
     return blocks;
   };
   // A lone text block is written as string content.
-  assert.match(userEntryText(entries, stamped.blockSteer) ?? "", expanded);
-  const [image, afterImage] = blocksOf(stamped.imageBlockSteer);
+  assert.match(userEntryText(entries, promptIds.blockSteer) ?? "", expanded);
+  const [image, afterImage] = blocksOf(promptIds.imageBlockSteer);
   assert.equal(image, "<image>");
   assert.match(afterImage ?? "", expanded);
-  const [hello, afterText] = blocksOf(stamped.textTextBlockSteer);
+  const [hello, afterText] = blocksOf(promptIds.textTextBlockSteer);
   assert.equal(hello, "hello");
   assert.match(afterText ?? "", expanded);
 });
 
 test("a /command pushed in the steer window is not steered: it runs as its own expanded turn after the result", async () => {
-  const { entries, stamped } = await capture;
+  const { entries, promptIds } = await capture;
   const attachmentAt = entries.findIndex(
-    (entry) => queuedCommandSourceEntryId(entry) === stamped.embeddedSteer,
+    (entry) => queuedCommandSourceEntryId(entry) === promptIds.embeddedSteer,
   );
   for (const [entryId, expanded] of [
-    [stamped.steer, /<command-name>\/usage<\/command-name>/u],
-    [stamped.customSteer, /<command-name>\/hello<\/command-name>/u],
+    [promptIds.steer, /<command-name>\/usage<\/command-name>/u],
+    [promptIds.customSteer, /<command-name>\/hello<\/command-name>/u],
   ] as const) {
     const text = userEntryText(entries, entryId);
     assert.ok(text !== undefined, `no user entry for ${entryId}`);
@@ -404,35 +404,38 @@ test("a /command pushed in the steer window is not steered: it runs as its own e
 });
 
 test("queued /commands are not merged: each keeps its own entry, and each turn expands", async () => {
-  const { entries, stamped } = await capture;
+  const { entries, promptIds } = await capture;
   // A merged run would leave only its last member's uuid in the file.
   for (const entryId of [
-    stamped.steer,
-    stamped.customSteer,
-    stamped.turn,
-    stamped.customTurn,
+    promptIds.steer,
+    promptIds.customSteer,
+    promptIds.turn,
+    promptIds.customTurn,
   ]) {
     assert.notEqual(userEntryIndex(entries, entryId), -1, entryId);
   }
   assert.match(
-    userEntryText(entries, stamped.turn)!,
+    userEntryText(entries, promptIds.turn)!,
     /<command-name>\/usage<\/command-name>/u,
   );
   assert.match(
-    userEntryText(entries, stamped.customTurn)!,
+    userEntryText(entries, promptIds.customTurn)!,
     /<command-name>\/hello<\/command-name>/u,
   );
 });
 
 test("an unknown /name is a command too: not steered, its own run, forwarded to the model as plain text", async () => {
-  const { entries, stamped, lifecycles } = await capture;
-  assert.deepEqual(lifecycles.get(stamped.unknownSteer), [
+  const { entries, promptIds, lifecycles } = await capture;
+  assert.deepEqual(lifecycles.get(promptIds.unknownSteer), [
     "queued",
     "started",
     "completed",
   ]);
-  assert.equal(queuedCommandPrompts(entries).has(stamped.unknownSteer), false);
-  assert.equal(userEntryText(entries, stamped.unknownSteer), "/nonexistent");
+  assert.equal(
+    queuedCommandPrompts(entries).has(promptIds.unknownSteer),
+    false,
+  );
+  assert.equal(userEntryText(entries, promptIds.unknownSteer), "/nonexistent");
   assert.equal(
     localCommandOutputs(entries).some((output) =>
       output.includes("Unknown command"),
@@ -442,49 +445,49 @@ test("an unknown /name is a command too: not steered, its own run, forwarded to 
 });
 
 test("a `later` command runs expanded after the default-priority turns pushed after it", async () => {
-  const { entries, stamped } = await capture;
+  const { entries, promptIds } = await capture;
   assert.match(
-    userEntryText(entries, stamped.laterSteer) ?? "",
+    userEntryText(entries, promptIds.laterSteer) ?? "",
     /<command-name>\/usage<\/command-name>/u,
   );
   assert.ok(
-    userEntryIndex(entries, stamped.laterSteer) >
+    userEntryIndex(entries, promptIds.laterSteer) >
       Math.max(
-        userEntryIndex(entries, stamped.turn),
-        userEntryIndex(entries, stamped.customTurn),
+        userEntryIndex(entries, promptIds.turn),
+        userEntryIndex(entries, promptIds.customTurn),
       ),
   );
 });
 
 test("results list the folded-in steer with its turn and every command as a turn of its own", async () => {
-  const { frames, stamped } = await capture;
+  const { frames, promptIds } = await capture;
   assert.deepEqual(resultEntryIdLists(frames), [
-    [stamped.sleepTurn, stamped.embeddedSteer],
-    [stamped.steer],
-    [stamped.customSteer],
-    [stamped.unknownSteer],
-    [stamped.blockSteer],
-    [stamped.imageBlockSteer],
-    [stamped.textTextBlockSteer],
-    [stamped.turn],
-    [stamped.customTurn],
-    [stamped.laterSteer],
-    [stamped.textTurn],
-    ...stamped.split.map((entryId) => [entryId]),
+    [promptIds.sleepTurn, promptIds.embeddedSteer],
+    [promptIds.steer],
+    [promptIds.customSteer],
+    [promptIds.unknownSteer],
+    [promptIds.blockSteer],
+    [promptIds.imageBlockSteer],
+    [promptIds.textTextBlockSteer],
+    [promptIds.turn],
+    [promptIds.customTurn],
+    [promptIds.laterSteer],
+    [promptIds.textTurn],
+    ...promptIds.split.map((entryId) => [entryId]),
   ]);
 });
 
 test("a /command between two texts in one bucket splits it into three runs", async () => {
-  const { entries, stamped } = await capture;
-  const [first, command, second] = stamped.split;
-  assert.equal(userEntryText(entries, first), "Reply ALPHA.");
+  const { entries, promptIds } = await capture;
+  const [firstId, commandId, secondId] = promptIds.split;
+  assert.equal(userEntryText(entries, firstId), "Reply ALPHA.");
   assert.match(
-    userEntryText(entries, command) ?? "",
+    userEntryText(entries, commandId) ?? "",
     /<command-name>\/usage<\/command-name>/u,
   );
-  assert.equal(userEntryText(entries, second), "Reply BETA.");
+  assert.equal(userEntryText(entries, secondId), "Reply BETA.");
   assert.ok(
-    userEntryIndex(entries, first) < userEntryIndex(entries, command) &&
-      userEntryIndex(entries, command) < userEntryIndex(entries, second),
+    userEntryIndex(entries, firstId) < userEntryIndex(entries, commandId) &&
+      userEntryIndex(entries, commandId) < userEntryIndex(entries, secondId),
   );
 });

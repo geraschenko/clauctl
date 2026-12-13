@@ -1,4 +1,8 @@
 import { entryIdN } from "../../core/id-fixtures.ts";
+import {
+  assistantEntry,
+  userEntry,
+} from "../../core/session/entry-fixtures.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionEntry } from "../../core/session/file.ts";
@@ -71,36 +75,6 @@ function viewOf(
   return [row.glyph, row.line, row.size];
 }
 
-function userEntry(
-  content: unknown,
-  extra: Record<string, unknown> = {},
-): SessionEntry {
-  return {
-    type: "user",
-    version: "2.1.258",
-    origin: { kind: "human" },
-    message: { role: "user", content },
-    ...extra,
-  };
-}
-
-function assistantEntry(
-  content: unknown,
-  extra: Record<string, unknown> = {},
-): SessionEntry {
-  return {
-    type: "assistant",
-    message: {
-      usage: {},
-      role: "assistant",
-      id: "msg_1",
-      content,
-      stop_reason: "end_turn",
-      ...extra,
-    },
-  };
-}
-
 test("compact boundary and compact summary", () => {
   assert.deepEqual(
     viewOf({
@@ -117,14 +91,22 @@ test("compact boundary and compact summary", () => {
   ]);
   assert.deepEqual(
     viewOf(
-      userEntry("earlier\nwe", { isCompactSummary: true, origin: undefined }),
+      userEntry({
+        text: "earlier\nwe",
+        isCompactSummary: true,
+        origin: undefined,
+      }),
     ),
     ["□", "earlier we", 10],
   );
 });
 
 test("prompts: typed and steered", () => {
-  assert.deepEqual(viewOf(userEntry("hi\n there")), ["❯", "hi there", 9]);
+  assert.deepEqual(viewOf(userEntry({ text: "hi\n there" })), [
+    "❯",
+    "hi there",
+    9,
+  ]);
   assert.deepEqual(
     viewOf({
       type: "attachment",
@@ -236,7 +218,9 @@ test("tool results: the call's view resolves the header from the entry's structu
 
 test("user text that is not a prompt", () => {
   assert.deepEqual(
-    viewOf(userEntry("<command-name>/x</command-name>", { origin: undefined })),
+    viewOf(
+      userEntry({ text: "<command-name>/x</command-name>", origin: undefined }),
+    ),
     ["◌", "/x", 31],
   );
 });
@@ -244,8 +228,8 @@ test("user text that is not a prompt", () => {
 test("assistant: thinking, tool headers, text, stop reason, sizes", () => {
   assert.deepEqual(
     viewOf(
-      assistantEntry(
-        [
+      assistantEntry({
+        content: [
           { type: "thinking", thinking: "hmm\n  hm" },
           {
             type: "tool_use",
@@ -255,40 +239,43 @@ test("assistant: thinking, tool headers, text, stop reason, sizes", () => {
           },
           { type: "text", text: "Looking." },
         ],
-        { stop_reason: "tool_use" },
-      ),
+        stopReason: "tool_use",
+      }),
     ),
     // The first element's line is the row.
     ["▸", "(Thought) hmm hm", 8 + (4 + 6 + 1) + 8],
   );
   // All-thinking: the CLI drops the message from the wire.
   assert.deepEqual(
-    viewOf(assistantEntry([{ type: "thinking", thinking: "" }])),
-    ["✻", "Thought (text redacted)", 0],
-  );
-  assert.deepEqual(
-    viewOf(assistantEntry([{ type: "redacted_thinking", data: "x" }])),
+    viewOf(assistantEntry({ content: [{ type: "thinking", thinking: "" }] })),
     ["✻", "Thought (text redacted)", 0],
   );
   assert.deepEqual(
     viewOf(
-      assistantEntry([
-        { type: "thinking", thinking: "hm" },
-        { type: "text", text: "" },
-      ]),
+      assistantEntry({ content: [{ type: "redacted_thinking", data: "x" }] }),
+    ),
+    ["✻", "Thought (text redacted)", 0],
+  );
+  assert.deepEqual(
+    viewOf(
+      assistantEntry({
+        content: [
+          { type: "thinking", thinking: "hm" },
+          { type: "text", text: "" },
+        ],
+      }),
     ),
     ["●", "(Thought) hm", 2],
   );
   // An empty message is its empty text, behind the stop mark if any.
-  assert.deepEqual(viewOf(assistantEntry([], { stop_reason: "refusal" })), [
-    "●",
-    "[refusal]",
-    0,
-  ]);
-  assert.deepEqual(viewOf(assistantEntry([])), ["●", "", 0]);
+  assert.deepEqual(
+    viewOf(assistantEntry({ content: [], stopReason: "refusal" })),
+    ["●", "[refusal]", 0],
+  );
+  assert.deepEqual(viewOf(assistantEntry({ content: [] })), ["●", "", 0]);
   // The CLI files content as blocks (tests/sdk/api-message-facts.test.ts):
   // a string content is malformed, an `other` row.
-  assert.deepEqual(viewOf(assistantEntry("plain\ntext")), [
+  assert.deepEqual(viewOf(assistantEntry({ content: "plain\ntext" })), [
     "·",
     "assistant",
     0,
@@ -296,21 +283,23 @@ test("assistant: thinking, tool headers, text, stop reason, sizes", () => {
   // Header parts use the tool's display name and the entry's cwd.
   assert.deepEqual(
     viewOf({
-      ...assistantEntry([
-        {
-          type: "tool_use",
-          id: "t1",
-          name: "Read",
-          input: { file_path: "/repo/a.ts" },
-        },
-        {
-          type: "tool_use",
-          id: "t2",
-          name: "WebSearch",
-          input: { query: "q" },
-        },
-        { type: "tool_use", id: "t3", name: "Grep", input: "not a record" },
-      ]),
+      ...assistantEntry({
+        content: [
+          {
+            type: "tool_use",
+            id: "t1",
+            name: "Read",
+            input: { file_path: "/repo/a.ts" },
+          },
+          {
+            type: "tool_use",
+            id: "t2",
+            name: "WebSearch",
+            input: { query: "q" },
+          },
+          { type: "tool_use", id: "t3", name: "Grep", input: "not a record" },
+        ],
+      }),
       cwd: "/repo",
     }).slice(0, 2),
     ["▸", "Read(a.ts)"],
@@ -319,7 +308,8 @@ test("assistant: thinking, tool headers, text, stop reason, sizes", () => {
 
 test("headers are cut to width", () => {
   assert.equal(
-    shownRow(userEntry("x".repeat(1000)), NO_TOOLS, 10).line.length,
+    shownRow(userEntry({ content: "x".repeat(1000) }), NO_TOOLS, 10).line
+      .length,
     10,
   );
 });
@@ -350,7 +340,7 @@ test("assistant blocks missing the fields the conversions read classify as other
     { type: "text", text: 3 },
     { type: "tool_use", id: "t1" },
   ]) {
-    const row = shownRow(assistantEntry([block]), NO_TOOLS, WIDTH);
+    const row = shownRow(assistantEntry({ content: [block] }), NO_TOOLS, WIDTH);
     assert.equal(typeof row.line, "string");
   }
 });
@@ -401,11 +391,13 @@ function summaryOf(
 }
 
 test("hidden elements drop out of the summary; the glyph keeps the whole entry", () => {
-  const entry = assistantEntry([
-    { type: "thinking", thinking: "hmm" },
-    { type: "tool_use", id: "t1", name: "Read", input: { file_path: "a" } },
-    { type: "text", text: "done" },
-  ]);
+  const entry = assistantEntry({
+    content: [
+      { type: "thinking", thinking: "hmm" },
+      { type: "tool_use", id: "t1", name: "Read", input: { file_path: "a" } },
+      { type: "text", text: "done" },
+    ],
+  });
   const row = rowOf(entry, NO_TOOLS, hiding("thinking", "tool:Read"), WIDTH);
   assert.deepEqual([row?.glyph, row?.line], ["▸", "done"]);
   assert.equal(
@@ -415,8 +407,9 @@ test("hidden elements drop out of the summary; the glyph keeps the whole entry",
 });
 
 test("an abnormal stop shows no row when every element is hidden", () => {
-  const entry = assistantEntry([{ type: "text", text: "" }], {
-    stop_reason: "refusal",
+  const entry = assistantEntry({
+    text: "",
+    stopReason: "refusal",
   });
   assert.equal(summaryOf(entry, hiding("assistantText")), undefined);
 });
@@ -505,16 +498,19 @@ test("by default, a hook message and a hook context show", () => {
 });
 
 test("user text is prompt or injected by the turn's origin", () => {
-  assert.equal(summaryOf(userEntry("hi"), hiding("injected")), "hi");
-  assert.equal(summaryOf(userEntry("hi"), hiding("prompt")), undefined);
-  const injected = userEntry("note", { origin: undefined, isMeta: true });
+  assert.equal(summaryOf(userEntry({ text: "hi" }), hiding("injected")), "hi");
+  assert.equal(
+    summaryOf(userEntry({ text: "hi" }), hiding("prompt")),
+    undefined,
+  );
+  const injected = userEntry({ text: "note", origin: undefined, isMeta: true });
   assert.equal(summaryOf(injected, hiding("injected")), undefined);
 });
 
 test("an entry without elements counts as one of its default kind", () => {
-  assert.equal(summaryOf(assistantEntry([]), hiding()), "");
+  assert.equal(summaryOf(assistantEntry({ content: [] }), hiding()), "");
   assert.equal(
-    summaryOf(assistantEntry([]), hiding("assistantText")),
+    summaryOf(assistantEntry({ content: [] }), hiding("assistantText")),
     undefined,
   );
 });
@@ -533,7 +529,7 @@ test("a multi-line command's row header is one line", () => {
 test("an interrupt marker reads with the interrupt glyph", () => {
   assert.deepEqual(
     viewOf(
-      userEntry("[Request interrupted by user]", { origin: undefined }),
+      userEntry({ text: "[Request interrupted by user]", origin: undefined }),
     ).slice(0, 2),
     ["↯", "[Request interrupted by user]"],
   );
@@ -541,7 +537,10 @@ test("an interrupt marker reads with the interrupt glyph", () => {
 
 test("a thought's seconds are the row's thinking seconds", () => {
   const row = entryRow(
-    assistantEntry([{ type: "thinking", thinking: "hmm" }], { id: "m1" }),
+    assistantEntry({
+      content: [{ type: "thinking", thinking: "hmm" }],
+      apiMessageId: "m1",
+    }),
     12.7,
     () => undefined,
     EVERY_ELEMENT_LEVEL,
@@ -564,7 +563,10 @@ test("a thought's seconds are the row's thinking seconds", () => {
 test("a message's thinking amounts show on its first row only", () => {
   const thinkingRow = (lastThoughtMessageId: string | undefined) =>
     entryRow(
-      assistantEntry([{ type: "thinking", thinking: "hmm" }], { id: "m1" }),
+      assistantEntry({
+        content: [{ type: "thinking", thinking: "hmm" }],
+        apiMessageId: "m1",
+      }),
       12.7,
       () => undefined,
       EVERY_ELEMENT_LEVEL,
@@ -590,10 +592,6 @@ test("a message's thinking amounts show on its first row only", () => {
 });
 
 test("the tree keeps an entry whose text is blank: its row has an empty line", () => {
-  assert.deepEqual(viewOf(assistantEntry([{ type: "text", text: " \n" }])), [
-    "●",
-    "",
-    2,
-  ]);
-  assert.deepEqual(viewOf(userEntry("  ")), ["❯", "", 2]);
+  assert.deepEqual(viewOf(assistantEntry({ text: " \n" })), ["●", "", 2]);
+  assert.deepEqual(viewOf(userEntry({ text: "  " })), ["❯", "", 2]);
 });

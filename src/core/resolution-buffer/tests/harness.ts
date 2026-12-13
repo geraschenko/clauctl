@@ -13,11 +13,13 @@ import assert from "node:assert/strict";
 import {
   fileChanged,
   init,
-  queued,
+  queueEvent,
   scanComplete,
-  SESSION_A,
+  SESSION_ID_A,
+  SCAN_COMPLETE_NODE_ID,
+  INIT_NODE_ID,
 } from "../../agent-state/agent-event-fixtures.ts";
-import { entryIdN, stampN } from "../../id-fixtures.ts";
+import { nodeIdN } from "../../id-fixtures.ts";
 import { nextAgentState } from "../../agent-state/index.ts";
 import type { AgentEvent, AgentState } from "../../protocol/index.ts";
 import type { SessionEntry } from "../../session/file.ts";
@@ -132,21 +134,21 @@ export class Harness {
   }
 }
 
-/** What following SESSION_A's file resolves, in order: the session's start
- *  node, then the scan's stamp. The start node is pending at the seed:
+/** What following SESSION_ID_A's file resolves, in order: the session's start
+ *  node, then the scan's node. The start node is pending at the seed:
  *  `query` announced the session before the seed, so the buffer never
  *  gets its `querySessionChanged`, and `sessionFileChanged` resolves it. */
 export const fileOpenedA: ReportedNode[] = [
   pendingAtSeedNode(
-    SESSION_A,
-    sessionStartNodeId(SESSION_A),
+    SESSION_ID_A,
+    sessionStartNodeId(SESSION_ID_A),
     undefined,
-    fileChanged(SESSION_A),
+    fileChanged(SESSION_ID_A),
   ),
-  subscriptionNode(SESSION_A, entryIdN(900), scanComplete),
+  subscriptionNode(SESSION_ID_A, SCAN_COMPLETE_NODE_ID, scanComplete),
 ];
-/** `init`'s stamp, resolved in its own step when nothing pends ahead. */
-export const initResolvedA = subscriptionNode(SESSION_A, entryIdN(901), init);
-/** `queued(n)`'s stamp, likewise. */
+/** `init`'s node, resolved in its own step when nothing pends ahead. */
+export const initResolvedA = subscriptionNode(SESSION_ID_A, INIT_NODE_ID, init);
+/** `queueEvent(n)`'s node, likewise. */
 export const queuedResolvedA = (n: number, text: string): ReportedNode =>
-  subscriptionNode(SESSION_A, stampN(n), queued(n, text));
+  subscriptionNode(SESSION_ID_A, nodeIdN(n), queueEvent(n, { text }));

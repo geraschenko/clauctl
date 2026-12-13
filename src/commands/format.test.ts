@@ -1,12 +1,10 @@
-import { testEntryId } from "../core/id-fixtures.ts";
+import { entryIdN } from "../core/id-fixtures.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionEntry } from "../core/session/file.ts";
 import { leafContext } from "./format.ts";
 
-const entryIds = Array.from({ length: 6 }, (_, index) =>
-  testEntryId(`00000000-0000-4000-8000-${String(index).padStart(12, "0")}`),
-);
+const entryIds = Array.from({ length: 6 }, (_, index) => entryIdN(index));
 
 function entry(
   index: number,

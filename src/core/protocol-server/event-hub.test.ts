@@ -1,4 +1,4 @@
-import { testSessionId } from "../id-fixtures.ts";
+import { sessionIdN } from "../id-fixtures.ts";
 import { UUID_PATTERN, newEntryId, sessionStartNodeId } from "../ids.ts";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -25,7 +25,7 @@ import { assistantEntry, userEntry } from "../session/entry-fixtures.ts";
 const sharedBundleDir = tempDir("hub", { after });
 
 /** The daemon's chosen session id, seeded as `querySessionId`. */
-const SESSION = testSessionId("aaaaaaaa-0000-0000-0000-000000000001");
+const SESSION_ID = sessionIdN(1);
 
 function userMessage(overrides: Partial<SDKUserMessage> = {}): SDKUserMessage {
   return {
@@ -40,13 +40,13 @@ let apiResponseCount = 0;
 
 /** A query message on SESSION; each assistant frame is a top-level
  *  response of its own (its own `message.id`). */
-function sdkMessage(
+function ownResponseSdkMessage(
   type: "assistant" | "result",
   fields: Record<string, unknown> = {},
 ): SDKMessage {
   return {
     type,
-    session_id: SESSION,
+    session_id: SESSION_ID,
     // The state fold reads message.usage off every assistant message; the
     // queue model reads message.id and parent_tool_use_id.
     ...(type === "assistant" && {
@@ -65,7 +65,7 @@ function sdkMessage(
 
 function hub(options: Partial<EventHubOptions> = {}): EventHub {
   return new EventHub({
-    seed: { ...initialAgentState(), cwd: "/work", querySessionId: SESSION },
+    seed: { ...initialAgentState(), cwd: "/work", querySessionId: SESSION_ID },
     deliver: () => {},
     tracker: () => undefined,
     log: () => {},
@@ -77,11 +77,11 @@ function hub(options: Partial<EventHubOptions> = {}): EventHub {
 test("seeded cwd and querySessionId are visible before any event; the seeded session is announced at construction", () => {
   const seeded = hub();
   assert.equal(seeded.agentState.cwd, "/work");
-  assert.equal(seeded.agentState.querySessionId, SESSION);
+  assert.equal(seeded.agentState.querySessionId, SESSION_ID);
   assert.equal(seeded.agentState.activity, "idle");
   assert.deepEqual(
-    seeded.agentState.sessions[SESSION]?.merge.nodes[
-      sessionStartNodeId(SESSION)
+    seeded.agentState.sessions[SESSION_ID]?.merge.nodes[
+      sessionStartNodeId(SESSION_ID)
     ]?.seenOn,
     ["query"],
   );
@@ -89,20 +89,24 @@ test("seeded cwd and querySessionId are visible before any event; the seeded ses
 
 test("a new session id on the query stream is announced before its first message reaches the sinks", () => {
   const eventHub = hub();
-  const other = testSessionId("bbbbbbbb-0000-0000-0000-000000000002");
+  const otherSessionId = sessionIdN(2);
   const lines: AgentEvent[] = [];
   eventHub.subscribe((event) => lines.push(event));
-  eventHub.observeSdkFrame(sdkMessage("result", { session_id: other }));
-  eventHub.observeSdkFrame(sdkMessage("result", { session_id: other }));
+  eventHub.observeSdkFrame(
+    ownResponseSdkMessage("result", { session_id: otherSessionId }),
+  );
+  eventHub.observeSdkFrame(
+    ownResponseSdkMessage("result", { session_id: otherSessionId }),
+  );
   assert.deepEqual(
     lines.map((event) =>
       event.kind === "querySessionChanged"
         ? `${event.kind}:${event.sessionId}`
         : event.kind,
     ),
-    [`querySessionChanged:${other}`, "sdkFrame", "sdkFrame"],
+    [`querySessionChanged:${otherSessionId}`, "sdkFrame", "sdkFrame"],
   );
-  assert.equal(eventHub.agentState.querySessionId, other);
+  assert.equal(eventHub.agentState.querySessionId, otherSessionId);
   assert.equal(eventHub.agentState.anomaly, undefined);
 });
 
@@ -165,7 +169,7 @@ test("deliverUserMessage stamps a uuid, delivers the stamped message and accepts
 test("deliverUserMessage while busy queues without dequeuing", () => {
   const eventHub = hub();
   eventHub.deliverUserMessage(userMessage());
-  eventHub.observeSdkFrame(sdkMessage("assistant"));
+  eventHub.observeSdkFrame(ownResponseSdkMessage("assistant"));
   assert.equal(eventHub.agentState.activity, "working");
   const lines: AgentEvent[] = [];
   eventHub.subscribe((event) => lines.push(event));
@@ -180,11 +184,11 @@ test("deliverUserMessage while busy queues without dequeuing", () => {
 test("observeSdkFrame emits the result first, then the turn it dequeues", () => {
   const eventHub = hub();
   eventHub.deliverUserMessage(userMessage());
-  eventHub.observeSdkFrame(sdkMessage("assistant"));
+  eventHub.observeSdkFrame(ownResponseSdkMessage("assistant"));
   eventHub.deliverUserMessage(userMessage()); // queued behind the running turn
   const lines: AgentEvent[] = [];
   eventHub.subscribe((event) => lines.push(event));
-  eventHub.observeSdkFrame(sdkMessage("result"));
+  eventHub.observeSdkFrame(ownResponseSdkMessage("result"));
   assert.deepEqual(
     lines.map((event) => event.kind),
     ["sdkFrame", "userMessageDequeued"],
@@ -194,11 +198,11 @@ test("observeSdkFrame emits the result first, then the turn it dequeues", () => 
 test("observeSdkFrame emits a steer dequeue before the assistant frame that triggered it", () => {
   const eventHub = hub();
   eventHub.deliverUserMessage(userMessage());
-  eventHub.observeSdkFrame(sdkMessage("assistant"));
+  eventHub.observeSdkFrame(ownResponseSdkMessage("assistant"));
   eventHub.deliverUserMessage(userMessage()); // queued behind the running turn
   eventHub.observeSdkFrame(
     userMessage({
-      session_id: SESSION,
+      session_id: SESSION_ID,
       message: {
         role: "user",
         content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }],
@@ -207,7 +211,7 @@ test("observeSdkFrame emits a steer dequeue before the assistant frame that trig
   );
   const lines: AgentEvent[] = [];
   eventHub.subscribe((event) => lines.push(event));
-  eventHub.observeSdkFrame(sdkMessage("assistant"));
+  eventHub.observeSdkFrame(ownResponseSdkMessage("assistant"));
   assert.deepEqual(
     lines.map((event) =>
       event.kind === "userMessageDequeued"
@@ -251,7 +255,7 @@ function trackedHub(t: TestContext): {
     log: (message) => logged.push(message),
     anomalies: new AnomalyRecorder(bundleDir),
   });
-  eventHub.emit({ kind: "sessionFileChanged", sessionId: SESSION });
+  eventHub.emit({ kind: "sessionFileChanged", sessionId: SESSION_ID });
   return {
     eventHub,
     logEntry: (entry) => {
@@ -266,14 +270,14 @@ function trackedHub(t: TestContext): {
 
 test("dedup: a shared uuid the merge resolved is dropped silently on repeat", (t) => {
   const { eventHub, logEntry, logged } = trackedHub(t);
-  const reply = newEntryId();
-  const message = sdkMessage("assistant", {
-    uuid: reply,
-    session_id: SESSION,
+  const replyId = newEntryId();
+  const message = ownResponseSdkMessage("assistant", {
+    uuid: replyId,
+    session_id: SESSION_ID,
     parent_tool_use_id: null,
   });
   eventHub.observeSdkFrame(message);
-  logEntry(assistantEntry(reply, "reply", null));
+  logEntry(assistantEntry({ uuid: replyId, text: "reply" }));
   const lines: AgentEvent[] = [];
   eventHub.subscribe((event) => lines.push(event));
   eventHub.observeSdkFrame(message);
@@ -284,15 +288,17 @@ test("dedup: a shared uuid the merge resolved is dropped silently on repeat", (t
 
 test("dedup: a session-only uuid on the query stream is a classification anomaly, logged and bundled", async (t) => {
   const { eventHub, logEntry, logged, bundleDir } = trackedHub(t);
-  const prompt = newEntryId();
-  logEntry(userEntry(prompt, "hi"));
+  const promptId = newEntryId();
+  logEntry(userEntry({ uuid: promptId }));
   const lines: AgentEvent[] = [];
   eventHub.subscribe((event) => lines.push(event));
-  eventHub.observeSdkFrame(userMessage({ uuid: prompt, session_id: SESSION }));
+  eventHub.observeSdkFrame(
+    userMessage({ uuid: promptId, session_id: SESSION_ID }),
+  );
   const report = reportedAnomaly(lines);
   assert.equal(report.anomaly.kind, "classification");
   assert.match(report.anomaly.detail, /^classification: /);
-  assert.match(report.anomaly.detail, new RegExp(prompt));
+  assert.match(report.anomaly.detail, new RegExp(promptId));
   // The report is not an anomaly of the hub's own fold.
   assert.equal(eventHub.agentState.anomaly, undefined);
   assert.equal(logged.length, 1);
@@ -325,10 +331,10 @@ function reportedAnomaly(
 // Criterion 11: the anomaly is reported and the tracker settles afterwards.
 test("merge-error: a query duplicate the dedup cannot see is reported; the log's entry still settles the tracker", async (t) => {
   const { eventHub, logEntry, logged } = trackedHub(t);
-  const reply = newEntryId();
-  const message = sdkMessage("assistant", {
-    uuid: reply,
-    session_id: SESSION,
+  const replyId = newEntryId();
+  const message = ownResponseSdkMessage("assistant", {
+    uuid: replyId,
+    session_id: SESSION_ID,
     parent_tool_use_id: null,
   });
   eventHub.observeSdkFrame(message);
@@ -346,7 +352,7 @@ test("merge-error: a query duplicate the dedup cannot see is reported; the log's
   );
   const report = reportedAnomaly(lines);
   assert.equal(report.anomaly.kind, "merge-error");
-  assert.match(report.anomaly.detail, new RegExp(reply));
+  assert.match(report.anomaly.detail, new RegExp(replyId));
   const bundle = JSON.parse(readFileSync(report.bundlePath, "utf8")) as {
     sessionsBefore: unknown;
   };
@@ -357,19 +363,19 @@ test("merge-error: a query duplicate the dedup cannot see is reported; the log's
   assert.equal(eventHub.agentState.anomaly, undefined);
   assert.equal(logged.length, 1);
   assert.equal(settled(eventHub.agentState), false);
-  logEntry(assistantEntry(reply, "reply", null));
+  logEntry(assistantEntry({ uuid: replyId, text: "reply" }));
   await eventHub.whenSettled();
 });
 
 test("head-mismatch: an id the log skipped is reported when a later one resolves; the tracker settles", async (t) => {
   const { eventHub, logEntry, logged } = trackedHub(t);
-  const skipped = newEntryId();
-  const reply = newEntryId();
-  for (const entryId of [skipped, reply]) {
+  const skippedId = newEntryId();
+  const replyId = newEntryId();
+  for (const entryId of [skippedId, replyId]) {
     eventHub.observeSdkFrame(
-      sdkMessage("assistant", {
+      ownResponseSdkMessage("assistant", {
         uuid: entryId,
-        session_id: SESSION,
+        session_id: SESSION_ID,
         parent_tool_use_id: null,
       }),
     );
@@ -377,21 +383,21 @@ test("head-mismatch: an id the log skipped is reported when a later one resolves
   assert.equal(settled(eventHub.agentState), false);
   const lines: AgentEvent[] = [];
   eventHub.subscribe((event) => lines.push(event));
-  logEntry(assistantEntry(reply, "reply", null));
+  logEntry(assistantEntry({ uuid: replyId, text: "reply" }));
   const report = reportedAnomaly(lines);
   assert.equal(report.anomaly.kind, "head-mismatch");
-  assert.match(report.anomaly.detail, new RegExp(skipped));
+  assert.match(report.anomaly.detail, new RegExp(skippedId));
   assert.equal(logged.length, 1);
   await eventHub.whenSettled();
 });
 
 test("whenSettled resolves once the log catches up with the query stream", async (t) => {
   const { eventHub, logEntry } = trackedHub(t);
-  const reply = newEntryId();
+  const replyId = newEntryId();
   eventHub.observeSdkFrame(
-    sdkMessage("assistant", {
-      uuid: reply,
-      session_id: SESSION,
+    ownResponseSdkMessage("assistant", {
+      uuid: replyId,
+      session_id: SESSION_ID,
       parent_tool_use_id: null,
     }),
   );
@@ -401,27 +407,27 @@ test("whenSettled resolves once the log catches up with the query stream", async
   });
   eventHub.emit({ kind: "interruptSent" });
   assert.equal(resolved, false);
-  logEntry(assistantEntry(reply, "reply", null));
+  logEntry(assistantEntry({ uuid: replyId, text: "reply" }));
   await wait;
   assert.equal(resolved, true);
   await eventHub.whenSettled();
-  await eventHub.whenFileSettled(SESSION);
+  await eventHub.whenFileSettled(SESSION_ID);
 });
 
 test("whenSettled rejects after SETTLE_TIMEOUT_MS naming the pending uuids", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { eventHub } = trackedHub(t);
-  const reply = newEntryId();
+  const replyId = newEntryId();
   eventHub.observeSdkFrame(
-    sdkMessage("assistant", {
-      uuid: reply,
-      session_id: SESSION,
+    ownResponseSdkMessage("assistant", {
+      uuid: replyId,
+      session_id: SESSION_ID,
       parent_tool_use_id: null,
     }),
   );
   const wait = eventHub.whenSettled();
   t.mock.timers.tick(SETTLE_TIMEOUT_MS);
-  await assert.rejects(wait, new RegExp(`pending on query: \\[${reply}\\]`));
+  await assert.rejects(wait, new RegExp(`pending on query: \\[${replyId}\\]`));
 });
 
 test("unknown-frame: every occurrence is passed on unread and reported; a class's repeats name its first bundle", (t) => {

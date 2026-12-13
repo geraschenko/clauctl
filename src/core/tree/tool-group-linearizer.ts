@@ -77,9 +77,9 @@ export class ToolGroupLinearizer {
       this.admit(entry);
     }
     this.rows.add(entry.uuid);
-    const predecessor = this.lastRow;
+    const predecessorId = this.lastRow;
     this.lastRow = entry.uuid;
-    return { predecessor, displayOnly };
+    return { predecessor: predecessorId, displayOnly };
   }
 
   /** A `model_refusal_no_fallback` system entry under a group row, or the

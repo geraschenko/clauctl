@@ -11,7 +11,7 @@ import {
   freshSessionState,
   initialAgentState,
 } from "../../core/agent-state/index.ts";
-import { testSessionId } from "../../core/id-fixtures.ts";
+import { sessionIdN } from "../../core/id-fixtures.ts";
 import type { AgentState } from "../../core/protocol/index.ts";
 import { mount } from "./tests/mount.ts";
 
@@ -21,7 +21,7 @@ const MINUTE_MS = 60_000;
 /** A state whose query session's cache is expected to expire
  *  `minutesLeft` minutes after `NOW_MS`. */
 function stateExpiringIn(minutesLeft: number): AgentState {
-  const sessionId = testSessionId("aaaaaaaa-0000-4000-8000-000000000001");
+  const sessionId = sessionIdN(1);
   return {
     ...initialAgentState(),
     querySessionId: sessionId,

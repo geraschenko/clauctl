@@ -287,7 +287,7 @@ interface Block {
   serialized: string;
 }
 
-function contentBlocks(messages: unknown[]): Block[] {
+function roleTaggedBlocks(messages: unknown[]): Block[] {
   return messages.flatMap((message) => {
     const { role, content } = message as { role?: unknown; content?: unknown };
     const blocks = Array.isArray(content)
@@ -321,7 +321,7 @@ function assertFeedbackFollowsResult(
   placement: FeedbackPlacement = "system message",
 ): void {
   assert.ok(request, "no request after the tool ran");
-  const blocks = contentBlocks(request.messages);
+  const blocks = roleTaggedBlocks(request.messages);
   const resultAt = blocks.findIndex(
     (block) => block.type === "tool_result" && block.toolUseId === toolUseId,
   );

@@ -9,37 +9,36 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionEntry } from "../session/file.ts";
 import { buildTree, SessionTreeBuilder } from "./build-tree.ts";
+import { failOnInvalid } from "./build-tree-fixtures.ts";
 import {
   assistantEntry,
   boundaryEntry,
   summaryEntry,
   userEntry,
-} from "./chained-entry-fixtures.ts";
-
-const entryId = (): EntryId => newEntryId();
+} from "../session/entry-fixtures.ts";
 
 /** onInvalid sink for well-formed files: any diagnostic is a test failure. */
-const failOnInvalid = (message: string): never => {
-  throw new Error(`unexpected onInvalid: ${message}`);
-};
-
 // --- native shapes (session-tree.md's concrete examples) ---------------------------
 
 test("up_to shape: block right after its anchor's row, decorated post entries", () => {
   const sessionId = newSessionId();
-  const e1 = userEntry(null, sessionId);
-  const e2 = assistantEntry(e1.uuid, sessionId);
-  const e3 = userEntry(e2.uuid, sessionId);
-  const e4 = assistantEntry(e3.uuid, sessionId);
-  const summaryEntryId = entryId();
+  const e1 = userEntry({ sessionId });
+  const e2 = assistantEntry({ parentUuid: e1.uuid, sessionId });
+  const e3 = userEntry({ parentUuid: e2.uuid, sessionId });
+  const e4 = assistantEntry({ parentUuid: e3.uuid, sessionId });
+  const summaryEntryId = newEntryId();
   const boundary = boundaryEntry({
     sessionId,
-    uuids: [e3.uuid, e4.uuid],
-    anchor: summaryEntryId,
+    preservedUuids: [e3.uuid, e4.uuid],
+    anchorUuid: summaryEntryId,
     logicalParentUuid: e4.uuid,
   });
-  const summary = summaryEntry(boundary.uuid, sessionId, summaryEntryId);
-  const e5 = userEntry(e4.uuid, sessionId);
+  const summary = summaryEntry({
+    parentUuid: boundary.uuid,
+    sessionId,
+    uuid: summaryEntryId,
+  });
+  const e5 = userEntry({ parentUuid: e4.uuid, sessionId });
   const tree = buildTree(
     [e1, e2, e3, e4, boundary, summary, e5],
     failOnInvalid,
@@ -65,18 +64,20 @@ test("up_to shape: block right after its anchor's row, decorated post entries", 
 
 test("from shape: anchor-child rule places the summary under the relinked tail", () => {
   const sessionId = newSessionId();
-  const e1 = userEntry(null, sessionId);
-  const e2 = assistantEntry(e1.uuid, sessionId);
-  const e3 = userEntry(e2.uuid, sessionId);
-  const e4 = assistantEntry(e3.uuid, sessionId);
+  const e1 = userEntry({ sessionId });
+  const e2 = assistantEntry({ parentUuid: e1.uuid, sessionId });
+  const e3 = userEntry({ parentUuid: e2.uuid, sessionId });
+  const e4 = assistantEntry({ parentUuid: e3.uuid, sessionId });
   const fromBoundary = boundaryEntry({
     sessionId,
-    uuids: [e1.uuid, e2.uuid],
-    anchor: "own",
+    preservedUuids: [e1.uuid, e2.uuid],
     logicalParentUuid: e2.uuid,
   });
-  const fromSummary = summaryEntry(fromBoundary.uuid, sessionId);
-  const e5 = userEntry(fromSummary.uuid, sessionId);
+  const fromSummary = summaryEntry({
+    parentUuid: fromBoundary.uuid,
+    sessionId,
+  });
+  const e5 = userEntry({ parentUuid: fromSummary.uuid, sessionId });
   const tree = buildTree(
     [e1, e2, e3, e4, fromBoundary, fromSummary, e5],
     failOnInvalid,
@@ -99,29 +100,29 @@ test("from shape: anchor-child rule places the summary under the relinked tail",
 
 test("stacked boundaries: only the latest boundary decorates", () => {
   const sessionId = newSessionId();
-  const e1 = userEntry(null, sessionId);
-  const e2 = assistantEntry(e1.uuid, sessionId);
-  const e3 = userEntry(e2.uuid, sessionId);
-  const e4 = assistantEntry(e3.uuid, sessionId);
-  const s1EntryId = entryId();
+  const e1 = userEntry({ sessionId });
+  const e2 = assistantEntry({ parentUuid: e1.uuid, sessionId });
+  const e3 = userEntry({ parentUuid: e2.uuid, sessionId });
+  const e4 = assistantEntry({ parentUuid: e3.uuid, sessionId });
+  const s1EntryId = newEntryId();
   const b1 = boundaryEntry({
     sessionId,
-    uuids: [e3.uuid, e4.uuid],
-    anchor: s1EntryId,
+    preservedUuids: [e3.uuid, e4.uuid],
+    anchorUuid: s1EntryId,
     logicalParentUuid: e4.uuid,
   });
-  const s1 = summaryEntry(b1.uuid, sessionId, s1EntryId);
-  const e5 = userEntry(e4.uuid, sessionId);
-  const e6 = assistantEntry(e5.uuid, sessionId);
-  const s2EntryId = entryId();
+  const s1 = summaryEntry({ parentUuid: b1.uuid, sessionId, uuid: s1EntryId });
+  const e5 = userEntry({ parentUuid: e4.uuid, sessionId });
+  const e6 = assistantEntry({ parentUuid: e5.uuid, sessionId });
+  const s2EntryId = newEntryId();
   const b2 = boundaryEntry({
     sessionId,
-    uuids: [e5.uuid, e6.uuid],
-    anchor: s2EntryId,
+    preservedUuids: [e5.uuid, e6.uuid],
+    anchorUuid: s2EntryId,
     logicalParentUuid: e6.uuid,
   });
-  const s2 = summaryEntry(b2.uuid, sessionId, s2EntryId);
-  const e7 = userEntry(e6.uuid, sessionId);
+  const s2 = summaryEntry({ parentUuid: b2.uuid, sessionId, uuid: s2EntryId });
+  const e7 = userEntry({ parentUuid: e6.uuid, sessionId });
   const tree = buildTree(
     [e1, e2, e3, e4, b1, s1, e5, e6, b2, s2, e7],
     failOnInvalid,
@@ -139,16 +140,15 @@ test("stacked boundaries: only the latest boundary decorates", () => {
 
 test("a boundary with no applicable relink ends the previous boundary's effect", () => {
   const sessionId = newSessionId();
-  const e1 = userEntry(null, sessionId);
-  const e2 = assistantEntry(e1.uuid, sessionId);
+  const e1 = userEntry({ sessionId });
+  const e2 = assistantEntry({ parentUuid: e1.uuid, sessionId });
   const b1 = boundaryEntry({
     sessionId,
-    uuids: [e2.uuid],
-    anchor: "own",
+    preservedUuids: [e2.uuid],
     logicalParentUuid: e2.uuid,
   });
   const bare: SessionEntry & { uuid: EntryId } = {
-    uuid: entryId(),
+    uuid: newEntryId(),
     parentUuid: null,
     logicalParentUuid: e2.uuid,
     type: "system",
@@ -158,7 +158,7 @@ test("a boundary with no applicable relink ends the previous boundary's effect",
   };
   // e3 parents onto e2, preserved by b1 — but bare is now the latest
   // boundary, so the reference stays raw.
-  const e3 = userEntry(e2.uuid, sessionId);
+  const e3 = userEntry({ parentUuid: e2.uuid, sessionId });
   const tree = buildTree([e1, e2, b1, bare, e3], failOnInvalid);
   assert.equal(tree.get(e3.uuid), e2.uuid);
 });
@@ -167,12 +167,11 @@ test("a boundary with no applicable relink ends the previous boundary's effect",
 
 test("invalid relink: no block, boundary keeps its anchor, reported", () => {
   const sessionId = newSessionId();
-  const e1 = userEntry(null, sessionId);
-  const e2 = assistantEntry(e1.uuid, sessionId);
+  const e1 = userEntry({ sessionId });
+  const e2 = assistantEntry({ parentUuid: e1.uuid, sessionId });
   const boundary = boundaryEntry({
     sessionId,
-    uuids: [e2.uuid, entryId()],
-    anchor: "own",
+    preservedUuids: [e2.uuid, newEntryId()],
     logicalParentUuid: e2.uuid,
   });
   const invalidMessages: string[] = [];
@@ -192,15 +191,15 @@ test("invalid relink: no block, boundary keeps its anchor, reported", () => {
 
 test("dangling up_to anchor: the block roots and is reported", () => {
   const sessionId = newSessionId();
-  const e1 = userEntry(null, sessionId);
+  const e1 = userEntry({ sessionId });
   // The anchor names a summary entry that never arrives.
   const boundary = boundaryEntry({
     sessionId,
-    uuids: [e1.uuid],
-    anchor: entryId(),
+    preservedUuids: [e1.uuid],
+    anchorUuid: newEntryId(),
     logicalParentUuid: e1.uuid,
   });
-  const e2 = assistantEntry(e1.uuid, sessionId);
+  const e2 = assistantEntry({ parentUuid: e1.uuid, sessionId });
   const invalidMessages: string[] = [];
   const tree = buildTree([e1, boundary, e2], (message) =>
     invalidMessages.push(message),
@@ -223,19 +222,17 @@ test("dangling up_to anchor: the block roots and is reported", () => {
 
 test("duplicate occurrence keys are first-wins and silent", () => {
   const sessionId = newSessionId();
-  const e1 = userEntry(null, sessionId);
-  const e2 = assistantEntry(e1.uuid, sessionId);
+  const e1 = userEntry({ sessionId });
+  const e2 = assistantEntry({ parentUuid: e1.uuid, sessionId });
   const bOld = boundaryEntry({
     sessionId,
-    uuids: [e2.uuid],
-    anchor: "own",
+    preservedUuids: [e2.uuid],
     logicalParentUuid: e2.uuid,
   });
-  const e3 = userEntry(e2.uuid, sessionId);
+  const e3 = userEntry({ parentUuid: e2.uuid, sessionId });
   const bNew = boundaryEntry({
     sessionId,
-    uuids: [e3.uuid],
-    anchor: "own",
+    preservedUuids: [e3.uuid],
     logicalParentUuid: e3.uuid,
   });
   // Re-persisted copies (materialized parents) after the new boundary: the
@@ -243,7 +240,7 @@ test("duplicate occurrence keys are first-wins and silent", () => {
   // not displace bNew as the latest boundary.
   const e1Copy = { ...e1, parentUuid: e2.uuid };
   const bOldCopy = { ...bOld };
-  const e4 = userEntry(e3.uuid, sessionId);
+  const e4 = userEntry({ parentUuid: e3.uuid, sessionId });
   const tree = buildTree(
     [e1, e2, bOld, e3, bNew, e1Copy, bOldCopy, e4],
     failOnInvalid,
@@ -268,7 +265,7 @@ test("duplicate occurrence keys are first-wins and silent", () => {
 
 test("uuid-less entries get no occurrence", () => {
   const sessionId = newSessionId();
-  const e1 = userEntry(null, sessionId);
+  const e1 = userEntry({ sessionId });
   const snapshot: SessionEntry = { type: "file-history-snapshot" };
   const tree = buildTree([snapshot, e1], failOnInvalid);
   assert.deepEqual([...tree], [[e1.uuid, null]]);
@@ -276,15 +273,14 @@ test("uuid-less entries get no occurrence", () => {
 
 test("empty-uuids boundary (P10; see file comment): no block, no decoration, stays anchored", () => {
   const sessionId = newSessionId();
-  const e1 = userEntry(null, sessionId);
-  const e2 = assistantEntry(e1.uuid, sessionId);
+  const e1 = userEntry({ sessionId });
+  const e2 = assistantEntry({ parentUuid: e1.uuid, sessionId });
   const wipe = boundaryEntry({
     sessionId,
-    uuids: [],
-    anchor: "own",
+    preservedUuids: [],
     logicalParentUuid: e2.uuid,
   });
-  const e3 = userEntry(e2.uuid, sessionId);
+  const e3 = userEntry({ parentUuid: e2.uuid, sessionId });
   const tree = buildTree([e1, e2, wipe, e3], failOnInvalid);
   assert.deepEqual(
     [...tree],
@@ -301,12 +297,12 @@ test("empty-uuids boundary (P10; see file comment): no block, no decoration, sta
 
 test("awaitingAnchors names the boundary until its summary arrives; push after finish throws", () => {
   const sessionId = newSessionId();
-  const e1 = userEntry(null, sessionId);
-  const summaryEntryId = entryId();
+  const e1 = userEntry({ sessionId });
+  const summaryEntryId = newEntryId();
   const boundary = boundaryEntry({
     sessionId,
-    uuids: [e1.uuid],
-    anchor: summaryEntryId,
+    preservedUuids: [e1.uuid],
+    anchorUuid: summaryEntryId,
     logicalParentUuid: e1.uuid,
   });
   const builder = new SessionTreeBuilder(failOnInvalid);
@@ -314,7 +310,13 @@ test("awaitingAnchors names the boundary until its summary arrives; push after f
   assert.deepEqual(builder.awaitingAnchors, [boundary.uuid]);
   // The block is absent from the live view, not provisional.
   assert.deepEqual(builder.nodes, [e1.uuid, boundary.uuid]);
-  builder.push(summaryEntry(boundary.uuid, sessionId, summaryEntryId));
+  builder.push(
+    summaryEntry({
+      parentUuid: boundary.uuid,
+      sessionId,
+      uuid: summaryEntryId,
+    }),
+  );
   assert.deepEqual(builder.awaitingAnchors, []);
   assert.deepEqual(builder.nodes, [
     e1.uuid,
@@ -324,7 +326,7 @@ test("awaitingAnchors names the boundary until its summary arrives; push after f
   ]);
   builder.finish();
   assert.throws(
-    () => builder.push(userEntry(e1.uuid, sessionId)),
+    () => builder.push(userEntry({ parentUuid: e1.uuid, sessionId })),
     /push after finish/,
   );
 });

@@ -63,9 +63,7 @@ import {
   boundaryEntry,
   summaryEntry,
   userEntry,
-} from "../tree/chained-entry-fixtures.ts";
-
-const entryId = (): EntryId => newEntryId();
+} from "../session/entry-fixtures.ts";
 
 // --- fixture ---------------------------------------------------------------
 
@@ -245,10 +243,23 @@ function linearSession(fixture: Fixture): {
   u2: SessionEntry & { uuid: EntryId };
   a2: SessionEntry & { uuid: EntryId };
 } {
-  const u1 = userEntry(null, fixture.sessionId, "first question");
-  const a1 = assistantEntry(u1.uuid, fixture.sessionId);
-  const u2 = userEntry(a1.uuid, fixture.sessionId, "second question");
-  const a2 = assistantEntry(u2.uuid, fixture.sessionId);
+  const u1 = userEntry({
+    sessionId: fixture.sessionId,
+    text: "first question",
+  });
+  const a1 = assistantEntry({
+    parentUuid: u1.uuid,
+    sessionId: fixture.sessionId,
+  });
+  const u2 = userEntry({
+    parentUuid: a1.uuid,
+    sessionId: fixture.sessionId,
+    text: "second question",
+  });
+  const a2 = assistantEntry({
+    parentUuid: u2.uuid,
+    sessionId: fixture.sessionId,
+  });
   fixture.writeEntries([u1, a1, u2, a2]);
   return { u1, a1, u2, a2 };
 }
@@ -525,8 +536,15 @@ test("subscribe-with-history returns exactly the entries already emitted as even
   assertHistoryIsEmittedEntries(); // no tracked file yet
   const { a2 } = linearSession(fixture); // the scan: four entries in one run
   assertHistoryIsEmittedEntries();
-  const u3 = userEntry(a2.uuid, fixture.sessionId, "third question");
-  fixture.appendEntries([u3, assistantEntry(u3.uuid, fixture.sessionId)]);
+  const u3 = userEntry({
+    parentUuid: a2.uuid,
+    sessionId: fixture.sessionId,
+    text: "third question",
+  });
+  fixture.appendEntries([
+    u3,
+    assistantEntry({ parentUuid: u3.uuid, sessionId: fixture.sessionId }),
+  ]);
   assertHistoryIsEmittedEntries();
   assert.equal(emittedEntries.length, 6);
 });
@@ -634,7 +652,7 @@ test("get-context with no session returns [] without touching the transcript", a
 });
 
 test("interrupt returns the SDK queue-survival receipt and emits its event", async (t) => {
-  const stillQueued = [entryId(), entryId()];
+  const stillQueued = [newEntryId(), newEntryId()];
   const fixture = createFixture(t, {
     claudeQuery: {
       interrupt: async () => ({ still_queued: stillQueued }),
@@ -901,7 +919,7 @@ test("get-entries --since returns the canonical entries after the cursor; an unk
     fixture.handle({
       type: "get-entries",
       payload: "full",
-      since: entryId(),
+      since: newEntryId(),
       id: "e2",
     }),
     /unknown entry uuid/,
@@ -925,10 +943,13 @@ test("set-context rejects while busy, before any teardown", async (t) => {
   const { a2 } = linearSession(fixture);
   const promptEntryId = fixture.eventHub.deliverUserMessage(userMessage());
   fixture.appendEntries([
-    { ...userEntry(a2.uuid, fixture.sessionId), uuid: promptEntryId },
+    {
+      ...userEntry({ parentUuid: a2.uuid, sessionId: fixture.sessionId }),
+      uuid: promptEntryId,
+    },
   ]);
   await assert.rejects(
-    fixture.handle({ type: "set-context", entryIds: [entryId()], id: "c1" }),
+    fixture.handle({ type: "set-context", entryIds: [newEntryId()], id: "c1" }),
     /requires a quiescent assistant/,
   );
   assert.equal(fixture.teardowns, 0);
@@ -941,11 +962,14 @@ test("set-context waits at the settled gate for a dequeued prompt's entry, then 
   assert.equal(settled(fixture.eventHub.agentState), false);
   const setContextResponse = fixture.handle({
     type: "set-context",
-    entryIds: [entryId()],
+    entryIds: [newEntryId()],
     id: "c1",
   });
   fixture.appendEntries([
-    { ...userEntry(a2.uuid, fixture.sessionId), uuid: promptEntryId },
+    {
+      ...userEntry({ parentUuid: a2.uuid, sessionId: fixture.sessionId }),
+      uuid: promptEntryId,
+    },
   ]);
   await assert.rejects(setContextResponse, /requires a quiescent assistant/);
   assert.equal(fixture.teardowns, 0);
@@ -954,14 +978,14 @@ test("set-context waits at the settled gate for a dequeued prompt's entry, then 
 test("set-context rejects unknown and duplicate uuid lists", async (t) => {
   const fixture = createFixture(t);
   const { u1 } = linearSession(fixture);
-  const stranger = entryId();
+  const strangerId = newEntryId();
   await assert.rejects(
     fixture.handle({
       type: "set-context",
-      entryIds: [u1.uuid, stranger],
+      entryIds: [u1.uuid, strangerId],
       id: "c1",
     }),
-    new RegExp(stranger),
+    new RegExp(strangerId),
   );
   await assert.rejects(
     fixture.handle({
@@ -978,7 +1002,7 @@ test("set-context rejects unknown and duplicate uuid lists", async (t) => {
 test("set-context errors without a session", async (t) => {
   const fixture = createFixture(t, { withSession: false });
   await assert.rejects(
-    fixture.handle({ type: "set-context", entryIds: [entryId()], id: "c1" }),
+    fixture.handle({ type: "set-context", entryIds: [newEntryId()], id: "c1" }),
     /no session yet/,
   );
 });
@@ -1043,9 +1067,9 @@ test("boundary mode without summary uses the boundary's own uuid as anchor", asy
 test("boundary mode completes a split tool pair and reports what it added", async (t) => {
   const fixture = createFixture(t);
   const sessionId = fixture.sessionId;
-  const u1 = userEntry(null, sessionId, "run it");
+  const u1 = userEntry({ sessionId, text: "run it" });
   const call: SessionEntry & { uuid: EntryId } = {
-    uuid: entryId(),
+    uuid: newEntryId(),
     parentUuid: u1.uuid,
     type: "assistant",
     sessionId,
@@ -1056,7 +1080,7 @@ test("boundary mode completes a split tool pair and reports what it added", asyn
     },
   };
   const result: SessionEntry & { uuid: EntryId } = {
-    uuid: entryId(),
+    uuid: newEntryId(),
     parentUuid: call.uuid,
     type: "user",
     sessionId,
@@ -1129,12 +1153,12 @@ test("rewind on the active chain appends a no-summary boundary listing the conte
 test("rewind with appended uuids lists the context at the target followed by the append", async (t) => {
   const fixture = createFixture(t);
   const sessionId = fixture.sessionId;
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const u2a = userEntry(a1.uuid, sessionId, "abandoned");
-  const a2a = assistantEntry(u2a.uuid, sessionId);
-  const u2b = userEntry(a1.uuid, sessionId, "active");
-  const a2b = assistantEntry(u2b.uuid, sessionId);
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const u2a = userEntry({ parentUuid: a1.uuid, sessionId, text: "abandoned" });
+  const a2a = assistantEntry({ parentUuid: u2a.uuid, sessionId });
+  const u2b = userEntry({ parentUuid: a1.uuid, sessionId, text: "active" });
+  const a2b = assistantEntry({ parentUuid: u2b.uuid, sessionId });
   fixture.writeEntries([u1, a1, u2a, a2a, u2b, a2b]);
   const result = (await fixture.handle({
     type: "set-context",
@@ -1167,18 +1191,18 @@ test("rewind with appended uuids lists the context at the target followed by the
 test("rewind lists the system:turn_duration entries in the target's context", async (t) => {
   const fixture = createFixture(t);
   const sessionId = fixture.sessionId;
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
   const duration: SessionEntry & { uuid: EntryId } = {
-    uuid: entryId(),
+    uuid: newEntryId(),
     parentUuid: a1.uuid,
     type: "system",
     subtype: "turn_duration",
     sessionId,
     durationMs: 1234,
   };
-  const u2 = userEntry(duration.uuid, sessionId);
-  const a2 = assistantEntry(u2.uuid, sessionId);
+  const u2 = userEntry({ parentUuid: duration.uuid, sessionId });
+  const a2 = assistantEntry({ parentUuid: u2.uuid, sessionId });
   fixture.writeEntries([u1, a1, duration, u2, a2]);
   await fixture.handle({
     type: "set-context",
@@ -1200,12 +1224,12 @@ test("rewind lists the system:turn_duration entries in the target's context", as
 test("rewind to an abandoned branch appends a no-summary boundary", async (t) => {
   const fixture = createFixture(t);
   const sessionId = fixture.sessionId;
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const u2a = userEntry(a1.uuid, sessionId, "abandoned");
-  const a2a = assistantEntry(u2a.uuid, sessionId);
-  const u2b = userEntry(a1.uuid, sessionId, "active");
-  const a2b = assistantEntry(u2b.uuid, sessionId);
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const u2a = userEntry({ parentUuid: a1.uuid, sessionId, text: "abandoned" });
+  const a2a = assistantEntry({ parentUuid: u2a.uuid, sessionId });
+  const u2b = userEntry({ parentUuid: a1.uuid, sessionId, text: "active" });
+  const a2b = assistantEntry({ parentUuid: u2b.uuid, sessionId });
   fixture.writeEntries([u1, a1, u2a, a2a, u2b, a2b]);
 
   const result = (await fixture.handle({
@@ -1244,12 +1268,12 @@ test("rewind to an abandoned branch appends a no-summary boundary", async (t) =>
 test("boundaries written after a rewind take structural logicalParentUuids", async (t) => {
   const fixture = createFixture(t);
   const sessionId = fixture.sessionId;
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const u2a = userEntry(a1.uuid, sessionId, "abandoned");
-  const a2a = assistantEntry(u2a.uuid, sessionId);
-  const u2b = userEntry(a1.uuid, sessionId, "active");
-  const a2b = assistantEntry(u2b.uuid, sessionId);
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const u2a = userEntry({ parentUuid: a1.uuid, sessionId, text: "abandoned" });
+  const a2a = assistantEntry({ parentUuid: u2a.uuid, sessionId });
+  const u2b = userEntry({ parentUuid: a1.uuid, sessionId, text: "active" });
+  const a2b = assistantEntry({ parentUuid: u2b.uuid, sessionId });
   fixture.writeEntries([u1, a1, u2a, a2a, u2b, a2b]);
   const lastBoundary = () => readSessionEntries(fixture.file).at(-1)!;
   await fixture.handle({
@@ -1285,12 +1309,12 @@ test("boundaries written after a rewind take structural logicalParentUuids", asy
 test("get-context after a branch-switch rewind lists the rewound branch", async (t) => {
   const fixture = createFixture(t);
   const sessionId = fixture.sessionId;
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const u2a = userEntry(a1.uuid, sessionId, "abandoned");
-  const a2a = assistantEntry(u2a.uuid, sessionId);
-  const u2b = userEntry(a1.uuid, sessionId, "active");
-  const a2b = assistantEntry(u2b.uuid, sessionId);
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const u2a = userEntry({ parentUuid: a1.uuid, sessionId, text: "abandoned" });
+  const a2a = assistantEntry({ parentUuid: u2a.uuid, sessionId });
+  const u2b = userEntry({ parentUuid: a1.uuid, sessionId, text: "active" });
+  const a2b = assistantEntry({ parentUuid: u2b.uuid, sessionId });
   fixture.writeEntries([u1, a1, u2a, a2a, u2b, a2b]);
   await fixture.handle({
     type: "set-context",
@@ -1313,7 +1337,11 @@ test("get-context follows the next transcript write past a boundary", async (t) 
     entryIds: [u2.uuid, a2.uuid],
     id: "c1",
   });
-  const u3 = userEntry(a2.uuid, fixture.sessionId, "post-boundary turn");
+  const u3 = userEntry({
+    parentUuid: a2.uuid,
+    sessionId: fixture.sessionId,
+    text: "post-boundary turn",
+  });
   fixture.appendEntries([u3]);
   assert.deepEqual(await contextEntryIds(fixture), [u2.uuid, a2.uuid, u3.uuid]);
 });
@@ -1323,20 +1351,16 @@ test("get-context follows the next transcript write past a boundary", async (t) 
 test("get-context after a restart honors a boundary preserving an older prefix", async (t) => {
   const fixture = createFixture(t);
   const sessionId = fixture.sessionId;
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const u2 = userEntry(a1.uuid, sessionId);
-  const a2 = assistantEntry(u2.uuid, sessionId);
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const u2 = userEntry({ parentUuid: a1.uuid, sessionId });
+  const a2 = assistantEntry({ parentUuid: u2.uuid, sessionId });
   fixture.writeEntries([
     u1,
     a1,
     u2,
     a2,
-    boundaryEntry({
-      sessionId,
-      uuids: [u1.uuid, a1.uuid],
-      anchor: "own",
-    }),
+    boundaryEntry({ sessionId, preservedUuids: [u1.uuid, a1.uuid] }),
   ]);
   assert.deepEqual(await contextEntryIds(fixture), [u1.uuid, a1.uuid]);
 });
@@ -1344,14 +1368,17 @@ test("get-context after a restart honors a boundary preserving an older prefix",
 test("get-context after a restart includes turns written after the boundary", async (t) => {
   const fixture = createFixture(t);
   const sessionId = fixture.sessionId;
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
   const boundary = boundaryEntry({
     sessionId,
-    uuids: [u1.uuid, a1.uuid],
-    anchor: "own",
+    preservedUuids: [u1.uuid, a1.uuid],
   });
-  const u2 = userEntry(a1.uuid, sessionId, "post-boundary turn");
+  const u2 = userEntry({
+    parentUuid: a1.uuid,
+    sessionId,
+    text: "post-boundary turn",
+  });
   fixture.writeEntries([u1, a1, boundary, u2]);
   assert.deepEqual(await contextEntryIds(fixture), [u1.uuid, a1.uuid, u2.uuid]);
 });
@@ -1382,8 +1409,7 @@ test("get-context --at serves a raw occurrence and a relinked one", async (t) =>
   const { u1, a1, u2, a2 } = linearSession(fixture);
   const boundary = boundaryEntry({
     sessionId: fixture.sessionId,
-    uuids: [u1.uuid, a1.uuid],
-    anchor: "own",
+    preservedUuids: [u1.uuid, a1.uuid],
   });
   fixture.appendEntries([boundary]);
   assert.deepEqual(await contextEntryIds(fixture, { entryId: a2.uuid }), [
@@ -1408,7 +1434,7 @@ test("get-context --at rejects an occurrence absent from the context tree", asyn
     fixture.handle({
       type: "get-context",
       payload: "full",
-      at: { entryId: a1.uuid, viaBoundary: entryId() },
+      at: { entryId: a1.uuid, viaBoundary: newEntryId() },
       id: "g1",
     }),
     /not a context-tree occurrence/,
@@ -1417,7 +1443,7 @@ test("get-context --at rejects an occurrence absent from the context tree", asyn
     fixture.handle({
       type: "get-context",
       payload: "full",
-      at: { entryId: entryId() },
+      at: { entryId: newEntryId() },
       id: "g2",
     }),
     /not a context-tree occurrence/,
@@ -1429,10 +1455,10 @@ test("get-context --at rejects an occurrence absent from the context tree", asyn
 test("get-context returns isMeta and system entries verbatim", async (t) => {
   const fixture = createFixture(t);
   const sessionId = fixture.sessionId;
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
   const duration: SessionEntry & { uuid: EntryId } = {
-    uuid: entryId(),
+    uuid: newEntryId(),
     parentUuid: a1.uuid,
     type: "system",
     subtype: "turn_duration",
@@ -1440,7 +1466,7 @@ test("get-context returns isMeta and system entries verbatim", async (t) => {
     durationMs: 1234,
   };
   const meta = {
-    ...userEntry(duration.uuid, sessionId, "<meta>"),
+    ...userEntry({ parentUuid: duration.uuid, sessionId, text: "<meta>" }),
     isMeta: true,
   };
   fixture.writeEntries([u1, a1, duration, meta]);
@@ -1457,10 +1483,10 @@ test("get-context returns isMeta and system entries verbatim", async (t) => {
 test("rewind in a file with re-persisted copies lists the first occurrences' context", async (t) => {
   const fixture = createFixture(t);
   const sessionId = fixture.sessionId;
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const u2 = userEntry(a1.uuid, sessionId);
-  const a2 = assistantEntry(u2.uuid, sessionId);
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const u2 = userEntry({ parentUuid: a1.uuid, sessionId });
+  const a2 = assistantEntry({ parentUuid: u2.uuid, sessionId });
   fixture.writeEntries([u1, a1, u2, a2, u1, a1]);
   await fixture.handle({
     type: "set-context",
@@ -1475,18 +1501,22 @@ test("rewind in a file with re-persisted copies lists the first occurrences' con
 test("rewind to a member of a boundary's preserved uuids resurrects the summarized region", async (t) => {
   const fixture = createFixture(t);
   const sessionId = fixture.sessionId;
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const u2 = userEntry(a1.uuid, sessionId);
-  const a2 = assistantEntry(u2.uuid, sessionId);
-  const summaryEntryId = entryId();
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const u2 = userEntry({ parentUuid: a1.uuid, sessionId });
+  const a2 = assistantEntry({ parentUuid: u2.uuid, sessionId });
+  const summaryEntryId = newEntryId();
   const boundary = boundaryEntry({
     sessionId,
-    uuids: [u2.uuid, a2.uuid],
-    anchor: summaryEntryId,
+    preservedUuids: [u2.uuid, a2.uuid],
+    anchorUuid: summaryEntryId,
     logicalParentUuid: a1.uuid,
   });
-  const summary = summaryEntry(boundary.uuid, sessionId, summaryEntryId);
+  const summary = summaryEntry({
+    parentUuid: boundary.uuid,
+    sessionId,
+    uuid: summaryEntryId,
+  });
   fixture.writeEntries([u1, a1, u2, a2, boundary, summary]);
 
   // Bare a2 names its raw occurrence, whose context is u1..a2 — not the
@@ -1510,15 +1540,23 @@ test("rewind to a member of a boundary's preserved uuids resurrects the summariz
 test("rewind accepts any context-tree occurrence; an absent one is rejected before teardown", async (t) => {
   const fixture = createFixture(t);
   const sessionId = fixture.sessionId;
-  const u1 = userEntry(null, sessionId);
-  const thinking = assistantEntry(u1.uuid, sessionId, "msg_shared");
-  const text = assistantEntry(thinking.uuid, sessionId, "msg_shared");
+  const u1 = userEntry({ sessionId });
+  const thinking = assistantEntry({
+    parentUuid: u1.uuid,
+    sessionId,
+    apiMessageId: "msg_shared",
+  });
+  const text = assistantEntry({
+    parentUuid: thinking.uuid,
+    sessionId,
+    apiMessageId: "msg_shared",
+  });
   fixture.writeEntries([u1, thinking, text]);
 
   await assert.rejects(
     fixture.handle({
       type: "set-context",
-      rewindTo: { entryId: entryId() },
+      rewindTo: { entryId: newEntryId() },
       id: "c1",
     }),
     /not a context-tree occurrence/,
@@ -1744,8 +1782,7 @@ test("viaBoundary rewind to a preserved member lists that occurrence's context",
   const { u1, a1 } = linearSession(fixture);
   const boundary = boundaryEntry({
     sessionId: fixture.sessionId,
-    uuids: [u1.uuid, a1.uuid],
-    anchor: "own",
+    preservedUuids: [u1.uuid, a1.uuid],
   });
   fixture.appendEntries([boundary]);
 
@@ -1785,13 +1822,11 @@ test("viaBoundary rewind into a superseded boundary's chain appends a prefix bou
   const { u1, a1, u2, a2 } = linearSession(fixture);
   const firstBoundary = boundaryEntry({
     sessionId: fixture.sessionId,
-    uuids: [u1.uuid, a1.uuid],
-    anchor: "own",
+    preservedUuids: [u1.uuid, a1.uuid],
   });
   const secondBoundary = boundaryEntry({
     sessionId: fixture.sessionId,
-    uuids: [u2.uuid, a2.uuid],
-    anchor: "own",
+    preservedUuids: [u2.uuid, a2.uuid],
   });
   // Stacked boundaries: the second wins entirely, abandoning the first's
   // chain (P3 m5; see file comment) — a pick inside the first cannot
@@ -1831,18 +1866,23 @@ test("viaBoundary rewind ignores post-block turns before the next boundary", asy
   const { u1, a1 } = linearSession(fixture);
   const firstBoundary = boundaryEntry({
     sessionId: fixture.sessionId,
-    uuids: [u1.uuid, a1.uuid],
-    anchor: "own",
+    preservedUuids: [u1.uuid, a1.uuid],
   });
   // Turns on the first boundary's installed chain, before the second
   // boundary supersedes it: the truncate-at-next-boundary file slice keeps
   // them, the cut at the target discards them.
-  const p1 = userEntry(a1.uuid, fixture.sessionId, "post-block turn");
-  const p2 = assistantEntry(p1.uuid, fixture.sessionId);
+  const p1 = userEntry({
+    parentUuid: a1.uuid,
+    sessionId: fixture.sessionId,
+    text: "post-block turn",
+  });
+  const p2 = assistantEntry({
+    parentUuid: p1.uuid,
+    sessionId: fixture.sessionId,
+  });
   const secondBoundary = boundaryEntry({
     sessionId: fixture.sessionId,
-    uuids: [p1.uuid, p2.uuid],
-    anchor: "own",
+    preservedUuids: [p1.uuid, p2.uuid],
   });
   fixture.appendEntries([firstBoundary, p1, p2, secondBoundary]);
 
@@ -1864,8 +1904,7 @@ test("viaBoundary rewind rejects an occurrence absent from the context tree", as
   const { u1, a1, u2, a2 } = linearSession(fixture);
   const boundary = boundaryEntry({
     sessionId: fixture.sessionId,
-    uuids: [u2.uuid, a2.uuid],
-    anchor: "own",
+    preservedUuids: [u2.uuid, a2.uuid],
   });
   fixture.appendEntries([boundary]);
   await assert.rejects(

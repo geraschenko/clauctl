@@ -29,7 +29,7 @@ function readCall(toolCallId: string, filePath: string): ToolElement {
   );
 }
 
-function pending(toolCallId: string, blockId = 0): PendingCallSlot {
+function pendingCallSlot(toolCallId: string, blockId = 0): PendingCallSlot {
   return {
     kind: "pendingCall",
     element: readCall(toolCallId, `${toolCallId}.ts`),
@@ -37,7 +37,7 @@ function pending(toolCallId: string, blockId = 0): PendingCallSlot {
   };
 }
 
-function settled(toolCallId: string): ClauseSlot {
+function settledCallSlot(toolCallId: string): ClauseSlot {
   const shownCall = shownTool(
     {
       ...readCall(toolCallId, `${toolCallId}.ts`),
@@ -70,7 +70,11 @@ function lines(
 }
 
 test("releaseSlots: without a pending call, through the last lines slot", () => {
-  const slots: RunSlot[] = [settled("a"), lines("x", 0), settled("b")];
+  const slots: RunSlot[] = [
+    settledCallSlot("a"),
+    lines("x", 0),
+    settledCallSlot("b"),
+  ];
   assert.deepEqual(releaseSlots(slots), {
     released: slots.slice(0, 2),
     open: slots.slice(2),
@@ -78,7 +82,7 @@ test("releaseSlots: without a pending call, through the last lines slot", () => 
 });
 
 test("releaseSlots: a pending call holds itself and what follows", () => {
-  const slots: RunSlot[] = [lines("x", 0), pending("a"), lines("y", 1)];
+  const slots: RunSlot[] = [lines("x", 0), pendingCallSlot("a"), lines("y", 1)];
   assert.deepEqual(releaseSlots(slots), {
     released: slots.slice(0, 1),
     open: slots.slice(1),
@@ -89,7 +93,7 @@ test("releaseSlots: while a call is pending, lines awaiting a result hold too", 
   const slots: RunSlot[] = [
     lines("x", 0),
     lines("[Bash: ls]", 1, "b"),
-    pending("a", 1),
+    pendingCallSlot("a", 1),
   ];
   assert.deepEqual(releaseSlots(slots), {
     released: slots.slice(0, 1),
@@ -99,7 +103,10 @@ test("releaseSlots: while a call is pending, lines awaiting a result hold too", 
 
 test("slotBlocks: a run's clauses print one run line; a pending call its pending clause", () => {
   assert.deepEqual(
-    slotBlocks([settled("a"), settled("b"), pending("c")], OPTIONS),
+    slotBlocks(
+      [settledCallSlot("a"), settledCallSlot("b"), pendingCallSlot("c")],
+      OPTIONS,
+    ),
     [{ speaker: "assistant", body: "[Read 2 files, reading 1 file]" }],
   );
 });
@@ -110,7 +117,7 @@ test("slotBlocks: lines slots of one block print together, a run splits them", (
       [
         lines("x", 0),
         lines("y", 0),
-        settled("a"),
+        settledCallSlot("a"),
         lines("z", 0),
         lines("w", 1),
       ],

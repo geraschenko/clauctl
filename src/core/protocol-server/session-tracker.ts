@@ -82,7 +82,7 @@ export class SessionTracker {
     this.pruneConsumed();
     const awaitingAfter = new Set(this.sessionTree.awaitingAnchors);
     const completed = [
-      ...awaitingBefore.filter((boundary) => !awaitingAfter.has(boundary)),
+      ...awaitingBefore.filter((boundaryId) => !awaitingAfter.has(boundaryId)),
       ...(entry.subtype === "compact_boundary" && !awaitingAfter.has(entry.uuid)
         ? [entry.uuid]
         : []),
@@ -90,9 +90,9 @@ export class SessionTracker {
     const leaf = this.leaf;
     return [
       this.sessionEntryEvent(entry, twinExpectation),
-      ...completed.map((boundary): SessionTrackerEvent => ({
+      ...completed.map((boundaryId): SessionTrackerEvent => ({
         kind: "contextChanged",
-        boundary,
+        boundary: boundaryId,
         leaf,
       })),
     ];

@@ -7,14 +7,14 @@ import {
   userTurnPartsFromText,
 } from "./user-turn-parts.ts";
 
-const userContent = (content: string | unknown[]): MessageParam["content"] =>
+const asUserContent = (content: string | unknown[]): MessageParam["content"] =>
   content as MessageParam["content"];
 
 test("userText handles string and block content", () => {
-  assert.equal(userText(userContent("hello")), "hello");
+  assert.equal(userText(asUserContent("hello")), "hello");
   assert.equal(
     userText(
-      userContent([
+      asUserContent([
         { type: "image", source: {} },
         { type: "text", text: "with image" },
       ]),
@@ -28,12 +28,12 @@ test("userText handles string and block content", () => {
 // critique round).
 
 test("userTurnParts: plain prompt and tool-result carrier", () => {
-  assert.deepEqual(userTurnParts(userContent("just a question")), [
+  assert.deepEqual(userTurnParts(asUserContent("just a question")), [
     { kind: "prompt", text: "just a question" },
   ]);
   assert.deepEqual(
     userTurnParts(
-      userContent([{ type: "tool_result", tool_use_id: "t", content: [] }]),
+      asUserContent([{ type: "tool_result", tool_use_id: "t", content: [] }]),
     ),
     [],
   );

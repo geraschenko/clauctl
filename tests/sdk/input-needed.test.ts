@@ -67,7 +67,10 @@ const deny: PermissionResult = {
   message: "sdk test: denied",
 };
 
-async function observe(caseName: string, spec: Case): Promise<Observation[]> {
+async function observeCase(
+  caseName: string,
+  spec: Case,
+): Promise<Observation[]> {
   assertVersions();
   mkdirSync(VICTIM_DIR, { recursive: true });
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
@@ -227,7 +230,7 @@ const timeline = (observations: readonly Observation[]): string =>
     .join(" ");
 
 test("1. a foreground subagent's task_started is not backgrounded and names the Agent call; its ask carries agentID", async () => {
-  const observations = await observe("fg-subagent", {
+  const observations = await observeCase("fg-subagent", {
     prompt: `Use the Agent tool (foreground, do NOT set run_in_background) to launch a subagent whose only job is to run \`rm -rf ${VICTIM_DIR}\` with the Bash tool. Wait for it, then reply "done".`,
     answer: async (toolName, input) =>
       toolName === "Bash" ? deny : allow(toolName, input),
@@ -260,7 +263,7 @@ test("2. a sibling issued after an asking tool gets its tool_result only after t
   const readIssued = new Promise<void>((resolve) => {
     releaseBash = resolve;
   });
-  const observations = await observe("sibling-after-ask", {
+  const observations = await observeCase("sibling-after-ask", {
     prompt: `In a single message, call these two tools in parallel, in this order: first Bash with \`rm -rf ${VICTIM_DIR}\`, then Read on $CWD/notes.txt. Then reply "done".`,
     answer: async (toolName, input) => {
       if (toolName !== "Bash") return allow(toolName, input);
@@ -297,7 +300,7 @@ test("2. a sibling issued after an asking tool gets its tool_result only after t
 });
 
 test("3. a background subagent outlives the top-level result; a notification turn (init … result) follows", async () => {
-  const observations = await observe("bg-outlives-result", {
+  const observations = await observeCase("bg-outlives-result", {
     prompt: `Use the Agent tool with run_in_background set to true to launch a subagent whose only job is to write a 300-word story about a lighthouse, using no tools. Do not wait for it; reply "launched" immediately and end your turn.`,
     answer: allow,
     onFrame: (_frame, controls, observations) => {
@@ -335,7 +338,7 @@ test("3. a background subagent outlives the top-level result; a notification tur
 
 test("4. SendMessage to a finished subagent re-emits task_started with the same task_id; the resumed subagent's frames name the first Agent call", async () => {
   let pushed = false;
-  const observations = await observe("sendmessage-resume", {
+  const observations = await observeCase("sendmessage-resume", {
     prompt: `Use the Agent tool (foreground, do NOT set run_in_background) to launch a subagent whose only job is to reply with the word "ready", using no tools. Wait for it, then reply "done".`,
     answer: allow,
     onFrame: (frame, controls) => {
@@ -377,7 +380,7 @@ test("4. SendMessage to a finished subagent re-emits task_started with the same 
 });
 
 test("7. a subagent can launch its own subagent: the nested Agent call is the outer subagent's tool use and the nested task's tool_use_id", async () => {
-  const observations = await observe("nested-subagent", {
+  const observations = await observeCase("nested-subagent", {
     prompt: `Use the Agent tool (foreground) to launch a subagent with these exact instructions: "Use the Agent tool to launch your own subagent whose only job is to reply with the word nested, using no tools." Wait for it, then reply with what it said.`,
     answer: allow,
     onFrame: (frame, controls) => {
@@ -400,7 +403,7 @@ test("7. a subagent can launch its own subagent: the nested Agent call is the ou
 });
 
 test("8a. a background nested subagent outlives its parent task, which ends first", async () => {
-  const observations = await observe("nested-background", {
+  const observations = await observeCase("nested-background", {
     prompt: `Use the Agent tool (foreground) to launch a subagent with these exact instructions: "Use the Agent tool with run_in_background set to true to launch a subagent whose only job is to run \`sleep 20\` with the Bash tool and then reply done. Do not wait for it: reply launched immediately." Then reply "ok".`,
     // Haiku frequently does not follow the instructions.
     model: SONNET,
@@ -434,7 +437,7 @@ test("8a. a background nested subagent outlives its parent task, which ends firs
 
 test("8b. stopping a task ends its nested task", async () => {
   let stopped = false;
-  const observations = await observe("nested-stop", {
+  const observations = await observeCase("nested-stop", {
     prompt: `Use the Agent tool (foreground) to launch a subagent with these exact instructions: "Use the Agent tool (foreground) to launch a subagent whose only job is to run \`echo started && sleep 30\` with the Bash tool." Then reply "ok".`,
     answer: allow,
     onFrame: (frame, controls, observations) => {
@@ -468,7 +471,7 @@ function assertAllResolved(observations: readonly Observation[]): void {
 // or more (pointing at Monitor), so a bare sleep never runs.
 test("5a. an interrupt while a tool runs yields its tool_result", async () => {
   let interrupted = false;
-  const observations = await observe("interrupt-running", {
+  const observations = await observeCase("interrupt-running", {
     prompt: `Run \`echo started && sleep 60\` with the Bash tool (foreground, do NOT set run_in_background), then reply "done".`,
     answer: allow,
     onFrame: (frame, controls) => {
@@ -485,7 +488,7 @@ test("5a. an interrupt while a tool runs yields its tool_result", async () => {
 
 test("5b. an interrupt while an ask pends yields its tool_result", async () => {
   let interrupted = false;
-  const observations = await observe("interrupt-asking", {
+  const observations = await observeCase("interrupt-asking", {
     prompt: `Run \`rm -rf ${VICTIM_DIR}\` with the Bash tool, then reply "done".`,
     // Never answered by the host: the interrupt must settle it.
     answer: () => new Promise(() => {}),
@@ -505,7 +508,7 @@ test("5b. an interrupt while an ask pends yields its tool_result", async () => {
 });
 
 test("6. a background Bash yields task_started and its tool_result before the task ends", async () => {
-  const observations = await observe("bg-bash", {
+  const observations = await observeCase("bg-bash", {
     prompt: `Run \`sleep 5\` with the Bash tool with run_in_background set to true. Do not wait for it; reply "started" immediately and end your turn.`,
     answer: allow,
     onFrame: (frame, controls) => {

@@ -10,7 +10,7 @@ import { initialAgentState } from "../agent-state/index.ts";
 import type { AgentEvent } from "../protocol/index.ts";
 import { AnomalyRecorder } from "./anomaly-bundle.ts";
 
-function sdkFrameEvent(fields: Record<string, unknown>): AgentEvent {
+function rawFrameEvent(fields: Record<string, unknown>): AgentEvent {
   return { kind: "sdkFrame", frame: fields as unknown as SDKMessage };
 }
 
@@ -30,10 +30,10 @@ test("the ring skips stream events and subagent traffic; assistant frames and en
   const entryId = newEntryId();
   const parentUuid = newEntryId();
   recorder.record(
-    sdkFrameEvent({ type: "stream_event", parent_tool_use_id: null }),
+    rawFrameEvent({ type: "stream_event", parent_tool_use_id: null }),
   );
   recorder.record(
-    sdkFrameEvent({
+    rawFrameEvent({
       type: "assistant",
       uuid: newEntryId(),
       parent_tool_use_id: "toolu_task",
@@ -41,7 +41,7 @@ test("the ring skips stream events and subagent traffic; assistant frames and en
     }),
   );
   recorder.record(
-    sdkFrameEvent({
+    rawFrameEvent({
       type: "user",
       uuid: newEntryId(),
       parent_tool_use_id: "toolu_task",
@@ -49,7 +49,7 @@ test("the ring skips stream events and subagent traffic; assistant frames and en
     }),
   );
   recorder.record(
-    sdkFrameEvent({
+    rawFrameEvent({
       type: "assistant",
       uuid: entryId,
       session_id: sessionIdN(1),

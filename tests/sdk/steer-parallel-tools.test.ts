@@ -85,8 +85,8 @@ interface Capture {
   frames: SdkFrame[];
   /** Index in `frames` of the frame at which the steer was pushed. */
   steerPushedAt: number;
-  turn: EntryId;
-  steer: EntryId;
+  turnId: EntryId;
+  steerId: EntryId;
 }
 
 /** One turn asking for three parallel sleeps; the steer is pushed at the
@@ -95,8 +95,8 @@ async function runSession(): Promise<Capture> {
   assertVersions();
   const configDir = makeConfigDir("steer-parallel-tools");
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
-  const turn = newEntryId();
-  const steer = newEntryId();
+  const turnId = newEntryId();
+  const steerId = newEntryId();
   const channel = inputChannel();
   const liveQuery = query({
     prompt: channel.input,
@@ -113,7 +113,7 @@ async function runSession(): Promise<Capture> {
   let steerPushedAt = -1;
   let sessionId: SessionId | undefined;
   let inactivity = setTimeout(() => channel.end(), INACTIVITY_MS);
-  channel.push(userMessage(PARALLEL_TURN, turn));
+  channel.push(userMessage(PARALLEL_TURN, turnId));
   try {
     for await (const frame of liveQuery) {
       clearTimeout(inactivity);
@@ -124,7 +124,7 @@ async function runSession(): Promise<Capture> {
       }
       if (steerPushedAt === -1 && hasToolUse(frame)) {
         steerPushedAt = frames.length - 1;
-        channel.push(userMessage(STEER, steer));
+        channel.push(userMessage(STEER, steerId));
       }
       if (frame.type === "result") channel.end();
     }
@@ -142,7 +142,7 @@ async function runSession(): Promise<Capture> {
     frames.map((frame) => JSON.stringify(frame)).join("\n") + "\n",
   );
   copyFileSync(filePath, join(configDir, "session.jsonl"));
-  return { entries, frames, steerPushedAt, turn, steer };
+  return { entries, frames, steerPushedAt, turnId, steerId };
 }
 
 const capture = runSession();
@@ -191,11 +191,11 @@ function parallelResponse(
 }
 
 test("the CLI files the steer's attachment after the last tool_result of the parallel response, before the next assistant entry", async () => {
-  const { entries, frames, steerPushedAt, steer } = await capture;
+  const { entries, frames, steerPushedAt, steerId } = await capture;
   const response = parallelResponse(entries, frames, steerPushedAt);
   console.log(`parallel tool calls: ${response.toolUseCount}`);
   const attachmentIndex = entries.findIndex(
-    (entry) => queuedCommandSourceEntryId(entry) === steer,
+    (entry) => queuedCommandSourceEntryId(entry) === steerId,
   );
   assert.notEqual(attachmentIndex, -1, "steer was not filed as an attachment");
   assert.ok(
@@ -214,7 +214,7 @@ test("the CLI files the steer's attachment after the last tool_result of the par
 });
 
 test("the turn's result lists the prompt, then the folded-in steer", async () => {
-  const { frames, turn, steer } = await capture;
+  const { frames, turnId, steerId } = await capture;
   const results = frames.filter((frame) => frame.type === "result");
   assert.equal(
     results.length,
@@ -222,9 +222,9 @@ test("the turn's result lists the prompt, then the folded-in steer", async () =>
     `results: ${JSON.stringify(results.map(({ subtype, user_message_uuids }) => ({ subtype, user_message_uuids })))}; ` +
       `tool calls: ${JSON.stringify(toolUseInputs(frames))}; ` +
       `task frames: ${JSON.stringify(taskFrameSubtypes(frames))} ` +
-      `(frames in ${QUERY_EVENTS_FILE}; turn ${turn}, steer ${steer})`,
+      `(frames in ${QUERY_EVENTS_FILE}; turn ${turnId}, steer ${steerId})`,
   );
-  assert.deepEqual(results[0]!.user_message_uuids, [turn, steer]);
+  assert.deepEqual(results[0]!.user_message_uuids, [turnId, steerId]);
 });
 
 test("the next response's first assistant frame carries a new message.id and follows every tool_result of the parallel response", async () => {

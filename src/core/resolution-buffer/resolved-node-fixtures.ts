@@ -2,11 +2,19 @@
 
 import type { NodeId } from "../ids.ts";
 import type { AgentEvent, AgentState } from "../protocol/index.ts";
+import type { SessionEntry } from "../session/file.ts";
 import {
   nodeEvents,
   resolvedNodeEvents,
+  type ResolvedNode,
   type SubscriptionResolvedNode,
 } from "./resolved-node.ts";
+
+/** The history node of `entry`. */
+export const historyResolvedNode = (entry: SessionEntry): ResolvedNode => ({
+  kind: "history",
+  entry,
+});
 
 /** The subscription node `id` holding `events`, resolved in `state`.
  *  Throws on two events of one stream: a node has at most one. */

@@ -20,6 +20,7 @@ import type {
   AgentEvent,
   SdkFrame,
 } from "../protocol/index.ts";
+import { isQuerying } from "../agent-state/index.ts";
 
 /** One accepted-but-not-yet-dequeued message in the modeled CLI queue. */
 export interface QueuedMessage {
@@ -83,11 +84,6 @@ function isDemotable(message: SDKUserMessage): boolean {
   );
 }
 
-/** `shouldQuery !== false` — whether this message predicts a future result. */
-function isQuerying(message: SDKUserMessage): boolean {
-  return message.shouldQuery !== false;
-}
-
 /** Dequeue order at a `result`: highest-priority bucket present drains first. */
 function priorityRank(message: SDKUserMessage): number {
   switch (message.priority) {
@@ -105,7 +101,7 @@ function priorityRank(message: SDKUserMessage): number {
   return 1;
 }
 
-function dequeued(
+function userMessageDequeuedEvent(
   delivery: MessageDelivery,
   entryIds: readonly [EntryId, ...EntryId[]],
 ): AgentEvent {
@@ -141,7 +137,9 @@ export function acceptUserMessage(
       state,
       events: [
         queuedEvent,
-        dequeued(isQuerying(message) ? "turn" : "append", [entryId]),
+        userMessageDequeuedEvent(isQuerying(message) ? "turn" : "append", [
+          entryId,
+        ]),
       ],
     };
   }
@@ -220,7 +218,9 @@ export function observeSdkFrame(
         queued: state.queued.filter((entry) => !steered.includes(entry)),
         currentApiMessageId: frame.message.id,
       },
-      events: steered.map((entry) => dequeued("steer", [entry.entryId])),
+      events: steered.map((entry) =>
+        userMessageDequeuedEvent("steer", [entry.entryId]),
+      ),
     };
   }
 
@@ -248,7 +248,7 @@ export function observeSdkFrame(
         queued: state.queued.filter((entry) => !run.includes(entry)),
       },
       events: [
-        dequeued(isQuerying(head.message) ? "turn" : "append", [
+        userMessageDequeuedEvent(isQuerying(head.message) ? "turn" : "append", [
           head.entryId,
           ...run.slice(1).map((entry) => entry.entryId),
         ]),

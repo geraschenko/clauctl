@@ -25,7 +25,7 @@ function context(overrides: Partial<ToolViewContext> = {}): ToolViewContext {
 const ARGS = { url: "https://example.com", prompt: "What is the heading?" };
 
 /** The SDK's WebFetchOutput as the web-fetch capture's session holds it. */
-function fetched(overrides: Record<string, unknown> = {}): ToolResult {
+function webFetchResult(overrides: Record<string, unknown> = {}): ToolResult {
   return {
     toolUseId: "t",
     content: "Example Domain",
@@ -42,7 +42,7 @@ function fetched(overrides: Record<string, unknown> = {}): ToolResult {
   };
 }
 
-function callLines(
+function webFetchCallLines(
   args: unknown,
   level: LinesLevel,
   toolContext = context(),
@@ -61,20 +61,24 @@ function resultLines(
 }
 
 test("webFetchView call: Fetch(url), claude's verbose arguments when expanded", () => {
-  assert.deepEqual(callLines(ARGS, "collapsed"), [
+  assert.deepEqual(webFetchCallLines(ARGS, "collapsed"), [
     "Fetch(https://example.com)",
   ]);
-  assert.deepEqual(callLines(ARGS, "expanded"), [
+  assert.deepEqual(webFetchCallLines(ARGS, "expanded"), [
     'Fetch(url: "https://example.com", prompt: "What is the heading?")',
   ]);
-  assert.deepEqual(callLines({ ...ARGS, offset: 4000 }, "expanded"), [
+  assert.deepEqual(webFetchCallLines({ ...ARGS, offset: 4000 }, "expanded"), [
     'Fetch(url: "https://example.com", prompt: "What is the heading?", offset: 4000)',
   ]);
-  assert.deepEqual(callLines({}, "collapsed"), ["Fetch"]);
+  assert.deepEqual(webFetchCallLines({}, "collapsed"), ["Fetch"]);
 });
 
 test("webFetchView call: the URL is an OSC 8 link under hyperlinks", () => {
-  const [line] = callLines(ARGS, "collapsed", context({ hyperlinks: true }));
+  const [line] = webFetchCallLines(
+    ARGS,
+    "collapsed",
+    context({ hyperlinks: true }),
+  );
   assert.equal(
     line,
     "Fetch(\u001b]8;;https://example.com/\u001b\\https://example.com\u001b]8;;\u001b\\)",
@@ -82,25 +86,26 @@ test("webFetchView call: the URL is an OSC 8 link under hyperlinks", () => {
 });
 
 test("webFetchView result: Received <size> (<status>), the page text when expanded", () => {
-  assert.deepEqual(resultLines(fetched(), "collapsed"), [
+  assert.deepEqual(resultLines(webFetchResult(), "collapsed"), [
     ["Received 577 bytes (200 OK)"],
   ]);
-  assert.deepEqual(resultLines(fetched(), "expanded"), [
+  assert.deepEqual(resultLines(webFetchResult(), "expanded"), [
     ["Received 577 bytes (200 OK)"],
     ["Example Domain"],
   ]);
   // The size is bold, as claude's is.
   const [[styled]] = resultLines(
-    fetched(),
+    webFetchResult(),
     "collapsed",
     context({ style: ANSI_STYLE }),
   ) as [[string]];
   assert.equal(styled, `Received ${ANSI_STYLE.bold("577 bytes")} (200 OK)`);
   assert.equal(stripAnsi(styled), "Received 577 bytes (200 OK)");
   // A status without its text is left out.
-  assert.deepEqual(resultLines(fetched({ codeText: undefined }), "collapsed"), [
-    ["Received 577 bytes"],
-  ]);
+  assert.deepEqual(
+    resultLines(webFetchResult({ codeText: undefined }), "collapsed"),
+    [["Received 577 bytes"]],
+  );
 });
 
 test("webFetchView result: not the SDK's shape, or an error, takes the generic body", () => {
@@ -111,7 +116,11 @@ test("webFetchView result: not the SDK's shape, or an error, takes the generic b
     toolUseResult: {},
   };
   assert.deepEqual(resultLines(raw, "collapsed"), [["raw"]]);
-  const failed: ToolResult = { ...fetched(), content: "boom", isError: true };
+  const failed: ToolResult = {
+    ...webFetchResult(),
+    content: "boom",
+    isError: true,
+  };
   assert.deepEqual(resultLines(failed, "expanded"), [["boom"]]);
 });
 
@@ -126,9 +135,9 @@ test("webFetchView collapsed: the hint's fact is whether expanded adds the promp
     );
   };
   const bare = { url: "https://example.com" };
-  assert.equal(showsMore(bare, fetched({ result: "" })), false);
-  assert.equal(showsMore(bare, fetched()), true);
-  assert.equal(showsMore(ARGS, fetched({ result: "" })), true);
+  assert.equal(showsMore(bare, webFetchResult({ result: "" })), false);
+  assert.equal(showsMore(bare, webFetchResult()), true);
+  assert.equal(showsMore(ARGS, webFetchResult({ result: "" })), true);
   // Pending: expanded adds the prompt.
   assert.equal(showsMore(ARGS), true);
   assert.equal(showsMore(bare), false);

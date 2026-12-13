@@ -1,23 +1,9 @@
-import { newEntryId, newSessionId, type EntryId } from "../ids.ts";
+import { newEntryId } from "../ids.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { assistantEntry, userEntry } from "./entry-fixtures.ts";
 import type { SessionEntry } from "./file.ts";
 import { MessageProjector, type MessageRecord } from "./messages.ts";
-
-const entryId = (): EntryId => newEntryId();
-
-function entry(fields: Record<string, unknown>): SessionEntry {
-  return fields as SessionEntry;
-}
-
-function assistant(model: string): SessionEntry {
-  return entry({
-    uuid: entryId(),
-    type: "assistant",
-    sessionId: newSessionId(),
-    message: { role: "assistant", model, content: [], stop_reason: null },
-  });
-}
 
 function project(entries: SessionEntry[]): MessageRecord[] {
   const projector = new MessageProjector();
@@ -25,14 +11,7 @@ function project(entries: SessionEntry[]): MessageRecord[] {
 }
 
 test("user and assistant entries project to their SDK messages", () => {
-  const user = entry({
-    uuid: entryId(),
-    type: "user",
-    sessionId: newSessionId(),
-    message: { role: "user", content: "hi" },
-    timestamp: "2026-07-29T00:00:00.000Z",
-  });
-  const records = project([user, assistant("claude-fable-5")]);
+  const records = project([userEntry(), assistantEntry()]);
   assert.equal(records.length, 2);
   assert.equal(records[0]!.type, "user");
   assert.equal(records[1]!.type, "assistant");
@@ -40,9 +19,9 @@ test("user and assistant entries project to their SDK messages", () => {
 
 test("model change emits a control only on an actual change", () => {
   const records = project([
-    assistant("claude-fable-5"),
-    assistant("claude-fable-5"),
-    assistant("claude-opus-4-8"),
+    assistantEntry({ model: "claude-fable-5" }),
+    assistantEntry({ model: "claude-fable-5" }),
+    assistantEntry({ model: "claude-opus-4-8" }),
   ]);
   const controls = records.filter((record) => record.type === "control");
   assert.deepEqual(
@@ -55,8 +34,10 @@ test("model change emits a control only on an actual change", () => {
 });
 
 test("permission-mode first sighting is silent, change emits a control", () => {
-  const mode = (permissionMode: string) =>
-    entry({ type: "permission-mode", permissionMode });
+  const mode = (permissionMode: string): SessionEntry => ({
+    type: "permission-mode",
+    permissionMode,
+  });
   const records = project([mode("auto"), mode("auto"), mode("plan")]);
   assert.deepEqual(records, [
     {
@@ -71,9 +52,9 @@ test("permission-mode first sighting is silent, change emits a control", () => {
 });
 
 test("compact_boundary projects a compaction control with uuid and metadata", () => {
-  const boundaryEntryId = entryId();
+  const boundaryEntryId = newEntryId();
   const records = project([
-    entry({
+    {
       uuid: boundaryEntryId,
       type: "system",
       subtype: "compact_boundary",
@@ -83,7 +64,7 @@ test("compact_boundary projects a compaction control with uuid and metadata", ()
         preTokens: 12345,
         postTokens: 1200,
       },
-    }),
+    },
   ]);
   assert.deepEqual(records, [
     {
@@ -102,12 +83,12 @@ test("compact_boundary projects a compaction control with uuid and metadata", ()
 
 test("malformed compactMetadata still emits the boundary fact", () => {
   const records = project([
-    entry({
-      uuid: entryId(),
+    {
+      uuid: newEntryId(),
       type: "system",
       subtype: "compact_boundary",
       compactMetadata: { trigger: 7, preTokens: "many", postTokens: "few" },
-    }),
+    },
   ]);
   assert.equal(records.length, 1);
   assert.deepEqual((records[0] as { control: unknown }).control, {
@@ -117,12 +98,12 @@ test("malformed compactMetadata still emits the boundary fact", () => {
 
 test("queue-operation enqueue projects queued input, dequeue is silent", () => {
   const records = project([
-    entry({
+    {
       type: "queue-operation",
       operation: "enqueue",
       content: "Also update the tests",
-    }),
-    entry({ type: "queue-operation", operation: "dequeue" }),
+    },
+    { type: "queue-operation", operation: "dequeue" },
   ]);
   assert.deepEqual(records, [
     {
@@ -133,19 +114,14 @@ test("queue-operation enqueue projects queued input, dequeue is silent", () => {
 });
 
 test("unprojected entry kinds return no records", () => {
-  const silent = [
-    entry({ type: "system", subtype: "init" }),
-    entry({ type: "attachment", attachment: {} }),
-    entry({ type: "mode", mode: "default" }),
-    entry({ type: "file-history-snapshot", snapshot: {} }),
-    entry({ uuid: entryId(), type: "user", isMeta: true, message: {} }),
-    entry({
-      uuid: entryId(),
-      type: "assistant",
-      isSidechain: true,
-      message: {},
-    }),
-    entry({ type: "user", message: { role: "user", content: "no uuid" } }),
+  const unprojectedEntries = [
+    { type: "system", subtype: "init" },
+    { type: "attachment", attachment: {} },
+    { type: "mode", mode: "default" },
+    { type: "file-history-snapshot", snapshot: {} },
+    userEntry({ isMeta: true }),
+    assistantEntry({ isSidechain: true }),
+    { type: "user", message: { role: "user", content: "no uuid" } },
   ];
-  assert.deepEqual(project(silent), []);
+  assert.deepEqual(project(unprojectedEntries), []);
 });

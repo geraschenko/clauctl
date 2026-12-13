@@ -9,47 +9,15 @@ import { stripAnsi } from "../../core/generated/text.ts";
 import { KEY } from "../../test-support/keys.ts";
 import { resolveTreePick, TreeSelectorComponent } from "./tree-selector.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
+import { entryIdN } from "../../core/id-fixtures.ts";
+import { failOnInvalid } from "../../core/tree/build-tree-fixtures.ts";
 import {
   assistantEntry,
+  boundaryEntry,
   nonHumanUserEntry,
+  summaryEntry,
   userEntry,
 } from "../../core/session/entry-fixtures.ts";
-import { entryIdN } from "../../core/id-fixtures.ts";
-
-const failOnInvalid = (message: string): never => {
-  throw new Error(`unexpected onInvalid: ${message}`);
-};
-
-function boundaryEntry(
-  n: number,
-  params: { uuids: number[]; anchor: number; logicalParent: number },
-): SessionEntry {
-  return {
-    type: "system",
-    subtype: "compact_boundary",
-    uuid: entryIdN(n),
-    parentUuid: null,
-    logicalParentUuid: entryIdN(params.logicalParent),
-    compactMetadata: {
-      trigger: "manual",
-      preTokens: 1000,
-      preservedMessages: {
-        anchorUuid: entryIdN(params.anchor),
-        uuids: params.uuids.map(entryIdN),
-      },
-    },
-  };
-}
-
-function summaryEntry(n: number, text: string, boundary: number): SessionEntry {
-  return {
-    type: "user",
-    uuid: entryIdN(n),
-    isCompactSummary: true,
-    parentUuid: entryIdN(boundary),
-    message: { role: "user", content: text },
-  };
-}
 
 /**
  * Raw chain user(1) → assistant(2) → user(3) → assistant(4), then an up_to
@@ -59,14 +27,35 @@ function summaryEntry(n: number, text: string, boundary: number): SessionEntry {
  * the relinked rows are hidden behind the summary and the boundary
  * re-anchors at raw 3, forking there with 4.
  */
-const BOUNDARY = entryIdN(5);
+const BOUNDARY_ID = entryIdN(5);
 const ENTRIES = [
-  userEntry(entryIdN(1), "hello world"),
-  assistantEntry(entryIdN(2), "hi there", entryIdN(1)),
-  userEntry(entryIdN(3), "second question", entryIdN(2)),
-  assistantEntry(entryIdN(4), "answer two", entryIdN(3)),
-  boundaryEntry(5, { uuids: [2, 3], anchor: 6, logicalParent: 4 }),
-  summaryEntry(6, "summary text", 5),
+  userEntry({ uuid: entryIdN(1), text: "hello world" }),
+  assistantEntry({
+    uuid: entryIdN(2),
+    text: "hi there",
+    parentUuid: entryIdN(1),
+  }),
+  userEntry({
+    uuid: entryIdN(3),
+    text: "second question",
+    parentUuid: entryIdN(2),
+  }),
+  assistantEntry({
+    uuid: entryIdN(4),
+    text: "answer two",
+    parentUuid: entryIdN(3),
+  }),
+  boundaryEntry({
+    uuid: entryIdN(5),
+    logicalParentUuid: entryIdN(4),
+    anchorUuid: entryIdN(6),
+    preservedUuids: [2, 3].map(entryIdN),
+  }),
+  summaryEntry({
+    uuid: entryIdN(6),
+    text: "summary text",
+    parentUuid: entryIdN(5),
+  }),
 ];
 const ENTRY_OF = entriesById(ENTRIES);
 const PARENT_MAP = buildTree(ENTRIES, failOnInvalid);
@@ -75,7 +64,7 @@ const DISPLAY_TREE = toDisplayTree(
   toContextTree(PARENT_MAP, ENTRY_OF),
   ENTRY_OF,
 );
-const LEAF: TreeNodeRef = { entryId: entryIdN(3), viaBoundary: BOUNDARY };
+const LEAF: TreeNodeRef = { entryId: entryIdN(3), viaBoundary: BOUNDARY_ID };
 
 function resolveIn(entries: SessionEntry[], pick: TreeNodeRef): unknown {
   const byEntryId = entriesById(entries);
@@ -104,10 +93,13 @@ test("resolveTreePick: user pick rewinds to its context parent with editorText",
 });
 
 test("resolveTreePick: a viaBoundary user pick's parent keeps its occurrence", () => {
-  assert.deepEqual(resolve({ entryId: entryIdN(3), viaBoundary: BOUNDARY }), {
-    rewindTo: { entryId: entryIdN(2), viaBoundary: BOUNDARY },
-    editorText: "second question",
-  });
+  assert.deepEqual(
+    resolve({ entryId: entryIdN(3), viaBoundary: BOUNDARY_ID }),
+    {
+      rewindTo: { entryId: entryIdN(2), viaBoundary: BOUNDARY_ID },
+      editorText: "second question",
+    },
+  );
 });
 
 // A post-compaction user row is raw in the display tree, but its
@@ -116,10 +108,14 @@ test("resolveTreePick: a viaBoundary user pick's parent keeps its occurrence", (
 test("resolveTreePick: post-compaction user pick keeps the compacted context", () => {
   const entries = [
     ...ENTRIES,
-    userEntry(entryIdN(7), "after compaction", entryIdN(3)),
+    userEntry({
+      uuid: entryIdN(7),
+      text: "after compaction",
+      parentUuid: entryIdN(3),
+    }),
   ];
   assert.deepEqual(resolveIn(entries, { entryId: entryIdN(7) }), {
-    rewindTo: { entryId: entryIdN(3), viaBoundary: BOUNDARY },
+    rewindTo: { entryId: entryIdN(3), viaBoundary: BOUNDARY_ID },
     editorText: "after compaction",
   });
 });
@@ -129,17 +125,25 @@ test("resolveTreePick: post-compaction user pick keeps the compacted context", (
 // system entries, isMeta prompts and tool results rewind to themselves.
 test("resolveTreePick: only a human prompt rewinds to its parent", () => {
   const entries: SessionEntry[] = [
-    userEntry(entryIdN(1), "hello"),
-    assistantEntry(entryIdN(2), "reply", entryIdN(1)),
+    userEntry({ uuid: entryIdN(1), text: "hello" }),
+    assistantEntry({
+      uuid: entryIdN(2),
+      text: "reply",
+      parentUuid: entryIdN(1),
+    }),
     {
       type: "system",
       subtype: "turn_duration",
       uuid: entryIdN(3),
       parentUuid: entryIdN(2),
     },
-    userEntry(entryIdN(4), "next", entryIdN(3)),
+    userEntry({ uuid: entryIdN(4), text: "next", parentUuid: entryIdN(3) }),
     {
-      ...nonHumanUserEntry(entryIdN(5), "skill expansion", entryIdN(4)),
+      ...nonHumanUserEntry({
+        uuid: entryIdN(5),
+        text: "skill expansion",
+        parentUuid: entryIdN(4),
+      }),
       isMeta: true,
     },
     {
@@ -151,11 +155,11 @@ test("resolveTreePick: only a human prompt rewinds to its parent", () => {
         content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }],
       },
     },
-    nonHumanUserEntry(
-      entryIdN(7),
-      "<command-name>/compact</command-name>",
-      entryIdN(6),
-    ),
+    nonHumanUserEntry({
+      uuid: entryIdN(7),
+      text: "<command-name>/compact</command-name>",
+      parentUuid: entryIdN(6),
+    }),
   ];
   assert.deepEqual(resolveIn(entries, { entryId: entryIdN(4) }), {
     rewindTo: { entryId: entryIdN(3) },
@@ -172,7 +176,7 @@ test("resolveTreePick: only a human prompt rewinds to its parent", () => {
 // right after it — for up_to, the last preserved relinked row (the summary
 // precedes the preserved rows in context).
 test("resolveTreePick: summary and boundary picks rewind to the up_to compaction tip", () => {
-  const tip = { rewindTo: { entryId: entryIdN(3), viaBoundary: BOUNDARY } };
+  const tip = { rewindTo: { entryId: entryIdN(3), viaBoundary: BOUNDARY_ID } };
   assert.deepEqual(resolve({ entryId: entryIdN(6) }), tip);
   assert.deepEqual(resolve({ entryId: entryIdN(5) }), tip);
 });
@@ -181,11 +185,24 @@ test("resolveTreePick: summary and boundary picks rewind to the up_to compaction
 // tip; the post-compaction turn (5) is dropped.
 test("resolveTreePick: from-shape summary and boundary picks rewind to the summary", () => {
   const entries = [
-    userEntry(entryIdN(1), "hello"),
-    assistantEntry(entryIdN(2), "reply", entryIdN(1)),
-    boundaryEntry(3, { uuids: [1, 2], anchor: 3, logicalParent: 2 }),
-    summaryEntry(4, "recap", 3),
-    userEntry(entryIdN(5), "after compaction", entryIdN(4)),
+    userEntry({ uuid: entryIdN(1), text: "hello" }),
+    assistantEntry({
+      uuid: entryIdN(2),
+      text: "reply",
+      parentUuid: entryIdN(1),
+    }),
+    boundaryEntry({
+      uuid: entryIdN(3),
+      logicalParentUuid: entryIdN(2),
+      anchorUuid: entryIdN(3),
+      preservedUuids: [1, 2].map(entryIdN),
+    }),
+    summaryEntry({ uuid: entryIdN(4), text: "recap", parentUuid: entryIdN(3) }),
+    userEntry({
+      uuid: entryIdN(5),
+      text: "after compaction",
+      parentUuid: entryIdN(4),
+    }),
   ];
   const tip = { rewindTo: { entryId: entryIdN(4) } };
   assert.deepEqual(resolveIn(entries, { entryId: entryIdN(4) }), tip);
@@ -194,11 +211,24 @@ test("resolveTreePick: from-shape summary and boundary picks rewind to the summa
 
 test("resolveTreePick: no-summary rewind boundary pick rewinds to its last preserved row", () => {
   const entries = [
-    userEntry(entryIdN(1), "hello"),
-    assistantEntry(entryIdN(2), "reply", entryIdN(1)),
-    userEntry(entryIdN(3), "more", entryIdN(2)),
-    assistantEntry(entryIdN(4), "reply two", entryIdN(3)),
-    boundaryEntry(5, { uuids: [1, 2], anchor: 5, logicalParent: 2 }),
+    userEntry({ uuid: entryIdN(1), text: "hello" }),
+    assistantEntry({
+      uuid: entryIdN(2),
+      text: "reply",
+      parentUuid: entryIdN(1),
+    }),
+    userEntry({ uuid: entryIdN(3), text: "more", parentUuid: entryIdN(2) }),
+    assistantEntry({
+      uuid: entryIdN(4),
+      text: "reply two",
+      parentUuid: entryIdN(3),
+    }),
+    boundaryEntry({
+      uuid: entryIdN(5),
+      logicalParentUuid: entryIdN(2),
+      anchorUuid: entryIdN(5),
+      preservedUuids: [1, 2].map(entryIdN),
+    }),
   ];
   assert.deepEqual(resolveIn(entries, { entryId: entryIdN(5) }), {
     rewindTo: { entryId: entryIdN(2), viaBoundary: entryIdN(5) },
@@ -207,9 +237,18 @@ test("resolveTreePick: no-summary rewind boundary pick rewinds to its last prese
 
 test("resolveTreePick: wipe boundary pick is the empty context", () => {
   const entries = [
-    userEntry(entryIdN(1), "hello"),
-    assistantEntry(entryIdN(2), "reply", entryIdN(1)),
-    boundaryEntry(3, { uuids: [], anchor: 3, logicalParent: 2 }),
+    userEntry({ uuid: entryIdN(1), text: "hello" }),
+    assistantEntry({
+      uuid: entryIdN(2),
+      text: "reply",
+      parentUuid: entryIdN(1),
+    }),
+    boundaryEntry({
+      uuid: entryIdN(3),
+      logicalParentUuid: entryIdN(2),
+      anchorUuid: entryIdN(3),
+      preservedUuids: [].map(entryIdN),
+    }),
   ];
   assert.deepEqual(resolveIn(entries, { entryId: entryIdN(3) }), {
     rewindTo: null,
@@ -228,7 +267,9 @@ test("resolveTreePick: root user pick is the empty context with editorText", () 
 test("resolveTreePick: editorText is the prompt as typed, not the CLI's tags", () => {
   const editorTextOf = (text: string): unknown =>
     (
-      resolveIn([userEntry(entryIdN(1), text)], { entryId: entryIdN(1) }) as {
+      resolveIn([userEntry({ uuid: entryIdN(1), text })], {
+        entryId: entryIdN(1),
+      }) as {
         editorText?: string;
       }
     ).editorText;
@@ -254,10 +295,18 @@ test("resolveTreePick: editorText is the prompt as typed, not the CLI's tags", (
 // is an ordinary user prompt.
 test("resolveTreePick: malformed summary pick uses user-row semantics", () => {
   const entries = [
-    userEntry(entryIdN(1), "hello"),
-    assistantEntry(entryIdN(2), "reply", entryIdN(1)),
+    userEntry({ uuid: entryIdN(1), text: "hello" }),
+    assistantEntry({
+      uuid: entryIdN(2),
+      text: "reply",
+      parentUuid: entryIdN(1),
+    }),
     {
-      ...userEntry(entryIdN(3), "orphan summary", entryIdN(2)),
+      ...userEntry({
+        uuid: entryIdN(3),
+        text: "orphan summary",
+        parentUuid: entryIdN(2),
+      }),
       isCompactSummary: true,
     },
   ];
@@ -328,7 +377,7 @@ test("selector shows the display rows with the leaf's visible row pre-selected",
     "❯    second question",
     "├─╮",
     "│ ●  answer two",
-    "═  context compacted (1.0k tokens, manual)",
+    "═  context compacted (100 tokens, manual)",
     "□  summary text",
   ]);
   // With sizes: right-aligned at the render width; connector lines carry none.

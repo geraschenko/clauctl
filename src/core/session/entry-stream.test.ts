@@ -1,4 +1,4 @@
-import { newEntryId, type EntryId } from "../ids.ts";
+import { newEntryId } from "../ids.ts";
 import assert from "node:assert/strict";
 import {
   appendFileSync,
@@ -10,9 +10,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { canonicalizeEntries, SessionLogFollower } from "./entry-stream.ts";
+import { assistantEntry, userEntry } from "./entry-fixtures.ts";
 import type { MalformedLine, ParsedEntry, SessionEntry } from "./file.ts";
-
-const entryId = (): EntryId => newEntryId();
 
 const jsonl = (entries: readonly SessionEntry[]): string =>
   entries.map((entry) => `${JSON.stringify(entry)}\n`).join("");
@@ -25,137 +24,159 @@ function tempFile(entries: readonly SessionEntry[], suffix = ""): string {
 
 test("canonicalizeEntries preserves order and payloads of unique entries", () => {
   const entries: SessionEntry[] = [
-    { uuid: entryId(), type: "user", custom: { nested: true } },
+    userEntry({ custom: { nested: true } }),
     { type: "summary" },
-    { uuid: entryId(), type: "assistant" },
+    assistantEntry(),
   ];
   assert.deepEqual(canonicalizeEntries(entries), entries);
 });
 
 test("canonicalizeEntries keeps the first occurrence, ignoring a changed later copy", () => {
-  const duplicated = entryId();
-  const first = { uuid: duplicated, type: "user", toolUseResult: "original" };
-  const rePersisted = {
-    uuid: duplicated,
-    type: "user",
-    toolUseResult: "mutated",
-  };
-  const after = { uuid: entryId(), type: "assistant" };
-  assert.deepEqual(canonicalizeEntries([first, rePersisted, after]), [
-    first,
-    after,
-  ]);
+  const duplicatedId = newEntryId();
+  const originalEntry = userEntry({
+    uuid: duplicatedId,
+    toolUseResult: "original",
+  });
+  const laterCopy = { ...originalEntry, toolUseResult: "mutated" };
+  const unrelatedEntry = assistantEntry();
+  assert.deepEqual(
+    canonicalizeEntries([originalEntry, laterCopy, unrelatedEntry]),
+    [originalEntry, unrelatedEntry],
+  );
 });
 
 test("canonicalizeEntries retains every uuid-less occurrence in position", () => {
-  const firstEntry = { uuid: entryId(), type: "user" };
-  const bare = { type: "summary" };
-  const entries = [bare, firstEntry, bare, { ...firstEntry }, bare];
-  assert.deepEqual(canonicalizeEntries(entries), [
-    bare,
+  const firstEntry = userEntry();
+  const uuidlessEntry = { type: "summary" };
+  const entries = [
+    uuidlessEntry,
     firstEntry,
-    bare,
-    bare,
+    uuidlessEntry,
+    { ...firstEntry },
+    uuidlessEntry,
+  ];
+  assert.deepEqual(canonicalizeEntries(entries), [
+    uuidlessEntry,
+    firstEntry,
+    uuidlessEntry,
+    uuidlessEntry,
   ]);
 });
 
 test("canonicalizeEntries treats a non-string uuid field like a uuid-less entry", () => {
-  const odd = { uuid: 42, type: "user" } as unknown as SessionEntry;
-  assert.deepEqual(canonicalizeEntries([odd, { ...odd }]), [odd, { ...odd }]);
+  const numericUuidEntry = {
+    uuid: 42,
+    type: "user",
+  } as unknown as SessionEntry;
+  assert.deepEqual(
+    canonicalizeEntries([numericUuidEntry, { ...numericUuidEntry }]),
+    [numericUuidEntry, { ...numericUuidEntry }],
+  );
 });
 
 test("canonicalizeEntries since starts output after the cursor's first occurrence", () => {
-  const cursor = entryId();
-  const before = { uuid: entryId(), type: "user" };
-  const bareBefore = { type: "summary" };
-  const cursorEntry = { uuid: cursor, type: "assistant" };
-  const bareAfter = { type: "summary", when: "after" };
-  const after = { uuid: entryId(), type: "user" };
+  const cursorId = newEntryId();
+  const entryBeforeCursor = userEntry();
+  const uuidlessEntryBeforeCursor = { type: "summary" };
+  const cursorEntry = assistantEntry({ uuid: cursorId });
+  const uuidlessEntryAfterCursor = { type: "summary", when: "after" };
+  const entryAfterCursor = userEntry();
   assert.deepEqual(
     canonicalizeEntries(
-      [bareBefore, before, cursorEntry, bareAfter, after],
-      cursor,
+      [
+        uuidlessEntryBeforeCursor,
+        entryBeforeCursor,
+        cursorEntry,
+        uuidlessEntryAfterCursor,
+        entryAfterCursor,
+      ],
+      cursorId,
     ),
-    [bareAfter, after],
+    [uuidlessEntryAfterCursor, entryAfterCursor],
   );
 });
 
 test("canonicalizeEntries since cannot be bypassed by a post-cursor duplicate", () => {
-  const cursor = entryId();
-  const preCursor = { uuid: entryId(), type: "user", payload: "history" };
-  const rePersisted = { ...preCursor, payload: "mutated" };
-  const after = { uuid: entryId(), type: "assistant" };
+  const cursorId = newEntryId();
+  const entryBeforeCursor = userEntry({ payload: "history" });
+  const duplicateAfterCursor = { ...entryBeforeCursor, payload: "mutated" };
+  const entryAfterCursor = assistantEntry();
   assert.deepEqual(
     canonicalizeEntries(
-      [preCursor, { uuid: cursor, type: "user" }, rePersisted, after],
-      cursor,
+      [
+        entryBeforeCursor,
+        userEntry({ uuid: cursorId }),
+        duplicateAfterCursor,
+        entryAfterCursor,
+      ],
+      cursorId,
     ),
-    [after],
+    [entryAfterCursor],
   );
 });
 
 test("canonicalizeEntries since equal to the newest uuid yields no output", () => {
-  const cursor = entryId();
+  const cursorId = newEntryId();
   assert.deepEqual(
-    canonicalizeEntries([{ uuid: entryId() }, { uuid: cursor }], cursor),
+    canonicalizeEntries([{ uuid: newEntryId() }, { uuid: cursorId }], cursorId),
     [],
   );
 });
 
 test("canonicalizeEntries throws on a missing cursor", () => {
-  const absent = entryId();
+  const absentId = newEntryId();
   assert.throws(
-    () => canonicalizeEntries([{ uuid: entryId() }], absent),
-    new RegExp(`since cursor ${absent} does not match any entry`),
+    () => canonicalizeEntries([{ uuid: newEntryId() }], absentId),
+    new RegExp(`since cursor ${absentId} does not match any entry`),
   );
 });
 
 test("canonicalizeEntries only honors the cursor's FIRST occurrence position", () => {
   // The cursor's first occurrence sets the slice point; a later duplicate of
   // the cursor is an ordinary suppressed duplicate, not a second slice.
-  const cursor = entryId();
-  const after = { uuid: entryId(), type: "user" };
+  const cursorId = newEntryId();
+  const entryAfterCursor = userEntry();
   assert.deepEqual(
     canonicalizeEntries(
-      [{ uuid: cursor }, after, { uuid: cursor, mutated: true }],
-      cursor,
+      [{ uuid: cursorId }, entryAfterCursor, { uuid: cursorId, mutated: true }],
+      cursorId,
     ),
-    [after],
+    [entryAfterCursor],
   );
 });
 
-/** A follower whose callbacks record into arrays; `failed` is its
+/** A follower whose callbacks record into arrays; `followerFailure` is its
  *  whenFailed() promise so tests await the failure, not a clock. */
 function recordingFollower(file: string): {
   follower: SessionLogFollower;
-  parsed: ParsedEntry[];
-  malformed: MalformedLine[];
-  failed: Promise<Error>;
+  parsedEntries: ParsedEntry[];
+  malformedLines: MalformedLine[];
+  followerFailure: Promise<Error>;
 } {
-  const parsed: ParsedEntry[] = [];
-  const malformed: MalformedLine[] = [];
-  const reported: Error[] = [];
+  const parsedEntries: ParsedEntry[] = [];
+  const malformedLines: MalformedLine[] = [];
+  const reportedErrors: Error[] = [];
   const follower = new SessionLogFollower(
     file,
-    (entry) => parsed.push(entry),
-    (line) => malformed.push(line),
-    (error) => reported.push(error),
+    (entry) => parsedEntries.push(entry),
+    (line) => malformedLines.push(line),
+    (error) => reportedErrors.push(error),
   );
-  const failed = follower.whenFailed().then((error) => {
-    assert.deepEqual(reported, [error]);
+  const followerFailure = follower.whenFailed().then((error) => {
+    assert.deepEqual(reportedErrors, [error]);
     return error;
   });
-  return { follower, parsed, malformed, failed };
+  return { follower, parsedEntries, malformedLines, followerFailure };
 }
 
 test("follower scans the extent synchronously in start, then follows appends with file byte ranges", async () => {
-  const firstEntry = { uuid: entryId(), type: "user" };
-  const secondEntry = { uuid: entryId(), type: "assistant" };
+  const firstEntry = userEntry();
+  const secondEntry = assistantEntry();
   const file = tempFile([firstEntry]);
-  const { follower, parsed } = recordingFollower(file);
+  const { follower, parsedEntries } = recordingFollower(file);
   try {
     follower.start();
-    assert.deepEqual(parsed, [
+    assert.deepEqual(parsedEntries, [
       {
         entry: firstEntry,
         range: { offset: 0, length: jsonl([firstEntry]).length },
@@ -164,7 +185,7 @@ test("follower scans the extent synchronously in start, then follows appends wit
     const quiet = follower.whenQuiet(50);
     appendFileSync(file, jsonl([secondEntry]));
     await quiet;
-    assert.deepEqual(parsed[1], {
+    assert.deepEqual(parsedEntries[1], {
       entry: secondEntry,
       range: {
         offset: jsonl([firstEntry]).length,
@@ -178,13 +199,13 @@ test("follower scans the extent synchronously in start, then follows appends wit
 });
 
 test("follower reports a malformed line's range, skips it, and keeps following", async () => {
-  const firstEntry = { uuid: entryId(), type: "user" };
-  const secondEntry = { uuid: entryId(), type: "assistant" };
+  const firstEntry = userEntry();
+  const secondEntry = assistantEntry();
   const file = tempFile([firstEntry], "malformed\n");
-  const { follower, parsed, malformed } = recordingFollower(file);
+  const { follower, parsedEntries, malformedLines } = recordingFollower(file);
   try {
     follower.start();
-    assert.deepEqual(malformed, [
+    assert.deepEqual(malformedLines, [
       {
         range: { offset: jsonl([firstEntry]).length, length: 10 },
         lineNumber: 2,
@@ -195,7 +216,7 @@ test("follower reports a malformed line's range, skips it, and keeps following",
     appendFileSync(file, jsonl([secondEntry]));
     await quiet;
     assert.deepEqual(
-      parsed.map((parsedEntry) => parsedEntry.entry),
+      parsedEntries.map((parsedEntry) => parsedEntry.entry),
       [firstEntry, secondEntry],
     );
     assert.equal(follower.failure, undefined);
@@ -206,11 +227,11 @@ test("follower reports a malformed line's range, skips it, and keeps following",
 
 test("follower fails on truncation; drain throws the failure", async () => {
   const entries = [
-    { uuid: entryId(), type: "user", padding: "x".repeat(200) },
-    { uuid: entryId(), type: "assistant" },
+    { uuid: newEntryId(), type: "user", padding: "x".repeat(200) },
+    assistantEntry(),
   ];
   const file = tempFile(entries);
-  const { follower, failed } = recordingFollower(file);
+  const { follower, followerFailure } = recordingFollower(file);
   try {
     follower.start();
     writeFileSync(file, jsonl([entries[0]!]));
@@ -218,8 +239,8 @@ test("follower fails on truncation; drain throws the failure", async () => {
       () => follower.drain(),
       /truncated below the consumed byte extent/,
     );
-    assert.match((await failed).message, /truncated below/);
-    assert.equal(follower.failure, await failed);
+    assert.match((await followerFailure).message, /truncated below/);
+    assert.equal(follower.failure, await followerFailure);
     // No-op once closed.
     follower.drain();
   } finally {
@@ -228,12 +249,12 @@ test("follower fails on truncation; drain throws the failure", async () => {
 });
 
 test("follower fails when the path is removed (rename away); whenFailed resolves", async () => {
-  const file = tempFile([{ uuid: entryId(), type: "user" }]);
-  const { follower, failed } = recordingFollower(file);
+  const file = tempFile([userEntry()]);
+  const { follower, followerFailure } = recordingFollower(file);
   try {
     follower.start();
     renameSync(file, `${file}.rotated`);
-    assert.match((await failed).message, /no longer exists/);
+    assert.match((await followerFailure).message, /no longer exists/);
   } finally {
     follower.close();
   }
@@ -246,16 +267,16 @@ test(
   "follower fails on replacement (rename over the path)",
   { timeout: 5_000 },
   async (t) => {
-    const file = tempFile([{ uuid: entryId(), type: "user" }]);
-    const { follower, failed } = recordingFollower(file);
+    const file = tempFile([userEntry()]);
+    const { follower, followerFailure } = recordingFollower(file);
     t.signal.addEventListener("abort", () => follower.close());
     try {
       follower.start();
       const replacement = `${file}.tmp`;
-      writeFileSync(replacement, jsonl([{ uuid: entryId(), type: "user" }]));
+      writeFileSync(replacement, jsonl([userEntry()]));
       renameSync(replacement, file);
-      appendFileSync(file, jsonl([{ uuid: entryId(), type: "assistant" }]));
-      assert.match((await failed).message, /replaced/);
+      appendFileSync(file, jsonl([assistantEntry()]));
+      assert.match((await followerFailure).message, /replaced/);
     } finally {
       follower.close();
     }
@@ -263,18 +284,18 @@ test(
 );
 
 test("follower whenQuiet restarts its window on each read that yields bytes", async () => {
-  const file = tempFile([{ uuid: entryId(), type: "user" }]);
-  const { follower, parsed } = recordingFollower(file);
+  const file = tempFile([userEntry()]);
+  const { follower, parsedEntries } = recordingFollower(file);
   try {
     follower.start();
     const quiet = follower.whenQuiet(80);
     // A drain inside the window delivers bytes, so quiet cannot have
     // resolved before the entry it delivers is parsed.
-    appendFileSync(file, jsonl([{ uuid: entryId(), type: "assistant" }]));
+    appendFileSync(file, jsonl([assistantEntry()]));
     follower.drain();
-    assert.equal(parsed.length, 2);
+    assert.equal(parsedEntries.length, 2);
     await quiet;
-    assert.equal(parsed.length, 2);
+    assert.equal(parsedEntries.length, 2);
   } finally {
     follower.close();
   }
@@ -284,7 +305,9 @@ test("follower start throws on a missing file; whenQuiet resolves on close", asy
   const missing = join(mkdtempSync(join(tmpdir(), "clauctl-es-")), "no.jsonl");
   const { follower } = recordingFollower(missing);
   assert.throws(() => follower.start(), /ENOENT/);
-  const { follower: open } = recordingFollower(tempFile([{ uuid: entryId() }]));
+  const { follower: open } = recordingFollower(
+    tempFile([{ uuid: newEntryId() }]),
+  );
   open.start();
   const quiet = open.whenQuiet(10_000);
   open.close();

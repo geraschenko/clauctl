@@ -21,6 +21,7 @@ export {
   isQuiescent,
   isStoppedOnAsk,
   getLastUsage,
+  isQuerying,
   getSessionTotals,
   getCacheExpiryEstimateMs,
   liveTasks,

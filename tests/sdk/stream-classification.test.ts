@@ -45,7 +45,7 @@ function userMessage(text: string, entryId: EntryId): SDKUserMessage {
   };
 }
 
-function classOf(item: SdkFrame | SessionEntry): string {
+function typeAndSubtype(item: SdkFrame | SessionEntry): string {
   return `${item.type}/${"subtype" in item ? item.subtype : "-"}`;
 }
 
@@ -59,7 +59,7 @@ function hasToolUse(frame: SdkFrame): boolean {
 interface Capture {
   frames: SdkFrame[];
   entries: SessionEntry[];
-  stamped: { idle: EntryId; steered: EntryId; final: EntryId };
+  promptIds: { idle: EntryId; steered: EntryId; final: EntryId };
 }
 
 /** One session: a stamped Bash turn with a second stamped message steered
@@ -68,7 +68,7 @@ async function runSession(): Promise<Capture> {
   assertVersions();
   const configDir = makeConfigDir("stream-classification", SETTINGS);
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
-  const stamped = {
+  const promptIds = {
     idle: newEntryId(),
     steered: newEntryId(),
     final: newEntryId(),
@@ -92,7 +92,7 @@ async function runSession(): Promise<Capture> {
     () => channel.push(userMessage("/compact", newEntryId())),
     () =>
       channel.push(
-        userMessage("Reply with exactly the word pong.", stamped.final),
+        userMessage("Reply with exactly the word pong.", promptIds.final),
       ),
     () => channel.end(),
   ];
@@ -102,7 +102,7 @@ async function runSession(): Promise<Capture> {
   channel.push(
     userMessage(
       "Run `sleep 3; echo probe-one` as a Bash tool call, then reply with the single word DONE.",
-      stamped.idle,
+      promptIds.idle,
     ),
   );
   try {
@@ -114,7 +114,9 @@ async function runSession(): Promise<Capture> {
       }
       if (!steeredSent && hasToolUse(frame)) {
         steeredSent = true;
-        channel.push(userMessage("Also say the word QUEUED.", stamped.steered));
+        channel.push(
+          userMessage("Also say the word QUEUED.", promptIds.steered),
+        );
       }
       if (frame.type === "result") steps.shift()?.();
     }
@@ -131,7 +133,7 @@ async function runSession(): Promise<Capture> {
     frames.map((frame) => JSON.stringify(frame)).join("\n") + "\n",
   );
   copyFileSync(filePath, join(configDir, "session.jsonl"));
-  return { frames, entries, stamped };
+  return { frames, entries, promptIds };
 }
 
 const capture = runSession();
@@ -149,10 +151,10 @@ test("shared classes: query assistant/user/compact_boundary uuids are in the fil
   assert.ok(shared.some((message) => message.type === "user"));
   assert.ok(shared.some((message) => message.type === "system"));
   for (const message of shared) {
-    assert.ok(message.uuid, `${classOf(message)} without uuid`);
+    assert.ok(message.uuid, `${typeAndSubtype(message)} without uuid`);
     assert.ok(
       fileEntryIds.has(asEntryId(message.uuid)),
-      `${classOf(message)} ${message.uuid} not in file`,
+      `${typeAndSubtype(message)} ${message.uuid} not in file`,
     );
   }
 });
@@ -171,7 +173,7 @@ test("query-only classes never share a uuid with the file", async () => {
   for (const frame of queryOnly) {
     assert.ok(
       frame.uuid === undefined || !fileEntryIds.has(asEntryId(frame.uuid)),
-      `${classOf(frame)} ${frame.uuid} unexpectedly in file`,
+      `${typeAndSubtype(frame)} ${frame.uuid} unexpectedly in file`,
     );
   }
 });
@@ -194,31 +196,31 @@ test("hooks run but never reach the query stream", async () => {
   );
   for (const frame of frames) {
     assert.ok(
-      !/hook/.test(classOf(frame)),
-      `${classOf(frame)} on query stream`,
+      !/hook/.test(typeAndSubtype(frame)),
+      `${typeAndSubtype(frame)} on query stream`,
     );
   }
 });
 
 test("stamped SDKUserMessage.uuid becomes the file's user entry uuid; a steered message only surfaces as attachment.source_uuid", async () => {
-  const { frames, entries, stamped } = await capture;
+  const { frames, entries, promptIds } = await capture;
   const userEntry = (entryId: EntryId): SessionEntry | undefined =>
     entries.find((entry) => entry.uuid === entryId && entry.type === "user");
-  assert.ok(userEntry(stamped.idle));
-  assert.ok(userEntry(stamped.final));
-  assert.equal(userEntry(stamped.steered), undefined);
+  assert.ok(userEntry(promptIds.idle));
+  assert.ok(userEntry(promptIds.final));
+  assert.equal(userEntry(promptIds.steered), undefined);
   assert.ok(
     entries.some((entry) => {
       const attachment = entry.attachment as
         { type?: string; source_uuid?: string } | undefined;
       return (
         attachment?.type === "queued_command" &&
-        attachment.source_uuid === stamped.steered
+        attachment.source_uuid === promptIds.steered
       );
     }),
     "steered message not recorded as queued_command attachment",
   );
-  for (const entryId of Object.values(stamped)) {
+  for (const entryId of Object.values(promptIds)) {
     assert.ok(
       !frames.some((frame) => frame.uuid === entryId),
       "query stream echoed a stamped uuid",

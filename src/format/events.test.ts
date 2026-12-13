@@ -90,7 +90,7 @@ test("queued prompts render one-line truncated, full at dequeue", () => {
   assert.equal(queuedHeader, `[event ${entryIdN(10)}]`);
   assert.match(
     queuedLine!,
-    /^\[queued 0{8}-0{4}-0{4}-0{4}-0{11}3: start x+…\]$/u,
+    /^\[queued 0{7}3-0{4}-0{4}-0{4}-0{12}: start x+…\]$/u,
   );
   // The whole bracketed content truncates, so the line width is fixed
   // regardless of how wide the uuid prefix is.
@@ -232,13 +232,13 @@ test("compact/interrupt/control events render one-liners under their stamped uui
 });
 
 test("contextChanged renders its boundary, with the metadata of a seen boundary entry", () => {
-  const boundary = testEntryId("28972c69-9dd5-4524-bb56-d8aaeb982094");
-  const unseen = testEntryId("aaaaaaaa-0000-4000-8000-000000000000");
+  const boundaryId = testEntryId("28972c69-9dd5-4524-bb56-d8aaeb982094");
+  const unseenId = testEntryId("aaaaaaaa-0000-4000-8000-000000000000");
   const output = format([
     event({
       kind: "contextChanged",
       nodeId: entryIdN(11),
-      boundary: unseen,
+      boundary: unseenId,
       leaf: null,
     }),
     event({
@@ -246,31 +246,31 @@ test("contextChanged renders its boundary, with the metadata of a seen boundary 
       entry: {
         type: "system",
         subtype: "compact_boundary",
-        uuid: boundary,
+        uuid: boundaryId,
         compactMetadata: { trigger: "manual", preTokens: 1234 },
       },
       twinExpectation: "expected",
-      leaf: { entryId: boundary },
+      leaf: { entryId: boundaryId },
       awaitingAnchors: [],
     }),
     event({
       kind: "contextChanged",
       nodeId: entryIdN(12),
-      boundary,
-      leaf: { entryId: boundary },
+      boundary: boundaryId,
+      leaf: { entryId: boundaryId },
     }),
   ]);
   assert.equal(
     output,
-    `[event ${entryIdN(11)}]\n[context changed: boundary ${unseen}]\n\n` +
-      `[event ${boundary}]\n[entry ${boundary} system/compact_boundary sdk twin leaf ${boundary}]\n\n` +
-      `[event ${entryIdN(12)}]\n[context changed: boundary ${boundary}, manual, 1234 preTokens]\n`,
+    `[event ${entryIdN(11)}]\n[context changed: boundary ${unseenId}]\n\n` +
+      `[event ${boundaryId}]\n[entry ${boundaryId} system/compact_boundary sdk twin leaf ${boundaryId}]\n\n` +
+      `[event ${entryIdN(12)}]\n[context changed: boundary ${boundaryId}, manual, 1234 preTokens]\n`,
   );
 });
 
 test("sessionEntry renders identity only, untruncated", () => {
   const entryId = testEntryId("bbbbbbbb-0000-4000-8000-000000000000");
-  const leaf = testEntryId("cccccccc-0000-4000-8000-000000000000");
+  const leafId = testEntryId("cccccccc-0000-4000-8000-000000000000");
   const output = format([
     event({
       kind: "sessionEntry",
@@ -280,13 +280,13 @@ test("sessionEntry renders identity only, untruncated", () => {
         attachment: { type: "queued_command", prompt: "x".repeat(200) },
       },
       twinExpectation: "none",
-      leaf: { entryId: leaf },
+      leaf: { entryId: leafId },
       awaitingAnchors: [],
     }),
   ]);
   assert.equal(
     output,
-    `[event ${entryId}]\n[entry ${entryId} attachment session-only leaf ${leaf}]\n`,
+    `[event ${entryId}]\n[entry ${entryId} attachment session-only leaf ${leafId}]\n`,
   );
 });
 

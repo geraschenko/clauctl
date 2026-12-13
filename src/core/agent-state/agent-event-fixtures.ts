@@ -1,12 +1,15 @@
 /**
  * Agent events and the frames and entries inside them, for tests
  * that feed the real fold (`nextAgentState`). Ids are numbered: an argument
- * `n` means the uuid `entryIdN(n)`, and an event the hub would stamp takes its
- * stamp's number. SESSION_A/B/C are session ids.
+ * `n` means the uuid `entryIdN(n)`, and an event the hub gives a node id
+ * takes that id's number. SESSION_ID_A/B/C are session ids.
  */
 
-import type { SessionId } from "../ids.ts";
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { newNodeId, type NodeId, type SessionId } from "../ids.ts";
+import type {
+  SDKMessage,
+  SDKUserMessage,
+} from "@anthropic-ai/claude-agent-sdk";
 import { initialAgentState, nextAgentState } from "./next-agent-state.ts";
 import type {
   AgentEvent,
@@ -14,11 +17,11 @@ import type {
   TwinExpectation,
 } from "../protocol/index.ts";
 import type { SessionEntry } from "../session/file.ts";
-import { entryIdN, stampN, testSessionId } from "../id-fixtures.ts";
+import { entryIdN, nodeIdN, sessionIdN } from "../id-fixtures.ts";
 
-export const SESSION_A = testSessionId("aaaaaaaa-0000-0000-0000-000000000001");
-export const SESSION_B = testSessionId("bbbbbbbb-0000-0000-0000-000000000002");
-export const SESSION_C = testSessionId("cccccccc-0000-0000-0000-000000000003");
+export const SESSION_ID_A = sessionIdN(1);
+export const SESSION_ID_B = sessionIdN(2);
+export const SESSION_ID_C = sessionIdN(3);
 
 /** An SDK message as far as the fold reads it: an assistant message gets
  *  the usage payload and the (wire-mandatory) parent_tool_use_id. Typed
@@ -36,7 +39,7 @@ export function sdkMessage(
 ): SDKMessage {
   return {
     type,
-    session_id: SESSION_A,
+    session_id: SESSION_ID_A,
     ...(type === "assistant" && {
       parent_tool_use_id: null,
       message: { content: [], usage: { input_tokens: 5, output_tokens: 7 } },
@@ -47,22 +50,22 @@ export function sdkMessage(
   } as unknown as SDKMessage;
 }
 
-/** A frame event as the hub emits it: stamped `entryIdN(eventStamp)`
- *  iff the frame carries no uuid. */
+/** A frame event as the hub emits it: it carries `nodeId` (a new one
+ *  unless given) iff the frame has no uuid. */
 export function sdkFrameEvent(
   type: Parameters<typeof sdkMessage>[0],
   fields: Record<string, unknown> = {},
-  eventStamp?: number,
+  nodeId: NodeId = newNodeId(),
 ): AgentEvent {
   const frame = sdkMessage(type, fields);
   return frame.uuid === undefined
-    ? { kind: "sdkFrame", frame, nodeId: entryIdN(eventStamp!) }
+    ? { kind: "sdkFrame", frame, nodeId }
     : { kind: "sdkFrame", frame };
 }
 
 export const assistantQuery = (
   n: number,
-  sessionId: SessionId = SESSION_A,
+  sessionId: SessionId = SESSION_ID_A,
 ): AgentEvent =>
   sdkFrameEvent("assistant", { uuid: entryIdN(n), session_id: sessionId });
 
@@ -87,35 +90,47 @@ export const entryEvent = (
   awaitingAnchors: [],
 });
 
-/** A uuid-less entry as the hub emits it: stamped `entryIdN(eventStamp)`. */
+/** A uuid-less entry as the hub emits it: its node id is `entryIdN(nodeNumber)`. */
 export const uuidlessEntryEvent = (
-  eventStamp: number,
+  nodeNumber: number,
   entry: SessionEntry = { type: "summary", summary: "s" } as SessionEntry,
 ): AgentEvent => ({
   kind: "sessionEntry",
   entry,
-  nodeId: entryIdN(eventStamp),
+  nodeId: entryIdN(nodeNumber),
   twinExpectation: "none",
   leaf: null,
   awaitingAnchors: [],
 });
 
-// --- prompts: stamped uuid `entryIdN(n)`, dequeued as the query observation,
+// --- prompts: uuid `entryIdN(n)`, dequeued as the query observation,
 // filed as a `user` entry (a merged run under its last uuid) or, steered, as
 // a `queued_command` attachment naming the uuid as source_uuid. The queued
-// event itself is stamped `stampN(n)`, a query node of its own.
+// event itself has node id `nodeIdN(n)`, a query node of its own.
 
-export const queued = (n: number, text: string): AgentEvent => ({
-  kind: "userMessageQueued",
-  nodeId: stampN(n),
-  message: {
-    type: "user",
-    message: { role: "user", content: text },
-    parent_tool_use_id: null,
-    uuid: entryIdN(n),
-  },
-});
-export const dequeued = (
+/** Prompt `n` queued. The event is a node of its own, `nodeIdN(n)` unless
+ *  given; every other field overrides the message's. */
+export function queueEvent(
+  n: number,
+  {
+    text = "hello",
+    nodeId = nodeIdN(n),
+    ...messageOverrides
+  }: Partial<SDKUserMessage> & { text?: string; nodeId?: NodeId } = {},
+): AgentEvent {
+  return {
+    kind: "userMessageQueued",
+    nodeId,
+    message: {
+      type: "user",
+      message: { role: "user", content: text },
+      parent_tool_use_id: null,
+      uuid: entryIdN(n),
+      ...messageOverrides,
+    },
+  };
+}
+export const dequeueEvent = (
   delivery: "turn" | "steer" | "append",
   [first, ...rest]: [number, ...number[]],
 ): AgentEvent => ({
@@ -145,12 +160,17 @@ export const steerEntry = (n: number, source: number): SessionEntry => ({
 });
 export const steerEntryEvent = (n: number, source: number): AgentEvent =>
   entryEvent(steerEntry(n, source), "none");
-/** SESSION_A's init: query-only, stamped entryIdN(901), pends only behind
- *  earlier query ids. */
+/** Node ids of the two events here that have no entry. They are
+ *  `nodeIdN`s, so no entry id equals them; the numbers are high so that a
+ *  test's own `nodeIdN(n)` stays clear of them. */
+export const SCAN_COMPLETE_NODE_ID = nodeIdN(900);
+export const INIT_NODE_ID = nodeIdN(901);
+
+/** SESSION_ID_A's init: query-only, pends only behind earlier query ids. */
 export const init = sdkFrameEvent(
   "system",
   { subtype: "init", uuid: undefined },
-  901,
+  INIT_NODE_ID,
 );
 
 export const queryChanged = (sessionId: SessionId): AgentEvent => ({
@@ -161,23 +181,26 @@ export const fileChanged = (sessionId: SessionId): AgentEvent => ({
   kind: "sessionFileChanged",
   sessionId,
 });
-/** A same-file rescan of `sessionId`, stamped `entryIdN(stamp)`. */
-export const rescan = (sessionId: SessionId, stamp: number): AgentEvent => ({
+/** A same-file rescan of `sessionId`, node id `entryIdN(nodeNumber)`. */
+export const rescan = (
+  sessionId: SessionId,
+  nodeNumber: number,
+): AgentEvent => ({
   kind: "sessionFileChanged",
   sessionId,
-  nodeId: entryIdN(stamp),
+  nodeId: entryIdN(nodeNumber),
 });
 export const scanComplete: AgentEvent = {
   kind: "scanComplete",
-  nodeId: entryIdN(900),
+  nodeId: SCAN_COMPLETE_NODE_ID,
 };
-/** A contextChanged for `boundary`, stamped `entryIdN(stamp)`. */
+/** A contextChanged for `boundary`, node id `entryIdN(nodeNumber)`. */
 export const contextChanged = (
   boundary: number,
-  stamp: number,
+  nodeNumber: number,
 ): AgentEvent => ({
   kind: "contextChanged",
-  nodeId: entryIdN(stamp),
+  nodeId: entryIdN(nodeNumber),
   boundary: entryIdN(boundary),
   leaf: { entryId: entryIdN(boundary) },
 });
@@ -188,11 +211,11 @@ export const stateAfter = (
   events: readonly AgentEvent[],
 ): AgentState => events.reduce(nextAgentState, seed);
 
-/** The hub's construction: SESSION_A announced as the query session, its
+/** The hub's construction: SESSION_ID_A announced as the query session, its
  *  start node pending on `query`. */
 export const announcedA: AgentState = nextAgentState(
   initialAgentState(),
-  queryChanged(SESSION_A),
+  queryChanged(SESSION_ID_A),
 );
-/** The events of the follower opening SESSION_A's file with nothing in it. */
-export const fileOpenA = [fileChanged(SESSION_A), scanComplete];
+/** The events of the follower opening SESSION_ID_A's file with nothing in it. */
+export const fileOpenA = [fileChanged(SESSION_ID_A), scanComplete];

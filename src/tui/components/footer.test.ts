@@ -1,4 +1,4 @@
-import { testSessionId } from "../../core/id-fixtures.ts";
+import { sessionIdN } from "../../core/id-fixtures.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ReadonlyFooterDataProvider } from "@earendil-works/pi-coding-agent";
@@ -43,7 +43,7 @@ function withUsage(
   base: AgentState,
   lastUsage: NonNullableUsage = usage,
 ): AgentState {
-  const sessionId = testSessionId("aaaaaaaa-0000-4000-8000-000000000001");
+  const sessionId = sessionIdN(1);
   return {
     ...base,
     querySessionId: sessionId,

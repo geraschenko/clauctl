@@ -57,7 +57,7 @@ const LAYOUT: Question = {
 const asInput = (...questions: Question[]): AskUserQuestionInput =>
   ({ questions }) as unknown as AskUserQuestionInput;
 
-function mount(
+function mountQuestionPrompt(
   input: AskUserQuestionInput,
   editText: (text: string) => Promise<string | undefined> = () =>
     Promise.resolve(undefined),
@@ -86,7 +86,7 @@ const press = (prompt: QuestionPromptComponent, ...keys: string[]): void => {
 };
 
 test("one question: header, numbered options with descriptions, Type something, Chat about this", () => {
-  const { prompt } = mount(asInput(PET));
+  const { prompt } = mountQuestionPrompt(asInput(PET));
   const text = screen(prompt);
   assert.match(text, / ☐ Pet/);
   assert.match(text, /❯ 1\. Cats\n {5}Independent\n {2}2\. Dogs/);
@@ -97,7 +97,7 @@ test("one question: header, numbered options with descriptions, Type something, 
 
 test("one single-select question: choosing an option submits", () => {
   const input = asInput(PET);
-  const { prompt, decisions } = mount(input);
+  const { prompt, decisions } = mountQuestionPrompt(input);
   press(prompt, KEY.down, KEY.enter);
   assert.deepEqual(decisions, [
     submitDecision(input, [{ ...EMPTY_ANSWER, selected: [1] }]),
@@ -106,22 +106,22 @@ test("one single-select question: choosing an option submits", () => {
 
 test("digits choose; ctrl+c cancels (deny and interrupt); Chat about this sends the clarify deny", () => {
   const input = asInput(PET);
-  const digit = mount(input);
+  const digit = mountQuestionPrompt(input);
   press(digit.prompt, "1");
   assert.deepEqual(digit.decisions, [
     submitDecision(input, [{ ...EMPTY_ANSWER, selected: [0] }]),
   ]);
-  const cancel = mount(input);
+  const cancel = mountQuestionPrompt(input);
   press(cancel.prompt, KEY.ctrlC);
   assert.deepEqual(cancel.decisions, [CANCEL_DENY]);
   assert.equal(cancel.interrupts(), 0, "the deny itself ends the turn");
-  const chat = mount(input);
+  const chat = mountQuestionPrompt(input);
   press(chat.prompt, "4");
   assert.deepEqual(chat.decisions, [chatDecision(input, [EMPTY_ANSWER])]);
 });
 
 test("Esc interrupts from the option rows and from the Type something row, without deciding", () => {
-  const { prompt, decisions, interrupts } = mount(asInput(PET));
+  const { prompt, decisions, interrupts } = mountQuestionPrompt(asInput(PET));
   press(prompt, KEY.escape);
   press(prompt, KEY.down, KEY.down, "F", KEY.escape);
   assert.equal(interrupts(), 2);
@@ -131,7 +131,7 @@ test("Esc interrupts from the option rows and from the Type something row, witho
 
 test("free text on the Type something row is chosen with Enter", () => {
   const input = asInput(PET);
-  const { prompt, decisions } = mount(input);
+  const { prompt, decisions } = mountQuestionPrompt(input);
   press(prompt, KEY.down, KEY.down, "F", "e", "r", "r", "e", "t");
   assert.match(screen(prompt), /❯ 3\. Ferret/);
   press(prompt, KEY.enter);
@@ -144,7 +144,7 @@ test("free text on the Type something row is chosen with Enter", () => {
 
 test("several questions: tab bar, answering advances, multi-select toggles, Submit tab reviews and submits", () => {
   const input = asInput(PET, COLORS);
-  const { prompt, decisions } = mount(input);
+  const { prompt, decisions } = mountQuestionPrompt(input);
   assert.match(screen(prompt), /← {2}☐ Pet {2}☐ Colors {2}✔ Submit {2}→/);
   press(prompt, KEY.enter);
   const colors = screen(prompt);
@@ -176,7 +176,7 @@ test("several questions: tab bar, answering advances, multi-select toggles, Subm
 });
 
 test("Tab switches tabs without answering; Cancel on the Submit tab denies and interrupts, like native", () => {
-  const { prompt, decisions } = mount(asInput(PET, COLORS));
+  const { prompt, decisions } = mountQuestionPrompt(asInput(PET, COLORS));
   press(prompt, KEY.tab);
   assert.match(screen(prompt), /Which colors\?/);
   press(prompt, KEY.tab);
@@ -186,7 +186,7 @@ test("Tab switches tabs without answering; Cancel on the Submit tab denies and i
 });
 
 test("revisiting a tab keeps the Type something text cursor at its end", () => {
-  const { prompt } = mount(asInput(PET, COLORS));
+  const { prompt } = mountQuestionPrompt(asInput(PET, COLORS));
   press(
     prompt,
     KEY.down,
@@ -205,7 +205,7 @@ test("revisiting a tab keeps the Type something text cursor at its end", () => {
 });
 
 test("preview layout: side pane for the focused option, no descriptions or Type something", () => {
-  const { prompt } = mount(asInput(LAYOUT));
+  const { prompt } = mountQuestionPrompt(asInput(LAYOUT));
   const first = screen(prompt);
   assert.match(first, /❯ 1\. Grid[\s\S]*│ Grid preview/);
   assert.doesNotMatch(first, /cells|Type something/);
@@ -216,7 +216,7 @@ test("preview layout: side pane for the focused option, no descriptions or Type 
 });
 
 test("preview layout: options take a third of the width; the pane fits the widest preview whatever is focused", () => {
-  const { prompt } = mount(asInput(LAYOUT));
+  const { prompt } = mountQuestionPrompt(asInput(LAYOUT));
   const paneTop = (): string => {
     const line = screen(prompt, 100)
       .split("\n")
@@ -233,7 +233,7 @@ test("preview layout: options take a third of the width; the pane fits the wides
 test("notes: n edits, Esc keeps them, ctrl+g fills them from the editor without submitting", async () => {
   const input = asInput(LAYOUT);
   const edits: string[] = [];
-  const { prompt, decisions } = mount(input, (text) => {
+  const { prompt, decisions } = mountQuestionPrompt(input, (text) => {
     edits.push(text);
     return Promise.resolve(`${text} and more`);
   });
@@ -256,7 +256,7 @@ test("notes: n edits, Esc keeps them, ctrl+g fills them from the editor without 
 
 test("notes: Enter answers with the focused option, like Enter in selection mode", () => {
   const input = asInput(LAYOUT);
-  const { prompt, decisions } = mount(input);
+  const { prompt, decisions } = mountQuestionPrompt(input);
   press(prompt, KEY.down, "n", "o", "k", KEY.enter);
   assert.deepEqual(decisions, [
     submitDecision(input, [{ ...EMPTY_ANSWER, selected: [1], notes: "ok" }]),
@@ -278,7 +278,7 @@ test("a task's ask and further pending asks extend the title line", () => {
 });
 
 test("several questions: the navigation hint drops the tab key on the Type something row, which offers ctrl+g", () => {
-  const { prompt } = mount(asInput(PET, COLORS));
+  const { prompt } = mountQuestionPrompt(asInput(PET, COLORS));
   assert.match(
     screen(prompt),
     /Enter to select · Tab\/↑\/↓ to navigate · Esc to cancel/,
@@ -291,7 +291,7 @@ test("several questions: the navigation hint drops the tab key on the Type somet
 });
 
 test("Type something row: left/right edit the text and Tab/Shift+Tab stay on the question", () => {
-  const { prompt } = mount(asInput(PET, COLORS));
+  const { prompt } = mountQuestionPrompt(asInput(PET, COLORS));
   press(prompt, KEY.down, KEY.down, "a", "c", KEY.left, "b", KEY.tab);
   press(prompt, KEY.shiftTab, KEY.right, "d");
   const text = screen(prompt);
@@ -301,7 +301,7 @@ test("Type something row: left/right edit the text and Tab/Shift+Tab stay on the
 
 test("Type something row: Enter commits the typed answer", () => {
   const input = asInput(PET);
-  const { prompt, decisions } = mount(input);
+  const { prompt, decisions } = mountQuestionPrompt(input);
   press(prompt, KEY.down, KEY.down, "x", KEY.enter);
   assert.deepEqual(decisions, [
     submitDecision(input, [
@@ -311,7 +311,7 @@ test("Type something row: Enter commits the typed answer", () => {
 });
 
 test("multi-select Type something: Enter deselects the typed answer and it stays deselected", () => {
-  const { prompt } = mount(asInput(COLORS));
+  const { prompt } = mountQuestionPrompt(asInput(COLORS));
   press(prompt, KEY.down, KEY.down, "x");
   assert.match(screen(prompt), /❯ 3\. \[✔\] x/);
   press(prompt, KEY.enter);
@@ -320,7 +320,7 @@ test("multi-select Type something: Enter deselects the typed answer and it stays
 
 test("Type something row: ctrl+g fills the text from the editor", async () => {
   let editing: Promise<string> | undefined;
-  const { prompt } = mount(asInput(PET), () => {
+  const { prompt } = mountQuestionPrompt(asInput(PET), () => {
     editing = Promise.resolve("from editor");
     return editing;
   });
@@ -331,7 +331,7 @@ test("Type something row: ctrl+g fills the text from the editor", async () => {
 });
 
 test("notes: Enter on the last question's notes advances to the Submit tab", () => {
-  const { prompt } = mount(asInput(PET, LAYOUT));
+  const { prompt } = mountQuestionPrompt(asInput(PET, LAYOUT));
   press(prompt, KEY.tab, "n", "o", "k", KEY.enter);
   assert.match(screen(prompt), /Review your answers/);
 });
@@ -343,7 +343,7 @@ test("app.question.nextTab follows a remap, in dispatch and in the hint", () => 
     }),
   );
   try {
-    const { prompt } = mount(asInput(PET, COLORS));
+    const { prompt } = mountQuestionPrompt(asInput(PET, COLORS));
     assert.match(screen(prompt), /Enter to select · \]\/↑\/↓ to navigate/);
     press(prompt, KEY.tab);
     assert.match(screen(prompt), /Do you prefer cats or dogs\?/);

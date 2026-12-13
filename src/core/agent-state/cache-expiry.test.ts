@@ -13,7 +13,7 @@ import {
   fileOpenA,
   rescan,
   sdkFrameEvent,
-  SESSION_A,
+  SESSION_ID_A,
   stateAfter,
 } from "./agent-event-fixtures.ts";
 import { querySession } from "./selectors.ts";
@@ -82,7 +82,7 @@ test("an entry of an unsettled file still moves the estimate, and a frame does n
   // A frame with a timestamp and a cache write of its own changes nothing.
   const timedFrame = sdkFrameEvent("assistant", {
     uuid: entryIdN(3),
-    session_id: SESSION_A,
+    session_id: SESSION_ID_A,
     timestamp: new Date(NOON_MS + 30 * 60_000).toISOString(),
     message: {
       role: "assistant",
@@ -108,7 +108,7 @@ test("an entry of an unsettled file still moves the estimate, and a frame does n
 test("a same-file rescan keeps the estimate", () => {
   const agentState = stateAfter(openA, [
     cacheWritingEntryEvent(1, 0, 10),
-    rescan(SESSION_A, 2),
+    rescan(SESSION_ID_A, 2),
   ]);
   assert.equal(
     querySession(agentState)?.cacheExpiryEstimateMs,

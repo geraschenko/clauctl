@@ -4,12 +4,14 @@
  * spec's fixtures, plus the enumerated divergences on corrupt files.
  */
 
-import { newEntryId, newSessionId, type EntryId } from "../core/ids.ts";
+import { newEntryId, newSessionId } from "../core/ids.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { entriesById, type SessionEntry } from "../core/session/file.ts";
 import { buildTree } from "../core/tree/build-tree.ts";
 import { toContextTree } from "../core/tree/context-tree.ts";
+import { contextAtMismatches, leafContextMismatch } from "./context-check.ts";
+import { loadedContext } from "./loaded-context.ts";
 import {
   assistantEntry,
   boundaryEntry,
@@ -20,11 +22,7 @@ import {
   systemEntry,
   thinkingEntry,
   userEntry,
-} from "../core/tree/chained-entry-fixtures.ts";
-import { contextAtMismatches, leafContextMismatch } from "./context-check.ts";
-import { loadedContext } from "./loaded-context.ts";
-
-const entryId = (): EntryId => newEntryId();
+} from "../core/session/entry-fixtures.ts";
 
 function assertContextAtMatchesLoader(entries: SessionEntry[]): void {
   const { checked, mismatches } = contextAtMismatches(entries);
@@ -37,29 +35,29 @@ function assertContextAtMatchesLoader(entries: SessionEntry[]): void {
  *  a second compaction of [5,6] with S2, a final turn. */
 function stackedCompactionsFixture(): SessionEntry[] {
   const sessionId = newSessionId();
-  const e1 = userEntry(null, sessionId);
-  const e2 = assistantEntry(e1.uuid, sessionId);
-  const e3 = userEntry(e2.uuid, sessionId);
-  const e4 = assistantEntry(e3.uuid, sessionId);
-  const s1EntryId = entryId();
+  const e1 = userEntry({ sessionId });
+  const e2 = assistantEntry({ parentUuid: e1.uuid, sessionId });
+  const e3 = userEntry({ parentUuid: e2.uuid, sessionId });
+  const e4 = assistantEntry({ parentUuid: e3.uuid, sessionId });
+  const s1EntryId = newEntryId();
   const b1 = boundaryEntry({
     sessionId,
-    uuids: [e3.uuid, e4.uuid],
-    anchor: s1EntryId,
+    preservedUuids: [e3.uuid, e4.uuid],
+    anchorUuid: s1EntryId,
     logicalParentUuid: e4.uuid,
   });
-  const s1 = summaryEntry(b1.uuid, sessionId, s1EntryId);
-  const e5 = userEntry(e4.uuid, sessionId);
-  const e6 = assistantEntry(e5.uuid, sessionId);
-  const s2EntryId = entryId();
+  const s1 = summaryEntry({ parentUuid: b1.uuid, sessionId, uuid: s1EntryId });
+  const e5 = userEntry({ parentUuid: e4.uuid, sessionId });
+  const e6 = assistantEntry({ parentUuid: e5.uuid, sessionId });
+  const s2EntryId = newEntryId();
   const b2 = boundaryEntry({
     sessionId,
-    uuids: [e5.uuid, e6.uuid],
-    anchor: s2EntryId,
+    preservedUuids: [e5.uuid, e6.uuid],
+    anchorUuid: s2EntryId,
     logicalParentUuid: e6.uuid,
   });
-  const s2 = summaryEntry(b2.uuid, sessionId, s2EntryId);
-  const e7 = userEntry(e6.uuid, sessionId);
+  const s2 = summaryEntry({ parentUuid: b2.uuid, sessionId, uuid: s2EntryId });
+  const e7 = userEntry({ parentUuid: e6.uuid, sessionId });
   return [e1, e2, e3, e4, b1, s1, e5, e6, b2, s2, e7];
 }
 
@@ -68,27 +66,25 @@ function stackedCompactionsFixture(): SessionEntry[] {
  *  from-shape summary rewind to that turn. */
 function rewindsFixture(): SessionEntry[] {
   const sessionId = newSessionId();
-  const e1 = userEntry(null, sessionId);
-  const e2 = assistantEntry(e1.uuid, sessionId);
-  const d2 = systemEntry(e2.uuid, sessionId);
-  const e3 = userEntry(d2.uuid, sessionId);
-  const e4 = assistantEntry(e3.uuid, sessionId);
+  const e1 = userEntry({ sessionId });
+  const e2 = assistantEntry({ parentUuid: e1.uuid, sessionId });
+  const d2 = systemEntry({ parentUuid: e2.uuid, sessionId });
+  const e3 = userEntry({ parentUuid: d2.uuid, sessionId });
+  const e4 = assistantEntry({ parentUuid: e3.uuid, sessionId });
   const firstBoundary = boundaryEntry({
     sessionId,
-    uuids: [e1.uuid, e2.uuid, d2.uuid],
-    anchor: "own",
+    preservedUuids: [e1.uuid, e2.uuid, d2.uuid],
     logicalParentUuid: e4.uuid,
   });
-  const e5 = userEntry(d2.uuid, sessionId);
-  const e6 = assistantEntry(e5.uuid, sessionId);
+  const e5 = userEntry({ parentUuid: d2.uuid, sessionId });
+  const e6 = assistantEntry({ parentUuid: e5.uuid, sessionId });
   const secondBoundary = boundaryEntry({
     sessionId,
-    uuids: [e1.uuid, e2.uuid, d2.uuid, e5.uuid, e6.uuid],
-    anchor: "own",
+    preservedUuids: [e1.uuid, e2.uuid, d2.uuid, e5.uuid, e6.uuid],
     logicalParentUuid: e6.uuid,
   });
-  const summary = summaryEntry(secondBoundary.uuid, sessionId);
-  const e7 = userEntry(summary.uuid, sessionId);
+  const summary = summaryEntry({ parentUuid: secondBoundary.uuid, sessionId });
+  const e7 = userEntry({ parentUuid: summary.uuid, sessionId });
   return [
     e1,
     e2,
@@ -112,35 +108,61 @@ function rewindsFixture(): SessionEntry[] {
  *  two calls got its result; the loader keeps both). */
 function toolTurnsFixture(): SessionEntry[] {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const thinking = thinkingEntry(u1.uuid, sessionId, "msg_parallel");
-  const callA = callEntry(
-    thinking.uuid,
+  const u1 = userEntry({ sessionId });
+  const thinking = thinkingEntry({
+    parentUuid: u1.uuid,
     sessionId,
-    "msg_parallel",
-    "toolu_A",
-    "T2",
-  );
-  const callB = callEntry(
-    callA.uuid,
+    apiMessageId: "msg_parallel",
+  });
+  const callA = callEntry({
+    parentUuid: thinking.uuid,
     sessionId,
-    "msg_parallel",
-    "toolu_B",
-    "T3",
-  );
-  const resultB = resultEntry(callB, sessionId, "T4");
-  const resultA = resultEntry(callA, sessionId, "T5");
-  const u2 = userEntry(resultA.uuid, sessionId);
-  const killed = callEntry(u2.uuid, sessionId, "msg_killed", "toolu_K", "T6");
-  const u3 = userEntry(killed.uuid, sessionId);
-  const thinkingOnly = thinkingEntry(u3.uuid, sessionId, "msg_thinking");
-  const u4 = userEntry(thinkingOnly.uuid, sessionId);
-  const a4 = assistantEntry(u4.uuid, sessionId);
-  const u5 = userEntry(a4.uuid, sessionId);
-  const halfC = callEntry(u5.uuid, sessionId, "msg_half", "toolu_C", "T7");
-  const halfD = callEntry(halfC.uuid, sessionId, "msg_half", "toolu_D", "T8");
-  const halfResultC = resultEntry(halfC, sessionId, "T9");
-  const u6 = userEntry(halfResultC.uuid, sessionId);
+    apiMessageId: "msg_parallel",
+    callId: "toolu_A",
+    timestamp: "T2",
+  });
+  const callB = callEntry({
+    parentUuid: callA.uuid,
+    sessionId,
+    apiMessageId: "msg_parallel",
+    callId: "toolu_B",
+    timestamp: "T3",
+  });
+  const resultB = resultEntry(callB, { sessionId, timestamp: "T4" });
+  const resultA = resultEntry(callA, { sessionId, timestamp: "T5" });
+  const u2 = userEntry({ parentUuid: resultA.uuid, sessionId });
+  const killed = callEntry({
+    parentUuid: u2.uuid,
+    sessionId,
+    apiMessageId: "msg_killed",
+    callId: "toolu_K",
+    timestamp: "T6",
+  });
+  const u3 = userEntry({ parentUuid: killed.uuid, sessionId });
+  const thinkingOnly = thinkingEntry({
+    parentUuid: u3.uuid,
+    sessionId,
+    apiMessageId: "msg_thinking",
+  });
+  const u4 = userEntry({ parentUuid: thinkingOnly.uuid, sessionId });
+  const a4 = assistantEntry({ parentUuid: u4.uuid, sessionId });
+  const u5 = userEntry({ parentUuid: a4.uuid, sessionId });
+  const halfC = callEntry({
+    parentUuid: u5.uuid,
+    sessionId,
+    apiMessageId: "msg_half",
+    callId: "toolu_C",
+    timestamp: "T7",
+  });
+  const halfD = callEntry({
+    parentUuid: halfC.uuid,
+    sessionId,
+    apiMessageId: "msg_half",
+    callId: "toolu_D",
+    timestamp: "T8",
+  });
+  const halfResultC = resultEntry(halfC, { sessionId, timestamp: "T9" });
+  const u6 = userEntry({ parentUuid: halfResultC.uuid, sessionId });
   return [
     u1,
     thinking,
@@ -175,17 +197,23 @@ test("criterion 1: contextAt reproduces loadedContext at every settled prefix", 
 // row…").
 test("leaf: a file ending at a tail row after a half-answered group keeps the row and the unanswered call", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const callA = callEntry(u1.uuid, sessionId, "msg_partial", "toolu_A", "T1");
-  const callB = callEntry(
-    callA.uuid,
+  const u1 = userEntry({ sessionId });
+  const callA = callEntry({
+    parentUuid: u1.uuid,
     sessionId,
-    "msg_partial",
-    "toolu_B",
-    "T2",
-  );
-  const resultA = resultEntry(callA, sessionId, "T3");
-  const tail = systemEntry(resultA.uuid, sessionId);
+    apiMessageId: "msg_partial",
+    callId: "toolu_A",
+    timestamp: "T1",
+  });
+  const callB = callEntry({
+    parentUuid: callA.uuid,
+    sessionId,
+    apiMessageId: "msg_partial",
+    callId: "toolu_B",
+    timestamp: "T2",
+  });
+  const resultA = resultEntry(callA, { sessionId, timestamp: "T3" });
+  const tail = systemEntry({ parentUuid: resultA.uuid, sessionId });
   assert.equal(
     leafContextMismatch([u1, callA, callB, resultA, tail]),
     undefined,
@@ -194,26 +222,36 @@ test("leaf: a file ending at a tail row after a half-answered group keeps the ro
 
 test("leaf: a thinking-only leaf ends the climb, so the tail row under it stays", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const a1 = assistantEntry(u1.uuid, sessionId);
-  const tail = systemEntry(a1.uuid, sessionId);
-  const thinkingOnly = thinkingEntry(tail.uuid, sessionId, "msg_thinking_only");
+  const u1 = userEntry({ sessionId });
+  const a1 = assistantEntry({ parentUuid: u1.uuid, sessionId });
+  const tail = systemEntry({ parentUuid: a1.uuid, sessionId });
+  const thinkingOnly = thinkingEntry({
+    parentUuid: tail.uuid,
+    sessionId,
+    apiMessageId: "msg_thinking_only",
+  });
   assert.equal(leafContextMismatch([u1, a1, tail, thinkingOnly]), undefined);
 });
 
 test("criterion 1: a system row after an interrupted group defers its judgement to the next turn opener", () => {
   const sessionId = newSessionId();
-  const u1 = userEntry(null, sessionId);
-  const callA = callEntry(u1.uuid, sessionId, "msg_partial", "toolu_A", "T1");
-  const callB = callEntry(
-    callA.uuid,
+  const u1 = userEntry({ sessionId });
+  const callA = callEntry({
+    parentUuid: u1.uuid,
     sessionId,
-    "msg_partial",
-    "toolu_B",
-    "T2",
-  );
-  const resultA = resultEntry(callA, sessionId, "T3");
-  const command = systemEntry(resultA.uuid, sessionId);
+    apiMessageId: "msg_partial",
+    callId: "toolu_A",
+    timestamp: "T1",
+  });
+  const callB = callEntry({
+    parentUuid: callA.uuid,
+    sessionId,
+    apiMessageId: "msg_partial",
+    callId: "toolu_B",
+    timestamp: "T2",
+  });
+  const resultA = resultEntry(callA, { sessionId, timestamp: "T3" });
+  const command = systemEntry({ parentUuid: resultA.uuid, sessionId });
   const interrupted = [u1, callA, callB, resultA, command];
   // At the file end the group is the last response: healed, so callB stays.
   assertContextAtMatchesLoader(interrupted);
@@ -225,7 +263,10 @@ test("criterion 1: a system row after an interrupted group defers its judgement 
     ).excludedIds.has(callB.uuid),
   );
   // A later prompt makes callB dead.
-  const continued = [...interrupted, userEntry(command.uuid, sessionId)];
+  const continued = [
+    ...interrupted,
+    userEntry({ parentUuid: command.uuid, sessionId }),
+  ];
   assertContextAtMatchesLoader(continued);
   assert.ok(
     toContextTree(
@@ -237,9 +278,9 @@ test("criterion 1: a system row after an interrupted group defers its judgement 
 
 test("criterion 1 divergences on corrupt files, enumerated", () => {
   const sessionId = newSessionId();
-  const e1 = userEntry(null, sessionId);
-  const e2 = assistantEntry(e1.uuid, sessionId);
-  const e3 = userEntry(e2.uuid, sessionId);
+  const e1 = userEntry({ sessionId });
+  const e2 = assistantEntry({ parentUuid: e1.uuid, sessionId });
+  const e3 = userEntry({ parentUuid: e2.uuid, sessionId });
 
   // A re-persisted copy of 2 with a different parent: buildTree is
   // first-wins, the loader last-wins (docs/specs/session-tree.md, Edge
@@ -264,8 +305,7 @@ test("criterion 1 divergences on corrupt files, enumerated", () => {
   // relink, the loader degrades it to a wipe.
   const invalid = boundaryEntry({
     sessionId,
-    uuids: [entryId()],
-    anchor: "own",
+    preservedUuids: [newEntryId()],
     logicalParentUuid: e2.uuid,
   });
   const wiped = [e1, e2, invalid, e3];

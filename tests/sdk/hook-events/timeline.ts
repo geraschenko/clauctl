@@ -24,7 +24,7 @@ const AGENT_ID_PATTERN = /\ba[0-9a-f]{16}\b/g;
 /** hook.ts's answer tags. */
 const HOOK_TAG = /\b(CTX|OUT|SYS|ERR2|ERR1)-[A-Za-z]+/;
 
-function normalize(text: string, paths: RunPaths): string {
+function normalizeTimelineText(text: string, paths: RunPaths): string {
   return text
     .replaceAll(paths.hookCommand, "<hook-command>")
     .replaceAll(paths.hookLog, "<hook-log>")
@@ -39,7 +39,7 @@ function normalize(text: string, paths: RunPaths): string {
 /** `text` as one line field: whole, JSON-quoted when it holds a newline or
  *  is empty, so the line stays one line and the field stays visible. */
 function field(text: string, paths: RunPaths): string {
-  const normalized = normalize(text, paths);
+  const normalized = normalizeTimelineText(text, paths);
   return normalized === "" || normalized.includes("\n")
     ? JSON.stringify(normalized)
     : normalized;
@@ -146,7 +146,7 @@ function entryLines(
           attachment["toolUseID"],
           JSON.stringify(payload),
         ]
-          .map((part) => normalize(String(part), paths))
+          .map((part) => normalizeTimelineText(String(part), paths))
           .join(" ") +
           callAnomaly(
             attachment["hookEvent"],
@@ -199,7 +199,7 @@ function taggedLines(
   return text
     .split("\n")
     .filter((line) => HOOK_TAG.test(line))
-    .map((line) => `${carrier} ${normalize(line, paths)}`);
+    .map((line) => `${carrier} ${normalizeTimelineText(line, paths)}`);
 }
 
 function messageLines(
@@ -350,7 +350,7 @@ function frameLines(
       return frame.subtype === "success"
         ? [`result success ${frame.is_error} ${pathField(frame.result)}`]
         : [
-            `result ${frame.subtype} ${frame.is_error} ${normalize(JSON.stringify(frame.errors), paths)}`,
+            `result ${frame.subtype} ${frame.is_error} ${normalizeTimelineText(JSON.stringify(frame.errors), paths)}`,
           ];
     case "assistant":
     case "stream_event":
@@ -445,7 +445,7 @@ export function hookRunTimelines(hookRun: HookRun): HookRunTimelines {
             ...outcome,
             before: {
               ...outcome.before,
-              error: normalize(outcome.before.error, paths),
+              error: normalizeTimelineText(outcome.before.error, paths),
             },
           }
         : outcome,
@@ -453,7 +453,7 @@ export function hookRunTimelines(hookRun: HookRun): HookRunTimelines {
     queryError:
       hookRun.queryError === undefined
         ? undefined
-        : normalize(hookRun.queryError, paths),
+        : normalizeTimelineText(hookRun.queryError, paths),
     calledEvents: [
       ...new Set(hookRun.hookCalls.map((call) => call.input.hook_event_name)),
     ].sort(),
@@ -486,7 +486,7 @@ export function toolResultBlock(
           candidate.tool_use_id === toolUseId,
       );
       if (block !== undefined) {
-        return JSON.parse(normalize(JSON.stringify(block), paths));
+        return JSON.parse(normalizeTimelineText(JSON.stringify(block), paths));
       }
     }
   }

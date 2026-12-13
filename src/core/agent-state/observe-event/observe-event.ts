@@ -92,18 +92,18 @@ export function observeEvent(state: AgentState, event: AgentEvent): AgentState {
       });
       continue;
     }
-    for (const node of nodes) {
+    for (const nodeId of nodes) {
       // The table answers for a first observation only. An existing node
       // with a `none` answer is normal, not an anomaly: a prompt entry or
       // a steer's `source_uuid` after its dequeue is already on `query`,
       // and the merge does not record that it got there by a dequeue.
-      const twinExpectation = Object.hasOwn(session.merge.nodes, node)
+      const twinExpectation = Object.hasOwn(session.merge.nodes, nodeId)
         ? "expected"
-        : twinOnOther(event, node, state, session);
+        : twinOnOther(event, nodeId, state, session);
       const observation = observeOn(
         session,
         stream,
-        node,
+        nodeId,
         className,
         twinExpectation,
       );
@@ -111,7 +111,7 @@ export function observeEvent(state: AgentState, event: AgentEvent): AgentState {
         ? observation.session
         : {
             ...observation.session,
-            observedNodes: [...observation.session.observedNodes, node],
+            observedNodes: [...observation.session.observedNodes, nodeId],
           };
       anomalies.push(...observation.anomalies);
     }

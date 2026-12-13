@@ -9,8 +9,9 @@ declare const nodeIdBrand: unique symbol;
 declare const entryIdBrand: unique symbol;
 declare const sessionIdBrand: unique symbol;
 
-/** The id of a stream-merge node (docs/stream-merging.md). An event's
- *  stamp is one: it is the event's node when its payload names none. */
+/** The id of a stream-merge node (docs/stream-merging.md). The id the
+ *  daemon stamps on an event is one: it is the event's node when its
+ *  payload names none. */
 export type NodeId = UUID & { readonly [nodeIdBrand]: true };
 
 /** The id of a session entry, which is also the id of the SDK message the

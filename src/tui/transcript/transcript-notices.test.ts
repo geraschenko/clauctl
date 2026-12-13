@@ -114,14 +114,14 @@ test("a model change's notice goes before its entry's item in the resolved part,
   const { transcript, lines } = makeTranscript();
   appendEntry(
     transcript,
-    assistantEntry(entryIdN(1), "FIRST", null, { model: "haiku" }),
+    assistantEntry({ uuid: entryIdN(1), text: "FIRST", model: "haiku" }),
   );
   transcript.append(assistantFrame(2, "sonnet", "SECOND"));
   transcript.append(assistantFrame(3, "sonnet", "THIRD"));
   transcript.resolve(
     resolvedNode(
       2,
-      assistantEntry(entryIdN(2), "SECOND", null, { model: "sonnet" }),
+      assistantEntry({ uuid: entryIdN(2), text: "SECOND", model: "sonnet" }),
     ),
   );
   assert.deepEqual(lines(), [
@@ -159,7 +159,7 @@ test("a frame's notice is drawn pending and joins the resolved part when its nod
   transcript.resolve(
     resolvedNode(
       1,
-      assistantEntry(entryIdN(1), "ANSWER", null, { model: "sonnet" }),
+      assistantEntry({ uuid: entryIdN(1), text: "ANSWER", model: "sonnet" }),
     ),
   );
   transcript.resolve(resolvedNode(2));
@@ -179,7 +179,7 @@ test("a frame's item joins the resolved part when its node resolves with an entr
   assert.deepEqual(lines(), ["---", "● ANSWER"]);
   transcript.resolve(
     resolvedNode(1, {
-      ...assistantEntry(entryIdN(1), "ANSWER"),
+      ...assistantEntry({ uuid: entryIdN(1), text: "ANSWER" }),
       isMeta: true,
     }),
   );

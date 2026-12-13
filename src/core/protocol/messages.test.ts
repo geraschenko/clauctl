@@ -26,14 +26,16 @@ test("parseSetContextRequest accepts bare entryIds", () => {
 
 test("parseSetContextRequest accepts rewind mode (raw and viaBoundary refs)", () => {
   const entryId = newEntryId();
-  const viaBoundary = newEntryId();
+  const viaBoundaryId = newEntryId();
   assert.deepEqual(parseSetContextRequest({ rewindTo: { entryId } }), {
     type: "set-context",
     rewindTo: { entryId },
   });
   assert.deepEqual(
-    parseSetContextRequest({ rewindTo: { entryId, viaBoundary } }),
-    { type: "set-context", rewindTo: { entryId, viaBoundary } },
+    parseSetContextRequest({
+      rewindTo: { entryId, viaBoundary: viaBoundaryId },
+    }),
+    { type: "set-context", rewindTo: { entryId, viaBoundary: viaBoundaryId } },
   );
 });
 

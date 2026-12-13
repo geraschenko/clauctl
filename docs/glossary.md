@@ -104,7 +104,8 @@ One id of the merge of a session's two **streams** (`NodeId`): an
 entry's uuid, or an id the daemon stamps on an **event** that has none.
 An event names one node, except a steer's `queued_command` attachment and
 a refused slash command's line, which name two (`eventNodes`).
-_Avoid_: merge id, item, uuid (for a node's id)
+_Avoid_: merge id, item, uuid (for a node's id), stamp (as a noun for the
+id the daemon stamps on an event)
 
 **Owner node**:
 The **node** an **event** or **entry** is content of (`eventOwnerNode`,

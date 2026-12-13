@@ -43,7 +43,7 @@ interface Capture {
   entries: SessionEntry[];
 }
 
-function stampedPrompt(entryId: EntryId, text: string): SDKUserMessage {
+function promptMessage(entryId: EntryId, text: string): SDKUserMessage {
   return {
     type: "user",
     uuid: entryId,
@@ -76,7 +76,7 @@ async function runSession(): Promise<Capture> {
         permissionMode: "dontAsk",
       },
     });
-    channel.push(stampedPrompt(refusedPromptId, "/remote-control"));
+    channel.push(promptMessage(refusedPromptId, "/remote-control"));
     let results = 0;
     for await (const frame of liveQuery) {
       frames.push(frame);
@@ -85,7 +85,7 @@ async function runSession(): Promise<Capture> {
       }
       if (frame.type === "result") {
         results += 1;
-        if (results === 1) channel.push(stampedPrompt(runPromptId, "/cost"));
+        if (results === 1) channel.push(promptMessage(runPromptId, "/cost"));
         else channel.end();
       }
     }

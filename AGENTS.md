@@ -19,6 +19,8 @@ No spawned claude or clauctl instance (derisk probes, `tests/sdk/`, the `scripts
 ## Code Quality
 
 - Every assumption about Claude Code or SDK behaviour (message shapes, tool schemas, native wording, event ordering) is pinned by an SDK test in `tests/sdk/` or a scenario in `scripts/tui-parity/`, and the code relying on it names that test.
+- Before writing a helper, look for it where the shared ones are: `src/core/generated/` (`util.ts`, `text.ts`; synced from pictl, so import from it and never edit it here), and for tests the `*-fixtures.ts` file beside the type the fixture builds. `scripts/code-transformation/exported-function-names.ts` (part of `npm run ready`) fails on a top-level function named like one another file exports: import the exported one, or rename yours when it is a different thing.
+- Rename a symbol with `scripts/code-transformation/rename.ts` rather than search-and-replace: it follows the symbol across files, leaves equal text alone, and refuses a new name that is already in scope. The directory's `README.md` lists the other tools and says how to write a one-off edit script.
 - Minified identifiers from decompiled code belong only in the derisk findings docs, never in product code or comments.
 
 ## Stream merge

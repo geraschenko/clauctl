@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { subscriptionResolvedNode } from "../../core/resolution-buffer/resolved-node-fixtures.ts";
+import {
+  historyResolvedNode,
+  subscriptionResolvedNode,
+} from "../../core/resolution-buffer/resolved-node-fixtures.ts";
 import { test } from "node:test";
 import { initialAgentState } from "../../core/agent-state/index.ts";
 import type { AgentEvent } from "../../core/protocol/index.ts";
@@ -7,15 +10,11 @@ import type { ResolvedNode } from "../../core/resolution-buffer/index.ts";
 import type { SessionEntry } from "../../core/session/file.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import { entryIdN } from "../../core/id-fixtures.ts";
+import { assistantEntry } from "../../core/session/entry-fixtures.ts";
 import { UNKNOWN_TOOL_CALL } from "./element-builders.ts";
 import { TranscriptElements } from "./transcript-elements.ts";
 
-const historyNode = (entry: SessionEntry): ResolvedNode => ({
-  kind: "history",
-  entry,
-});
-
-const subscriptionNode = (n: number, events: AgentEvent[]): ResolvedNode =>
+const subscriptionNodeN = (n: number, events: AgentEvent[]): ResolvedNode =>
   subscriptionResolvedNode(entryIdN(n), events, initialAgentState());
 
 const sessionEntryEvent = (entry: SessionEntry): AgentEvent => ({
@@ -33,39 +32,23 @@ const promptEntry = (n: number, permissionMode?: string): SessionEntry => ({
   ...(permissionMode === undefined ? {} : { permissionMode }),
 });
 
-const assistantEntry = (
-  n: number,
-  model: string,
-  extra: Partial<SessionEntry> = {},
-): SessionEntry => ({
-  type: "assistant",
-  uuid: entryIdN(n),
-  message: {
-    id: `msg_${n}`,
-    role: "assistant",
-    model,
-    content: [{ type: "text", text: `reply ${n}` }],
-    stop_reason: "end_turn",
-    usage: { input_tokens: 1, output_tokens: 1 },
-  },
-  ...extra,
-});
-
 const noCall = (): ToolCall | undefined => undefined;
 
 test("a change of model gives a notice with the entry that shows it", () => {
   const transcriptElements = new TranscriptElements(noCall);
   // The first model seen is no change.
   assert.deepEqual(
-    transcriptElements.push(historyNode(assistantEntry(1, "a"))).notices,
+    transcriptElements.push(historyResolvedNode(assistantEntry({ model: "a" })))
+      .notices,
     [],
   );
   assert.deepEqual(
-    transcriptElements.push(historyNode(assistantEntry(2, "a"))).notices,
+    transcriptElements.push(historyResolvedNode(assistantEntry({ model: "a" })))
+      .notices,
     [],
   );
   const nodeElements = transcriptElements.push(
-    historyNode(assistantEntry(3, "b")),
+    historyResolvedNode(assistantEntry({ model: "b" })),
   );
   assert.deepEqual(nodeElements.notices, [
     { kind: "notice", notice: "modelChanged", from: "a", to: "b" },
@@ -75,20 +58,22 @@ test("a change of model gives a notice with the entry that shows it", () => {
 
 test("sidechain and synthetic assistant entries neither show nor reset the model", () => {
   const transcriptElements = new TranscriptElements(noCall);
-  transcriptElements.push(historyNode(assistantEntry(1, "a")));
+  transcriptElements.push(historyResolvedNode(assistantEntry({ model: "a" })));
   assert.deepEqual(
     transcriptElements.push(
-      historyNode(assistantEntry(2, "sub", { isSidechain: true })),
+      historyResolvedNode(assistantEntry({ model: "sub", isSidechain: true })),
     ).notices,
     [],
   );
   assert.deepEqual(
-    transcriptElements.push(historyNode(assistantEntry(3, "<synthetic>")))
-      .notices,
+    transcriptElements.push(
+      historyResolvedNode(assistantEntry({ model: "<synthetic>" })),
+    ).notices,
     [],
   );
   assert.deepEqual(
-    transcriptElements.push(historyNode(assistantEntry(4, "a"))).notices,
+    transcriptElements.push(historyResolvedNode(assistantEntry({ model: "a" })))
+      .notices,
     [],
   );
 });
@@ -96,16 +81,18 @@ test("sidechain and synthetic assistant entries neither show nor reset the model
 test("a change of permission mode gives a notice on the prompt that shows it", () => {
   const transcriptElements = new TranscriptElements(noCall);
   assert.deepEqual(
-    transcriptElements.push(historyNode(promptEntry(1, "default"))).notices,
+    transcriptElements.push(historyResolvedNode(promptEntry(1, "default")))
+      .notices,
     [],
   );
   // An entry without the field says nothing.
   assert.deepEqual(
-    transcriptElements.push(historyNode(promptEntry(2))).notices,
+    transcriptElements.push(historyResolvedNode(promptEntry(2))).notices,
     [],
   );
   assert.deepEqual(
-    transcriptElements.push(historyNode(promptEntry(3, "acceptEdits"))).notices,
+    transcriptElements.push(historyResolvedNode(promptEntry(3, "acceptEdits")))
+      .notices,
     [
       {
         kind: "notice",
@@ -119,9 +106,9 @@ test("a change of permission mode gives a notice on the prompt that shows it", (
 
 test("history and subscription entries share one model and mode memory", () => {
   const transcriptElements = new TranscriptElements(noCall);
-  transcriptElements.push(historyNode(assistantEntry(1, "a")));
+  transcriptElements.push(historyResolvedNode(assistantEntry({ model: "a" })));
   const nodeElements = transcriptElements.push(
-    subscriptionNode(2, [sessionEntryEvent(assistantEntry(2, "b"))]),
+    subscriptionNodeN(2, [sessionEntryEvent(assistantEntry({ model: "b" }))]),
   );
   assert.deepEqual(nodeElements.notices, [
     { kind: "notice", notice: "modelChanged", from: "a", to: "b" },
@@ -141,12 +128,13 @@ test("an entry that records a notice gives it, from history as from a subscripti
     { kind: "notice", notice: "informational", content: "blocked" },
   ];
   assert.deepEqual(
-    new TranscriptElements(noCall).push(historyNode(blockedPrompt)).notices,
+    new TranscriptElements(noCall).push(historyResolvedNode(blockedPrompt))
+      .notices,
     notices,
   );
   assert.deepEqual(
     new TranscriptElements(noCall).push(
-      subscriptionNode(1, [sessionEntryEvent(blockedPrompt)]),
+      subscriptionNodeN(1, [sessionEntryEvent(blockedPrompt)]),
     ).notices,
     notices,
   );
@@ -164,7 +152,7 @@ test("an entry that records a notice gives it, from history as from a subscripti
   };
   assert.deepEqual(
     new TranscriptElements(noCall).push(
-      subscriptionNode(1, [frame, sessionEntryEvent(blockedPrompt)]),
+      subscriptionNodeN(1, [frame, sessionEntryEvent(blockedPrompt)]),
     ).notices,
     notices,
   );
@@ -172,13 +160,13 @@ test("an entry that records a notice gives it, from history as from a subscripti
 
 test("a subscription node without an entry gives its events' notices", () => {
   const transcriptElements = new TranscriptElements(noCall);
-  assert.deepEqual(transcriptElements.push(subscriptionNode(1, [])), {
+  assert.deepEqual(transcriptElements.push(subscriptionNodeN(1, [])), {
     notices: [],
     entryElements: [],
   });
   assert.deepEqual(
     transcriptElements.push(
-      subscriptionNode(2, [
+      subscriptionNodeN(2, [
         {
           kind: "permissionResolved",
           nodeId: entryIdN(2),
@@ -209,30 +197,25 @@ test("a tool result names its call from a pushed entry, else from frameCallOf", 
     toolCallId === "frame" ? frameCall : undefined,
   );
   transcriptElements.push(
-    historyNode(
-      assistantEntry(1, "a", {
-        message: {
-          id: "msg_1",
-          role: "assistant",
-          model: "a",
-          content: [
-            {
-              type: "tool_use",
-              id: "entry",
-              name: "Bash",
-              input: { command: "ls" },
-            },
-          ],
-          stop_reason: "tool_use",
-          usage: { input_tokens: 1, output_tokens: 1 },
-        },
+    historyResolvedNode(
+      assistantEntry({
+        model: "a",
+        content: [
+          {
+            type: "tool_use",
+            id: "entry",
+            name: "Bash",
+            input: { command: "ls" },
+          },
+        ],
+        stopReason: "tool_use",
       }),
     ),
   );
   const resultCall = (n: number, toolUseId: string): unknown => {
     const element = transcriptElements
       .push(
-        historyNode({
+        historyResolvedNode({
           type: "user",
           uuid: entryIdN(n),
           message: {

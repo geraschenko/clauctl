@@ -60,7 +60,7 @@ function isLifecycle(
   );
 }
 
-interface Stamped {
+interface PromptIds {
   before: EntryId;
   clear: EntryId;
   /** Pushed right behind `/clear`, so it is queued when the reset runs. */
@@ -70,7 +70,7 @@ interface Stamped {
 
 interface Capture {
   frames: SdkFrame[];
-  stamped: Stamped;
+  promptIds: PromptIds;
   /** The init session ids in first-seen order. */
   sessionIds: SessionId[];
   entriesOf: (sessionId: SessionId) => SessionEntry[];
@@ -80,7 +80,7 @@ async function runSession(): Promise<Capture> {
   assertVersions();
   const configDir = makeConfigDir("clear-session");
   const cwd = mkdtempSync(join(tmpdir(), "clauctl-sdktest-"));
-  const stamped: Stamped = {
+  const promptIds: PromptIds = {
     before: newEntryId(),
     clear: newEntryId(),
     behind: newEntryId(),
@@ -102,24 +102,24 @@ async function runSession(): Promise<Capture> {
     run: () => void;
   }[] = [
     {
-      trigger: (frame) => isLifecycle(frame, stamped.before, "completed"),
+      trigger: (frame) => isLifecycle(frame, promptIds.before, "completed"),
       run: () => {
-        channel.push(userMessage("/clear", stamped.clear));
-        channel.push(userMessage("Reply BETA.", stamped.behind));
+        channel.push(userMessage("/clear", promptIds.clear));
+        channel.push(userMessage("Reply BETA.", promptIds.behind));
       },
     },
     {
-      trigger: (frame) => isLifecycle(frame, stamped.behind, "completed"),
-      run: () => channel.push(userMessage("Reply GAMMA.", stamped.after)),
+      trigger: (frame) => isLifecycle(frame, promptIds.behind, "completed"),
+      run: () => channel.push(userMessage("Reply GAMMA.", promptIds.after)),
     },
     {
-      trigger: (frame) => isLifecycle(frame, stamped.after, "completed"),
+      trigger: (frame) => isLifecycle(frame, promptIds.after, "completed"),
       run: () => channel.end(),
     },
   ];
   const frames: SdkFrame[] = [];
   const sessionIds: SessionId[] = [];
-  channel.push(userMessage("Reply ALPHA.", stamped.before));
+  channel.push(userMessage("Reply ALPHA.", promptIds.before));
   try {
     for await (const frame of liveQuery) {
       frames.push(frame);
@@ -146,7 +146,7 @@ async function runSession(): Promise<Capture> {
   );
   return {
     frames,
-    stamped,
+    promptIds,
     sessionIds,
     entriesOf: (sessionId) => files[sessionId] ?? [],
   };
@@ -197,13 +197,13 @@ test("conversation_reset.new_conversation_id is not the new transcript id", asyn
 });
 
 test("conversation_reset names the /clear prompt by the client's stamp, not the prompt queued behind it", async () => {
-  const { frames, stamped } = await capture;
+  const { frames, promptIds } = await capture;
   const resets = frames.flatMap((frame) =>
     frame.type === "conversation_reset" ? [frame] : [],
   );
   assert.equal(resets.length, 1);
   assert.equal(resets[0]!.trigger, "clear");
-  assert.equal(resets[0]!.user_message_uuid, stamped.clear);
+  assert.equal(resets[0]!.user_message_uuid, promptIds.clear);
 });
 
 test("every turn opens with its session's init right after `started`; the reset turn's init names the NEW session", async () => {
@@ -212,13 +212,13 @@ test("every turn opens with its session's init right after `started`; the reset 
   const newId = sessionCapture.sessionIds[1]!;
   assert.ok(
     isInitOf(
-      turnOpening(sessionCapture, sessionCapture.stamped.before)[0]!,
+      turnOpening(sessionCapture, sessionCapture.promptIds.before)[0]!,
       oldId,
     ),
   );
   const [reset, ...afterReset] = turnOpening(
     sessionCapture,
-    sessionCapture.stamped.clear,
+    sessionCapture.promptIds.clear,
   );
   assert.equal(reset?.type, "conversation_reset");
   const initAt = afterReset.findIndex(
@@ -234,13 +234,13 @@ test("every turn opens with its session's init right after `started`; the reset 
   }
   assert.ok(
     isInitOf(
-      turnOpening(sessionCapture, sessionCapture.stamped.behind)[0]!,
+      turnOpening(sessionCapture, sessionCapture.promptIds.behind)[0]!,
       newId,
     ),
   );
   assert.ok(
     isInitOf(
-      turnOpening(sessionCapture, sessionCapture.stamped.after)[0]!,
+      turnOpening(sessionCapture, sessionCapture.promptIds.after)[0]!,
       newId,
     ),
   );
@@ -248,10 +248,10 @@ test("every turn opens with its session's init right after `started`; the reset 
 
 test("the new init precedes the reset turn's result, which precedes the queued prompt's turn", async () => {
   const sessionCapture = await capture;
-  const opening = turnOpening(sessionCapture, sessionCapture.stamped.clear);
+  const opening = turnOpening(sessionCapture, sessionCapture.promptIds.clear);
   const resultAt = opening.findIndex((frame) => frame.type === "result");
   const behindStartedAt = sessionCapture.frames.findIndex((frame) =>
-    isLifecycle(frame, sessionCapture.stamped.behind, "started"),
+    isLifecycle(frame, sessionCapture.promptIds.behind, "started"),
   );
   const resetResultAt = sessionCapture.frames.indexOf(opening[resultAt]!);
   assert.ok(resultAt > 0, "no result for the reset turn");
@@ -259,15 +259,15 @@ test("the new init precedes the reset turn's result, which precedes the queued p
 });
 
 test("the reset command's entry and the prompt queued behind it land in the new file", async () => {
-  const { stamped, sessionIds, entriesOf } = await capture;
+  const { promptIds, sessionIds, entriesOf } = await capture;
   const oldId = sessionIds[0]!;
   const newId = sessionIds[1]!;
   const oldEntryIds = userEntryIds(entriesOf(oldId));
   const newEntryIds = userEntryIds(entriesOf(newId));
-  assert.ok(oldEntryIds.includes(stamped.before));
-  assert.ok(!oldEntryIds.includes(stamped.clear));
-  assert.ok(!oldEntryIds.includes(stamped.behind));
-  assert.ok(newEntryIds.includes(stamped.clear));
-  assert.ok(newEntryIds.includes(stamped.behind));
-  assert.ok(newEntryIds.includes(stamped.after));
+  assert.ok(oldEntryIds.includes(promptIds.before));
+  assert.ok(!oldEntryIds.includes(promptIds.clear));
+  assert.ok(!oldEntryIds.includes(promptIds.behind));
+  assert.ok(newEntryIds.includes(promptIds.clear));
+  assert.ok(newEntryIds.includes(promptIds.behind));
+  assert.ok(newEntryIds.includes(promptIds.after));
 });

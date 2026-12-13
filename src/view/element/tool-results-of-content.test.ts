@@ -3,12 +3,12 @@ import { test } from "node:test";
 import type { MessageParam } from "@anthropic-ai/sdk/resources";
 import { toolResultsOfContent } from "./tool-results-of-content.ts";
 
-const userContent = (content: string | unknown[]): MessageParam["content"] =>
+const asUserContent = (content: string | unknown[]): MessageParam["content"] =>
   content as MessageParam["content"];
 
 test("toolResultsOfContent keeps each result's content as sent", () => {
   const results = toolResultsOfContent(
-    userContent([
+    asUserContent([
       {
         type: "tool_result",
         tool_use_id: "tu_1",
@@ -51,12 +51,12 @@ test("toolResultsOfContent attributes the structured result only to a sole tool_
   const structured = { answers: {} };
   const valid = { type: "tool_result", tool_use_id: "tu_1", content: "x" };
   assert.equal(
-    toolResultsOfContent(userContent([valid]), structured)[0]?.toolUseResult,
+    toolResultsOfContent(asUserContent([valid]), structured)[0]?.toolUseResult,
     structured,
   );
   // A malformed second block (no id) still makes the attribution ambiguous.
   const results = toolResultsOfContent(
-    userContent([valid, { type: "tool_result", content: "y" }]),
+    asUserContent([valid, { type: "tool_result", content: "y" }]),
     structured,
   );
   assert.equal(results.length, 1);
@@ -65,12 +65,12 @@ test("toolResultsOfContent attributes the structured result only to a sole tool_
 
 test("toolResultsOfContent is empty for plain user turns", () => {
   assert.deepEqual(
-    toolResultsOfContent(userContent("just text"), undefined),
+    toolResultsOfContent(asUserContent("just text"), undefined),
     [],
   );
   assert.deepEqual(
     toolResultsOfContent(
-      userContent([{ type: "text", text: "hi" }]),
+      asUserContent([{ type: "text", text: "hi" }]),
       undefined,
     ),
     [],

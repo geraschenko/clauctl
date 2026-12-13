@@ -18,6 +18,7 @@ import {
   matchPreservedList,
   toContextTree,
 } from "./context-tree.ts";
+import { formatTreeNodeRef } from "./nodes.ts";
 import {
   assistantEntry,
   boundaryEntry,
@@ -28,10 +29,7 @@ import {
   systemEntry,
   thinkingEntry,
   userEntry,
-} from "./chained-entry-fixtures.ts";
-import { formatTreeNodeRef } from "./nodes.ts";
-
-const entryId = (): EntryId => newEntryId();
+} from "../session/entry-fixtures.ts";
 
 test("tail rows under a group row stay in the group: the context is linear in file order", () => {
   const { entries: groupEntries, next } = skillTailFixture();
@@ -52,27 +50,27 @@ test("tail rows under a group row stay in the group: the context is linear in fi
 // skips them, and a rewind to either lands on the call's context.
 test("a refusal under a call is display-only: inline in the group, absent from every context", () => {
   const sessionId = newSessionId();
-  const prompt = userEntry(null, sessionId);
-  const call = callEntry(
-    prompt.uuid,
+  const prompt = userEntry({ sessionId });
+  const call = callEntry({
+    parentUuid: prompt.uuid,
     sessionId,
-    "msg_refused",
-    "toolu_R",
-    "T1",
-  );
+    apiMessageId: "msg_refused",
+    callId: "toolu_R",
+    timestamp: "T1",
+  });
   const refusal: UuidEntry = {
-    ...systemEntry(call.uuid, sessionId),
+    ...systemEntry({ parentUuid: call.uuid, sessionId }),
     subtype: "model_refusal_no_fallback",
   };
-  const apiError = assistantEntry(refusal.uuid, sessionId);
-  const result = resultEntry(call, sessionId, "T2");
+  const apiError = assistantEntry({ parentUuid: refusal.uuid, sessionId });
+  const result = resultEntry(call, { sessionId, timestamp: "T2" });
   const entries = [prompt, call, refusal, apiError, result];
   const contextTree = toContextTree(
     buildTree(entries, () => {}),
     entriesById(entries),
   );
-  const contextEntryIdsAt = (at: EntryId): EntryId[] =>
-    contextTree.contextAt({ entryId: at }).map((ref) => ref.entryId);
+  const contextEntryIdsAt = (leafEntryId: EntryId): EntryId[] =>
+    contextTree.contextAt({ entryId: leafEntryId }).map((ref) => ref.entryId);
   assert.equal(
     contextTree.parentMap.get(formatTreeNodeRef({ entryId: result.uuid })),
     formatTreeNodeRef({ entryId: apiError.uuid }),
@@ -99,23 +97,23 @@ function leafOf(
 
 test("leaf: a bare wipe is null; up_to lands on the last preserved relinked row; from-shape on the summary", () => {
   const sessionId = newSessionId();
-  const e1 = userEntry(null, sessionId);
-  const e2 = assistantEntry(e1.uuid, sessionId);
-  const wipe = boundaryEntry({
-    sessionId,
-    uuids: [],
-    anchor: "own",
-  });
+  const e1 = userEntry({ sessionId });
+  const e2 = assistantEntry({ parentUuid: e1.uuid, sessionId });
+  const wipe = boundaryEntry({ sessionId, preservedUuids: [] });
   assert.equal(leafOf([e1, e2, wipe]), null);
 
-  const summaryEntryId = entryId();
+  const summaryEntryId = newEntryId();
   const upTo = boundaryEntry({
     sessionId,
-    uuids: [e1.uuid, e2.uuid],
-    anchor: summaryEntryId,
+    preservedUuids: [e1.uuid, e2.uuid],
+    anchorUuid: summaryEntryId,
     logicalParentUuid: e2.uuid,
   });
-  const summary = summaryEntry(upTo.uuid, sessionId, summaryEntryId);
+  const summary = summaryEntry({
+    parentUuid: upTo.uuid,
+    sessionId,
+    uuid: summaryEntryId,
+  });
   assert.deepEqual(leafOf([e1, e2, upTo, summary]), {
     entryId: e2.uuid,
     viaBoundary: upTo.uuid,
@@ -123,11 +121,10 @@ test("leaf: a bare wipe is null; up_to lands on the last preserved relinked row;
 
   const from = boundaryEntry({
     sessionId,
-    uuids: [e1.uuid, e2.uuid],
-    anchor: "own",
+    preservedUuids: [e1.uuid, e2.uuid],
     logicalParentUuid: e2.uuid,
   });
-  const fromSummary = summaryEntry(from.uuid, sessionId);
+  const fromSummary = summaryEntry({ parentUuid: from.uuid, sessionId });
   assert.deepEqual(leafOf([e1, e2, from, fromSummary]), {
     entryId: fromSummary.uuid,
   });
@@ -135,9 +132,9 @@ test("leaf: a bare wipe is null; up_to lands on the last preserved relinked row;
 
 test("leaf: a trailing system entry is the leaf, and its context is the whole chain", () => {
   const sessionId = newSessionId();
-  const e1 = userEntry(null, sessionId);
-  const e2 = assistantEntry(e1.uuid, sessionId);
-  const d2 = systemEntry(e2.uuid, sessionId);
+  const e1 = userEntry({ sessionId });
+  const e2 = assistantEntry({ parentUuid: e1.uuid, sessionId });
+  const d2 = systemEntry({ parentUuid: e2.uuid, sessionId });
   const entries = [e1, e2, d2];
   const contextTree = toContextTree(
     buildTree(entries, () => {}),
@@ -152,13 +149,13 @@ test("leaf: a trailing system entry is the leaf, and its context is the whole ch
 
 test("contextAt throws on an unknown ref", () => {
   const sessionId = newSessionId();
-  const e1 = userEntry(null, sessionId);
+  const e1 = userEntry({ sessionId });
   const contextTree = toContextTree(
     buildTree([e1], () => {}),
     entriesById([e1]),
   );
   assert.throws(
-    () => contextTree.contextAt({ entryId: entryId() }),
+    () => contextTree.contextAt({ entryId: newEntryId() }),
     /not a context-tree occurrence/,
   );
 });
@@ -191,15 +188,15 @@ function matchingInputs(
 
 test("native compact: the relaxed start rule steps 3 → 4; pure rewind onto raw 4", () => {
   const sessionId = newSessionId();
-  const e1 = userEntry(null, sessionId);
-  const e2 = assistantEntry(e1.uuid, sessionId);
-  const e3 = userEntry(e2.uuid, sessionId);
-  const e4 = assistantEntry(e3.uuid, sessionId);
-  const sEntryId = entryId();
+  const e1 = userEntry({ sessionId });
+  const e2 = assistantEntry({ parentUuid: e1.uuid, sessionId });
+  const e3 = userEntry({ parentUuid: e2.uuid, sessionId });
+  const e4 = assistantEntry({ parentUuid: e3.uuid, sessionId });
+  const sEntryId = newEntryId();
   const boundary = boundaryEntry({
     sessionId,
-    uuids: [e3.uuid, e4.uuid],
-    anchor: sEntryId,
+    preservedUuids: [e3.uuid, e4.uuid],
+    anchorUuid: sEntryId,
     logicalParentUuid: e4.uuid,
   });
   const entries = [
@@ -208,7 +205,7 @@ test("native compact: the relaxed start rule steps 3 → 4; pure rewind onto raw
     e3,
     e4,
     boundary,
-    summaryEntry(boundary.uuid, sessionId, sEntryId),
+    summaryEntry({ parentUuid: boundary.uuid, sessionId, uuid: sEntryId }),
   ];
   const { contextTree, materialized } = matchingInputs(entries, boundary);
   assert.deepEqual(
@@ -237,13 +234,13 @@ test("native compact: the relaxed start rule steps 3 → 4; pure rewind onto raw
 
 test("rewind-and-append: the match ends where the list leaves the chain", () => {
   const sessionId = newSessionId();
-  const chain = [userEntry(null, sessionId)];
+  const chain = [userEntry({ sessionId })];
   for (let index = 1; index < 8; index++) {
     const parent = chain[index - 1]!.uuid;
     chain.push(
       index % 2 === 0
-        ? userEntry(parent, sessionId)
-        : assistantEntry(parent, sessionId),
+        ? userEntry({ parentUuid: parent, sessionId })
+        : assistantEntry({ parentUuid: parent, sessionId }),
     );
   }
   const [e1, e2, e3, e4, , , e7, e8] = chain;
@@ -257,8 +254,7 @@ test("rewind-and-append: the match ends where the list leaves the chain", () => 
   ];
   const boundary = boundaryEntry({
     sessionId,
-    uuids: preserved,
-    anchor: "own",
+    preservedUuids: preserved,
     logicalParentUuid: e4!.uuid,
   });
   const entries = [...chain, boundary];
@@ -271,28 +267,40 @@ test("rewind-and-append: the match ends where the list leaves the chain", () => 
 
 test("branching off a relinked row: the deepest set is the earlier boundary's visible block row", () => {
   const sessionId = newSessionId();
-  const chain = [userEntry(null, sessionId)];
+  const chain = [userEntry({ sessionId })];
   for (let index = 1; index < 8; index++) {
     const parent = chain[index - 1]!.uuid;
     chain.push(
       index % 2 === 0
-        ? userEntry(parent, sessionId)
-        : assistantEntry(parent, sessionId),
+        ? userEntry({ parentUuid: parent, sessionId })
+        : assistantEntry({ parentUuid: parent, sessionId }),
     );
   }
   const [e1, e2, e3, e4, , , e7, e8] = chain;
   const boundary = boundaryEntry({
     sessionId,
-    uuids: [e1!.uuid, e2!.uuid, e3!.uuid, e4!.uuid, e7!.uuid, e8!.uuid],
-    anchor: "own",
+    preservedUuids: [
+      e1!.uuid,
+      e2!.uuid,
+      e3!.uuid,
+      e4!.uuid,
+      e7!.uuid,
+      e8!.uuid,
+    ],
     logicalParentUuid: e4!.uuid,
   });
-  const e9 = userEntry(e8!.uuid, sessionId);
-  const e10 = assistantEntry(e9.uuid, sessionId);
+  const e9 = userEntry({ parentUuid: e8!.uuid, sessionId });
+  const e10 = assistantEntry({ parentUuid: e9.uuid, sessionId });
   const b2 = boundaryEntry({
     sessionId,
-    uuids: [e1!.uuid, e2!.uuid, e3!.uuid, e4!.uuid, e7!.uuid, e10.uuid],
-    anchor: "own",
+    preservedUuids: [
+      e1!.uuid,
+      e2!.uuid,
+      e3!.uuid,
+      e4!.uuid,
+      e7!.uuid,
+      e10.uuid,
+    ],
     logicalParentUuid: e10.uuid,
   });
   const entries = [...chain, boundary, e9, e10, b2];
@@ -316,23 +324,23 @@ test("branching off a relinked row: the deepest set is the earlier boundary's vi
 
 test("a prefix of a hidden block matches nothing (criterion 5)", () => {
   const sessionId = newSessionId();
-  const e1 = userEntry(null, sessionId);
-  const e2 = assistantEntry(e1.uuid, sessionId);
-  const e3 = userEntry(e2.uuid, sessionId);
-  const e4 = assistantEntry(e3.uuid, sessionId);
-  const s1EntryId = entryId();
+  const e1 = userEntry({ sessionId });
+  const e2 = assistantEntry({ parentUuid: e1.uuid, sessionId });
+  const e3 = userEntry({ parentUuid: e2.uuid, sessionId });
+  const e4 = assistantEntry({ parentUuid: e3.uuid, sessionId });
+  const s1EntryId = newEntryId();
   const b1 = boundaryEntry({
     sessionId,
-    uuids: [e3.uuid, e4.uuid],
-    anchor: s1EntryId,
+    preservedUuids: [e3.uuid, e4.uuid],
+    anchorUuid: s1EntryId,
     logicalParentUuid: e4.uuid,
   });
-  const s1 = summaryEntry(b1.uuid, sessionId, s1EntryId);
-  const s2EntryId = entryId();
+  const s1 = summaryEntry({ parentUuid: b1.uuid, sessionId, uuid: s1EntryId });
+  const s2EntryId = newEntryId();
   const b2 = boundaryEntry({
     sessionId,
-    uuids: [s1EntryId, e3.uuid],
-    anchor: s2EntryId,
+    preservedUuids: [s1EntryId, e3.uuid],
+    anchorUuid: s2EntryId,
     logicalParentUuid: e4.uuid,
   });
   const entries = [
@@ -343,7 +351,7 @@ test("a prefix of a hidden block matches nothing (criterion 5)", () => {
     b1,
     s1,
     b2,
-    summaryEntry(b2.uuid, sessionId, s2EntryId),
+    summaryEntry({ parentUuid: b2.uuid, sessionId, uuid: s2EntryId }),
   ];
   const { contextTree, materialized } = matchingInputs(entries, b2);
   const hidden = new Set(
@@ -371,13 +379,13 @@ test("an id-less assistant is its own group and settles its exclusion", () => {
     parentUuid: EntryId,
     content: Record<string, unknown>,
   ): SessionEntry & { uuid: EntryId } => ({
-    uuid: entryId(),
+    uuid: newEntryId(),
     parentUuid,
     type: "assistant",
     sessionId,
     message: { role: "assistant", content: [content] },
   });
-  const e1 = userEntry(null, sessionId);
+  const e1 = userEntry({ sessionId });
   const thinking = idLessAssistant(e1.uuid, {
     type: "thinking",
     thinking: "hm",
@@ -389,7 +397,7 @@ test("an id-less assistant is its own group and settles its exclusion", () => {
     name: "Bash",
     input: {},
   });
-  const e2 = userEntry(toolCall.uuid, sessionId);
+  const e2 = userEntry({ parentUuid: toolCall.uuid, sessionId });
   const entries = [e1, thinking, toolCall, e2];
   const { excludedIds: excluded } = toContextTree(
     buildTree(entries, () => {
@@ -402,17 +410,21 @@ test("an id-less assistant is its own group and settles its exclusion", () => {
 
 test("excluded entries are skipped on both sides", () => {
   const sessionId = newSessionId();
-  const e1 = userEntry(null, sessionId);
-  const e2 = assistantEntry(e1.uuid, sessionId);
+  const e1 = userEntry({ sessionId });
+  const e2 = assistantEntry({ parentUuid: e1.uuid, sessionId });
   // A thinking-only turn between 2 and 3: no accepted list can contain it.
-  const thinking = thinkingEntry(e2.uuid, sessionId, "msg_t");
-  const e3 = userEntry(thinking.uuid, sessionId);
-  const e4 = assistantEntry(e3.uuid, sessionId);
-  const sEntryId = entryId();
+  const thinking = thinkingEntry({
+    parentUuid: e2.uuid,
+    sessionId,
+    apiMessageId: "msg_t",
+  });
+  const e3 = userEntry({ parentUuid: thinking.uuid, sessionId });
+  const e4 = assistantEntry({ parentUuid: e3.uuid, sessionId });
+  const sEntryId = newEntryId();
   const boundary = boundaryEntry({
     sessionId,
-    uuids: [thinking.uuid, e3.uuid, e4.uuid],
-    anchor: sEntryId,
+    preservedUuids: [thinking.uuid, e3.uuid, e4.uuid],
+    anchorUuid: sEntryId,
     logicalParentUuid: e4.uuid,
   });
   const entries = [
@@ -422,7 +434,7 @@ test("excluded entries are skipped on both sides", () => {
     e3,
     e4,
     boundary,
-    summaryEntry(boundary.uuid, sessionId, sEntryId),
+    summaryEntry({ parentUuid: boundary.uuid, sessionId, uuid: sEntryId }),
   ];
   const { contextTree, materialized } = matchingInputs(entries, boundary);
   assert.ok(contextTree.excludedIds.has(thinking.uuid));
@@ -456,9 +468,9 @@ test("excluded entries are skipped on both sides", () => {
 test("lastAssistantOn: the last non-excluded, non-sidechain assistant on the context; push after finish throws", () => {
   const sessionId = newSessionId();
   const usage = { input_tokens: 10, output_tokens: 2 };
-  const e1 = userEntry(null, sessionId);
+  const e1 = userEntry({ sessionId });
   const a1: SessionEntry & { uuid: EntryId } = {
-    ...assistantEntry(e1.uuid, sessionId),
+    ...assistantEntry({ parentUuid: e1.uuid, sessionId }),
     message: {
       role: "assistant",
       id: "msg_a1",
@@ -468,13 +480,19 @@ test("lastAssistantOn: the last non-excluded, non-sidechain assistant on the con
     },
   };
   const side: SessionEntry & { uuid: EntryId } = {
-    ...assistantEntry(a1.uuid, sessionId),
+    ...assistantEntry({ parentUuid: a1.uuid, sessionId }),
     isSidechain: true,
     message: { role: "assistant", id: "msg_side", content: [], model: "m2" },
   };
   // A dead call (no result ever): excluded once its group ends.
-  const dead = callEntry(side.uuid, sessionId, "msg_dead", "call_dead", "t1");
-  const e2 = userEntry(dead.uuid, sessionId);
+  const dead = callEntry({
+    parentUuid: side.uuid,
+    sessionId,
+    apiMessageId: "msg_dead",
+    callId: "call_dead",
+    timestamp: "t1",
+  });
+  const e2 = userEntry({ parentUuid: dead.uuid, sessionId });
   const entries = [e1, a1, side, dead, e2];
   const byEntryId = entriesById(entries);
   const session = new SessionTreeBuilder(() => {});

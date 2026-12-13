@@ -92,30 +92,30 @@ function continuesGroupSpan(
  *  the previous one. Empty unless the whole chain is such entries down to
  *  a dead end — a loaded start, a non-tail entry or a fork drops it. */
 function tailChainFrom(
-  start: EntryId,
+  startId: EntryId,
   groupRow: SessionEntry,
   childrenOf: ReadonlyMap<EntryId, EntryId[]>,
   byEntryId: ReadonlyMap<EntryId, SessionEntry>,
   contextEntryIds: ReadonlySet<EntryId>,
 ): EntryId[] {
   const chainEntryIds: EntryId[] = [];
-  for (let current: EntryId | undefined = start; current !== undefined;) {
-    const entry = byEntryId.get(current)!;
+  for (let currentId: EntryId | undefined = startId; currentId !== undefined;) {
+    const entry = byEntryId.get(currentId)!;
     if (
-      contextEntryIds.has(current) ||
+      contextEntryIds.has(currentId) ||
       entry.isSidechain !== groupRow.isSidechain ||
       !isTailEntry(entry)
     ) {
       return [];
     }
-    chainEntryIds.push(current);
-    const unloadedChildren: EntryId[] = (childrenOf.get(current) ?? []).filter(
-      (child) => !contextEntryIds.has(child),
-    );
+    chainEntryIds.push(currentId);
+    const unloadedChildren: EntryId[] = (
+      childrenOf.get(currentId) ?? []
+    ).filter((childId) => !contextEntryIds.has(childId));
     if (unloadedChildren.length > 1) {
       return [];
     }
-    current = unloadedChildren[0];
+    currentId = unloadedChildren[0];
   }
   return chainEntryIds;
 }
@@ -152,9 +152,9 @@ function expandParallelToolGroups(
       appendToIndex(childrenOf, entry.parentUuid, entryId);
     }
   }
-  const byFileIndex = (a: EntryId, b: EntryId): number =>
-    (fileIndexOf.get(a) ?? Number.MAX_SAFE_INTEGER) -
-    (fileIndexOf.get(b) ?? Number.MAX_SAFE_INTEGER);
+  const byFileIndex = (entryIdA: EntryId, entryIdB: EntryId): number =>
+    (fileIndexOf.get(entryIdA) ?? Number.MAX_SAFE_INTEGER) -
+    (fileIndexOf.get(entryIdB) ?? Number.MAX_SAFE_INTEGER);
   const chainIndexOf = new Map(chain.map((ref, index) => [ref.entryId, index]));
   const contextEntryIds = new Set(chainIndexOf.keys());
   const seenGroups = new Set<string>();
@@ -177,15 +177,19 @@ function expandParallelToolGroups(
     const members = entriesByApiMessageId.get(apiMessageId) ?? [ref.entryId];
     const groupRows = [
       ...members,
-      ...members.flatMap((member) => resultsByCallEntryId.get(member) ?? []),
+      ...members.flatMap(
+        (memberId) => resultsByCallEntryId.get(memberId) ?? [],
+      ),
     ];
-    const offChainRows = groupRows.filter((row) => !contextEntryIds.has(row));
-    for (const row of offChainRows) {
-      contextEntryIds.add(row);
+    const offChainRows = groupRows.filter(
+      (rowId) => !contextEntryIds.has(rowId),
+    );
+    for (const rowId of offChainRows) {
+      contextEntryIds.add(rowId);
     }
     let end = index + 1;
-    for (const member of members) {
-      const memberIndex = chainIndexOf.get(member);
+    for (const memberId of members) {
+      const memberIndex = chainIndexOf.get(memberId);
       if (memberIndex !== undefined && memberIndex >= end) {
         end = memberIndex + 1;
       }
@@ -197,25 +201,25 @@ function expandParallelToolGroups(
       end++;
     }
     const tailChainsByAnchorRow = new Map<EntryId, EntryId[]>();
-    if (members.some((member) => isToolCallEntry(byEntryId.get(member)!))) {
-      const tailChainsUnder = (row: EntryId): EntryId[] => {
-        const tails = (childrenOf.get(row) ?? []).flatMap((child) => {
+    if (members.some((memberId) => isToolCallEntry(byEntryId.get(memberId)!))) {
+      const tailChainsUnder = (rowId: EntryId): EntryId[] => {
+        const tails = (childrenOf.get(rowId) ?? []).flatMap((childId) => {
           const chainEntryIds = tailChainFrom(
-            child,
-            byEntryId.get(row)!,
+            childId,
+            byEntryId.get(rowId)!,
             childrenOf,
             byEntryId,
             contextEntryIds,
           );
-          for (const tail of chainEntryIds) {
-            contextEntryIds.add(tail);
+          for (const tailId of chainEntryIds) {
+            contextEntryIds.add(tailId);
           }
           return chainEntryIds;
         });
         return tails;
       };
-      for (const row of groupRows) {
-        offChainRows.push(...tailChainsUnder(row));
+      for (const rowId of groupRows) {
+        offChainRows.push(...tailChainsUnder(rowId));
       }
       for (const ref of chain.slice(index + 1, end)) {
         if (isTailEntry(byEntryId.get(ref.entryId)!)) {
@@ -296,36 +300,36 @@ function expandParallelToolGroups(
  *  the last of them (probe p22-trailing-attachments in
  *  tests/sdk/compact-boundary-suite.test.ts). */
 function trailingRows(
-  leaf: EntryId,
+  leafId: EntryId,
   chainEntryIds: ReadonlySet<EntryId>,
   trailingChildrenOf: ReadonlyMap<EntryId, EntryId[]>,
   byEntryId: ReadonlyMap<EntryId, SessionEntry>,
 ): EntryId[] {
   // A row without a timestamp compares equal to every row, as in the CLI.
-  const byTimestamp = (a: EntryId, b: EntryId): number => {
-    const [timestampA, timestampB] = [a, b].map(
+  const byTimestamp = (entryIdA: EntryId, entryIdB: EntryId): number => {
+    const [timestampA, timestampB] = [entryIdA, entryIdB].map(
       (entryId) => byEntryId.get(entryId)!.timestamp,
     );
     return timestampA! < timestampB! ? -1 : timestampA! > timestampB! ? 1 : 0;
   };
   const placedEntryIds = new Set(chainEntryIds);
   const rows: EntryId[] = [];
-  const stack: EntryId[] = [leaf];
+  const stack: EntryId[] = [leafId];
   while (stack.length > 0) {
-    const current = stack.pop()!;
-    if (current !== leaf) {
-      if (placedEntryIds.has(current)) {
+    const currentId = stack.pop()!;
+    if (currentId !== leafId) {
+      if (placedEntryIds.has(currentId)) {
         continue;
       }
-      placedEntryIds.add(current);
-      rows.push(current);
+      placedEntryIds.add(currentId);
+      rows.push(currentId);
     }
-    const children = [...(trailingChildrenOf.get(current) ?? [])].sort(
+    const children = [...(trailingChildrenOf.get(currentId) ?? [])].sort(
       byTimestamp,
     );
-    for (const child of children.reverse()) {
-      if (!placedEntryIds.has(child)) {
-        stack.push(child);
+    for (const childId of children.reverse()) {
+      if (!placedEntryIds.has(childId)) {
+        stack.push(childId);
       }
     }
   }
@@ -396,10 +400,10 @@ function sanitizeForResume(
   const dropped = new Set<EntryId>();
   for (const members of groupMembers.values()) {
     if (
-      members.every((member) => isThinkingOnlyEntry(byEntryId.get(member)!))
+      members.every((memberId) => isThinkingOnlyEntry(byEntryId.get(memberId)!))
     ) {
-      for (const member of members) {
-        dropped.add(member);
+      for (const memberId of members) {
+        dropped.add(memberId);
       }
     }
   }
