@@ -167,6 +167,21 @@ it from the stream alone; the daemon models the queue itself
 `tests/sdk/stream-classification.test.ts` (a stamped `SDKUserMessage.uuid`
 becomes the file's user entry; a steer surfaces only as the attachment).
 
+## Thinking arrives empty, or as a paraphrase of something else
+
+A `thinking` block that opens a response carries a signature and no text,
+on the stream and in the file alike: the assistant's reasoning is not
+readable. A `thinking` block _with_ text, when there is one, follows the
+empty one in the same response and holds a short paraphrase of what the
+assistant wrote as a lead-in before its tool call; that response then has
+no text block. It depends on the model: 30–55% of lead-ins arrive this way
+on `fable-5-1`, `opus-5-5` and `fable-5-2`, and none on the models before
+them; the assistant cannot tell which. A turn's final message always
+arrived as verbatim text. Views split the two kinds by empty text
+(`thinkingRedacted` in `src/view/element-view/element-level.ts`). Observed
+in stored session files, not pinned by an SDK test:
+[`derisk/thinking-visibility/`](derisk/thinking-visibility/README.md).
+
 ## The query stream carries frames the SDK does not declare
 
 `SDKMessage` in `sdk.d.ts` is not everything a `Query` yields. Known

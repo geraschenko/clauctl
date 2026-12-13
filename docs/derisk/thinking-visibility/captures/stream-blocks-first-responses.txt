@@ -1,0 +1,6 @@
+response 1: start:thinking thinking_delta:0 thinking_delta:0 thinking_delta:0 thinking_delta:0 thinking_delta:0 thinking_delta:0 thinking_delta:0 signature_delta:3240 start:text text_delta* start:tool_use input_json_delta*
+response 2: start:thinking thinking_delta:0 signature_delta:1164 start:text text_delta* start:tool_use input_json_delta*
+response 3: start:thinking thinking_delta:0 thinking_delta:0 thinking_delta:0 signature_delta:1736 start:tool_use input_json_delta*
+response 4: start:thinking thinking_delta:0 thinking_delta:0 thinking_delta:0 thinking_delta:0 signature_delta:2316 start:thinking thinking_delta:17 thinking_delta:23 thinking_delta:6 thinking_delta:8 thinking_delta:34 thinking_delta:34 thinking_delta:10 thinking_delta:16 thinking_delta:10 thinking_delta:9 thinking_delta:1 thinking_delta:2 signature_delta:1352 start:tool_use input_json_delta*
+response 5: start:thinking thinking_delta:0 thinking_delta:0 signature_delta:1548 start:text text_delta* start:tool_use input_json_delta*
+response 6: start:thinking thinking_delta:0 thinking_delta:0 signature_delta:1364 start:tool_use input_json_delta*

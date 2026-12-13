@@ -1,0 +1,8 @@
+     13 T-empty tool*
+      9 tool*
+      9 T-empty T-readable tool*
+      9 T-empty TEXT tool*
+      3 TEXT
+      1 TEXT tool*
+      1 T-empty TEXT
+lead-ins delivered as thinking: 9 of 18
