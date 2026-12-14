@@ -3,8 +3,8 @@
 // each at `elementLevel`. Rendering improvements arrive through the
 // element views; this component keeps only layout:
 // - claude-style layout (parity spec): text carries a `●` gutter overlaid
-//   on its first line above one-line, and outputPad defaults to 2 so
-//   continuation and thinking lines sit at claude's 2-space indent;
+//   on its first line, thinking a `✻`, and outputPad defaults to 2 so
+//   continuation lines sit at claude's 2-space indent;
 // - an element at collapsed or above is a spaced block (spacing.ts); the
 //   OSC 133 zone wraps the joined blocks inside their outer blank lines;
 // - a message whose shown elements are all coalesced gives their clauses
@@ -16,11 +16,12 @@ import type { MarkdownTheme } from "@earendil-works/pi-tui";
 import { withPromptZone } from "./prompt-zone.ts";
 import { joinBlocks, spacedBlock } from "./spacing.ts";
 import { CachedLinesComponent, Memo } from "./cached-lines.ts";
-import type { AssistantElement } from "../../view/element/index.ts";
+import type { AssistantElement, Element } from "../../view/element/index.ts";
 import {
   ANSI_STYLE,
   ASSISTANT_GLYPH,
   MARKDOWN_THEME,
+  THINKING_GLYPH,
 } from "../../view/style/index.ts";
 import {
   type CoalescedClause,
@@ -30,6 +31,7 @@ import {
   type LinesShownElement,
   type ShownElement,
   shownElements,
+  shownOutsideRun,
   markContinuedThinkingShown,
   type ShownElementGroup,
 } from "../../view/element-view/index.ts";
@@ -44,6 +46,7 @@ export class AssistantMessageComponent extends CachedLinesComponent {
   private lastThoughtMessageIdBefore: string | undefined;
   /** Shared by coalescedClauses, computeLines and markContinuedThinking. */
   private readonly shownElementGroupMemo = new Memo<ShownElementGroup>();
+  private readonly linesOutsideRun = new Memo<string[]>();
 
   /** The message's elements as `assistantElements` built them; tool
    *  elements render as their own components and only withhold the
@@ -63,6 +66,7 @@ export class AssistantMessageComponent extends CachedLinesComponent {
 
   override invalidate(): void {
     super.invalidate();
+    this.linesOutsideRun.clear();
     this.shownElementGroupMemo.clear();
   }
 
@@ -112,26 +116,45 @@ export class AssistantMessageComponent extends CachedLinesComponent {
   }
 
   protected computeLines(width: number): string[] {
-    const blocks = this.shownElements().flatMap(
-      (shownElement): { lines: string[]; isSpaced: boolean }[] => {
+    return this.shownLines(
+      this.shownElements().flatMap((shownElement) =>
+        shownElement.level === "coalesced" ? [] : [shownElement],
+      ),
+      width,
+    );
+  }
+
+  /** Its lines when its clause is its run's only one
+   *  (`shownOutsideRun`). */
+  renderOutsideRun(width: number): string[] {
+    return this.linesOutsideRun.get([width, ...this.cacheKey()], () =>
+      this.shownLines(
+        this.shownElements().map((shownElement) =>
+          shownOutsideRun(shownElement, this.levelOf),
+        ),
+        width,
+      ),
+    );
+  }
+
+  private shownLines(
+    shownElements: readonly LinesShownElement[],
+    width: number,
+  ): string[] {
+    const blocks = shownElements.map(
+      (shownElement): { lines: string[]; isSpaced: boolean } => {
         switch (shownElement.level) {
-          case "coalesced":
-            return [];
           case "one-line":
-            return [
-              {
-                lines: this.elementLines(shownElement, width),
-                isSpaced: false,
-              },
-            ];
+            return {
+              lines: this.elementLines(shownElement, width),
+              isSpaced: false,
+            };
           case "collapsed":
           case "expanded":
-            return [
-              {
-                lines: spacedBlock(this.elementLines(shownElement, width)),
-                isSpaced: true,
-              },
-            ];
+            return {
+              lines: spacedBlock(this.elementLines(shownElement, width)),
+              isSpaced: true,
+            };
         }
       },
     );
@@ -173,13 +196,13 @@ export class AssistantMessageComponent extends CachedLinesComponent {
     );
   }
 
-  /** An element's lines behind the output pad; `●` overlays the pad's
-   *  first two columns on assistant text above one-line. */
+  /** An element's lines behind the output pad. A glyph overlays the
+   *  pad's first two columns on the first line: `●` on assistant text,
+   *  `✻` on thinking. */
   private elementLines(
     shownElement: LinesShownElement,
     width: number,
   ): string[] {
-    const { element, level } = shownElement;
     const pad = this.outputPad;
     const lines = elementView.render(shownElement, {
       style: ANSI_STYLE,
@@ -187,14 +210,36 @@ export class AssistantMessageComponent extends CachedLinesComponent {
       markdownTheme: this.markdownTheme,
       hyperlinks: false,
     });
-    const hasGutter =
-      element.kind === "assistantText" && pad >= 2 && level !== "one-line";
+    const glyph = pad >= 2 ? gutterGlyph(shownElement.element) : undefined;
     return lines.map((line, index) =>
-      index === 0 && hasGutter
-        ? `${ANSI_STYLE.white(ASSISTANT_GLYPH)} ${" ".repeat(pad - 2)}${line}`
+      index === 0 && glyph !== undefined
+        ? `${glyph} ${" ".repeat(pad - 2)}${line}`
         : line === ""
           ? ""
           : `${" ".repeat(pad)}${line}`,
     );
+  }
+}
+
+/** The styled glyph on the first line of an assistant message's element;
+ *  undefined where it has none. */
+function gutterGlyph(element: Element): string | undefined {
+  switch (element.kind) {
+    case "assistantText":
+      return ANSI_STYLE.white(ASSISTANT_GLYPH);
+    case "thinking":
+      return ANSI_STYLE.grey(THINKING_GLYPH);
+    case "attachment":
+    case "compactBoundary":
+    case "compactSummary":
+    case "control":
+    case "hookOutput":
+    case "interruptMarker":
+    case "notice":
+    case "other":
+    case "tool":
+    case "toolResult":
+    case "userTurnPart":
+      return undefined;
   }
 }

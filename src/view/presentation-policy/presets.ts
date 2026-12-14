@@ -116,3 +116,21 @@ export const PRESETS: ReadonlyMap<string, PolicySource> = new Map([
 ]);
 
 export const DEFAULT_POLICY: PresentationPolicy = [DEFAULT_SOURCE];
+
+/** The TUI's own source over the default: a tool call is its header
+ *  line. Most calls' bodies are noise while a transcript scrolls by, and
+ *  the TUI's user can expand them, which a reader of `prompt` or `tail`
+ *  output cannot. Edit follows the rule: its header names the file and
+ *  the lines changed, and the diff is reviewed elsewhere. Read-only
+ *  tools follow it too, where the default coalesces them: a call's header
+ *  says what was looked at. The exceptions: AskUserQuestion is a turn of the
+ *  conversation; an Agent call's body is the only account of what its
+ *  subagent is doing. */
+const TUI_SOURCE: PolicySource = [
+  { pattern: { match: "tool", name: undefined }, level: "one-line" },
+  tool("AskUserQuestion", "collapsed"),
+  tool("Agent", "collapsed"),
+];
+
+/** The TUI transcript's policy. */
+export const TUI_POLICY: PresentationPolicy = [DEFAULT_SOURCE, TUI_SOURCE];

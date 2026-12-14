@@ -200,18 +200,20 @@ function makeRenderer(presentationPolicy = DEFAULT_POLICY): {
  *  the thinking toggle. */
 const THINKING_COALESCED = [DEFAULT_SOURCE, parseShow("thinking=coalesced")];
 
-test("assistant text renders; a resolved Read folds by default and expands", () => {
+test("assistant text renders; resolved Reads fold by default and expand", () => {
   const { renderer, container } = makeRenderer();
   renderer.append(
     assistantMessage([
       { type: "text", text: "hello" },
       { type: "tool_use", id: "tool-1", name: "Read", input: { file: "x" } },
+      { type: "tool_use", id: "tool-2", name: "Read", input: { file: "y" } },
     ]),
   );
   renderer.append(toolResultMessage("tool-1", "file contents here"));
+  renderer.append(toolResultMessage("tool-2", "other contents"));
   const collapsed = renderedText(container);
   assert.match(collapsed, /hello/);
-  assert.match(collapsed, /Read 1 file \(ctrl\+o to expand\)/);
+  assert.match(collapsed, /Read 2 files \(ctrl\+o to expand\)/);
   assert.doesNotMatch(collapsed, /file contents here/);
   renderer.setToolsExpanded(true);
   const expanded = renderedText(container);
@@ -459,20 +461,14 @@ function taskWithSubagentText(level: string): string {
   return renderedText(container);
 }
 
-test("a subagent's expand hint is its call's, on the call line at one-line and collapsed", () => {
-  for (const level of ["one-line", "collapsed"]) {
+test("a subagent's expand hint is its call's, on the call line at one-line and collapsed; a lone coalesced call shows at one-line", () => {
+  for (const level of ["coalesced", "one-line", "collapsed"]) {
     const lines = taskWithSubagentText(level)
       .split("\n")
       .filter((line) => line !== "");
     assert.equal(lines.length, 1, level);
     assert.match(lines[0] ?? "", /Task.*\(ctrl\+o to expand\)/, level);
   }
-});
-
-test("a coalesced subagent call draws no hint line of its own", () => {
-  const text = taskWithSubagentText("coalesced");
-  assert.doesNotMatch(text, /▸|subagent says hi/);
-  assert.equal(text.match(/ctrl\+o to expand/g)?.length ?? 0, 1);
 });
 
 test("a subagent's coalesced thinking forms a run in its transcript", () => {
@@ -746,7 +742,10 @@ test("coalesced thinking folds and setShowThinking(true) reveals it", () => {
   renderer.append(
     assistantMessage([{ type: "thinking", thinking: "secret reasoning" }]),
   );
-  // Both toggles off, so the thinking-only message folds.
+  renderer.append(
+    assistantMessage([{ type: "thinking", thinking: "more reasoning" }]),
+  );
+  // Both toggles off, so the thinking-only messages fold.
   assert.doesNotMatch(renderedText(container), /secret reasoning/);
   assert.match(renderedText(container), /Thought.*\(ctrl\+o to expand\)/);
   renderer.setShowThinking(true);
@@ -930,7 +929,7 @@ test("a message's thinking amounts show on its first thinking block only, a late
   // The second message's block is its text alone: no `Thought (3s)` header.
   assert.equal(
     text,
-    `❯ go\n\n  Thought (2s)\n  hmm ${ENTRY_ID.a1}\n\n  hmm ${ENTRY_ID.a2}`,
+    `❯ go\n\n✻ Thought (2s)\n  hmm ${ENTRY_ID.a1}\n\n✻ hmm ${ENTRY_ID.a2}`,
   );
 });
 
@@ -986,17 +985,19 @@ test("a thinking entry whose parent the transcript never saw shows no seconds", 
   assert.doesNotMatch(text, /\(\d+s\)/);
 });
 
-test("a running coalesced Read says reading, then read once its result arrives", () => {
+test("running coalesced Reads say reading, then read once their results arrive", () => {
   const { renderer, container } = makeRenderer();
   renderer.append(
     assistantMessage([
       { type: "tool_use", id: "r1", name: "Read", input: { file: "a" } },
+      { type: "tool_use", id: "r2", name: "Read", input: { file: "b" } },
     ]),
   );
-  assert.match(renderedText(container), /Reading 1 file/);
+  assert.match(renderedText(container), /Reading 2 files/);
   renderer.append(toolResultMessage("r1", "a contents"));
+  renderer.append(toolResultMessage("r2", "b contents"));
   const text = renderedText(container);
-  assert.match(text, /Read 1 file/);
+  assert.match(text, /Read 2 files/);
   assert.doesNotMatch(text, /Reading/);
 });
 
@@ -1021,7 +1022,6 @@ test("whitespace thinking is redacted thinking: a clause in its run", () => {
   renderer.append(toolResultMessage("r2", "b contents"));
   const text = renderedText(container);
   assert.match(text, /Read 2 files, thought/);
-  assert.doesNotMatch(text, /text redacted/);
 });
 
 test("coalesced thinking beside visible text in one message draws nothing", () => {
@@ -2070,10 +2070,12 @@ test("fold hints follow a rebinding of the already-rendered transcript", () => {
   renderer.append(
     assistantMessage([
       { type: "tool_use", id: "tool-1", name: "Read", input: { file: "x" } },
+      { type: "tool_use", id: "tool-2", name: "Read", input: { file: "y" } },
     ]),
   );
   renderer.append(toolResultMessage("tool-1", "contents"));
-  assert.match(renderedText(container), /Read 1 file \(ctrl\+o to expand\)/);
+  renderer.append(toolResultMessage("tool-2", "contents"));
+  assert.match(renderedText(container), /Read 2 files \(ctrl\+o to expand\)/);
   try {
     setKeybindings(
       new KeybindingsManager(CLAUCTL_KEYBINDINGS, {
@@ -2081,12 +2083,12 @@ test("fold hints follow a rebinding of the already-rendered transcript", () => {
       }),
     );
     const rebound = renderedText(container);
-    assert.match(rebound, /Read 1 file \(ctrl\+e to expand\)/);
+    assert.match(rebound, /Read 2 files \(ctrl\+e to expand\)/);
     setKeybindings(
       new KeybindingsManager(CLAUCTL_KEYBINDINGS, { "app.tools.expand": [] }),
     );
     const unbound = renderedText(container);
-    assert.match(unbound, /Read 1 file\s*$/mu);
+    assert.match(unbound, /Read 2 files\s*$/mu);
   } finally {
     setKeybindings(new KeybindingsManager(CLAUCTL_KEYBINDINGS, {}));
   }
@@ -2273,22 +2275,22 @@ test("batch defers the rebuild to its end and renders what per-change rebuilds d
     toolResultMessage("batch-r2", "two"),
     assistantMessage([{ type: "text", text: "after the reads" }]),
   ];
-  const perChange = makeRenderer();
+  const transcriptRebuiltPerChange = makeRenderer();
   for (const message of messages()) {
-    perChange.renderer.append(message);
+    transcriptRebuiltPerChange.renderer.append(message);
   }
-  const batched = makeRenderer();
-  batched.renderer.batch(() => {
+  const transcriptRebuiltOnce = makeRenderer();
+  transcriptRebuiltOnce.renderer.batch(() => {
     for (const message of messages()) {
-      batched.renderer.append(message);
+      transcriptRebuiltOnce.renderer.append(message);
     }
-    assert.equal(renderedText(batched.container), "");
+    assert.equal(renderedText(transcriptRebuiltOnce.container), "");
   });
   assert.equal(
-    renderedText(batched.container),
-    renderedText(perChange.container),
+    renderedText(transcriptRebuiltOnce.container),
+    renderedText(transcriptRebuiltPerChange.container),
   );
-  assert.match(renderedText(batched.container), /read 2 files/i);
+  assert.match(renderedText(transcriptRebuiltOnce.container), /read 2 files/i);
 });
 
 test("one-line tools sit on consecutive lines; a collapsed neighbour brings a gap", () => {
@@ -2324,23 +2326,51 @@ test("thinking after a tool in a run reads in lower case", () => {
   assert.match(renderedText(container), /Read 1 file, thought/);
 });
 
-test("redacted thinking is a clause in its run, and above coalesced says so", () => {
-  const redacted = (): SessionEntry =>
+test("redacted thinking alone is its summary line, without a hint; in a run it is a clause", () => {
+  const redactedThinkingEntry = (
+    entryId: EntryId = ENTRY_ID.a1,
+    apiMessageId = "msg_1",
+  ): SessionEntry =>
     assistantEntry({
-      uuid: ENTRY_ID.a1,
-      apiMessageId: "msg_1",
+      uuid: entryId,
+      apiMessageId,
       content: [{ type: "thinking", thinking: "" }],
     });
-  const coalesced = makeRenderer();
-  appendEntry(coalesced.renderer, redacted());
-  assert.match(renderedText(coalesced.container), /Thought/);
-  assert.doesNotMatch(renderedText(coalesced.container), /text redacted/);
-  const collapsed = makeRenderer([
+  const defaultPolicyTranscript = makeRenderer();
+  appendEntry(defaultPolicyTranscript.renderer, redactedThinkingEntry());
+  // Its run's only clause: its one line, which has nothing above it.
+  assert.equal(renderedText(defaultPolicyTranscript.container), "✻ Thought");
+  appendEntry(
+    defaultPolicyTranscript.renderer,
+    redactedThinkingEntry(ENTRY_ID.a2, "msg_2"),
+  );
+  assert.equal(
+    renderedText(defaultPolicyTranscript.container),
+    "Thought (ctrl+o to expand)",
+  );
+  appendEntry(
+    defaultPolicyTranscript.renderer,
+    assistantEntry({
+      uuid: ENTRY_ID.r1,
+      apiMessageId: "msg_3",
+      content: [
+        { type: "tool_use", id: "r1", name: "Read", input: { file: "a" } },
+      ],
+    }),
+  );
+  assert.match(
+    renderedText(defaultPolicyTranscript.container),
+    /^Thought, reading 1 file \(ctrl\+o to expand\)$/,
+  );
+  const collapsedThinkingTranscript = makeRenderer([
     DEFAULT_SOURCE,
     parseShow("thinking-redacted=collapsed"),
   ]);
-  appendEntry(collapsed.renderer, redacted());
-  assert.match(renderedText(collapsed.container), /Thought \(text redacted\)/);
+  appendEntry(collapsedThinkingTranscript.renderer, redactedThinkingEntry());
+  assert.match(
+    renderedText(collapsedThinkingTranscript.container),
+    /^✻ Thought$/,
+  );
 });
 
 function thinkingBlockStart(thinking: string): SDKMessage {
@@ -2358,19 +2388,25 @@ function thinkingBlockStart(thinking: string): SDKMessage {
 
 test("a stream's coalesced thinking reads Thinking in its run until the frame says Thought", () => {
   const { renderer, container } = makeRenderer(THINKING_COALESCED);
+  // A Read ahead of it, so the thinking's clause is not its run's only one.
+  renderer.append(
+    assistantMessage([
+      { type: "tool_use", id: "r1", name: "Read", input: { file: "a" } },
+    ]),
+  );
   renderer.append(messageStart("msg_1"));
   renderer.append(thinkingBlockStart("hmm"));
   const streaming = renderedText(container);
-  assert.match(streaming, /Thinking/);
-  assert.doesNotMatch(streaming, /hmm|Thinking…|Thought/);
+  assert.match(streaming, /thinking/);
+  assert.doesNotMatch(streaming, /hmm|thinking…|Thought/);
   renderer.append(
     assistantFrame(ENTRY_ID.a1, "msg_1", [
       { type: "thinking", thinking: "hmm" },
     ]),
   );
   const arrived = renderedText(container);
-  assert.match(arrived, /Thought/);
-  assert.doesNotMatch(arrived, /Thinking/);
+  assert.match(arrived, /thought/);
+  assert.doesNotMatch(arrived, /thinking/);
 });
 
 test("a stream's thinking above coalesced has a Thinking… header without a count", () => {
@@ -2739,7 +2775,7 @@ test("a message's second arrival stamps too: a pending thinking counts from the 
   );
   // Under a second of thinking since the frame's arrival: no seconds; from
   // the entry's timestamp alone it would count years.
-  assert.equal(renderedText(container), "● earlier\n\n  Thought\n  hmm");
+  assert.equal(renderedText(container), "● earlier\n\n✻ Thought\n  hmm");
 });
 
 test("an output's entry attached under its command claims the uuid: its later live frame adds nothing", () => {
@@ -2887,7 +2923,7 @@ test("a plain hook output raises its coalesced tool to the output's level", () =
     ]),
   );
   renderer.append(toolResultMessage("r1", "contents"));
-  assert.equal(renderedText(container), "Read 1 file (ctrl+o to expand)");
+  assert.equal(renderedText(container), "▸ Read(/a.ts) → contents");
   appendEntry(
     renderer,
     sessionEntry({
@@ -2906,4 +2942,13 @@ test("a plain hook output raises its coalesced tool to the output's level", () =
     renderedText(container),
     "▸ Read(/a.ts)\n  ⤷  contents\n  ⤷  PostToolUse:Read: hook says",
   );
+});
+
+test("a thinking block's trailing blank lines are not drawn: one blank line before the next element", () => {
+  const { renderer, container } = makeRenderer();
+  renderer.append(
+    assistantMessage([{ type: "thinking", thinking: "hmm\n\n" }]),
+  );
+  renderer.append(assistantMessage([{ type: "text", text: "done" }]));
+  assert.equal(renderedText(container), "✻ Thought\n  hmm\n\n● done");
 });

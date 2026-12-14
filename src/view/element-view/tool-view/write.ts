@@ -15,7 +15,12 @@ import type { FileWriteOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.j
 import type { WriteInput } from "./generated.ts";
 import { headerPath } from "./args.ts";
 import { defaultToolView } from "./default-tool-view.ts";
-import { renderOneLine, toolClause, withHeader } from "./shared-renderings.ts";
+import {
+  renderOneLine,
+  toolClause,
+  withHeader,
+  withOutcome,
+} from "./shared-renderings.ts";
 import type { ToolBlock, ToolLayoutView, ToolPhrases } from "./tool-view.ts";
 
 /** The lines of the SDK's FileWriteOutput content, validated; undefined
@@ -45,11 +50,23 @@ export const writeView: ToolLayoutView<WriteInput> = {
             link: { kind: "file" as const, path: filePath },
           };
     if (level === "one-line") {
-      return renderOneLine(
+      const rendering = renderOneLine(
         header,
         result,
         writeView.render(args, "collapsed", context, result),
       );
+      const written =
+        result === undefined || result.isError
+          ? undefined
+          : writtenLines(result.toolUseResult);
+      // The result's own text repeats the whole path, which the header
+      // already shows.
+      return written === undefined
+        ? rendering
+        : withOutcome(
+            rendering,
+            `${written.length} line${written.length === 1 ? "" : "s"}`,
+          );
     }
     if (result?.isError === true && level === "collapsed") {
       return {

@@ -1,14 +1,11 @@
-// claude 2.1.337's WebFetch rendering: header `Fetch(url)`, expanded
+// WebFetch rendering, claude's: header `Fetch(url)`, expanded
 // `Fetch(url: "…", prompt: "…", offset: N)`; result summary
 // `Received <size> (<code> <codeText>)` from the structured result, the
 // size bold and in claude's units (`577 bytes`, `1.5KB`, `2MB`), with the
 // fetched page's processed text beneath it when expanded. Format captured
-// in scripts/tui-parity/out/web-fetch.claude.txt; the expanded form and the
-// size units come from the 2.1.332 binary's WebFetch renderer. The URL is
-// an OSC 8 link, which claude's header is not (a decided divergence,
+// in scripts/tui-parity/out/web-fetch.claude.txt. The URL is an OSC 8
+// link, which claude's header is not (a decided divergence,
 // docs/derisk/tui-parity/diff-catalog-2.1.332.html, webfetch-header-link).
-// WebFetch is in READ_ONLY_TOOLS, so by default its calls fold into
-// "used WebFetch 1 time" clauses; this view shows them a level up.
 
 import type { WebFetchOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";
 import { numberField, stringField } from "../../../core/generated/util.ts";

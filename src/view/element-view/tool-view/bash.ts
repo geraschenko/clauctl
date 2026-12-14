@@ -4,10 +4,7 @@
 // expanded, the full command moves from the header into the body, above
 // the full output;
 // results use the generic collapse rule, except that the CLI's
-// empty-output sentinel displays as "(No output)" (claude 2.1.250, tools
-// capture). Not in READ_ONLY_TOOLS, so Bash never folds — claude folds
-// read-only-looking commands, we deliberately don't (spec-approved
-// divergence).
+// empty-output sentinel displays as "(No output)".
 
 import { stringField } from "../../../core/generated/util.ts";
 import type { BashInput } from "./generated.ts";

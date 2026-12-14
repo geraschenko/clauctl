@@ -52,7 +52,7 @@ function settledCallSlot(toolCallId: string): ClauseSlot {
     () => "coalesced",
   );
   assert.ok(shownCall.level === "coalesced");
-  return { kind: "clause", clause: shownCall.clause };
+  return { kind: "clause", coalescedShownElement: shownCall };
 }
 
 function lines(
@@ -125,7 +125,7 @@ test("slotBlocks: lines slots of one block print together, a run splits them", (
     ),
     [
       { speaker: "assistant", body: "x\ny" },
-      { speaker: "assistant", body: "[Read 1 file]" },
+      { speaker: "assistant", body: "Read(a.ts) → ok" },
       { speaker: "assistant", body: "z" },
       { speaker: "assistant", body: "w" },
     ],

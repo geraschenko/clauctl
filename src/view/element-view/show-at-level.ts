@@ -111,6 +111,21 @@ export function shownTool(
   };
 }
 
+/** A coalesced element as it shows when no other clause joins its run:
+ *  at one-line. Any other shown element unchanged. */
+export function shownOutsideRun(
+  shownElement: ShownElement,
+  levelOf: (elementKind: ElementKind) => ExpansionLevel,
+): LinesShownElement {
+  if (shownElement.level !== "coalesced") {
+    return shownElement;
+  }
+  const { element } = shownElement;
+  return element.kind === "tool"
+    ? shownTool(element, "one-line", levelOf)
+    : showAtLevel(element, "one-line");
+}
+
 function shownHookOutput(
   hookOutput: HookOutput,
   callLevel: LinesLevel,

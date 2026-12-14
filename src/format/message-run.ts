@@ -3,10 +3,11 @@
 
 import type { Element, ToolElement } from "../view/element/index.ts";
 import {
-  type CoalescedClause,
+  type CoalescedShownElement,
   runSegments,
   type ShownElement,
   shownElement,
+  shownOutsideRun,
   shownTool,
 } from "../view/element-view/index.ts";
 import { policyLevel } from "../view/presentation-policy/index.ts";
@@ -21,9 +22,11 @@ export interface FormatBlock {
   readonly body: string;
 }
 
+/** A coalesced element: its clause joins a run; as a run's only clause
+ *  it prints at one-line (`shownOutsideRun`). */
 export interface ClauseSlot {
   readonly kind: "clause";
-  readonly clause: CoalescedClause;
+  readonly coalescedShownElement: CoalescedShownElement;
 }
 
 export interface PendingCallSlot {
@@ -80,7 +83,8 @@ export function releaseSlots(slots: readonly RunSlot[]): SlotRelease {
 }
 
 /** The slots as blocks: a pending call gives what it renders at
- *  coalesced now; each run prints one assistant run line; consecutive
+ *  coalesced now; each run prints one assistant run line, a run of one
+ *  clause its element at one-line; consecutive
  *  lines slots with one blockId and speaker print as one block. */
 export function slotBlocks(
   slots: readonly RunSlot[],
@@ -95,7 +99,7 @@ export function slotBlocks(
     );
     switch (shownCall.level) {
       case "coalesced":
-        return { kind: "clause", clause: shownCall.clause };
+        return { kind: "clause", coalescedShownElement: shownCall };
       case "one-line":
       case "collapsed":
       case "expanded":
@@ -125,13 +129,28 @@ export function slotBlocks(
       groups.push({ speaker, blockId, lines: [line] });
     }
   };
-  for (const segment of runSegments(settled, (slot) =>
-    slot.kind === "clause" ? [slot.clause] : undefined,
+  for (const segment of runSegments(
+    settled,
+    (slot): slot is ClauseSlot => slot.kind === "clause",
+    (clauseSlot) => [clauseSlot.coalescedShownElement.clause],
   )) {
     switch (segment.kind) {
-      case "run":
-        append("assistant", "run", runLine(segment.run));
+      case "run": {
+        const [loneSlot] = segment.runItems;
+        append(
+          "assistant",
+          "run",
+          segment.run.length === 1 && loneSlot !== undefined
+            ? formatLines(
+                shownOutsideRun(loneSlot.coalescedShownElement, (kind) =>
+                  policyLevel(options.presentationPolicy, kind),
+                ),
+                options.width,
+              ).join("\n")
+            : runLine(segment.run),
+        );
         break;
+      }
       case "item":
         if (segment.item.kind === "lines") {
           append(segment.item.speaker, segment.item.blockId, segment.item.body);
@@ -175,7 +194,7 @@ export function assistantSlots(
     }
     switch (shownMessageElement.level) {
       case "coalesced":
-        return [{ kind: "clause", clause: shownMessageElement.clause }];
+        return [{ kind: "clause", coalescedShownElement: shownMessageElement }];
       case "one-line":
       case "collapsed":
       case "expanded": {

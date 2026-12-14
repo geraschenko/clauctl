@@ -25,7 +25,7 @@ import { type Component, getCapabilities } from "@earendil-works/pi-tui";
 import type { HookOutput } from "../../core/session/hook-output.ts";
 import type { ToolCall } from "../../core/session/track-tool-calls.ts";
 import { keyHint } from "../keybindings.ts";
-import { CachedLinesComponent } from "./cached-lines.ts";
+import { CachedLinesComponent, Memo } from "./cached-lines.ts";
 import { joinBlocks, spacedBlock } from "./spacing.ts";
 import {
   ANSI_STYLE,
@@ -39,8 +39,10 @@ import {
   elementView,
   type ExpansionLevel,
   type PresentationContext,
+  type LinesShownElement,
   type ShownElement,
   shownElement,
+  shownOutsideRun,
   toolViewFor,
 } from "../../view/element-view/index.ts";
 import type {
@@ -60,6 +62,7 @@ export class ToolExecutionComponent extends CachedLinesComponent {
    *  would need, at construction, a list of the tool names that launch
    *  subagents, and would still lack a transcript until that first item. */
   private subagentTranscript: Component | undefined;
+  private readonly linesOutsideRun = new Memo<string[]>();
   private toolElement: ToolElement;
   private levelOf: (elementKind: ElementKind) => ExpansionLevel;
   private readonly hiddenWhilePending: boolean;
@@ -119,6 +122,7 @@ export class ToolExecutionComponent extends CachedLinesComponent {
 
   override invalidate(): void {
     super.invalidate();
+    this.linesOutsideRun.clear();
     this.subagentTranscript?.invalidate();
   }
 
@@ -171,12 +175,30 @@ export class ToolExecutionComponent extends CachedLinesComponent {
   protected computeLines(width: number): string[] {
     const shownToolElement = this.shownToolElement();
     // A clause draws in its run's line (coalescedClauses), not here.
-    if (
-      shownToolElement === undefined ||
+    return shownToolElement === undefined ||
       shownToolElement.level === "coalesced"
-    ) {
-      return [];
-    }
+      ? []
+      : this.shownLines(shownToolElement, width);
+  }
+
+  /** Its lines when its clause is its run's only one
+   *  (`shownOutsideRun`). */
+  renderOutsideRun(width: number): string[] {
+    return this.linesOutsideRun.get([width, ...this.cacheKey()], () => {
+      const shownToolElement = this.shownToolElement();
+      return shownToolElement === undefined
+        ? []
+        : this.shownLines(
+            shownOutsideRun(shownToolElement, this.levelOf),
+            width,
+          );
+    });
+  }
+
+  private shownLines(
+    shownToolElement: LinesShownElement,
+    width: number,
+  ): string[] {
     const lines = elementView.render(
       shownToolElement,
       this.presentationContext(width),

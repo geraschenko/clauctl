@@ -20,6 +20,7 @@ export { type CoalescedRun, coalescedLine } from "./coalesced-line.ts";
 export { /** @public */ type RunSegment, runSegments } from "./run-segments.ts";
 export { attachedHookOutputLevel, elementLevel } from "./element-level.ts";
 export type {
+  CoalescedShownElement,
   LinesShownElement,
   ShownElement,
   /** @public */ ShownHookOutput,
@@ -28,6 +29,7 @@ export {
   shownElement,
   showAtLevel,
   shownElements,
+  shownOutsideRun,
   shownTool,
 } from "./show-at-level.ts";
 export {

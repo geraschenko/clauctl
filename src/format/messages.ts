@@ -37,13 +37,13 @@ import {
 } from "./message-run.ts";
 import {
   markContinuedThinking,
+  shownOutsideRun,
   shownTool,
 } from "../view/element-view/index.ts";
 import {
   DEFAULT_POLICY,
   policyLevel,
 } from "../view/presentation-policy/index.ts";
-import { runLine } from "./run-line.ts";
 import {
   controlSpeaker,
   type Speaker,
@@ -84,21 +84,21 @@ export const DEFAULT_MESSAGE_FORMAT_OPTIONS: MessageFormatOptions = {
   width: DEFAULT_FORMAT_WIDTH,
 };
 
-/** The element's lines at its `format messages` level, a clause as a run
- *  of one; none when hidden. */
+/** The element's lines at its `format messages` level, a coalesced one
+ *  at one-line (no run to join); none when hidden. */
 function shownLines(element: Element, options: MessageFormatOptions): string[] {
   const shownMessageElement = messagesShownElement(element, options);
   if (shownMessageElement === undefined) {
     return [];
   }
-  switch (shownMessageElement.level) {
-    case "coalesced":
-      return [runLine([shownMessageElement.clause])];
-    case "one-line":
-    case "collapsed":
-    case "expanded":
-      return [...formatLines(shownMessageElement, options.width)];
-  }
+  return [
+    ...formatLines(
+      shownOutsideRun(shownMessageElement, (kind) =>
+        policyLevel(options.presentationPolicy, kind),
+      ),
+      options.width,
+    ),
+  ];
 }
 
 function controlElement(
@@ -474,7 +474,7 @@ export class MessageFormatter {
       );
       this.openSlots[pendingIndex] =
         shownCall.level === "coalesced"
-          ? { kind: "clause", clause: shownCall.clause }
+          ? { kind: "clause", coalescedShownElement: shownCall }
           : heldSlot(
               formatLines(shownCall, this.options.width),
               pendingSlot.blockId,

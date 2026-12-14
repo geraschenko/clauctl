@@ -11,11 +11,12 @@ import {
   type LinesShownElement,
   type ShownElement,
   shownElement,
+  shownOutsideRun,
 } from "../../view/element-view/index.ts";
 import type { Element } from "../../view/element/index.ts";
 import { ANSI_STYLE, MARKDOWN_THEME } from "../../view/style/index.ts";
 import { keyHint } from "../keybindings.ts";
-import { CachedLinesComponent } from "./cached-lines.ts";
+import { CachedLinesComponent, Memo } from "./cached-lines.ts";
 import { spacedBlock } from "./spacing.ts";
 
 /** Every standalone element sits two columns in. */
@@ -24,6 +25,7 @@ const ELEMENT_INDENT = 2;
 export class ElementComponent extends CachedLinesComponent {
   readonly element: Element;
   private levelOf: (elementKind: ElementKind) => ExpansionLevel;
+  private readonly linesOutsideRun = new Memo<string[]>();
 
   constructor(
     element: Element,
@@ -63,12 +65,29 @@ export class ElementComponent extends CachedLinesComponent {
    *  (coalescedClauses), not here. */
   protected computeLines(width: number): string[] {
     const shown = this.shown();
-    if (shown === undefined) {
-      return [];
-    }
+    return shown === undefined || shown.level === "coalesced"
+      ? []
+      : this.shownLines(shown, width);
+  }
+
+  /** Its lines when its clause is its run's only one
+   *  (`shownOutsideRun`). */
+  renderOutsideRun(width: number): string[] {
+    return this.linesOutsideRun.get([width, ...this.cacheKey()], () => {
+      const shown = this.shown();
+      return shown === undefined
+        ? []
+        : this.shownLines(shownOutsideRun(shown, this.levelOf), width);
+    });
+  }
+
+  override invalidate(): void {
+    super.invalidate();
+    this.linesOutsideRun.clear();
+  }
+
+  private shownLines(shown: LinesShownElement, width: number): string[] {
     switch (shown.level) {
-      case "coalesced":
-        return [];
       case "one-line":
         return this.elementLines(shown, width);
       case "collapsed":

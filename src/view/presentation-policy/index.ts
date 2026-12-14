@@ -12,5 +12,6 @@ export {
   CONVERSATION_SOURCE,
   DEFAULT_POLICY,
   DEFAULT_SOURCE,
+  TUI_POLICY,
 } from "./presets.ts";
 export { parseShow, POLICY_SYNTAX_HELP } from "./show-arg.ts";

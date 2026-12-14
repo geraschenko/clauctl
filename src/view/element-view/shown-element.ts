@@ -24,6 +24,12 @@ export type ShownElement =
       readonly hookOutputs: readonly ShownHookOutput[];
     };
 
+/** A shown element at coalesced: its element with its clause. */
+export type CoalescedShownElement = Extract<
+  ShownElement,
+  { readonly level: "coalesced" }
+>;
+
 /** A shown element at a lines level: what `elementView.render` takes. */
 export type LinesShownElement = Extract<
   ShownElement,

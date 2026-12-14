@@ -111,11 +111,11 @@ test("one-line thinking is its summary in parentheses, then its text on one line
   );
 });
 
-test("redacted thinking shows that its text is redacted, on one line at every lines level", () => {
+test("redacted thinking is its summary line at every lines level", () => {
   for (const level of ["one-line", "collapsed", "expanded"] as const) {
     assert.deepEqual(
       renderAt(thinking("", apiMessageFacts("m", 10)), level, CONTEXT),
-      ["Thought for 10 tokens (text redacted)"],
+      ["Thought for 10 tokens"],
     );
   }
 });
@@ -154,18 +154,14 @@ test("a continued thinking block shows its text without a summary line", () => {
   assert.deepEqual(renderAt(continued("more"), "one-line", CONTEXT), [
     "(Thought) more",
   ]);
-  assert.deepEqual(renderAt(continued(" "), "collapsed", CONTEXT), [
-    "(text redacted)",
-  ]);
-  assert.deepEqual(renderAt(continued(" "), "one-line", CONTEXT), [
-    "Thought (text redacted)",
-  ]);
+  assert.deepEqual(renderAt(continued(" "), "collapsed", CONTEXT), ["Thought"]);
+  assert.deepEqual(renderAt(continued(" "), "one-line", CONTEXT), ["Thought"]);
 });
 
 test("whitespace-only thinking is redacted", () => {
   assert.deepEqual(
     renderAt(thinking(" \n", apiMessageFacts("m", 10)), "collapsed", CONTEXT),
-    ["Thought for 10 tokens (text redacted)"],
+    ["Thought for 10 tokens"],
   );
 });
 

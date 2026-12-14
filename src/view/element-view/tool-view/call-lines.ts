@@ -167,9 +167,10 @@ function wrappedCall(
   return { lines, truncated: wrapped.truncated };
 }
 
-/** `Name(text) → outcome` on one line: the text is cut first, then the
- *  whole line. An arg (not a description) is styled by `styleArg`, except
- *  in a line cut whole, where hardly any of it shows. */
+/** `Name(text) → outcome` on one line: the text is cut first, down to
+ *  nothing; an outcome too long to leave it any room is cut instead, and
+ *  then the text. An arg (not a description) is styled by `styleArg`
+ *  wherever any of it shows. */
 function oneLineCall(
   header: ToolHeader,
   name: string,
@@ -207,8 +208,23 @@ function oneLineCall(
       didCut: true,
     };
   }
+  // No room beside the outcome: the text keeps the line and the outcome
+  // takes what is left.
+  const textRoom = width - visibleWidth(`${plainName}(`);
+  if (textRoom < 2) {
+    return {
+      lines: [clipToWidth(`${plainName}(${shownText})${tail}`, width)],
+      didCut: true,
+    };
+  }
+  const lead = `${context.style.bold(plainName)}(`;
+  const closeRoom = textRoom - visibleWidth(shownText);
   return {
-    lines: [clipToWidth(`${plainName}(${shownText})${tail}`, width)],
+    lines: [
+      closeRoom >= 1
+        ? `${lead}${styleText(shownText)}${clipToWidth(`)${tail}`, closeRoom)}`
+        : `${lead}${styleText(clipToWidth(shownText, textRoom))}`,
+    ],
     didCut: true,
   };
 }

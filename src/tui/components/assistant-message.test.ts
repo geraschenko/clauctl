@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { stripVTControlCharacters } from "node:util";
 import type { BetaUsage } from "@anthropic-ai/sdk/resources/beta/messages/messages.mjs";
 import type { AssistantElement } from "../../view/element/index.ts";
 import { AssistantMessageComponent } from "./assistant-message.ts";
@@ -43,4 +44,7 @@ test("one-line elements touch, with no outer blank lines", () => {
   assert.equal(lines.length, 2);
   assert.ok(lines[0]!.startsWith(ZONE_START));
   assert.ok(lines[1]!.startsWith(ZONE_END));
+  // Each one-line text carries its glyph.
+  assert.match(stripVTControlCharacters(lines[0]!), /● first/u);
+  assert.match(stripVTControlCharacters(lines[1]!), /● second/u);
 });

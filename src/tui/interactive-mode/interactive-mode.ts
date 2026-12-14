@@ -14,7 +14,7 @@ import {
   type NodeId,
   type SessionId,
 } from "../../core/ids.ts";
-import { DEFAULT_POLICY } from "../../view/presentation-policy/index.ts";
+import { TUI_POLICY } from "../../view/presentation-policy/index.ts";
 import {
   Container,
   getKeybindings,
@@ -325,7 +325,7 @@ export class InteractiveMode {
   private freshTranscript(): Transcript {
     const transcript = new Transcript(
       this.chatContainer,
-      DEFAULT_POLICY,
+      TUI_POLICY,
       this.settings.showResolvedBoundary,
     );
     transcript.setCwd(this.agentState.cwd);

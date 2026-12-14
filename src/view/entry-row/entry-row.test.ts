@@ -248,13 +248,13 @@ test("assistant: thinking, tool headers, text, stop reason, sizes", () => {
   // All-thinking: the CLI drops the message from the wire.
   assert.deepEqual(
     viewOf(assistantEntry({ content: [{ type: "thinking", thinking: "" }] })),
-    ["✻", "Thought (text redacted)", 0],
+    ["✻", "Thought", 0],
   );
   assert.deepEqual(
     viewOf(
       assistantEntry({ content: [{ type: "redacted_thinking", data: "x" }] }),
     ),
-    ["✻", "Thought (text redacted)", 0],
+    ["✻", "Thought", 0],
   );
   assert.deepEqual(
     viewOf(

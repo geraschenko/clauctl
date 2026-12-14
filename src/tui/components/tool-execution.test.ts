@@ -426,3 +426,66 @@ test("a call is a spaced block at collapsed and above, its lines alone at one-li
     ["", "▸ Bash(ls)", ""],
   );
 });
+
+test("Read, Write, Edit and WebFetch link their header arg at every lines level", () => {
+  const fileUrl = pathToFileURL("/repo/src/a.ts").href;
+  const calls = [
+    { name: "Read", input: { file_path: "/repo/src/a.ts" }, href: fileUrl },
+    {
+      name: "Write",
+      input: { file_path: "/repo/src/a.ts", content: "x" },
+      href: fileUrl,
+    },
+    {
+      name: "Edit",
+      input: { file_path: "/repo/src/a.ts", old_string: "a", new_string: "b" },
+      href: fileUrl,
+    },
+    {
+      name: "WebFetch",
+      input: { url: "https://example.com/page", prompt: "p" },
+      href: "https://example.com/page",
+    },
+  ];
+  for (const { name, input, href } of calls) {
+    for (const level of ["one-line", "collapsed", "expanded"] as const) {
+      const component = new ToolExecutionComponent(
+        toolElementWithoutApiMessage("toolu_t", { name, input }, "/repo"),
+        () => level,
+      );
+      const lines = withHyperlinks(true, () => component.render(80));
+      assert.ok(
+        lines.some((line) => line.includes(`\u001b]8;;${href}\u001b\\`)),
+        `${name} at ${level}: ${JSON.stringify(lines)}`,
+      );
+    }
+  }
+});
+
+test("a one-line Write with its result: a short outcome, its path linked even where the line is cut", () => {
+  const path = `/repo/${"deeply/".repeat(8)}file.md`;
+  const href = pathToFileURL(path).href;
+  const component = new ToolExecutionComponent(
+    toolElementWithoutApiMessage(
+      "toolu_t",
+      { name: "Write", input: { file_path: path, content: "a\nb\n" } },
+      "/repo",
+    ),
+    () => "one-line",
+  );
+  component.updateResult({
+    toolUseId: "toolu_t",
+    content: `File created successfully at: ${path}`,
+    isError: false,
+    toolUseResult: { type: "create", filePath: path, content: "a\nb\n" },
+  });
+  for (const width of [200, 60, 30]) {
+    const [line] = withHyperlinks(true, () => component.render(width));
+    assert.ok(line?.includes(`\u001b]8;;${href}\u001b\\`), `width ${width}`);
+    assert.ok(visibleWidth(line) <= width, `width ${width}`);
+  }
+  assert.equal(
+    stripAnsi(withHyperlinks(false, () => component.render(200))[0]!),
+    `▸ Write(${"deeply/".repeat(8)}file.md) → 2 lines`,
+  );
+});

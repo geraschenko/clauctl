@@ -37,8 +37,7 @@ export function thinkingClause(element: ThinkingElement): CoalescedClause {
  *  first COLLAPSED_TEXT_LINES lines at collapsed); the seconds floored and
  *  omitted at 0, since a message's later entries follow its first at
  *  once. One-line: `(Thought for N tokens) text` on one line. Redacted
- *  (empty or whitespace) text: the summary line and `(text redacted)` on
- *  one line. */
+ *  (empty or whitespace) text: the summary line alone. */
 export function thinkingLines(
   element: ThinkingElement,
   level: LinesLevel,
@@ -48,11 +47,15 @@ export function thinkingLines(
   const tokens = thinkingTokens(element);
   const width = Math.max(1, context.width);
   const { thinkingTime } = element;
+  // A thinking block's text ends in blank lines (every one in the
+  // session files looked at ends "\n\n"); drawn, they would add to the
+  // blank line its spaced block already keeps below it.
+  const text = element.text.trimEnd();
   switch (thinkingTime.kind) {
     case "still-thinking":
-      return stillThinkingLines(element.text, level, context);
+      return stillThinkingLines(text, level, context);
     case "thought-continued":
-      return continuedThinkingLines(element.text, level, context);
+      return continuedThinkingLines(text, level, context);
     case "thought":
       break;
   }
@@ -64,8 +67,8 @@ export function thinkingLines(
     `Thought${boldTokens === undefined ? "" : ` for ${boldTokens} tokens`}`,
     ...(wholeSeconds === 0 ? [] : [`(${wholeSeconds}s)`]),
   ].join(" ");
-  if (element.text.trim() === "") {
-    return [clipToWidth(`${summary} (text redacted)`, width)];
+  if (text === "") {
+    return [clipToWidth(summary, width)];
   }
   if (level === "one-line") {
     const oneLineSummary =
@@ -75,15 +78,15 @@ export function thinkingLines(
           ? `Thought for ${wholeSeconds}s`
           : "Thought";
     const line = clipToWidth(
-      `(${oneLineSummary}) ${oneLinePrefix(element.text, width + 1)}`,
+      `(${oneLineSummary}) ${oneLinePrefix(text, width + 1)}`,
       width,
     );
     return [withExpandHint([line], context.expandHint, width, true)[0] ?? line];
   }
   const header = clipToWidth(summary, width);
-  const shownText = collapsedText(element.text, level);
+  const shownText = collapsedText(text, level);
   const lines = [header, ...conversationLines(shownText, "thinking", context)];
-  return shownText === element.text
+  return shownText === text
     ? lines
     : withExpandHint(lines, context.expandHint, width, false);
 }
@@ -122,8 +125,8 @@ function stillThinkingLines(
 
 /** A block whose message's amounts show on an earlier block: its text
  *  alone, without a summary line; `(Thought) text` at one-line, so the
- *  line still reads as thinking. Redacted text: `(text redacted)`,
- *  `Thought (text redacted)` at one-line. */
+ *  line still reads as thinking. Redacted text: `Thought` at every
+ *  level, so the block still shows. */
 function continuedThinkingLines(
   text: string,
   level: LinesLevel,
@@ -131,12 +134,7 @@ function continuedThinkingLines(
 ): readonly string[] {
   const width = Math.max(1, context.width);
   if (text.trim() === "") {
-    return [
-      clipToWidth(
-        level === "one-line" ? "Thought (text redacted)" : "(text redacted)",
-        width,
-      ),
-    ];
+    return [clipToWidth("Thought", width)];
   }
   if (level === "one-line") {
     const line = clipToWidth(

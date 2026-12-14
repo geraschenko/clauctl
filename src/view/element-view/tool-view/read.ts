@@ -1,9 +1,8 @@
-// claude 2.1.211's Read rendering: "Read N lines" from the structured
-// result's file.numLines, expanded followed by the file contents (the
-// result text); Read is in READ_ONLY_TOOLS, so Reads fold into
-// "Thought for Ns, read 2 files" lines. The header path carries the
-// requested line range (a decided divergence from claude, which shows the
-// bare path — docs/specs/tui-rendering-parity.md).
+// Read rendering: "Read N lines" from the structured result's
+// file.numLines, expanded followed by the file contents (the result
+// text). The header path carries the requested line range (a decided
+// divergence from claude, which shows the bare path —
+// docs/specs/tui-rendering-parity.md).
 
 import { numberField, stringField } from "../../../core/generated/util.ts";
 import type { FileReadOutput } from "@anthropic-ai/claude-agent-sdk/sdk-tools.js";

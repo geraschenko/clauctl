@@ -12,6 +12,7 @@ import {
   type PolicySource,
   type PresentationPolicy,
   policyLevel,
+  TUI_POLICY,
 } from "./index.ts";
 
 const read: ElementKind = { kind: "tool", name: "Read" };
@@ -247,6 +248,23 @@ test("notices: expanded by default, hidden in conversation", () => {
     );
   }
   assert.equal(policyLevel(conversation, { kind: "thinking" }), "hidden");
+});
+
+test("the TUI's policy: tools one-line, Edit and read-only tools included; AskUserQuestion and Agent collapsed; the rest as the default", () => {
+  const toolLevel = (name: string) =>
+    policyLevel(TUI_POLICY, { kind: "tool", name });
+  for (const name of ["Bash", "Edit", "Write", "Read", "mcp__server__tool"]) {
+    assert.equal(toolLevel(name), "one-line", name);
+  }
+  assert.equal(policyLevel(DEFAULT_POLICY, read), "coalesced");
+  assert.equal(toolLevel("AskUserQuestion"), "collapsed");
+  assert.equal(toolLevel("Agent"), "collapsed");
+  for (const elementKind of [prompt, { kind: "thinkingRedacted" }] as const) {
+    assert.equal(
+      policyLevel(TUI_POLICY, elementKind),
+      policyLevel(DEFAULT_POLICY, elementKind),
+    );
+  }
 });
 
 test("notice rules: the named notice beats notice:*, which beats *", () => {

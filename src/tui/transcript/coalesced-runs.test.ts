@@ -46,10 +46,19 @@ test("a run of items with clauses draws one line; the grouping is fixed when bui
   second.component.setLevelOf(() => "one-line");
   second.component.invalidate();
   assert.equal(plainText(runs.render(80)), "2×token_usage");
+  // Grouped anew, the first item's clause is its run's only one.
   assert.equal(
     plainText(coalescedRunsComponent(parts, () => undefined).render(80)),
-    "Token_usage\ntoken_usage: 1/2; 1 remaining",
+    "token_usage: 1/2; 1 remaining\ntoken_usage: 1/2; 1 remaining",
   );
+});
+
+test("a run of one clause draws as its item at one-line; a hidden item joins no run", () => {
+  const runs = coalescedRunsComponent(
+    [[attachmentItem("hidden"), attachmentItem("coalesced")]],
+    () => "(hint)",
+  );
+  assert.equal(plainText(runs.render(80)), "token_usage: 1/2; 1 remaining");
 });
 
 test("a render asks no item for its clauses", () => {
@@ -69,10 +78,13 @@ test("a render asks no item for its clauses", () => {
 
 test("a run ends at its part's edge", () => {
   const runs = coalescedRunsComponent(
-    [[attachmentItem("coalesced")], [attachmentItem("coalesced")]],
+    [
+      [attachmentItem("coalesced"), attachmentItem("coalesced")],
+      [attachmentItem("coalesced"), attachmentItem("coalesced")],
+    ],
     () => undefined,
   );
-  assert.equal(plainText(runs.render(80)), "Token_usage\nToken_usage");
+  assert.equal(plainText(runs.render(80)), "2×token_usage\n2×token_usage");
 });
 
 test("spaced blocks keep one blank line between them across parts; one-line neighbours touch; the edges keep theirs", () => {
@@ -83,12 +95,12 @@ test("spaced blocks keep one blank line between them across parts; one-line neig
       [plainItem(["", "banner", ""])],
       [plainItem(["one-line"])],
       [plainItem(["next one-line"])],
-      [attachmentItem("coalesced")],
+      [attachmentItem("coalesced"), attachmentItem("coalesced")],
     ],
     () => undefined,
   );
   assert.equal(
     plainText(runs.render(80)),
-    "\ntoken_usage: 1/2; 1 remaining\nToken usage: 1/2; 1 remaining\n\nbanner\n\none-line\nnext one-line\nToken_usage",
+    "\ntoken_usage: 1/2; 1 remaining\nToken usage: 1/2; 1 remaining\n\nbanner\n\none-line\nnext one-line\n2×token_usage",
   );
 });
