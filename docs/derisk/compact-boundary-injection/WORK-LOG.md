@@ -616,3 +616,19 @@ had produced old-summary. Both shapes are now observed within 2.1.258 and
 within 2.1.280, so the per-version pin is retired: check-reports accepts
 either known shape and fails on a third (FINDINGS "Version drift"). No
 loader-side drift.
+
+## 2026-12-14 — 0.3.337: two p4 fixes; the q7 keep-reach "two shapes" were an artefact
+
+Suite runs on SDK 0.3.337 failed in p4 twice, for unrelated reasons.
+
+- **q8 setup:** the model overwrote `notes.txt` with Edit; the session
+  allowed only Write, the call was denied, and the fixture check threw
+  (exit 7: a top-level throw with a `node:test` `after` hook registered,
+  which `tests/sdk/harness.ts` does). q8 now allows Write and Edit.
+- **q7 post-compact flags:** `hasOldSynthSummary` and `hasFirstProbe`
+  searched the whole request, including the model-written new summary.
+  A summary that quoted one tag and not the other matched neither
+  accepted shape. Every committed capture has the same three messages;
+  see the correction in FINDINGS "Version drift". p4 searches outside
+  the new summary's message; check-reports pins the one shape (85
+  assertions).

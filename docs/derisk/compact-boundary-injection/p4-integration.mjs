@@ -93,11 +93,28 @@ async function waitForEntries(file, pred, timeoutMs = 15000) {
   s.close();
   shim.kill();
 
-  await waitForEntries(file, (es) => es.some((e) => e.subtype === "compact_boundary" && e.uuid !== pair.boundaryUuid));
+  const isNewSummary = (e) => e.isCompactSummary && e.uuid !== pair.summaryUuid;
+  await waitForEntries(file, (es) => es.some(isNewSummary));
   const entries = readJsonl(file);
   const newBoundary = entries.find((e) => e.subtype === "compact_boundary" && e.uuid !== pair.boundaryUuid);
   const inference = readCapturedInference(capture);
   const str = (r) => JSON.stringify(r.body.messages);
+  // The post-compact request without the message that carries the new
+  // summary. The model writes that summary and sometimes quotes the tags
+  // in it, so a search over the whole request would report the old summary
+  // or the first probe as kept when only the new summary mentions them.
+  const newSummaryContent = entries.find(isNewSummary)?.message.content;
+  if (typeof newSummaryContent !== "string") {
+    throw new Error(`p4 q7: no new compact summary with string content in ${file}`);
+  }
+  const newSummaryStart = JSON.stringify(newSummaryContent.slice(0, 200)).slice(1, -1);
+  const strOutsideNewSummary = (r) => {
+    const others = r.body.messages.filter((m) => !JSON.stringify(m).includes(newSummaryStart));
+    if (others.length !== r.body.messages.length - 1) {
+      throw new Error(`p4 q7: expected one message carrying the new summary, found ${r.body.messages.length - others.length}`);
+    }
+    return JSON.stringify(others);
+  };
   const compactReq = inference.find((r) => str(r).includes("Respond with TEXT ONLY") || str(r).includes("<summary>"));
   const postProbeReq = inference.find((r) => str(r).includes("NONCE-P4Q7B"));
   report.q7 = {
@@ -117,8 +134,8 @@ async function waitForEntries(file, pred, timeoutMs = 15000) {
     newBoundaryMetadata: newBoundary?.compactMetadata,
     postProbe: postProbeReq && {
       nMessages: postProbeReq.body.messages.length,
-      hasOldSynthSummary: str(postProbeReq).includes("SYNTH-P4Q7"),
-      hasFirstProbe: str(postProbeReq).includes("NONCE-P4Q7)"),
+      hasOldSynthSummary: strOutsideNewSummary(postProbeReq).includes("SYNTH-P4Q7"),
+      hasFirstProbe: strOutsideNewSummary(postProbeReq).includes("NONCE-P4Q7)"),
     },
   };
   console.log("q7:", JSON.stringify(report.q7, null, 2));
@@ -131,8 +148,11 @@ async function waitForEntries(file, pred, timeoutMs = 15000) {
   fs.rmSync(cwd, { recursive: true, force: true });
   fs.mkdirSync(cwd, { recursive: true });
 
+  // Edit is allowed beside Write because the model overwrites notes.txt
+  // with either; a denied Edit leaves V1 in place and fails the setup.
+  const fileTools = ["Write", "Edit"];
   const s = makeSession({
-    model: HAIKU, cwd, allowedTools: ["Write"], enableFileCheckpointing: true,
+    model: HAIKU, cwd, allowedTools: fileTools, enableFileCheckpointing: true,
     env: baseEnv(configDir),
   });
   // Absolute path: with a bare "notes.txt" the model sometimes writes
@@ -176,7 +196,7 @@ async function waitForEntries(file, pred, timeoutMs = 15000) {
   fs.appendFileSync(file, JSON.stringify(pair.boundary) + "\n" + JSON.stringify(pair.summary) + "\n");
 
   const s2 = makeSession({
-    model: HAIKU, cwd, allowedTools: ["Write"], enableFileCheckpointing: true,
+    model: HAIKU, cwd, allowedTools: fileTools, enableFileCheckpointing: true,
     resume: sessionId, env: baseEnv(configDir),
   });
   // A turn to ensure the resumed session is live before calling rewindFiles.

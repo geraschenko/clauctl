@@ -135,6 +135,11 @@ async function runSession(): Promise<Capture> {
       env: baseEnv(configDir),
       cwd,
       model: HAIKU,
+      // Bash is the only tool: a tool result absorbs every prompt queued
+      // at default priority as a steer, so a call in any other turn (a
+      // Read of the image the CLI saves for `mixed`'s first run) would
+      // fold the mid-drain prompt into that turn.
+      tools: ["Bash"],
       allowedTools: ["Bash(sleep:*)"],
       permissionMode: "dontAsk",
       includePartialMessages: true,

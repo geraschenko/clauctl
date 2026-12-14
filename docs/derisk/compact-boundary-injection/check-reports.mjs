@@ -153,17 +153,15 @@ const starts = (u, p) => typeof u === "string" && u.startsWith(p);
     r.q7.compactSubtype === "success" && r.q7.compactReqScope.nMessages === 5
     && r.q7.compactReqScope.hasSynthSummary && r.q7.compactReqScope.hasRed
     && !r.q7.compactReqScope.hasU1 && !r.q7.compactReqScope.hasU2);
-  // Compaction WRITER keep-reach on this fixture is unstable within a
-  // version (loader behavior unchanged; see FINDINGS "Version drift"): it
-  // keeps either a segment from the old summary through the probe turn, or
-  // only the trailing assistant turn — post-compact context = [new summary,
-  // assistant turn, probe] (3 messages). Either shape passes; a third shape
-  // FAILS here so drift gets characterized, not silently accepted.
-  const keptOld = r.q7.postProbe.hasOldSynthSummary && r.q7.postProbe.hasFirstProbe;
-  const keptTailOnly = !r.q7.postProbe.hasOldSynthSummary && !r.q7.postProbe.hasFirstProbe
-    && r.q7.postProbe.nMessages === 3;
-  check("p4.q7 post-compact probe sees new compacted context (either known writer keep-reach shape)",
-    keptOld || keptTailOnly);
+  // The compaction writer keeps only the trailing assistant turn on this
+  // fixture: post-compact context = [new summary, assistant turn, probe].
+  // The two flags search outside the new summary's message, whose
+  // model-written text may quote either tag (FINDINGS "Version drift",
+  // 2026-12-14 correction). Another shape FAILS here so drift gets
+  // characterized, not silently accepted.
+  check("p4.q7 post-compact probe sees new compacted context: new summary, trailing assistant turn, probe",
+    !r.q7.postProbe.hasOldSynthSummary && !r.q7.postProbe.hasFirstProbe
+    && r.q7.postProbe.nMessages === 3);
   check("p4.q8 live dry-run rewind works", r.q8.liveDryRun.canRewind === true);
   check("p4.q8 behind-boundary rewind refused", r.q8.behindBoundaryDryRun.canRewind === false
     && r.q8.behindBoundaryDryRun.error?.includes("No file checkpoint") && r.q8.contentAfterRewind === "V2");

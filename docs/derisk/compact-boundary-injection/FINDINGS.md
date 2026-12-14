@@ -667,6 +667,24 @@ within 2.1.258 and within 2.1.280 (six runs, two shapes, no trend); the
 flakiness is characterized, and `check-reports.mjs` now accepts either
 known shape and rejects only a third.
 
+**Correction (2026-12-14): the two keep-reach shapes were a measurement
+artefact.** Every "old-summary shape" reported in this section, here and
+in the 2.1.280 and 2.1.332 paragraphs below, is the tail-only shape. p4
+decided "old summary kept" and "first probe kept" by searching the whole
+post-compact request for the tags `SYNTH-P4Q7` and `NONCE-P4Q7)`. The
+request's first message is the new summary, which the model writes, and
+it sometimes quotes both tags. The 12 committed versions of
+`captures/p4-q7-requests.jsonl` that hold a post-compact probe
+(2026-06-28 to 2026-12-09) all carry the same three messages: [new
+summary, the trailing assistant turn, the probe]. In 10 of them the new
+summary quotes both tags, and in 2 it quotes neither; no other message
+holds a tag in any of them. A run where the summary quoted one tag and
+not the other (2026-12-14, 2.1.337) failed the either-shape check and
+exposed this. p4 now searches outside the new summary's message, and
+`check-reports.mjs` pins the one shape. The count of entries the new
+boundary preserves and the `/compact` request's message count are read
+from structure and are unaffected.
+
 One loader-side drift in 2.1.258, outside the fixture space clauctl writes:
 a `compact_boundary` entry with no `compactMetadata` now fails the resume
 (p1e variant 1; see the ablation note above). Source: the resumed-context
