@@ -5,7 +5,9 @@
 
 import type { MessageParam } from "@anthropic-ai/sdk/resources";
 
-/** The displayable text of a user turn (image/document blocks are dropped). */
+/** A user turn's words as the user sent them: its text blocks, joined by
+ *  newlines. Blocks of other types (image, document) give nothing, so the
+ *  text can go back into an editor and be sent again. */
 export function userText(content: MessageParam["content"]): string {
   if (typeof content === "string") {
     return content;
@@ -13,6 +15,24 @@ export function userText(content: MessageParam["content"]): string {
   return content
     .filter((block) => block.type === "text")
     .map((block) => block.text)
+    .join("\n");
+}
+
+/** A user turn's text to show: `userText`, with each block that is
+ *  neither text nor a tool result as `[<type>]` (`[image]`,
+ *  `[document]`) at its place, as `toolResultContentText` marks a
+ *  result's blocks. A tool result is drawn with its call, never here. */
+function userTextWithBlockMarks(content: MessageParam["content"]): string {
+  if (typeof content === "string") {
+    return content;
+  }
+  return content
+    .flatMap((block): string[] => {
+      if (block.type === "text") {
+        return [block.text];
+      }
+      return block.type === "tool_result" ? [] : [`[${block.type}]`];
+    })
     .join("\n");
 }
 
@@ -222,10 +242,12 @@ function nextKnownTagIndex(source: string): number {
   return source.length;
 }
 
-/** The claude-style parts of a user turn (empty for tool-result carriers). */
+/** The claude-style parts of a user turn to show (empty for tool-result
+ *  carriers). An image or document block shows as `[<type>]` in a prompt
+ *  part's text. */
 export function userTurnParts(
   content: MessageParam["content"],
 ): UserTurnPart[] {
-  const text = userText(content);
+  const text = userTextWithBlockMarks(content);
   return text === "" ? [] : userTurnPartsFromText(text);
 }

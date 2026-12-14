@@ -42,6 +42,7 @@ export {
   userText,
   type UserTurnPart,
   userTurnParts,
+  userTurnPartsFromText,
 } from "./user-turn-parts.ts";
 export { toolResultContentText } from "./tool-result-content-text.ts";
 export {

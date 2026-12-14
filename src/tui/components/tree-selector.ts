@@ -31,7 +31,8 @@ import { dagLineText, type DagLine, treeLines } from "../../view/tree/index.ts";
 import {
   type UserTurnPart,
   userContent,
-  userTurnParts,
+  userText,
+  userTurnPartsFromText,
 } from "../../view/element/index.ts";
 import {
   atMostOneLine,
@@ -144,7 +145,11 @@ export function resolveTreePick(
   const parent = contextTree.parentMap.get(formatTreeNodeRef(pick)) ?? null;
   return {
     rewindTo: parent === null ? null : parseTreeNodeRef(parent),
-    editorText: typedTurnText(userTurnParts(userContent(pickedEntry) ?? "")),
+    // From `userText`, not `userTurnParts`: the editor gets the words
+    // alone, without the `[image]` marks the transcript shows.
+    editorText: typedTurnText(
+      userTurnPartsFromText(userText(userContent(pickedEntry) ?? "")),
+    ),
   };
 }
 

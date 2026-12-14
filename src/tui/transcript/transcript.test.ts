@@ -286,10 +286,14 @@ test("append(user) renders prompt text unless the frame is a replay", () => {
   assert.match(renderedText(container), /an ordinary prompt/);
 });
 
-test("append(user) with no visible text renders nothing", () => {
+test("append(user) with an image alone draws its mark; with nothing to show, nothing", () => {
   const { renderer, container } = makeRenderer();
-  renderer.append(userMessage([{ type: "image", source: {} }]));
+  renderer.append(
+    userMessage([{ type: "tool_result", tool_use_id: "toolu_x", content: "" }]),
+  );
   assert.equal(renderedText(container), "");
+  renderer.append(userMessage([{ type: "image", source: {} }]));
+  assert.equal(renderedText(container), "❯ [image]");
 });
 
 test("stream events drive a streaming component that the assistant message finalizes", () => {

@@ -23,6 +23,29 @@ test("userText handles string and block content", () => {
   );
 });
 
+test("userTurnParts: an image or document block shows as [type] at its place; a tool result gives nothing", () => {
+  assert.deepEqual(
+    userTurnParts(
+      asUserContent([
+        { type: "image", source: {} },
+        { type: "text", text: "with image" },
+        { type: "document", source: {} },
+      ]),
+    ),
+    [{ kind: "prompt", text: "[image]\nwith image\n[document]" }],
+  );
+  assert.deepEqual(
+    userTurnParts(asUserContent([{ type: "image", source: {} }])),
+    [{ kind: "prompt", text: "[image]" }],
+  );
+  assert.deepEqual(
+    userTurnParts(
+      asUserContent([{ type: "tool_result", tool_use_id: "t", content: "x" }]),
+    ),
+    [],
+  );
+});
+
 // userTurnParts fixtures are verbatim tag shapes from captured 2.1.211
 // sessions (docs/specs/tui-rendering-parity.md, WORK LOG 2026-07-18
 // critique round).

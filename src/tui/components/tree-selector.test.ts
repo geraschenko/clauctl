@@ -291,6 +291,23 @@ test("resolveTreePick: editorText is the prompt as typed, not the CLI's tags", (
   );
 });
 
+test("resolveTreePick: editorText leaves out a prompt's image, which the transcript marks [image]", () => {
+  const promptWithImage = {
+    ...userEntry({ uuid: entryIdN(1), text: "what is this?" }),
+    message: {
+      role: "user",
+      content: [
+        { type: "image", source: {} },
+        { type: "text", text: "what is this?" },
+      ],
+    },
+  };
+  assert.deepEqual(resolveIn([promptWithImage], { entryId: entryIdN(1) }), {
+    rewindTo: null,
+    editorText: "what is this?",
+  });
+});
+
 // A summary whose parent is not a boundary (corrupt or hand-crafted file)
 // is an ordinary user prompt.
 test("resolveTreePick: malformed summary pick uses user-row semantics", () => {
